@@ -318,8 +318,8 @@ uninstall registry entries (both registry views), legacy launcher `config.ini`
 paths, and common Program Files locations. The home page shows the complete path
 of a single candidate or lets you choose among multiple candidates. Click
 **确认保存目录** to set the default and reveal **普通启动**. If automatic discovery
-finds no candidates, use **选择已有游戏** to browse or **下载安装** to choose a new
-installation location.
+finds no candidates, use **选择已有游戏** to browse, or open **管理游戏** to choose
+a new installation location and download in **游戏管理**.
 
 **游戏管理** shows the current default directory. Use **更换目录** to find moved
 installations with **重新查找**, browse with **选择游戏目录**, or enter a path and
@@ -335,7 +335,7 @@ Windows accepted the request. The game opens its login screen separately.
 
 ## Windows launcher: download and install
 
-Choose **选择安装位置** to select the parent for a new `Genshin Impact Game`
+In **游戏管理**, choose **选择安装位置** to select the parent for a new `Genshin Impact Game`
 directory, then click **开始下载**. The launcher downloads the current mainland-China
 official release and the Chinese voice pack. The selected drive needs room for the
 installed files (about 150 GB for version 7.2.0). Choose a writable parent without

@@ -73,6 +73,10 @@ windowsTest("navigates the ten workbench pages from the sidebar", async () => {
   expect(findAccessibilityNode(app, "header", "首页")?.level).toBe(1);
   expect(findAccessibilityNode(app, "header", "每日签到")?.level).toBe(2);
   expect(findAccessibilityNode(app, "header", "当前数据空间")?.level).toBe(2);
+  // Account management stays on the bottom account card instead of the main nav list.
+  expect(app.shows("id:launcher-sidebar-bottom >> id:nav-account")).toBe(true);
+  expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
+  expect(findAccessibilityNode(app, "link", "账号管理")).toBeDefined();
   const pages = ["首页", "游戏管理", "已拥有角色", "祈愿分析", "背包仓库", "成就管理", "游戏资料库", "插件管理", "系统设置"];
   expect(app.texts().filter(text => pages.includes(text))).toEqual([...pages, "首页"]);
   for (const page of pages) {
@@ -1286,6 +1290,10 @@ test("opens the launcher home and reaches installation controls", async () => {
   const app = await open(".");
   expect(app.texts()).toContain("Windows · 国服官服");
   expect(app.texts()).not.toContain("原神启动器");
+  expect(app.shows("id:home-empty-install")).toBe(false);
+  expect(app.shows("id:home-task-summary")).toBe(false);
+  expect(app.shows("id:launcher-sidebar-bottom >> id:nav-account")).toBe(true);
+  expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
   await app.press("管理游戏");
   expect(app.texts()).not.toContain("选择游戏目录");
   await app.press("更换目录");
@@ -1301,6 +1309,8 @@ windowsTest("renders Home and Game Management with the TSX design system and val
   expect(app.shows("id:home-current-space-card")).toBe(true);
   expect(app.shows("id:home-preset-card")).toBe(true);
   expect(app.shows("id:home-playtime-summary")).toBe(true);
+  expect(app.shows("id:home-task-summary")).toBe(false);
+  expect(app.shows("id:home-empty-install")).toBe(false);
   await app.waitFor("id:home-preset-auto-wear");
   expect(app.texts()).toContain("Windows · 国服官服");
 
@@ -1331,6 +1341,7 @@ windowsTest("renders Home and Game Management with the TSX design system and val
 
   await app.press("id:nav-home");
   expect(app.shows("id:launcher-page-title >> text:首页")).toBe(true);
+  expect(app.shows("id:home-task-summary")).toBe(false);
   await app.press("id:home-playtime-summary");
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
 });

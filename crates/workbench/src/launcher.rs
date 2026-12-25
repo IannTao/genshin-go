@@ -682,7 +682,7 @@ fn find_installations(desktop: &dyn DesktopHost, settings: &Settings) -> Install
     if state.message.is_none() && state.launch_directory().is_none() {
         state.message = Some(if state.directories.is_empty() {
             if desktop.installer().is_some() {
-                Notice::warning("未找到游戏。可选择已有游戏目录，或下载国服官服。")
+                Notice::warning("未找到游戏。可选择已有游戏目录，或在游戏管理下载国服官服。")
             } else {
                 Notice::warning("未找到游戏，请先安装国服官服，再选择游戏目录。")
             }

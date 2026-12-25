@@ -633,11 +633,20 @@ test("follows one download across pages and waits for manual resume after reopen
   expect(texts()).toContain(`安装目录：${target}`);
   await app.press("开始下载");
   await app.press("首页");
+  await app.waitFor("id:home-task-summary");
   await app.waitFor("已写入 1%（1 B / 100 B）");
+  expect(app.shows("id:home-task-summary-title")).toBe(true);
+  expect(app.texts()).toContain("下载国服官服");
+  expect(app.shows("id:home-task-summary-game")).toBe(true);
+  expect(app.texts()).toContain("前往游戏管理");
+  // Home is a read-only summary; pause/continue stay on Game Management.
+  expect(app.shows("id:launcher-home >> text:暂停下载")).toBe(false);
+  expect(app.shows("id:launcher-home >> text:继续下载")).toBe(false);
+  await app.press("id:home-task-summary-game");
+  await app.waitFor("id:launcher-page-title >> text:游戏管理");
   await app.press("暂停下载");
   await app.waitFor("下载已暂停");
   await app.press("继续下载");
-  await app.press("游戏管理");
   await app.waitFor("下载中");
   await app.waitFor("已写入 1%（1 B / 100 B）");
   await openAccountSpaces(app);
@@ -668,12 +677,14 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.waitFor("有未完成的安装，等待手动继续");
   expect(app.texts()).toContain("继续下载后将校验已下载的进度");
   await app.wait(5000);
-  expect(app.texts()).toContain("继续下载");
-  expect(app.texts()).not.toContain("暂停下载");
+  expect(app.shows("id:home-task-summary")).toBe(true);
+  expect(app.shows("id:launcher-home >> text:继续下载")).toBe(false);
+  expect(app.shows("id:launcher-home >> text:暂停下载")).toBe(false);
   expect(app.texts()).not.toContain("启动游戏");
   expect(texts()).not.toContain(`默认目录：${target}`);
 
-  await app.press("下载安装");
+  await app.press("id:home-task-summary-game");
+  await app.waitFor("id:launcher-page-title >> text:游戏管理");
   expect(texts()).toContain(`安装目录：${target}`);
   expect(app.texts()).not.toContain("选择安装位置");
   await app.press("继续下载");
@@ -681,6 +692,7 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.press("模拟下载完成");
   await app.press("首页");
   await app.waitFor("游戏下载并安装完成");
+  expect(app.shows("id:home-task-summary")).toBe(true);
   await app.press("启动游戏");
   expect(texts()).toContain(`请求启动：${target}`);
   await app.press("重新打开启动器");
@@ -1187,31 +1199,40 @@ test("reports a system launch failure without reporting success", async () => {
   expect(app.texts()).not.toContain("已请求启动游戏");
 });
 
-test("shows both options on an empty home and opens the existing directory picker", async () => {
+test("keeps an empty home focused on picking an existing game and routes installation through Game Management", async () => {
   const app = await open(".");
   await app.press("模拟未自动发现安装");
   await app.press("重新打开启动器");
-  expect(app.texts()).toContain("未找到游戏。可选择已有游戏目录，或下载国服官服。");
+  expect(app.texts()).toContain("未找到游戏。可选择已有游戏目录，或在游戏管理下载国服官服。");
   expect(app.texts()).not.toContain("启动游戏");
-  expect(app.texts()).toContain("下载安装");
   expect(app.shows("id:home-empty-pick")).toBe(true);
-  expect(app.shows("id:home-empty-install")).toBe(true);
+  expect(app.shows("id:home-empty-install")).toBe(false);
+  expect(app.shows("id:launcher-home >> text:下载安装")).toBe(false);
+  expect(app.shows("id:launcher-home >> text:管理游戏")).toBe(false);
+  expect(app.shows("id:launcher-page-title >> text:管理游戏")).toBe(true);
   expect(app.viewStyle("id:home-empty-pick")?.backgroundColor?.toLowerCase()).toBe(
     `${LIGHT.primaryBg}ff`,
   );
-  expect(app.viewStyle("id:home-empty-install")?.backgroundColor?.toLowerCase()).not.toBe(
-    `${LIGHT.primaryBg}ff`,
-  );
+  expect(app.shows("id:launcher-sidebar-bottom >> id:nav-account")).toBe(true);
+  expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
+  await app.press("管理游戏");
+  await app.waitFor("id:game-install-task-card");
+  expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
+  expect(app.shows("id:game-install-task-card >> text:下载国服官服")).toBe(true);
+  expect(app.shows("id:game-install-task-card >> text:选择安装位置")).toBe(true);
+  await app.press("id:nav-home");
+  expect(app.shows("id:home-task-summary")).toBe(false);
   await app.press("选择已有游戏");
   await app.press("启动游戏");
   expect(app.texts()).toContain("请求启动：E:/手动目录");
 });
 
-test("opens the installation location picker from an empty home", async () => {
+test("opens the installation location picker from Game Management after an empty home", async () => {
   const app = await open(".");
   await app.press("模拟安装已移除");
   await app.press("重新打开启动器");
-  await app.press("下载安装");
+  await app.press("管理游戏");
+  await app.press("选择安装位置");
   await app.waitFor("开始下载");
   expect(app.shows("id:game-fresh-progress")).toBe(false);
   expect(app.texts()).not.toContain("退出游戏后应用更新");

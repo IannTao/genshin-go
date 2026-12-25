@@ -58,7 +58,7 @@ pub(crate) struct InstallationSnapshot {
     pub picking: bool,
     /// Current directory notice banner.
     pub message: Option<NoticeSnapshot>,
-    /// Whether Home should offer the empty-state picker and download actions.
+    /// Whether Home should offer the empty-state existing-directory picker.
     pub empty_home: bool,
     /// Whether the desktop host can install the game.
     pub supports_install: bool,

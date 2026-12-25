@@ -4,7 +4,6 @@ import { Image, Scroll, Text, View, reduceMotion, windowSize } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { NativeHomeGame, type HomeGameSnapshot } from "genshin-go/native";
 import {
-  AlertBanner,
   Button,
   Card,
   CardHeading,
@@ -143,15 +142,150 @@ function PlaytimeSummary(props: {
   );
 }
 
+interface HomeTaskSummary {
+  title: string;
+  badge: string;
+  message: string;
+  progress: string;
+  danger: boolean;
+}
+
+function homeTaskSummary(snap: HomeGameSnapshot): HomeTaskSummary | null {
+  const install = snap.install;
+  if (!install.available) return null;
+  const fresh = install.fresh;
+  if (fresh.homeVisible) {
+    return {
+      title: "下载国服官服",
+      badge: fresh.phaseLabel,
+      message: fresh.phaseMessageHome,
+      progress: fresh.showProgress ? fresh.progressLabel : "",
+      danger: fresh.phaseInterrupted,
+    };
+  }
+  const update = install.update;
+  if (update.homeVisible) {
+    return {
+      title: "增量更新",
+      badge: update.phaseLabel,
+      message:
+        update.progressLabel !== ""
+          ? update.progressLabel
+          : (update.notice?.message ?? ""),
+      progress: "",
+      danger: update.needsElevation || update.notice?.tone === "danger",
+    };
+  }
+  const verify = install.verify;
+  if (verify.homeVisible) {
+    return {
+      title: "校验并修复游戏文件",
+      badge: verify.badgeVisible ? verify.phaseLabel : "",
+      message: verify.scanProgressVisible
+        ? verify.scanProgressLabel
+        : verify.repairProgressVisible
+          ? verify.repairProgressLabel
+          : (verify.notice?.message ?? ""),
+      progress: "",
+      danger: verify.needsElevation || verify.notice?.tone === "danger",
+    };
+  }
+  const preload = install.preload;
+  if (preload.homeVisible) {
+    return {
+      title: "预下载更新",
+      badge: preload.badgeVisible ? preload.phaseLabel : "",
+      message:
+        preload.progressLabel !== ""
+          ? preload.progressLabel
+          : (preload.notice?.message ?? ""),
+      progress: "",
+      danger: preload.needsElevation || preload.notice?.tone === "danger",
+    };
+  }
+  return null;
+}
+
+function HomeTaskSummaryCard(props: {
+  snap: () => HomeGameSnapshot;
+  onNavigate: (page: PageKey) => void;
+}) {
+  const summary = () => homeTaskSummary(props.snap());
+  return (
+    <If when={summary()}>
+      {(task) => (
+        <Card
+          testID="home-task-summary"
+          style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}
+        >
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: SPACE_2,
+            }}
+          >
+            <CardHeading testID="home-task-summary-title">{task().title}</CardHeading>
+            <View style={{ flex: 1, minWidth: 0 }} />
+            <If when={task().badge !== ""}>
+              <PillBadge
+                testID="home-task-summary-badge"
+                textTestID="home-task-summary-badge-text"
+                label={task().badge}
+                tone={task().danger ? "danger" : "neutral"}
+              />
+            </If>
+          </View>
+          <If when={task().message !== ""}>
+            <Text
+              testID="home-task-summary-message"
+              style={{
+                width: "100%",
+                minWidth: 0,
+                fontSize: CONTROL,
+                color: task().danger ? p().dangerInk : p().ink,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {task().message}
+            </Text>
+          </If>
+          <If when={task().progress !== ""}>
+            <Text
+              testID="home-task-summary-progress"
+              style={{
+                width: "100%",
+                minWidth: 0,
+                fontSize: BODY,
+                color: p().mutedInk,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {task().progress}
+            </Text>
+          </If>
+          <QuietLink
+            testID="home-task-summary-game"
+            label="前往游戏管理"
+            onPress={() => props.onNavigate("game")}
+          />
+        </Card>
+      )}
+    </If>
+  );
+}
+
 function HomeActions(props: {
   snap: () => HomeGameSnapshot;
   apply: (action: Promise<HomeGameSnapshot>) => void;
-  onNavigate: (page: PageKey) => void;
 }) {
   const ins = () => props.snap().installation;
   const launch = () => props.snap().launch;
   const capture = () => props.snap().capture;
-  const fresh = () => props.snap().install.fresh;
+  const task = () => homeTaskSummary(props.snap());
   return (
     <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}>
       <If when={launch().ready}>
@@ -214,77 +348,14 @@ function HomeActions(props: {
           />
         </View>
       </If>
-      <If when={ins().emptyHome}>
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_2,
-          }}
-        >
-          <Button
-            testID="home-empty-pick"
-            label="选择已有游戏"
-            variant="primary"
-            disabled={ins().picking}
-            onPress={() => props.apply(NativeHomeGame.pickGameDirectory())}
-          />
-          <If when={ins().supportsInstall}>
-            <Button
-              testID="home-empty-install"
-              label="下载安装"
-              variant="secondary"
-              onPress={() => {
-                props.onNavigate("game");
-                props.apply(NativeHomeGame.pickInstall());
-              }}
-            />
-          </If>
-        </View>
-      </If>
-      <If when={fresh().homeVisible}>
-        <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}>
-          <If when={fresh().phaseInterrupted}>
-            <AlertBanner tone="danger" message={fresh().phaseMessageHome} />
-          </If>
-          <If when={!fresh().phaseInterrupted}>
-            <Text
-              style={{
-                fontSize: CONTROL,
-                color: p().ink,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {fresh().phaseMessageHome}
-            </Text>
-          </If>
-          <If when={fresh().showProgress}>
-            <Text
-              style={{
-                fontSize: CONTROL,
-                color: p().ink,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {fresh().progressLabel}
-            </Text>
-          </If>
-          <If when={fresh().showPause}>
-            <Button
-              label="暂停下载"
-              variant="secondary"
-              onPress={() => props.apply(NativeHomeGame.pauseInstall())}
-            />
-          </If>
-          <If when={fresh().showContinue}>
-            <Button
-              label="继续下载"
-              variant="secondary"
-              onPress={() => props.apply(NativeHomeGame.startInstall())}
-            />
-          </If>
-        </View>
+      <If when={ins().emptyHome && !task()}>
+        <Button
+          testID="home-empty-pick"
+          label="选择已有游戏"
+          variant="primary"
+          disabled={ins().picking}
+          onPress={() => props.apply(NativeHomeGame.pickGameDirectory())}
+        />
       </If>
     </View>
   );
@@ -594,8 +665,10 @@ function HomeBody(props: {
           }}
         >
           <Text style={{ fontSize: BODY, color: p().mutedInk }}>Windows · 国服官服</Text>
-          <NoticeBanner notice={ins().message} />
-          <HomeActions snap={snap} apply={props.apply} onNavigate={props.onNavigate} />
+          <If when={!homeTaskSummary(snap())}>
+            <NoticeBanner notice={ins().message} />
+          </If>
+          <HomeActions snap={snap} apply={props.apply} />
           <PlaytimeSummary snap={snap} onNavigate={props.onNavigate} />
         </View>
         <Image
@@ -611,6 +684,7 @@ function HomeBody(props: {
           }}
         />
       </Card>
+      <HomeTaskSummaryCard snap={snap} onNavigate={props.onNavigate} />
       <View
         testID="launcher-home-cards"
         style={{

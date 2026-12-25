@@ -103,6 +103,8 @@ pub(crate) struct UpdateTaskSnapshot {
     pub show: bool,
     /// Update phase badge label.
     pub phase_label: String,
+    /// Whether Home shows a read-only summary of this update task.
+    pub home_visible: bool,
     /// Update notice banner.
     pub notice: Option<NoticeSnapshot>,
     /// Whether Check and Update is offered.
@@ -158,6 +160,8 @@ pub(crate) struct VerifyTaskSnapshot {
     pub phase_label: String,
     /// Whether the phase badge is shown.
     pub badge_visible: bool,
+    /// Whether Home shows a read-only summary of this verify or repair task.
+    pub home_visible: bool,
     /// Verification notice banner.
     pub notice: Option<NoticeSnapshot>,
     /// Whether scan progress is shown.
@@ -207,6 +211,8 @@ pub(crate) struct PreloadTaskSnapshot {
     pub phase_label: String,
     /// Whether the phase badge is shown.
     pub badge_visible: bool,
+    /// Whether Home shows a read-only summary of this preload task.
+    pub home_visible: bool,
     /// Current and preload version line.
     pub versions_label: String,
     /// Preload notice banner.
@@ -642,6 +648,37 @@ impl InstallView {
             && !self.phase.in_progress()
             && !self.verify.phase.in_progress()
             && !self.preload.phase.in_progress()
+    }
+
+    /// Whether Home should render a read-only update summary.
+    fn update_home_visible(&self) -> bool {
+        self.update.directory.is_some()
+            && !matches!(
+                self.update.phase,
+                update::UpdatePhase::Idle | update::UpdatePhase::Complete
+            )
+    }
+
+    /// Whether Home should render a read-only verify or repair summary.
+    fn verify_home_visible(&self) -> bool {
+        self.verify.directory.is_some()
+            && (self.verify.phase.in_progress()
+                || self.verify.phase.can_continue()
+                || self.verify.phase == verify::VerifyPhase::NeedsElevation
+                || self.can_offer_repair()
+                || self.can_resume_repair())
+    }
+
+    /// Whether Home should render a read-only preload summary.
+    fn preload_home_visible(&self) -> bool {
+        self.preload.directory.is_some()
+            && (self.preload.phase.in_progress()
+                || self.preload.phase.can_continue()
+                || self.preload.phase == preload::PreloadPhase::NeedsElevation
+                || matches!(
+                    self.preload.phase,
+                    preload::PreloadPhase::Downloaded | preload::PreloadPhase::ReadyToInstall
+                ))
     }
 
     fn update_phase_label(&self) -> &'static str {
@@ -1512,6 +1549,7 @@ impl InstallSession {
         let update = UpdateTaskSnapshot {
             show: view.update.directory.is_some(),
             phase_label: view.update_phase_label().to_owned(),
+            home_visible: view.update_home_visible(),
             notice: view.update_notice().as_ref().map(Notice::snapshot),
             show_check: view.can_offer_update(),
             show_continue: view.can_continue_update(),
@@ -1564,6 +1602,7 @@ impl InstallSession {
             show: view.verify.directory.is_some(),
             phase_label: view.verify_phase_label().to_owned(),
             badge_visible: view.verify.phase != verify::VerifyPhase::Idle,
+            home_visible: view.verify_home_visible(),
             notice: view.verify_notice().as_ref().map(Notice::snapshot),
             scan_progress_visible: view.verify.progress.is_some()
                 && matches!(
@@ -1603,6 +1642,7 @@ impl InstallSession {
             show: view.preload.directory.is_some(),
             phase_label: view.preload_phase_label().to_owned(),
             badge_visible: view.preload.phase != preload::PreloadPhase::Idle,
+            home_visible: view.preload_home_visible(),
             versions_label: view.preload_versions_label(),
             notice: view.preload_notice().as_ref().map(Notice::snapshot),
             show_progress: view.preload.progress.is_some()
@@ -2538,6 +2578,35 @@ mod tests {
             ..InstallView::default()
         };
         assert_eq!(chosen.primary_action(), Some(PrimaryAction::Install));
+    }
+
+    #[test]
+    fn home_summary_visibility_covers_pausing_tasks_and_hides_completed_scans() {
+        let mut view = update_view();
+        assert!(!view.update_home_visible());
+        view.update.phase = update::UpdatePhase::Pausing;
+        assert!(view.update_home_visible());
+        view.update.phase = update::UpdatePhase::Complete;
+        assert!(!view.update_home_visible());
+
+        let mut view = verify_view();
+        assert!(!view.verify_home_visible());
+        view.verify.phase = verify::VerifyPhase::Pausing;
+        assert!(view.verify_home_visible());
+        view.verify.phase = verify::VerifyPhase::Complete;
+        view.verify.report = Some(scanned_report(false));
+        assert!(view.verify_home_visible());
+        view.verify.report = Some(scanned_report(true));
+        assert!(!view.verify_home_visible());
+
+        let mut view = preload_view();
+        assert!(!view.preload_home_visible());
+        view.preload.phase = preload::PreloadPhase::Pausing;
+        assert!(view.preload_home_visible());
+        view.preload.phase = preload::PreloadPhase::ReadyToInstall;
+        assert!(view.preload_home_visible());
+        view.preload.phase = preload::PreloadPhase::Applied;
+        assert!(!view.preload_home_visible());
     }
 
     #[test]
