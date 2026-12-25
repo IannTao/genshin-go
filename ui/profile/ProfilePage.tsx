@@ -23,10 +23,11 @@ import { CONTROL } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { subscribeProfile, unsubscribeProfile } from "./bridge";
 import { GrowthPanel } from "./GrowthPanel";
+import { PlannerPanel } from "./PlannerPanel";
 import { RosterPanel } from "./RosterPanel";
 import { emptyProfileSnapshot, type ProfileSnapshot } from "./types";
 
-type ProfileTab = "roster" | "growth";
+type ProfileTab = "roster" | "growth" | "planner";
 
 export interface ProfilePageProps {
   collapsed: boolean;
@@ -140,6 +141,7 @@ export function ProfilePage(props: ProfilePageProps) {
                   options={[
                     { value: "roster", label: "角色列表" },
                     { value: "growth", label: "养成计划" },
+                    { value: "planner", label: "配装规划" },
                   ]}
                   onChange={(value) => tab.set(value as ProfileTab)}
                 />
@@ -166,6 +168,20 @@ export function ProfilePage(props: ProfilePageProps) {
                 >
                   <GrowthPanel
                     snapshot={() => snapshot()}
+                    onNavigate={props.onNavigate}
+                  />
+                </View>
+                <View
+                  style={{
+                    width: "100%",
+                    minWidth: 0,
+                    display: tab() === "planner" ? "flex" : "none",
+                  }}
+                >
+                  <PlannerPanel
+                    snapshot={() => snapshot()}
+                    apply={apply}
+                    run={run}
                     onNavigate={props.onNavigate}
                   />
                 </View>

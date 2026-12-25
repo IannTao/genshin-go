@@ -232,6 +232,118 @@ test(
 );
 
 test(
+  "plans artifact builds, edits targets, runs the optimizer and saves offline presets",
+  async () => {
+    const app = await open("./ProfileApp.tsx", {
+      width: 1440,
+      height: 1200,
+      colorScheme: "light",
+    });
+    await app.press("id:nav-profile");
+    expect(app.shows("id:profile-tab-planner")).toBe(true);
+    await app.press("id:profile-tab-planner");
+    await app.waitFor("id:profile-planner-panel");
+    expect(app.shows("id:planner-target-list-card")).toBe(true);
+    expect(app.shows("id:planner-add-target-card")).toBe(true);
+    expect(app.texts()).toContain("尚未配置配装目标");
+
+    // Add two roster targets with their default templates.
+    await app.press("id:planner-add-target-1001");
+    await app.waitUntil(() => app.shows("id:planner-target-fallback-Traveler-main-dps-name"));
+    await app.press("id:planner-add-target-1002");
+    await app.waitUntil(() => app.shows("id:planner-target-fallback-Amber-main-dps-name"));
+
+    // Reorder priorities with the up control.
+    await app.press("id:planner-target-fallback-Amber-main-dps-up");
+    await app.waitUntil(() => app.texts().includes("1. 安柏 · 主C"));
+    expect(app.texts()).toContain("1. 安柏 · 主C");
+    expect(app.texts()).toContain("2. 旅行者 · 主C");
+    expect(app.texts()).toContain("已拥有角色均已配置配装目标");
+
+    // Edit the Traveler target: add an accepted main stat, lower crit cap,
+    // set an explicit recharge floor and adjust a substat weight.
+    await app.press("id:planner-target-fallback-Traveler-main-dps-edit");
+    await app.waitFor("id:planner-target-editor");
+    await app.press("id:planner-edit-main-goblet-pyro_dmg_");
+    await app.clear("planner-edit-substat-critRate_");
+    await app.type("planner-edit-substat-critRate_", "85");
+    await app.clear("planner-edit-crit");
+    await app.type("planner-edit-crit", "120");
+    await app.press("id:planner-edit-save");
+    await app.waitFor("id:planner-editor-error");
+    expect(app.texts()).toContain("暴击率上限需为 0 到 100 的数值");
+    await app.clear("planner-edit-crit");
+    await app.type("planner-edit-crit", "90");
+    await app.clear("planner-edit-energy");
+    await app.type("planner-edit-energy", "0");
+    await app.press("id:planner-edit-save");
+    await app.waitUntil(() => !app.shows("id:planner-target-editor"));
+    expect(app.shows("id:planner-target-fallback-Traveler-main-dps-summary")).toBe(true);
+    expect(app.texts()).toContain("散件 · 暴击率上限 90 · 元素充能下限 0");
+
+    // Switch to the optimizer section, add and edit a simultaneous-use scenario.
+    await app.press("id:planner-section-optimize");
+    await app.waitFor("id:planner-optimize-card");
+    expect(app.texts()).toContain("尚未配置同时使用场景");
+    await app.press("id:planner-scenario-add");
+    await app.waitFor("id:planner-scenario-editor");
+    await app.type("planner-scenario-name", "双队同场");
+    await app.press("id:planner-scenario-equipment");
+    await app.waitFor("id:planner-scenario-equipment-borrow");
+    await app.press("id:planner-scenario-equipment-borrow");
+    await app.press("id:planner-scenario-save");
+    await app.waitUntil(() => app.shows("id:planner-scenario-scenario-1"));
+    expect(app.texts()).toContain("允许借用其他角色装备 · 按优先级独占");
+    await app.press("id:planner-scenario-scenario-1-edit");
+    await app.press("id:planner-scenario-allocation");
+    await app.waitFor("id:planner-scenario-allocation-independent");
+    await app.press("id:planner-scenario-allocation-independent");
+    await app.press("id:planner-scenario-save");
+    await app.waitUntil(() => app.texts().includes("允许借用其他角色装备 · 独立求最优"));
+
+    // Run the optimizer off the UI thread and inspect completion + per-slot plans.
+    expect(app.enabled("id:planner-compute")).toBe(true);
+    await app.press("id:planner-compute");
+    await app.waitFor("id:planner-result");
+    expect(app.shows("id:planner-slot-completion-flower")).toBe(true);
+    expect(app.shows("id:planner-slot-completion-circlet")).toBe(true);
+    expect(app.shows("id:planner-result-fallback-Traveler-main-dps")).toBe(true);
+    expect(app.shows("id:planner-result-fallback-Amber-main-dps")).toBe(true);
+    expect(app.shows("id:planner-result-fallback-Traveler-main-dps-slot-flower")).toBe(true);
+    expect(app.shows("id:planner-slot-progress-flower")).toBe(true);
+    expect(app.texts().some((text) => text.includes("较当前装备"))).toBe(true);
+    expect(app.texts().some((text) => text.includes("平均完成度"))).toBe(true);
+
+    // Save the solved Traveler build as an offline preset; a second save asks
+    // for overwrite confirmation before updating the same preset.
+    await app.press("id:planner-result-fallback-Traveler-main-dps-save");
+    await app.waitUntil(() =>
+      app.texts().some((text) => text.startsWith("已保存为圣遗物预设")),
+    );
+    await app.press("id:planner-result-fallback-Traveler-main-dps-save");
+    await app.waitFor("id:planner-save-dialog");
+    expect(app.texts().some((text) => text.startsWith("覆盖已有圣遗物预设"))).toBe(true);
+    await app.press("id:planner-save-cancel");
+    await app.waitUntil(() => !app.shows("id:planner-save-dialog"));
+    await app.press("id:planner-result-fallback-Traveler-main-dps-save");
+    await app.waitFor("id:planner-save-dialog");
+    await app.press("id:planner-save-confirm");
+    await app.waitUntil(() =>
+      app.texts().some((text) => text.startsWith("已更新圣遗物预设")),
+    );
+    expect(app.shows("id:planner-save-dialog")).toBe(false);
+
+    // The saved preset appears in the existing roster detail preset list.
+    await app.press("id:profile-tab-roster");
+    await app.press("id:roster-character-open-Traveler-Anemo");
+    await app.waitFor("id:profile-character-detail-presets");
+    expect(app.texts()).toContain("旅行者 · 主C配装");
+    expect(app.shows("id:profile-character-detail-preset-1-slots")).toBe(true);
+  },
+  60000,
+);
+
+test(
   "projects growth stock gaps and returns from material detail with edits intact",
   async () => {
     const app = await open("./ProfileApp.tsx", {

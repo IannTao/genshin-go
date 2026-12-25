@@ -691,6 +691,7 @@ mod tests {
             crit_rate_cap: Some(100.0),
             energy_recharge_min: None,
             priority,
+            enabled: true,
         }
     }
 

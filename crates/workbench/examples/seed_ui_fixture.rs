@@ -1,8 +1,12 @@
 //! Seeds an isolated temporary `AppDataDir` with realistic game-launcher state
 //! for visual screenshot reviews (`./scripts/capture-ui.ps1 -Seeded`).
 
+use artifact_engine::{
+    AllocationPolicy, ArtifactScenario, ArtifactSetKey, BuildTarget, EquipmentPolicy,
+    MainStatWeight, ScenarioPolicy, SetConstraint, StatKey,
+};
 use genshin_go_core::{
-    achievements,
+    achievements, artifact as artifact_store,
     inventory::{
         self,
         archive::{Artifact, Inventory, Substat, Weapon},
@@ -96,8 +100,101 @@ fn main() -> Result<(), String> {
         1_759_999_000_000,
     )?;
     inventory::save_captured_inventory(&db, SEED_UID, &sample_inventory(), 1_760_000_000_200)?;
+    seed_artifact_plan(&db)?;
     seed_playtime(&db)?;
 
+    Ok(())
+}
+
+fn seed_artifact_plan(db: &LocalDb) -> Result<(), String> {
+    let main = |slot: &str, stat: &str, weight: u8| -> Result<MainStatWeight, String> {
+        Ok(MainStatWeight {
+            slot: artifact_engine::SlotKey::from_key(slot).map_err(|error| error.to_string())?,
+            stat: StatKey::from_key(stat).map_err(|error| error.to_string())?,
+            weight,
+        })
+    };
+    let substats = |items: &[(&str, u8)]| -> Result<BTreeMap<StatKey, u8>, String> {
+        items
+            .iter()
+            .map(|(stat, weight)| {
+                Ok((
+                    StatKey::from_key(stat).map_err(|error| error.to_string())?,
+                    *weight,
+                ))
+            })
+            .collect()
+    };
+    let furina = BuildTarget {
+        target_id: "furina-main-dps".into(),
+        character_key: artifact_engine::CharacterKey::from_key("Furina")
+            .map_err(|error| error.to_string())?,
+        purpose: "main-dps".into(),
+        set_constraint: SetConstraint::FourPiece {
+            set_key: ArtifactSetKey::from_key("GoldenTroupe").map_err(|error| error.to_string())?,
+        },
+        main_stat_weights: vec![
+            main("flower", "hp", 100)?,
+            main("plume", "atk", 100)?,
+            main("sands", "hp_", 100)?,
+            main("sands", "enerRech_", 80)?,
+            main("goblet", "hydro_dmg_", 100)?,
+            main("circlet", "critRate_", 100)?,
+            main("circlet", "critDMG_", 100)?,
+        ],
+        substat_weights: substats(&[
+            ("critRate_", 100),
+            ("critDMG_", 100),
+            ("hp_", 70),
+            ("enerRech_", 30),
+        ])?,
+        crit_rate_cap: Some(100.0),
+        energy_recharge_min: None,
+        priority: 10,
+        enabled: true,
+    };
+    let ayaka = BuildTarget {
+        target_id: "ayaka-main-dps".into(),
+        character_key: artifact_engine::CharacterKey::from_key("KamisatoAyaka")
+            .map_err(|error| error.to_string())?,
+        purpose: "main-dps".into(),
+        set_constraint: SetConstraint::FourPiece {
+            set_key: ArtifactSetKey::from_key("BlizzardStrayer")
+                .map_err(|error| error.to_string())?,
+        },
+        main_stat_weights: vec![
+            main("flower", "hp", 100)?,
+            main("plume", "atk", 100)?,
+            main("sands", "atk_", 100)?,
+            main("goblet", "cryo_dmg_", 100)?,
+            main("circlet", "critDMG_", 100)?,
+            main("circlet", "critRate_", 100)?,
+        ],
+        substat_weights: substats(&[
+            ("critRate_", 100),
+            ("critDMG_", 100),
+            ("atk_", 60),
+            ("enerRech_", 20),
+        ])?,
+        crit_rate_cap: Some(100.0),
+        energy_recharge_min: None,
+        priority: 20,
+        enabled: true,
+    };
+    artifact_store::save_build_target(db, SEED_UID, &furina)?;
+    artifact_store::save_build_target(db, SEED_UID, &ayaka)?;
+    artifact_store::save_scenario(
+        db,
+        SEED_UID,
+        &ArtifactScenario {
+            scenario_id: "scenario-1".into(),
+            name: "双队同场".into(),
+            policy: ScenarioPolicy {
+                equipment: EquipmentPolicy::Borrow,
+                allocation: AllocationPolicy::Priority,
+            },
+        },
+    )?;
     Ok(())
 }
 
@@ -205,13 +302,29 @@ fn sample_inventory() -> Inventory {
                 rarity: 5,
                 main_stat_key: "hp".to_owned(),
                 level: 20,
-                substats: vec![Substat {
-                    key: "critDMG_".to_owned(),
-                    value: 21.8,
-                    initial_value: None,
-                    rolls: Vec::new(),
-                    extra: BTreeMap::default(),
-                }],
+                substats: vec![
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 21.8,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 10.5,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "atk_".to_owned(),
+                        value: 5.8,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
                 unactivated_substats: Vec::new(),
                 location: Some("KamisatoAyaka".to_owned()),
                 lock: Some(true),
@@ -223,13 +336,29 @@ fn sample_inventory() -> Inventory {
                 rarity: 5,
                 main_stat_key: "atk".to_owned(),
                 level: 20,
-                substats: vec![Substat {
-                    key: "critRate_".to_owned(),
-                    value: 10.5,
-                    initial_value: None,
-                    rolls: Vec::new(),
-                    extra: BTreeMap::default(),
-                }],
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 10.5,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 21.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "hp_".to_owned(),
+                        value: 5.8,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
                 unactivated_substats: Vec::new(),
                 location: Some("Furina".to_owned()),
                 lock: Some(true),
@@ -381,6 +510,236 @@ fn sample_inventory() -> Inventory {
                 main_stat_key: "physical_dmg_".to_owned(),
                 level: 0,
                 substats: Vec::new(),
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "GoldenTroupe".to_owned(),
+                slot_key: "flower".to_owned(),
+                rarity: 5,
+                main_stat_key: "hp".to_owned(),
+                level: 20,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 10.5,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 21.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "hp_".to_owned(),
+                        value: 5.8,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "GoldenTroupe".to_owned(),
+                slot_key: "sands".to_owned(),
+                rarity: 5,
+                main_stat_key: "hp_".to_owned(),
+                level: 20,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 8.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 21.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "enerRech_".to_owned(),
+                        value: 11.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "GoldenTroupe".to_owned(),
+                slot_key: "goblet".to_owned(),
+                rarity: 5,
+                main_stat_key: "hydro_dmg_".to_owned(),
+                level: 20,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 10.5,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 14.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "GoldenTroupe".to_owned(),
+                slot_key: "circlet".to_owned(),
+                rarity: 5,
+                main_stat_key: "critRate_".to_owned(),
+                level: 20,
+                substats: vec![
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 28.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "hp_".to_owned(),
+                        value: 10.5,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "BlizzardStrayer".to_owned(),
+                slot_key: "plume".to_owned(),
+                rarity: 5,
+                main_stat_key: "atk".to_owned(),
+                level: 20,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 10.5,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 21.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "BlizzardStrayer".to_owned(),
+                slot_key: "sands".to_owned(),
+                rarity: 5,
+                main_stat_key: "atk_".to_owned(),
+                level: 20,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 3.1,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 7.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "BlizzardStrayer".to_owned(),
+                slot_key: "goblet".to_owned(),
+                rarity: 5,
+                main_stat_key: "cryo_dmg_".to_owned(),
+                level: 20,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 10.5,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 21.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "BlizzardStrayer".to_owned(),
+                slot_key: "circlet".to_owned(),
+                rarity: 5,
+                main_stat_key: "critDMG_".to_owned(),
+                level: 20,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 14.0,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "atk_".to_owned(),
+                        value: 5.8,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
                 unactivated_substats: Vec::new(),
                 location: None,
                 lock: Some(true),

@@ -59,6 +59,8 @@ pub mod logging;
 mod native_environment;
 mod page_window;
 #[cfg(target_os = "windows")]
+mod planner;
+#[cfg(target_os = "windows")]
 mod playtime;
 pub mod plugins;
 #[cfg(target_os = "windows")]

@@ -73,6 +73,7 @@ struct Shared {
     wear: RefCell<Option<WearState>>,
     refreshed: RefCell<Option<RefreshedEquipment>>,
     auto_config: RefCell<Option<i64>>,
+    planner: RefCell<crate::planner::PlannerUiState>,
 }
 
 #[derive(Clone)]
@@ -158,6 +159,7 @@ impl ProfileBridge {
             wear: RefCell::new(None),
             refreshed: RefCell::new(None),
             auto_config: RefCell::new(None),
+            planner: RefCell::new(crate::planner::PlannerUiState::default()),
         }))
     }
 
@@ -197,6 +199,7 @@ impl ProfileBridge {
         *self.0.wear.borrow_mut() = None;
         *self.0.refreshed.borrow_mut() = None;
         *self.0.auto_config.borrow_mut() = None;
+        self.0.planner.borrow_mut().clear();
     }
 
     fn current_target(&self) -> Option<Target> {
@@ -266,12 +269,19 @@ impl ProfileBridge {
                 &proxy_status,
             );
         }
+        let planner = crate::planner::snapshot_json(
+            self.0.db.as_ref(),
+            uid.as_deref(),
+            data,
+            &self.0.planner.borrow(),
+        );
         json!({
             "loadError": load_error,
             "activeUid": uid,
             "roleData": role_data,
             "roster": roster,
             "detail": detail,
+            "planner": planner,
         })
     }
 
@@ -1541,6 +1551,24 @@ fn current_bridge() -> Option<ProfileBridge> {
     BRIDGE.with(|slot| slot.borrow().clone())
 }
 
+fn planner_context(bridge: &ProfileBridge) -> Result<(String, LocalDb), String> {
+    let uid = bridge
+        .0
+        .profile
+        .get_untracked()
+        .active_uid
+        .clone()
+        .ok_or_else(|| "尚未选择游戏 UID".to_owned())?;
+    let db = bridge
+        .0
+        .db
+        .as_ref()
+        .ok()
+        .cloned()
+        .ok_or_else(|| "本机数据暂不可用".to_owned())?;
+    Ok((uid, db))
+}
+
 fn current_snapshot() -> Value {
     current_bridge().map_or_else(empty_snapshot, |bridge| bridge.snapshot())
 }
@@ -1558,6 +1586,7 @@ fn empty_snapshot() -> Value {
         "roleData": { "roster": 0, "growth": 0, "inventory": 0 },
         "roster": { "state": "noUid", "cards": [] },
         "detail": null,
+        "planner": crate::planner::empty_snapshot_json(),
     })
 }
 
@@ -2237,6 +2266,397 @@ impl NativeProfile {
             let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
         });
         current_snapshot()
+    }
+
+    /// Adds one roster character's default build template as a saved target.
+    pub(crate) fn planner_add_target(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let data = bridge
+                .0
+                .encyclopedia
+                .as_ref()
+                .and_then(|encyclopedia| encyclopedia.data().ok());
+            let identity = request
+                .get("identity")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let result = crate::planner::add_target(&db, &uid, data.as_deref(), identity);
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                true,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Validates and saves one edited build target.
+    pub(crate) fn planner_update_target(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let result = crate::planner::update_target(&db, &uid, &request);
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                true,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Enables or disables one build target for optimization runs.
+    pub(crate) fn planner_set_target_enabled(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let target_id = request
+                .get("targetId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let enabled = request
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let result = crate::planner::set_target_enabled(&db, &uid, target_id, enabled);
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                true,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Moves one target up or down in priority order.
+    pub(crate) fn planner_move_target(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let target_id = request
+                .get("targetId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let direction = request
+                .get("direction")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let result = crate::planner::move_target(&db, &uid, target_id, direction);
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                true,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Deletes one test-free build target after UI confirmation.
+    pub(crate) fn planner_delete_target(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let target_id = request
+                .get("targetId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let result = crate::planner::delete_target(&db, &uid, target_id);
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                true,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Adds one simultaneous-use scenario.
+    pub(crate) fn planner_add_scenario(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let result = crate::planner::add_scenario(&db, &uid, &request);
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                true,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Updates one simultaneous-use scenario's name and policy.
+    pub(crate) fn planner_update_scenario(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let result = crate::planner::update_scenario(&db, &uid, &request);
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                true,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Deletes one simultaneous-use scenario.
+    pub(crate) fn planner_delete_scenario(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let scenario_id = request
+                .get("scenarioId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let result = crate::planner::delete_scenario(&db, &uid, scenario_id);
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                true,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Saves one solved build as an offline preset or opens overwrite confirmation.
+    pub(crate) fn planner_save_preset(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let data = bridge
+                .0
+                .encyclopedia
+                .as_ref()
+                .and_then(|encyclopedia| encyclopedia.data().ok());
+            let result = {
+                let mut planner = bridge.0.planner.borrow_mut();
+                crate::planner::save_preset(&db, &mut planner, &uid, data.as_deref(), &request)
+            };
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                false,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Confirms and writes the pending preset save or overwrite.
+    pub(crate) fn planner_save_preset_confirm(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let result = {
+                let mut planner = bridge.0.planner.borrow_mut();
+                crate::planner::confirm_save(&db, &mut planner, &uid)
+            };
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                false,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Dismisses the pending preset save confirmation.
+    pub(crate) fn planner_save_preset_cancel(_cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            crate::planner::cancel_save(&mut bridge.0.planner.borrow_mut());
+        });
+        current_snapshot()
+    }
+
+    /// Requests cooperative cancellation of the running background optimization.
+    pub(crate) fn planner_cancel(_cx: &mut ModuleCx) -> Value {
+        if let Some(bridge) = current_bridge() {
+            bridge.0.planner.borrow().request_cancel();
+        }
+        current_snapshot()
+    }
+
+    /// Runs the multi-demand optimizer and waterfall evaluation off the UI thread.
+    pub(crate) async fn planner_run(request: Value) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return crate::planner::empty_snapshot_json();
+        };
+        let Some(uid) = bridge.0.profile.get_untracked().active_uid.clone() else {
+            return bridge.snapshot();
+        };
+        let Some(db) = bridge.0.db.as_ref().ok().cloned() else {
+            let mut planner = bridge.0.planner.borrow_mut();
+            crate::planner::store_run_error(&mut planner, &uid, "本机数据暂不可用".to_owned());
+            drop(planner);
+            return bridge.snapshot();
+        };
+        let run_request = match crate::planner::prepare_run(&db, &uid, &request) {
+            Ok(request) => request,
+            Err(error) => {
+                let mut planner = bridge.0.planner.borrow_mut();
+                crate::planner::store_run_error(&mut planner, &uid, error);
+                drop(planner);
+                return bridge.snapshot();
+            }
+        };
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        crate::planner::begin_run(
+            &mut bridge.0.planner.borrow_mut(),
+            &uid,
+            std::sync::Arc::clone(&cancel),
+        );
+        let crate::planner::RunRequest {
+            uid: run_uid,
+            inventory,
+            targets,
+            scenarios,
+            policy,
+            objective,
+            artifact_levels,
+        } = run_request;
+        let result = crate::planner::run_blocking(move || {
+            crate::planner::evaluate_blocking(
+                &inventory, &targets, &scenarios, policy, objective, &cancel,
+            )
+        })
+        .await;
+        let current_uid = bridge.0.profile.get_untracked().active_uid.clone();
+        let mut planner = bridge.0.planner.borrow_mut();
+        if current_uid.as_deref() != Some(run_uid.as_str()) {
+            return bridge.snapshot();
+        }
+        match result {
+            Ok(Ok(evaluation)) => {
+                crate::planner::store_run(&mut planner, &run_uid, artifact_levels, evaluation);
+            }
+            Ok(Err(error)) | Err(error) => {
+                crate::planner::store_run_error(&mut planner, &run_uid, error);
+            }
+        }
+        drop(planner);
+        bridge.snapshot()
     }
 
     /// Lists saved growth plans for one explicit UID and plan kind.

@@ -136,6 +136,13 @@ pub struct BuildTarget {
     pub energy_recharge_min: Option<f64>,
     /// Priority order; smaller values sort first.
     pub priority: u32,
+    /// Whether the planning view includes this target in optimization runs.
+    #[serde(default = "default_target_enabled")]
+    pub enabled: bool,
+}
+
+const fn default_target_enabled() -> bool {
+    true
 }
 
 impl BuildTarget {

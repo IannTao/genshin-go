@@ -4,10 +4,10 @@ pub(crate) mod auto_wear;
     not(test),
     expect(
         dead_code,
-        reason = "offline preset draft conversion is consumed by the follow-up save-as-preset action"
+        reason = "draft conversion keeps optimizer build and conflict helpers exercised by preset tests"
     )
 )]
-mod draft;
+pub(crate) mod draft;
 #[cfg_attr(
     not(test),
     expect(

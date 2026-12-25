@@ -1,0 +1,2039 @@
+//! Artifact build-planning bridge over `artifact-engine`, `genshin-go-core` and
+//! the offline preset store.
+//!
+//! Target and scenario edits persist through the per-UID configuration tables,
+//! optimization runs off the UI thread with a cooperative cancel token, and
+//! saving a solved build as a preset only writes local `artifact_presets` rows.
+
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use artifact_engine::{
+    AllocationPolicy, Artifact, ArtifactScenario, ArtifactSetKey, CharacterCompletion,
+    CharacterKey, CompletionStatus, EquipmentPolicy, EvaluationConfig, EvaluationEngine,
+    InfeasibilityReason, MainStatWeight, OptimizationObjective, OptimizationScenario,
+    ScenarioPolicy, SetConstraint, SlotAssignment, SlotKey, SolveControl, StatKey,
+    WaterfallEvaluation,
+    builds::is_substat_key,
+    templates::default_targets_for,
+    triage::{purpose_label, slot_label, stat_label},
+};
+use genshin_go_core::artifact as store;
+use serde_json::{Value, json};
+
+use crate::{
+    encyclopedia::{Category as EncyclopediaCategory, Data},
+    error_text::{Notice, danger, local_db},
+    inventory::artifact_warehouse,
+    local_db::LocalDb,
+    presets::{
+        self, PresetDraft,
+        draft::{
+            PresetDraftConversion, PresetDraftHint, PresetDraftMetadata, convert_assignments,
+            preset_draft_from_conversion,
+        },
+    },
+    roster::{self, Character},
+};
+
+const MAIN_STATS_FLOWER: &[StatKey] = &[StatKey::Hp];
+const MAIN_STATS_PLUME: &[StatKey] = &[StatKey::Atk];
+const MAIN_STATS_SANDS: &[StatKey] = &[
+    StatKey::HpPercent,
+    StatKey::AtkPercent,
+    StatKey::DefPercent,
+    StatKey::ElementalMastery,
+    StatKey::EnergyRecharge,
+];
+const MAIN_STATS_GOBLET: &[StatKey] = &[
+    StatKey::HpPercent,
+    StatKey::AtkPercent,
+    StatKey::DefPercent,
+    StatKey::ElementalMastery,
+    StatKey::PyroDamageBonus,
+    StatKey::HydroDamageBonus,
+    StatKey::AnemoDamageBonus,
+    StatKey::ElectroDamageBonus,
+    StatKey::DendroDamageBonus,
+    StatKey::CryoDamageBonus,
+    StatKey::GeoDamageBonus,
+    StatKey::PhysicalDamageBonus,
+];
+const MAIN_STATS_CIRCLET: &[StatKey] = &[
+    StatKey::HpPercent,
+    StatKey::AtkPercent,
+    StatKey::DefPercent,
+    StatKey::ElementalMastery,
+    StatKey::CritRate,
+    StatKey::CritDamage,
+    StatKey::HealingBonus,
+];
+const SUBSTAT_KEYS: &[StatKey] = &[
+    StatKey::Hp,
+    StatKey::HpPercent,
+    StatKey::Atk,
+    StatKey::AtkPercent,
+    StatKey::Def,
+    StatKey::DefPercent,
+    StatKey::ElementalMastery,
+    StatKey::EnergyRecharge,
+    StatKey::CritRate,
+    StatKey::CritDamage,
+];
+
+/// One solved optimization run kept in Rust while the planner remains open.
+pub(crate) struct PlannerRun {
+    uid: String,
+    evaluation: WaterfallEvaluation,
+    artifact_levels: BTreeMap<String, (u8, u8)>,
+}
+
+/// Pending confirmation before overwriting or sharing a preset binding.
+pub(crate) struct SaveConfirm {
+    draft: PresetDraft,
+    existing_preset_id: Option<i64>,
+    title: String,
+    description: String,
+    confirm_label: String,
+    lines: Vec<String>,
+}
+
+/// Transient UI state owned by the profile bridge for one active UID.
+#[derive(Default)]
+pub(crate) struct PlannerUiState {
+    pub(crate) uid: Option<String>,
+    run: Option<PlannerRun>,
+    error: Option<String>,
+    save_confirm: Option<SaveConfirm>,
+    notice: Option<Notice>,
+    cancel: Option<Arc<AtomicBool>>,
+}
+
+impl PlannerUiState {
+    /// Clears every transient planner selection and result.
+    pub(crate) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Returns the cooperative cancel token for the currently running solve.
+    pub(crate) fn request_cancel(&self) {
+        if let Some(token) = &self.cancel {
+            token.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+fn slot_main_stats(slot: SlotKey) -> &'static [StatKey] {
+    match slot {
+        SlotKey::Flower => MAIN_STATS_FLOWER,
+        SlotKey::Plume => MAIN_STATS_PLUME,
+        SlotKey::Sands => MAIN_STATS_SANDS,
+        SlotKey::Goblet => MAIN_STATS_GOBLET,
+        SlotKey::Circlet => MAIN_STATS_CIRCLET,
+    }
+}
+
+fn notice_json(notice: &Notice) -> Value {
+    json!({
+        "tone": crate::error_text::tone_key(notice.tone()),
+        "message": notice.message(),
+    })
+}
+
+fn sanitized(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+fn target_test_id(target_id: &str) -> String {
+    format!("planner-target-{}", sanitized(target_id))
+}
+
+fn roster_identity(character: &Character) -> String {
+    character
+        .guid
+        .as_deref()
+        .map(str::trim)
+        .filter(|guid| !guid.is_empty())
+        .map_or_else(
+            || {
+                format!(
+                    "{}:{}",
+                    character.key,
+                    character.element.as_deref().unwrap_or_default()
+                )
+            },
+            str::to_owned,
+        )
+}
+
+fn character_name(data: Option<&Data>, key: &str) -> String {
+    data.and_then(|data| {
+        let entry = data.by_good_key(key)?;
+        (entry.category() == EncyclopediaCategory::Characters).then(|| data.name(entry).to_owned())
+    })
+    .unwrap_or_else(|| "未识别的角色".to_owned())
+}
+
+fn key_character_name(data: Option<&Data>, key: &CharacterKey) -> String {
+    character_name(data, key.as_str())
+}
+
+fn set_name(data: Option<&Data>, key: &str) -> String {
+    data.and_then(|data| {
+        crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::ArtifactSets, key)
+            .map(|entry| data.name(entry).to_owned())
+    })
+    .unwrap_or_else(|| "未识别的圣遗物".to_owned())
+}
+
+fn equipment_key(policy: EquipmentPolicy) -> &'static str {
+    match policy {
+        EquipmentPolicy::Borrow => "borrow",
+        EquipmentPolicy::Protected => "protected",
+    }
+}
+
+fn equipment_label(policy: EquipmentPolicy) -> &'static str {
+    match policy {
+        EquipmentPolicy::Borrow => "允许借用其他角色装备",
+        EquipmentPolicy::Protected => "仅用闲置与本角色装备",
+    }
+}
+
+fn allocation_key(policy: AllocationPolicy) -> &'static str {
+    match policy {
+        AllocationPolicy::Priority => "priority",
+        AllocationPolicy::Independent => "independent",
+    }
+}
+
+fn allocation_label(policy: AllocationPolicy) -> &'static str {
+    match policy {
+        AllocationPolicy::Priority => "按优先级独占",
+        AllocationPolicy::Independent => "独立求最优",
+    }
+}
+
+fn objective_key(objective: OptimizationObjective) -> &'static str {
+    match objective {
+        OptimizationObjective::WeightedRolls => "weightedRolls",
+        OptimizationObjective::NormalizedScore => "normalizedScore",
+    }
+}
+
+fn objective_label(objective: OptimizationObjective) -> &'static str {
+    match objective {
+        OptimizationObjective::WeightedRolls => "加权有效词条",
+        OptimizationObjective::NormalizedScore => "归一化评分",
+    }
+}
+
+fn parse_equipment(value: Option<&str>, fallback: EquipmentPolicy) -> EquipmentPolicy {
+    match value {
+        Some("borrow") => EquipmentPolicy::Borrow,
+        Some("protected") => EquipmentPolicy::Protected,
+        _ => fallback,
+    }
+}
+
+fn parse_allocation(value: Option<&str>, fallback: AllocationPolicy) -> AllocationPolicy {
+    match value {
+        Some("independent") => AllocationPolicy::Independent,
+        Some("priority") => AllocationPolicy::Priority,
+        _ => fallback,
+    }
+}
+
+fn parse_objective(value: Option<&str>) -> OptimizationObjective {
+    match value {
+        Some("normalizedScore") => OptimizationObjective::NormalizedScore,
+        _ => OptimizationObjective::WeightedRolls,
+    }
+}
+
+fn meta_json(data: Option<&Data>) -> Value {
+    let set_options: Vec<Value> = data.map_or_else(Vec::new, |data| {
+        data.catalog()
+            .artifact_sets
+            .iter()
+            .map(|set| {
+                json!({
+                    "value": set.key.as_str(),
+                    "label": set.name,
+                })
+            })
+            .collect()
+    });
+    let main_stat_options: Vec<Value> = SlotKey::ALL
+        .iter()
+        .map(|slot| {
+            json!({
+                "slot": slot.as_key(),
+                "slotLabel": slot_label(*slot),
+                "options": slot_main_stats(*slot)
+                    .iter()
+                    .map(|stat| json!({
+                        "value": stat.as_key(),
+                        "label": stat_label(*stat),
+                    }))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let substat_options: Vec<Value> = SUBSTAT_KEYS
+        .iter()
+        .map(|stat| {
+            json!({
+                "value": stat.as_key(),
+                "label": stat_label(*stat),
+            })
+        })
+        .collect();
+    json!({
+        "setOptions": set_options,
+        "mainStatOptions": main_stat_options,
+        "substatOptions": substat_options,
+        "equipmentOptions": [
+            { "value": "protected", "label": equipment_label(EquipmentPolicy::Protected) },
+            { "value": "borrow", "label": equipment_label(EquipmentPolicy::Borrow) },
+        ],
+        "allocationOptions": [
+            { "value": "priority", "label": allocation_label(AllocationPolicy::Priority) },
+            { "value": "independent", "label": allocation_label(AllocationPolicy::Independent) },
+        ],
+        "objectiveOptions": [
+            { "value": "weightedRolls", "label": objective_label(OptimizationObjective::WeightedRolls) },
+            { "value": "normalizedScore", "label": objective_label(OptimizationObjective::NormalizedScore) },
+        ],
+    })
+}
+
+fn set_summary(data: Option<&Data>, constraint: &SetConstraint) -> String {
+    match constraint {
+        SetConstraint::Any => "散件".to_owned(),
+        SetConstraint::FourPiece { set_key } => {
+            format!("{} 4 件套", set_name(data, set_key.as_str()))
+        }
+        SetConstraint::TwoPlusTwo { first, second } => format!(
+            "{} 2 + {} 2",
+            set_name(data, first.as_str()),
+            set_name(data, second.as_str())
+        ),
+    }
+}
+
+fn target_json(target: &artifact_engine::BuildTarget, data: Option<&Data>) -> Value {
+    let (set_kind, set_primary, set_secondary) = match &target.set_constraint {
+        SetConstraint::Any => ("any", Value::Null, Value::Null),
+        SetConstraint::FourPiece { set_key } => ("fourPiece", json!(set_key.as_str()), Value::Null),
+        SetConstraint::TwoPlusTwo { first, second } => {
+            ("twoPlusTwo", json!(first.as_str()), json!(second.as_str()))
+        }
+    };
+    let main_weights: Vec<Value> = target
+        .main_stat_weights
+        .iter()
+        .map(|weight| {
+            json!({
+                "slot": weight.slot.as_key(),
+                "stat": weight.stat.as_key(),
+                "weight": weight.weight,
+            })
+        })
+        .collect();
+    let substat_weights: Vec<Value> = SUBSTAT_KEYS
+        .iter()
+        .map(|stat| {
+            json!({
+                "key": stat.as_key(),
+                "label": stat_label(*stat),
+                "weight": target.substat_weight(*stat),
+            })
+        })
+        .collect();
+    json!({
+        "targetId": target.target_id,
+        "testId": target_test_id(&target.target_id),
+        "characterKey": target.character_key.as_str(),
+        "characterName": character_name(data, target.character_key.as_str()),
+        "purpose": target.purpose,
+        "purposeLabel": purpose_label(&target.purpose),
+        "priority": target.priority,
+        "enabled": target.enabled,
+        "setKind": set_kind,
+        "setPrimary": set_primary,
+        "setSecondary": set_secondary,
+        "setLabel": set_summary(data, &target.set_constraint),
+        "mainStatWeights": main_weights,
+        "substatWeights": substat_weights,
+        "critRateCap": target.crit_rate_cap,
+        "energyRechargeMin": target.energy_recharge_min,
+    })
+}
+
+fn scenario_json(scenario: &ArtifactScenario) -> Value {
+    json!({
+        "scenarioId": scenario.scenario_id,
+        "testId": format!("planner-scenario-{}", sanitized(&scenario.scenario_id)),
+        "name": scenario.name,
+        "equipment": equipment_key(scenario.policy.equipment),
+        "equipmentLabel": equipment_label(scenario.policy.equipment),
+        "allocation": allocation_key(scenario.policy.allocation),
+        "allocationLabel": allocation_label(scenario.policy.allocation),
+    })
+}
+
+fn roster_json(
+    characters: &[Character],
+    targets: &[artifact_engine::BuildTarget],
+    data: Option<&Data>,
+) -> Vec<Value> {
+    let configured: std::collections::BTreeSet<&str> = targets
+        .iter()
+        .map(|target| target.character_key.as_str())
+        .collect();
+    characters
+        .iter()
+        .filter(|character| !configured.contains(character.key.as_str()))
+        .map(|character| {
+            let name = character_name(data, &character.key);
+            let identity = roster_identity(character);
+            let rarity = data.and_then(|data| {
+                let entry = data.by_good_key(&character.key)?;
+                data.rarity(entry)
+                    .map(genshin_go_core::encyclopedia::entities::Rarity::value)
+            });
+            json!({
+                "identity": identity,
+                "testId": format!("planner-add-target-{}", sanitized(&identity)),
+                "key": character.key,
+                "name": name,
+                "icon": {
+                    "kind": "character",
+                    "key": character.key,
+                    "configId": character.config_id,
+                    "rarity": rarity,
+                },
+            })
+        })
+        .collect()
+}
+
+fn saved_targets(db: &LocalDb, uid: &str) -> Result<Vec<artifact_engine::BuildTarget>, String> {
+    store::list_build_targets(db, uid)
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one snapshot projection keeps availability, configuration, metadata, result and confirmation together"
+)]
+fn snapshot_success_json(
+    db: Option<&LocalDb>,
+    uid: Option<&str>,
+    data: Option<&Data>,
+    state: &PlannerUiState,
+) -> Value {
+    let meta = meta_json(data);
+    let Some(uid) = uid else {
+        return json!({
+            "state": "noUid",
+            "uid": Value::Null,
+            "hasSnapshot": false,
+            "hasRoster": false,
+            "capturedText": Value::Null,
+            "roster": [],
+            "targets": [],
+            "scenarios": [],
+            "meta": meta,
+            "result": Value::Null,
+            "error": Value::Null,
+            "notice": Value::Null,
+            "saveConfirm": Value::Null,
+        });
+    };
+    let Some(db) = db else {
+        return json!({
+            "state": "error",
+            "uid": uid,
+            "hasSnapshot": false,
+            "hasRoster": false,
+            "capturedText": Value::Null,
+            "roster": [],
+            "targets": [],
+            "scenarios": [],
+            "meta": meta,
+            "result": Value::Null,
+            "error": "本机数据暂不可用",
+            "notice": Value::Null,
+            "saveConfirm": Value::Null,
+        });
+    };
+    let (targets, targets_error) = match saved_targets(db, uid) {
+        Ok(targets) => (targets, None),
+        Err(error) => (
+            Vec::new(),
+            Some(format!("无法读取配装目标：{}", local_db(&error))),
+        ),
+    };
+    let (scenarios, scenarios_error) = match store::list_scenarios(db, uid) {
+        Ok(scenarios) => (scenarios, None),
+        Err(error) => (
+            Vec::new(),
+            Some(format!("无法读取同时使用场景：{}", local_db(&error))),
+        ),
+    };
+    let characters = roster::load(db, uid)
+        .ok()
+        .flatten()
+        .map_or_else(Vec::new, |roster| roster.characters);
+    let snapshot_header = genshin_go_core::inventory::store::list(db, uid)
+        .ok()
+        .and_then(|headers| {
+            headers
+                .into_iter()
+                .find(|header| header.coverage & crate::inventory::ARTIFACTS != 0)
+        });
+    let has_snapshot = snapshot_header.is_some();
+    let captured_text = snapshot_header.map(|header| {
+        crate::profile::snapshot_time_from_raw(&header.captured_at).map_or_else(
+            || {
+                format!(
+                    "采集时间：{}",
+                    crate::inventory::archive::CaptureTime::format_display(&header.captured_at)
+                )
+            },
+            |time| format!("采集时间：{} · {}", time.display, time.relative),
+        )
+    });
+    let error = state.error.clone().or(targets_error).or(scenarios_error);
+    let state_key = if error.is_some() {
+        "error"
+    } else if has_snapshot {
+        "ready"
+    } else {
+        "noSnapshot"
+    };
+    let result = state
+        .run
+        .as_ref()
+        .filter(|run| run.uid == uid)
+        .map_or(Value::Null, |run| {
+            result_json(run, data, &targets, &characters)
+        });
+    let save_confirm = state
+        .save_confirm
+        .as_ref()
+        .filter(|confirm| confirm.draft.uid == uid)
+        .map_or(Value::Null, |confirm| {
+            json!({
+                "title": confirm.title,
+                "description": confirm.description,
+                "confirmLabel": confirm.confirm_label,
+                "lines": confirm.lines,
+                "testId": "planner-save-dialog",
+                "cancelTestId": "planner-save-cancel",
+                "confirmTestId": "planner-save-confirm",
+            })
+        });
+    json!({
+        "state": state_key,
+        "uid": uid,
+        "hasSnapshot": has_snapshot,
+        "hasRoster": !characters.is_empty(),
+        "capturedText": captured_text,
+        "roster": roster_json(&characters, &targets, data),
+        "targets": targets.iter().map(|target| target_json(target, data)).collect::<Vec<_>>(),
+        "scenarios": scenarios.iter().map(scenario_json).collect::<Vec<_>>(),
+        "meta": meta,
+        "result": result,
+        "error": error,
+        "notice": state.notice.as_ref().map(notice_json),
+        "saveConfirm": save_confirm,
+    })
+}
+
+/// Projects the full planner state for the active UID and transient run.
+pub(crate) fn snapshot_json(
+    db: Result<&LocalDb, &String>,
+    uid: Option<&str>,
+    data: Option<&Data>,
+    state: &PlannerUiState,
+) -> Value {
+    let db = db.ok();
+    snapshot_success_json(db, uid, data, state)
+}
+
+/// Projects the empty planner snapshot used before the bridge installs.
+pub(crate) fn empty_snapshot_json() -> Value {
+    snapshot_success_json(None, None, None, &PlannerUiState::default())
+}
+
+fn reason_text(reason: &InfeasibilityReason) -> String {
+    match reason {
+        InfeasibilityReason::MissingSlotCandidates { slots } => format!(
+            "缺少可用部位：{}",
+            slots
+                .iter()
+                .map(|slot| slot_label(*slot))
+                .collect::<Vec<_>>()
+                .join("、")
+        ),
+        InfeasibilityReason::SetConstraintUnsatisfiable => "套装条件无法满足".to_owned(),
+        InfeasibilityReason::EnergyRechargeFloorUnreachable { required, maximum } => {
+            format!("元素充能下限无法达成：需要 {required:.1}，最高 {maximum:.1}")
+        }
+        InfeasibilityReason::Cancelled => "已取消".to_owned(),
+    }
+}
+
+fn completion_status(completion: &CharacterCompletion) -> (&'static str, String) {
+    match &completion.status {
+        CompletionStatus::Solved => ("solved", "已完成".to_owned()),
+        CompletionStatus::Infeasible { reason } => ("infeasible", reason_text(reason)),
+        CompletionStatus::Cancelled => ("cancelled", "已取消".to_owned()),
+    }
+}
+
+fn default_preset_name(character_name: &str, purpose: &str) -> String {
+    format!("{character_name} · {}配装", purpose_label(purpose))
+}
+
+fn slot_artifact_json(
+    slot: &artifact_engine::SlotCompletion,
+    run: &PlannerRun,
+    data: Option<&Data>,
+) -> Value {
+    let artifact = slot.artifact_id.as_ref().and_then(|id| {
+        run.artifact_levels.get(id.as_str()).map(|(rarity, level)| {
+            json!({
+                "rarity": rarity,
+                "level": level,
+            })
+        })
+    });
+    let borrowed_name = slot
+        .borrowed_from
+        .as_ref()
+        .map(|owner| key_character_name(data, owner));
+    json!({
+        "slot": slot.slot.as_key(),
+        "label": slot_label(slot.slot),
+        "hasArtifact": slot.artifact_id.is_some(),
+        "setName": slot.set_key.as_ref().map(|key| set_name(data, key.as_str())),
+        "mainStatLabel": slot.main_stat.map(stat_label),
+        "rarity": artifact.as_ref().and_then(|item| item.get("rarity")).cloned().unwrap_or(Value::Null),
+        "level": artifact.as_ref().and_then(|item| item.get("level")).cloned().unwrap_or(Value::Null),
+        "normalizedScore": round1(slot.normalized_score),
+        "weightedRolls": round1(slot.weighted_rolls),
+        "gapToTarget": round1(slot.gap_to_target),
+        "weak": slot.weak,
+        "borrowedFrom": slot.borrowed_from.as_ref().map(CharacterKey::as_str),
+        "borrowedFromName": borrowed_name,
+        "borrowedLabel": borrowed_name.as_ref().map(|name| format!("借自 {name}")),
+    })
+}
+
+fn round1(value: f64) -> f64 {
+    (value * 10.0).round() / 10.0
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one projection keeps waterfall completion, slot rows, conflicts and aggregate short-slot progress together"
+)]
+fn result_json(
+    run: &PlannerRun,
+    data: Option<&Data>,
+    targets: &[artifact_engine::BuildTarget],
+    characters: &[Character],
+) -> Value {
+    let evaluation = &run.evaluation;
+    let target_character = |target_id: &str| -> String {
+        targets
+            .iter()
+            .find(|target| target.target_id == target_id)
+            .map_or_else(
+                || "未识别的角色".to_owned(),
+                |target| character_name(data, target.character_key.as_str()),
+            )
+    };
+    let mut rows = Vec::with_capacity(evaluation.characters.len());
+    let mut child_by_target: BTreeMap<&str, &Character> = BTreeMap::new();
+    for completion in &evaluation.characters {
+        if let Some(child) = characters
+            .iter()
+            .find(|character| character.key == completion.character_key.as_str())
+        {
+            child_by_target.insert(completion.target_id.as_str(), child);
+        }
+        let (status, status_text) = completion_status(completion);
+        let character_name = key_character_name(data, &completion.character_key);
+        let mut conflict_lines = Vec::new();
+        for conflict in &evaluation.conflicts {
+            let other = if conflict.first_target_id == completion.target_id {
+                &conflict.second_target_id
+            } else if conflict.second_target_id == completion.target_id {
+                &conflict.first_target_id
+            } else {
+                continue;
+            };
+            conflict_lines.push(format!(
+                "与 {} 共用 {} 件圣遗物",
+                target_character(other),
+                conflict.shared_artifact_ids.len()
+            ));
+        }
+        let weak_labels: Vec<&str> = completion
+            .weak_slots
+            .iter()
+            .map(|slot| slot_label(*slot))
+            .collect();
+        let slots: Vec<Value> = completion
+            .slots
+            .iter()
+            .map(|slot| slot_artifact_json(slot, run, data))
+            .collect();
+        let save_name = default_preset_name(&character_name, &completion.purpose);
+        rows.push(json!({
+            "targetId": completion.target_id,
+            "testId": format!("planner-result-{}", sanitized(&completion.target_id)),
+            "characterName": character_name,
+            "purpose": completion.purpose,
+            "purposeLabel": purpose_label(&completion.purpose),
+            "priority": completion.priority,
+            "status": status,
+            "statusText": status_text,
+            "overallCompletion": round1(completion.overall_completion),
+            "overallWeightedRolls": round1(completion.overall_weighted_rolls),
+            "baselineNormalizedScore": round1(completion.baseline_normalized_score),
+            "baselineWeightedRolls": round1(completion.baseline_weighted_rolls),
+            "deltaNormalizedScore": round1(completion.delta_normalized_score),
+            "deltaWeightedRolls": round1(completion.delta_weighted_rolls),
+            "overallGapToTarget": round1(completion.overall_gap_to_target),
+            "weakestSlot": completion.weakest_slot.map(SlotKey::as_key),
+            "weakSlots": completion.weak_slots.iter().map(|slot| slot.as_key()).collect::<Vec<_>>(),
+            "weakSlotLabels": weak_labels,
+            "borrowedOwners": completion.borrowed_owners.iter().map(|owner| key_character_name(data, owner)).collect::<Vec<_>>(),
+            "conflictLines": conflict_lines,
+            "slots": slots,
+            "saveName": save_name,
+            "canSave": status == "solved",
+        }));
+    }
+    let solved: Vec<&CharacterCompletion> = evaluation
+        .characters
+        .iter()
+        .filter(|completion| matches!(completion.status, CompletionStatus::Solved))
+        .collect();
+    let slot_completion: Vec<Value> = SlotKey::ALL
+        .iter()
+        .map(|slot| {
+            let scores: Vec<f64> = solved
+                .iter()
+                .filter_map(|completion| {
+                    completion
+                        .slots
+                        .iter()
+                        .find(|item| item.slot == *slot)
+                        .map(|item| item.normalized_score)
+                })
+                .collect();
+            let average = if scores.is_empty() {
+                0.0
+            } else {
+                scores.iter().sum::<f64>() / f64::from(u32::try_from(scores.len()).unwrap_or(1))
+            };
+            let weak_count = solved
+                .iter()
+                .filter(|completion| {
+                    completion
+                        .slots
+                        .iter()
+                        .find(|item| item.slot == *slot)
+                        .is_some_and(|item| item.weak)
+                })
+                .count();
+            let weak = !solved.is_empty() && (weak_count > 0 || average < 60.0);
+            json!({
+                "slot": slot.as_key(),
+                "label": slot_label(*slot),
+                "averageScore": round1(average),
+                "progress": average / 100.0,
+                "weakCount": weak_count,
+                "weak": weak,
+            })
+        })
+        .collect();
+    let infeasible: Vec<String> = evaluation
+        .characters
+        .iter()
+        .filter_map(|completion| match &completion.status {
+            CompletionStatus::Infeasible { reason } => Some(format!(
+                "{}（{}）",
+                key_character_name(data, &completion.character_key),
+                reason_text(reason)
+            )),
+            CompletionStatus::Solved | CompletionStatus::Cancelled => None,
+        })
+        .collect();
+    let infeasible_summary = if infeasible.is_empty() {
+        None
+    } else if solved.is_empty() && !evaluation.cancelled {
+        Some(format!("无可行解：{}", infeasible.join("、")))
+    } else {
+        Some(format!("部分角色无可行解：{}", infeasible.join("、")))
+    };
+    let conflicts: Vec<Value> = evaluation
+        .conflicts
+        .iter()
+        .map(|conflict| {
+            let first = target_character(&conflict.first_target_id);
+            let second = target_character(&conflict.second_target_id);
+            json!({
+                "firstTargetId": conflict.first_target_id,
+                "secondTargetId": conflict.second_target_id,
+                "text": format!("{} 与 {} 共用 {} 件圣遗物", first, second, conflict.shared_artifact_ids.len()),
+            })
+        })
+        .collect();
+    json!({
+        "cancelled": evaluation.cancelled,
+        "baselineScore": round1(evaluation.baseline_score),
+        "totalWeightedRolls": round1(evaluation.total_weighted_rolls),
+        "nodesExplored": evaluation.nodes_explored,
+        "combinationsEvaluated": evaluation.combinations_evaluated,
+        "policy": {
+            "equipment": equipment_key(evaluation.policy.equipment),
+            "equipmentLabel": equipment_label(evaluation.policy.equipment),
+            "allocation": allocation_key(evaluation.policy.allocation),
+            "allocationLabel": allocation_label(evaluation.policy.allocation),
+        },
+        "objective": objective_key(evaluation.objective),
+        "objectiveLabel": objective_label(evaluation.objective),
+        "slotCompletion": slot_completion,
+        "infeasibleSummary": infeasible_summary,
+        "conflicts": conflicts,
+        "characters": rows,
+    })
+}
+
+fn parse_set_key(value: Option<&str>, label: &str) -> Result<String, String> {
+    let value = value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("请选择{label}"))?;
+    ArtifactSetKey::from_key(value).map_err(|_| format!("{label}无效"))?;
+    Ok(value.to_owned())
+}
+
+fn parse_main_weights(request: &Value) -> Result<Vec<MainStatWeight>, String> {
+    let array = request
+        .get("mainStatWeights")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "部位主词条设置无效".to_owned())?;
+    let mut weights = Vec::with_capacity(array.len());
+    for item in array {
+        let slot = item
+            .get("slot")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "部位主词条设置无效".to_owned())
+            .and_then(|raw| SlotKey::from_key(raw).map_err(|_| "部位主词条设置无效".to_owned()))?;
+        let stat = item
+            .get("stat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "部位主词条设置无效".to_owned())
+            .and_then(|raw| StatKey::from_key(raw).map_err(|_| "部位主词条设置无效".to_owned()))?;
+        let weight = item
+            .get("weight")
+            .and_then(Value::as_u64)
+            .and_then(|value| u8::try_from(value).ok())
+            .filter(|weight| *weight <= 100)
+            .ok_or_else(|| "主词条权重需为 0 到 100 的整数".to_owned())?;
+        if weight == 0 {
+            continue;
+        }
+        weights.push(MainStatWeight { slot, stat, weight });
+    }
+    Ok(weights)
+}
+
+fn parse_substat_weights(request: &Value) -> Result<BTreeMap<StatKey, u8>, String> {
+    let array = request
+        .get("substatWeights")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "副词条权重设置无效".to_owned())?;
+    let mut weights = BTreeMap::new();
+    for item in array {
+        let stat = item
+            .get("key")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "副词条权重设置无效".to_owned())
+            .and_then(|raw| StatKey::from_key(raw).map_err(|_| "副词条权重设置无效".to_owned()))?;
+        if !is_substat_key(stat) {
+            return Err("副词条权重设置无效".to_owned());
+        }
+        let weight = item
+            .get("weight")
+            .and_then(Value::as_u64)
+            .and_then(|value| u8::try_from(value).ok())
+            .filter(|weight| *weight <= 100)
+            .ok_or_else(|| "副词条权重需为 0 到 100 的整数".to_owned())?;
+        weights.insert(stat, weight);
+    }
+    Ok(weights)
+}
+
+fn parse_optional_number(request: &Value, key: &str) -> Result<Option<f64>, String> {
+    match request.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_f64()
+            .filter(|number| number.is_finite())
+            .map(Some)
+            .ok_or_else(|| "数值设置无效".to_owned()),
+    }
+}
+
+fn apply_target_update(
+    current: &artifact_engine::BuildTarget,
+    request: &Value,
+) -> Result<artifact_engine::BuildTarget, String> {
+    let mut next = current.clone();
+    if let Some(enabled) = request.get("enabled").and_then(Value::as_bool) {
+        next.enabled = enabled;
+    }
+    if let Some(kind) = request.get("setKind").and_then(Value::as_str) {
+        next.set_constraint = match kind {
+            "any" => SetConstraint::Any,
+            "fourPiece" => SetConstraint::FourPiece {
+                set_key: ArtifactSetKey::from_key(&parse_set_key(
+                    request.get("setPrimary").and_then(Value::as_str),
+                    "套装",
+                )?)
+                .map_err(|_| "套装无效".to_owned())?,
+            },
+            "twoPlusTwo" => {
+                let first = parse_set_key(
+                    request.get("setPrimary").and_then(Value::as_str),
+                    "第一套装",
+                )?;
+                let second = parse_set_key(
+                    request.get("setSecondary").and_then(Value::as_str),
+                    "第二套装",
+                )?;
+                if first == second {
+                    return Err("请选择两个不同的套装".to_owned());
+                }
+                SetConstraint::TwoPlusTwo {
+                    first: ArtifactSetKey::from_key(&first).map_err(|_| "套装无效".to_owned())?,
+                    second: ArtifactSetKey::from_key(&second).map_err(|_| "套装无效".to_owned())?,
+                }
+            }
+            _ => return Err("套装条件无效".to_owned()),
+        };
+    }
+    if request.get("mainStatWeights").is_some() {
+        next.main_stat_weights = parse_main_weights(request)?;
+    }
+    if request.get("substatWeights").is_some() {
+        next.substat_weights = parse_substat_weights(request)?;
+    }
+    if request.get("critRateCap").is_some() {
+        next.crit_rate_cap = parse_optional_number(request, "critRateCap")?;
+    }
+    if request.get("energyRechargeMin").is_some() {
+        next.energy_recharge_min = parse_optional_number(request, "energyRechargeMin")?;
+    }
+    if let Some(cap) = next.crit_rate_cap
+        && (!cap.is_finite() || !(0.0..=100.0).contains(&cap))
+    {
+        return Err("暴击率上限需为 0 到 100 的数值".to_owned());
+    }
+    if let Some(minimum) = next.energy_recharge_min
+        && (!minimum.is_finite() || minimum < 0.0)
+    {
+        return Err("元素充能下限不能小于 0".to_owned());
+    }
+    next.validate()
+        .map_err(|_| "配装目标无效，请检查套装、主词条与副词条权重".to_owned())?;
+    Ok(next)
+}
+
+/// Adds one roster character's default template as a saved build target.
+pub(crate) fn add_target(
+    db: &LocalDb,
+    uid: &str,
+    data: Option<&Data>,
+    identity: &str,
+) -> Result<Notice, String> {
+    let Some(data) = data else {
+        return Err("游戏资料包暂不可用，无法读取默认配装模板".to_owned());
+    };
+    let Some(character) = roster::load(db, uid).ok().flatten().and_then(|roster| {
+        roster
+            .characters
+            .into_iter()
+            .find(|character| roster_identity(character) == identity)
+    }) else {
+        return Err("未找到对应的已拥有角色".to_owned());
+    };
+    let character_key =
+        CharacterKey::from_key(&character.key).map_err(|_| "角色配装目标无效".to_owned())?;
+    let existing = saved_targets(db, uid)?;
+    if existing
+        .iter()
+        .any(|target| target.character_key == character_key)
+    {
+        return Err("该角色已存在配装目标".to_owned());
+    }
+    let mut templates = default_targets_for(data.catalog(), &character_key, None)
+        .map_err(|error| format!("无法读取默认配装模板：{error}"))?;
+    let Some(mut target) = templates.first_mut().cloned() else {
+        return Err("无法读取默认配装模板".to_owned());
+    };
+    let mut candidate_id = target.target_id.clone();
+    let existing_ids: std::collections::BTreeSet<&str> = existing
+        .iter()
+        .map(|item| item.target_id.as_str())
+        .collect();
+    if existing_ids.contains(candidate_id.as_str()) {
+        let mut suffix = 2_u32;
+        loop {
+            let next = format!("{candidate_id}-{suffix}");
+            if !existing_ids.contains(next.as_str()) {
+                candidate_id = next;
+                break;
+            }
+            suffix = suffix.saturating_add(1);
+        }
+    }
+    target.target_id = candidate_id;
+    target.enabled = true;
+    target.priority = existing
+        .iter()
+        .map(|item| item.priority)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(10);
+    store::save_build_target(db, uid, &target)?;
+    let name = character_name(Some(data), &character.key);
+    Ok(Notice::success(format!("已添加{name}的配装目标")))
+}
+
+/// Applies one target editor update and persists it.
+pub(crate) fn update_target(db: &LocalDb, uid: &str, request: &Value) -> Result<Notice, String> {
+    let target_id = request
+        .get("targetId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "未指定配装目标".to_owned())?;
+    let current =
+        store::load_build_target(db, uid, target_id)?.ok_or_else(|| "配装目标不存在".to_owned())?;
+    let next = apply_target_update(&current, request)?;
+    store::save_build_target(db, uid, &next)?;
+    Ok(Notice::success("已保存配装目标"))
+}
+
+/// Toggles whether one target participates in optimization runs.
+pub(crate) fn set_target_enabled(
+    db: &LocalDb,
+    uid: &str,
+    target_id: &str,
+    enabled: bool,
+) -> Result<Notice, String> {
+    let mut target =
+        store::load_build_target(db, uid, target_id)?.ok_or_else(|| "配装目标不存在".to_owned())?;
+    target.enabled = enabled;
+    store::save_build_target(db, uid, &target)?;
+    Ok(Notice::success(if enabled {
+        "已启用配装目标"
+    } else {
+        "已停用配装目标"
+    }))
+}
+
+/// Moves one target up or down in priority order and renumbers priorities.
+pub(crate) fn move_target(
+    db: &LocalDb,
+    uid: &str,
+    target_id: &str,
+    direction: &str,
+) -> Result<Notice, String> {
+    let mut targets = saved_targets(db, uid)?;
+    let Some(index) = targets
+        .iter()
+        .position(|target| target.target_id == target_id)
+    else {
+        return Err("配装目标不存在".to_owned());
+    };
+    let next_index = match direction {
+        "up" if index > 0 => index - 1,
+        "down" if index + 1 < targets.len() => index + 1,
+        "up" | "down" => return Ok(Notice::info("配装目标顺序未变化")),
+        _ => return Err("配装目标移动方向无效".to_owned()),
+    };
+    targets.swap(index, next_index);
+    for (position, target) in targets.iter_mut().enumerate() {
+        let priority = u32::try_from(position)
+            .unwrap_or(u32::MAX)
+            .saturating_add(1)
+            .saturating_mul(10);
+        if target.priority != priority {
+            target.priority = priority;
+            store::save_build_target(db, uid, target)?;
+        }
+    }
+    Ok(Notice::success("已调整配装目标优先级"))
+}
+
+/// Deletes one target from the active UID.
+pub(crate) fn delete_target(db: &LocalDb, uid: &str, target_id: &str) -> Result<Notice, String> {
+    if !store::delete_build_target(db, uid, target_id)? {
+        return Err("配装目标不存在".to_owned());
+    }
+    Ok(Notice::success("已删除配装目标"))
+}
+
+fn next_scenario_id(existing: &[ArtifactScenario]) -> String {
+    let ids: std::collections::BTreeSet<&str> = existing
+        .iter()
+        .map(|scenario| scenario.scenario_id.as_str())
+        .collect();
+    let mut suffix = 1_u32;
+    loop {
+        let candidate = format!("scenario-{suffix}");
+        if !ids.contains(candidate.as_str()) {
+            return candidate;
+        }
+        suffix = suffix.saturating_add(1);
+    }
+}
+
+fn parse_policy(request: &Value, fallback: ScenarioPolicy) -> Result<ScenarioPolicy, String> {
+    let policy = ScenarioPolicy {
+        equipment: parse_equipment(
+            request.get("equipment").and_then(Value::as_str),
+            fallback.equipment,
+        ),
+        allocation: parse_allocation(
+            request.get("allocation").and_then(Value::as_str),
+            fallback.allocation,
+        ),
+    };
+    policy
+        .validate()
+        .map_err(|error| format!("场景策略无效：{error}"))?;
+    Ok(policy)
+}
+
+/// Creates one simultaneous-use scenario and returns its configured policy.
+pub(crate) fn add_scenario(db: &LocalDb, uid: &str, request: &Value) -> Result<Notice, String> {
+    let name = request
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| "请输入场景名称".to_owned())?;
+    let existing = store::list_scenarios(db, uid)?;
+    let scenario = ArtifactScenario {
+        scenario_id: next_scenario_id(&existing),
+        name: name.to_owned(),
+        policy: parse_policy(request, ScenarioPolicy::default())?,
+    };
+    scenario
+        .validate()
+        .map_err(|error| format!("场景设置无效：{error}"))?;
+    store::save_scenario(db, uid, &scenario)?;
+    Ok(Notice::success("已添加同时使用场景"))
+}
+
+/// Updates one simultaneous-use scenario's name and policy.
+pub(crate) fn update_scenario(db: &LocalDb, uid: &str, request: &Value) -> Result<Notice, String> {
+    let scenario_id = request
+        .get("scenarioId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "未指定同时使用场景".to_owned())?;
+    let current = store::load_scenario(db, uid, scenario_id)?
+        .ok_or_else(|| "同时使用场景不存在".to_owned())?;
+    let name = request
+        .get("name")
+        .and_then(Value::as_str)
+        .map_or_else(|| current.name.clone(), |value| value.trim().to_owned());
+    if name.is_empty() {
+        return Err("请输入场景名称".to_owned());
+    }
+    let scenario = ArtifactScenario {
+        scenario_id: current.scenario_id,
+        name,
+        policy: parse_policy(request, current.policy)?,
+    };
+    scenario
+        .validate()
+        .map_err(|error| format!("场景设置无效：{error}"))?;
+    store::save_scenario(db, uid, &scenario)?;
+    Ok(Notice::success("已保存同时使用场景"))
+}
+
+/// Deletes one simultaneous-use scenario.
+pub(crate) fn delete_scenario(
+    db: &LocalDb,
+    uid: &str,
+    scenario_id: &str,
+) -> Result<Notice, String> {
+    if !store::delete_scenario(db, uid, scenario_id)? {
+        return Err("同时使用场景不存在".to_owned());
+    }
+    Ok(Notice::success("已删除同时使用场景"))
+}
+
+/// Runs the waterfall evaluation off the UI thread with cooperative cancellation.
+pub(crate) fn evaluate_blocking(
+    inventory: &[Artifact],
+    targets: &[artifact_engine::BuildTarget],
+    scenarios: &[OptimizationScenario],
+    policy: ScenarioPolicy,
+    objective: OptimizationObjective,
+    cancel: &Arc<AtomicBool>,
+) -> Result<WaterfallEvaluation, String> {
+    let engine =
+        EvaluationEngine::baseline().map_err(|error| format!("无法载入评分表：{error}"))?;
+    let config = EvaluationConfig {
+        policy,
+        objective,
+        scenarios: scenarios.to_vec(),
+        ..EvaluationConfig::default()
+    };
+    let control = SolveControl::new().with_cancel(cancel.as_ref());
+    engine
+        .evaluate(inventory, targets, &config, &control)
+        .map_err(|error| format!("配装优化失败：{error}"))
+}
+
+/// Request values needed to start one background optimization run.
+pub(crate) struct RunRequest {
+    pub(crate) uid: String,
+    pub(crate) inventory: Vec<Artifact>,
+    pub(crate) targets: Vec<artifact_engine::BuildTarget>,
+    pub(crate) scenarios: Vec<OptimizationScenario>,
+    pub(crate) policy: ScenarioPolicy,
+    pub(crate) objective: OptimizationObjective,
+    pub(crate) artifact_levels: BTreeMap<String, (u8, u8)>,
+}
+
+/// Builds a validated run request from the active UID's saved configuration.
+pub(crate) fn prepare_run(db: &LocalDb, uid: &str, request: &Value) -> Result<RunRequest, String> {
+    let captured =
+        store::latest_artifacts(db, uid)?.ok_or_else(|| "暂无包含圣遗物的背包快照".to_owned())?;
+    let all_targets = saved_targets(db, uid)?;
+    let targets: Vec<artifact_engine::BuildTarget> = all_targets
+        .into_iter()
+        .filter(|target| target.enabled)
+        .collect();
+    if targets.is_empty() {
+        return Err("请先启用至少一个配装目标".to_owned());
+    }
+    let saved_scenarios = store::list_scenarios(db, uid)?;
+    let selected_scenario = request
+        .get("selectedScenarioId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .and_then(|id| {
+            saved_scenarios
+                .iter()
+                .find(|scenario| scenario.scenario_id == id)
+        });
+    let fallback_policy =
+        selected_scenario.map_or_else(ScenarioPolicy::default, |scenario| scenario.policy);
+    let policy = parse_policy(request, fallback_policy)?;
+    let objective = parse_objective(request.get("objective").and_then(Value::as_str));
+    let scenarios = selected_scenario.map_or_else(Vec::new, |scenario| {
+        vec![OptimizationScenario {
+            scenario_id: scenario.scenario_id.clone(),
+            demand_ids: targets
+                .iter()
+                .map(|target| target.target_id.clone())
+                .collect(),
+        }]
+    });
+    let artifact_levels = captured
+        .artifacts
+        .iter()
+        .map(|artifact| {
+            (
+                artifact.id.as_str().to_owned(),
+                (artifact.rarity, artifact.level),
+            )
+        })
+        .collect();
+    Ok(RunRequest {
+        uid: uid.to_owned(),
+        inventory: captured.artifacts,
+        targets,
+        scenarios,
+        policy,
+        objective,
+        artifact_levels,
+    })
+}
+
+/// Marks the start of one background optimization run and clears stale messages.
+pub(crate) fn begin_run(state: &mut PlannerUiState, uid: &str, cancel: Arc<AtomicBool>) {
+    state.uid = Some(uid.to_owned());
+    state.cancel = Some(cancel);
+    state.error = None;
+    state.save_confirm = None;
+    state.notice = None;
+}
+
+/// Applies one save/configuration action result to the shared planner state.
+pub(crate) fn apply_action_result(
+    state: &mut PlannerUiState,
+    uid: Option<&str>,
+    result: Result<Notice, String>,
+    clear_result: bool,
+) {
+    if let Some(uid) = uid {
+        state.uid = Some(uid.to_owned());
+    }
+    match result {
+        Ok(notice) => {
+            state.error = None;
+            state.notice = Some(notice);
+            if clear_result {
+                state.run = None;
+                state.save_confirm = None;
+            }
+        }
+        Err(error) if error.is_empty() => {
+            state.error = None;
+            state.notice = None;
+        }
+        Err(error) => {
+            state.error = None;
+            state.notice = Some(danger(error));
+        }
+    }
+}
+
+/// Stores one completed evaluation run on the bridge state and returns its projection.
+pub(crate) fn store_run(
+    state: &mut PlannerUiState,
+    uid: &str,
+    artifact_levels: BTreeMap<String, (u8, u8)>,
+    evaluation: WaterfallEvaluation,
+) {
+    state.uid = Some(uid.to_owned());
+    state.run = Some(PlannerRun {
+        uid: uid.to_owned(),
+        evaluation,
+        artifact_levels,
+    });
+    state.cancel = None;
+    state.error = None;
+    state.save_confirm = None;
+    state.notice = None;
+}
+
+/// Runs blocking work off the UI thread, reusing the runtime when one exists.
+pub(crate) async fn run_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        return handle
+            .spawn_blocking(work)
+            .await
+            .map_err(|error| format!("后台配装任务失败：{error}"));
+    }
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("genshin-go-artifact-planner".into())
+        .spawn(move || {
+            let _ = sender.send(work());
+        })
+        .map_err(|error| format!("无法启动后台配装任务：{error}"))?;
+    receiver
+        .await
+        .map_err(|error| format!("后台配装任务中断：{error}"))
+}
+
+/// Records a failed background run and clears any stale result.
+pub(crate) fn store_run_error(state: &mut PlannerUiState, uid: &str, error: String) {
+    state.uid = Some(uid.to_owned());
+    state.run = None;
+    state.cancel = None;
+    state.error = Some(error);
+    state.save_confirm = None;
+}
+
+enum SavePreparation {
+    Saved(PresetDraft),
+    Confirm(SaveConfirm),
+}
+
+fn hint_lines(hints: &[PresetDraftHint], data: Option<&Data>) -> (Vec<String>, bool) {
+    let mut lines = Vec::new();
+    let mut shared = false;
+    for hint in hints {
+        match hint {
+            PresetDraftHint::MissingSlot { .. } | PresetDraftHint::MissingArtifact { .. } => {}
+            PresetDraftHint::BorrowedArtifact { slot, owner } => {
+                let owner = CharacterKey::from_key(owner).map_or_else(
+                    |_| "其他角色".to_owned(),
+                    |key| key_character_name(data, &key),
+                );
+                lines.push(format!("{}借用了{}的圣遗物", slot.label(), owner));
+            }
+            PresetDraftHint::SharedWithPreset {
+                slot,
+                preset_name,
+                character_name,
+                ..
+            } => {
+                shared = true;
+                lines.push(format!(
+                    "{}与预设「{}」（{}）共用同一件圣遗物",
+                    slot.label(),
+                    preset_name,
+                    character_name
+                ));
+            }
+        }
+    }
+    (lines, shared)
+}
+
+fn conversion_from_completion(
+    completion: &CharacterCompletion,
+    run: &PlannerRun,
+    target_guid: &str,
+    warehouse: &[crate::inventory::ArtifactEntry],
+    existing_presets: &[presets::Preset],
+) -> Result<PresetDraftConversion, String> {
+    let assignments: Vec<SlotAssignment> = completion
+        .slots
+        .iter()
+        .filter_map(|slot| {
+            let artifact_id = slot.artifact_id.as_ref()?;
+            let set_key = slot.set_key.clone()?;
+            let main_stat = slot.main_stat?;
+            let (rarity, level) = run
+                .artifact_levels
+                .get(artifact_id.as_str())
+                .copied()
+                .unwrap_or((5, 20));
+            Some(SlotAssignment {
+                slot: slot.slot,
+                artifact_id: artifact_id.clone(),
+                set_key,
+                rarity,
+                level,
+                main_stat,
+                borrowed_from: slot.borrowed_from.clone(),
+                main_stat_match: 1.0,
+                weighted_rolls: slot.weighted_rolls,
+                normalized_score: slot.normalized_score,
+            })
+        })
+        .collect();
+    convert_assignments(&assignments, target_guid, warehouse, existing_presets)
+}
+
+fn prepare_save(
+    db: &LocalDb,
+    uid: &str,
+    data: Option<&Data>,
+    run: &PlannerRun,
+    target_id: &str,
+) -> Result<SavePreparation, String> {
+    let completion = run
+        .evaluation
+        .characters
+        .iter()
+        .find(|completion| completion.target_id == target_id)
+        .ok_or_else(|| "未找到该角色的优化结果".to_owned())?;
+    if !matches!(completion.status, CompletionStatus::Solved) {
+        return Err("该角色没有可保存的配装方案".to_owned());
+    }
+    let Some(roster) = roster::load(db, uid)? else {
+        return Err("未找到该角色的已拥有角色记录".to_owned());
+    };
+    let child = roster
+        .characters
+        .iter()
+        .find(|character| character.key == completion.character_key.as_str())
+        .ok_or_else(|| "未找到该角色的已拥有角色记录".to_owned())?;
+    let character_guid = roster_identity(child);
+    let config_id = child.config_id.clone().unwrap_or_else(|| child.key.clone());
+    let display_name = character_name(data, &child.key);
+    let name = default_preset_name(&display_name, &completion.purpose);
+    let warehouse = artifact_warehouse(db, uid)?;
+    let all_presets = presets::list_presets(db, uid)?;
+    let existing_same = all_presets
+        .iter()
+        .find(|preset| preset.character_guid == character_guid && preset.name == name)
+        .cloned();
+    let others: Vec<presets::Preset> = all_presets
+        .iter()
+        .filter(|preset| {
+            existing_same
+                .as_ref()
+                .is_none_or(|same| preset.id != same.id)
+        })
+        .cloned()
+        .collect();
+    let conversion =
+        conversion_from_completion(completion, run, &character_guid, &warehouse, &others)?;
+    if conversion.has_missing() {
+        return Err("优化方案中有圣遗物不在当前背包快照中，无法保存预设".to_owned());
+    }
+    let draft = preset_draft_from_conversion(
+        &conversion,
+        PresetDraftMetadata {
+            uid,
+            character_guid: &character_guid,
+            config_id: &config_id,
+            character_name: &display_name,
+            name: &name,
+        },
+    )?;
+    let (lines, shared) = hint_lines(&conversion.hints, data);
+    if existing_same.is_none() && !shared {
+        return Ok(SavePreparation::Saved(draft));
+    }
+    let existing_preset_id = existing_same.as_ref().map(|preset| preset.id);
+    let (title, description, confirm_label) = if let Some(existing) = existing_same {
+        let title = format!("覆盖已有圣遗物预设「{}」？", existing.name);
+        let description = format!(
+            "UID {uid} · 角色 {display_name}。保存后将替换该预设的部位绑定，不会改变游戏内当前装备。"
+        );
+        (title, description, "覆盖保存".to_owned())
+        // shared conflict lines may also be attached below.
+    } else {
+        (
+            "保存的配装与其他预设共用圣遗物？".to_owned(),
+            format!(
+                "UID {uid} · 角色 {display_name}。将新建预设「{name}」，不会改变其他预设与游戏内装备。"
+            ),
+            "仍然保存".to_owned(),
+        )
+    };
+    Ok(SavePreparation::Confirm(SaveConfirm {
+        draft,
+        existing_preset_id,
+        title,
+        description,
+        confirm_label,
+        lines,
+    }))
+}
+
+fn persist_preset(
+    db: &LocalDb,
+    uid: &str,
+    draft: &PresetDraft,
+    existing_id: Option<i64>,
+) -> Result<Notice, String> {
+    if let Some(preset_id) = existing_id {
+        presets::update_preset(db, uid, preset_id, &draft.name, &draft.slots)?;
+        Ok(Notice::success(format!(
+            "已更新圣遗物预设「{}」",
+            draft.name
+        )))
+    } else {
+        presets::save_preset(db, draft)?;
+        Ok(Notice::success(format!(
+            "已保存为圣遗物预设「{}」",
+            draft.name
+        )))
+    }
+}
+
+/// Saves or updates one solved character build as an offline preset, requesting
+/// confirmation first when an existing preset would be overwritten or shared.
+pub(crate) fn save_preset(
+    db: &LocalDb,
+    state: &mut PlannerUiState,
+    uid: &str,
+    data: Option<&Data>,
+    request: &Value,
+) -> Result<Notice, String> {
+    let target_id = request
+        .get("targetId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "未指定要保存的角色方案".to_owned())?;
+    let run = state
+        .run
+        .as_ref()
+        .filter(|run| run.uid == uid)
+        .ok_or_else(|| "没有可保存的优化结果".to_owned())?;
+    match prepare_save(db, uid, data, run, target_id)? {
+        SavePreparation::Saved(draft) => {
+            let notice = persist_preset(db, uid, &draft, None)?;
+            state.save_confirm = None;
+            Ok(notice)
+        }
+        SavePreparation::Confirm(confirm) => {
+            state.save_confirm = Some(confirm);
+            Err(String::new())
+        }
+    }
+}
+
+/// Confirms and applies the pending preset save or overwrite.
+pub(crate) fn confirm_save(
+    db: &LocalDb,
+    state: &mut PlannerUiState,
+    uid: &str,
+) -> Result<Notice, String> {
+    let confirm = state
+        .save_confirm
+        .take()
+        .filter(|confirm| confirm.draft.uid == uid)
+        .ok_or_else(|| "没有待确认的预设保存".to_owned())?;
+    persist_preset(db, uid, &confirm.draft, confirm.existing_preset_id)
+}
+
+/// Dismisses a pending preset save confirmation.
+pub(crate) fn cancel_save(state: &mut PlannerUiState) {
+    state.save_confirm = None;
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[expect(
+    clippy::expect_used,
+    reason = "planner fixtures fail fast with their context and cover the full action sequence"
+)]
+mod tests {
+    use super::*;
+    use artifact_engine::{ArtifactSetKey, EquipmentPolicy, StatKey};
+    use genshin_go_core::inventory::archive::{Artifact as CapturedArtifact, Inventory, Substat};
+    use std::collections::BTreeMap;
+
+    const UID: &str = "123450777";
+    const UID_OTHER: &str = "123450888";
+
+    fn data_pack() -> Data {
+        Data::parse(include_bytes!("../../../assets/encyclopedia-v3.json"))
+            .expect("encyclopedia data")
+    }
+
+    fn character(key: &str, guid: &str) -> Character {
+        Character {
+            guid: Some(guid.to_owned()),
+            config_id: Some("10000005".to_owned()),
+            key: key.to_owned(),
+            element: Some("Anemo".to_owned()),
+            level: 80,
+            ascension: 5,
+            constellation: 0,
+            talent: roster::Talent {
+                auto: 1,
+                skill: 1,
+                burst: 1,
+            },
+        }
+    }
+
+    fn target(target_id: &str, character_key: &str, priority: u32) -> artifact_engine::BuildTarget {
+        let data = data_pack();
+        let mut target = default_targets_for(
+            data.catalog(),
+            &CharacterKey::from_key(character_key).expect("character key"),
+            None,
+        )
+        .expect("default target")
+        .into_iter()
+        .next()
+        .expect("target");
+        target_id.clone_into(&mut target.target_id);
+        target.priority = priority;
+        target.enabled = true;
+        target.set_constraint = SetConstraint::Any;
+        target.substat_weights = BTreeMap::from([
+            (StatKey::CritRate, 100),
+            (StatKey::CritDamage, 100),
+            (StatKey::AtkPercent, 60),
+        ]);
+        target
+    }
+
+    fn seed_inventory(db: &LocalDb, uid: &str, with_circlet: bool) -> Result<(), String> {
+        let stat = |key: &str, value: f64| Substat {
+            key: key.to_owned(),
+            value,
+            initial_value: None,
+            rolls: Vec::new(),
+            extra: BTreeMap::new(),
+        };
+        let piece = |set: &str, slot: &str, main: &str, location: Option<&str>| CapturedArtifact {
+            set_key: set.to_owned(),
+            slot_key: slot.to_owned(),
+            rarity: 5,
+            main_stat_key: main.to_owned(),
+            level: 20,
+            substats: vec![stat("critRate_", 6.6), stat("critDMG_", 12.4)],
+            unactivated_substats: Vec::new(),
+            location: location.map(str::to_owned),
+            lock: Some(false),
+            extra: BTreeMap::new(),
+        };
+        let mut artifacts = vec![
+            piece("EmblemOfSeveredFate", "flower", "hp", None),
+            piece("EmblemOfSeveredFate", "plume", "atk", None),
+            piece("EmblemOfSeveredFate", "sands", "atk_", None),
+            piece("EmblemOfSeveredFate", "goblet", "pyro_dmg_", None),
+            piece("EmblemOfSeveredFate", "circlet", "critRate_", None),
+            piece("GladiatorsFinale", "flower", "hp", Some("HuTao")),
+            piece("GladiatorsFinale", "plume", "atk", Some("HuTao")),
+            piece("GladiatorsFinale", "sands", "atk_", Some("HuTao")),
+            piece("GladiatorsFinale", "goblet", "pyro_dmg_", Some("HuTao")),
+            piece("GladiatorsFinale", "circlet", "critRate_", Some("HuTao")),
+            piece("EmblemOfSeveredFate", "plume", "atk", None),
+            piece("EmblemOfSeveredFate", "sands", "atk_", None),
+            piece("EmblemOfSeveredFate", "goblet", "pyro_dmg_", None),
+        ];
+        if !with_circlet {
+            artifacts.retain(|artifact| artifact.slot_key != "circlet");
+            artifacts.truncate(5);
+        }
+        let inventory = Inventory {
+            weapons: Vec::new(),
+            artifacts,
+            materials: BTreeMap::from([("Mora".to_owned(), 1)]),
+        };
+        crate::inventory::save_captured_inventory(db, uid, &inventory, 1_760_000_000_000)?;
+        Ok(())
+    }
+
+    fn seed_roster(db: &LocalDb, uid: &str) -> Result<(), String> {
+        crate::roster::save_captured(
+            db,
+            uid,
+            &[character("HuTao", "1001"), character("Yelan", "1002")],
+            1_760_000_000_000,
+            1_760_000_000_100,
+        )?;
+        Ok(())
+    }
+
+    fn evaluate_request(
+        db: &LocalDb,
+        uid: &str,
+        request: &Value,
+        cancel_first: bool,
+    ) -> Result<WaterfallEvaluation, String> {
+        let run = prepare_run(db, uid, request)?;
+        let cancel = Arc::new(AtomicBool::new(cancel_first));
+        evaluate_blocking(
+            &run.inventory,
+            &run.targets,
+            &run.scenarios,
+            run.policy,
+            run.objective,
+            &cancel,
+        )
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one CRUD flow covers target edits, reordering and scenario persistence together"
+    )]
+    fn target_and_scenario_crud_priority_order_and_uid_isolation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = crate::local_db::TempDb::with_uids("planner-targets", &[UID, UID_OTHER])?;
+        let db = &*temp;
+        let data = data_pack();
+        seed_roster(db, UID)?;
+
+        let added = add_target(db, UID, Some(&data), "1001")?;
+        assert_eq!(added.message(), "已添加胡桃的配装目标");
+        let first = saved_targets(db, UID)?;
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].priority, 10);
+        assert!(first[0].enabled);
+
+        add_target(db, UID, Some(&data), "1002")?;
+        let both = saved_targets(db, UID)?;
+        assert_eq!(both.len(), 2);
+        assert_eq!(both[0].character_key.as_str(), "HuTao");
+        assert_eq!(both[1].character_key.as_str(), "Yelan");
+        let second_id = both[1].target_id.clone();
+        let first_id = both[0].target_id.clone();
+
+        move_target(db, UID, &second_id, "up")?;
+        let moved = saved_targets(db, UID)?;
+        assert_eq!(moved[0].target_id, second_id);
+        assert_eq!(moved[0].priority, 10);
+        assert_eq!(moved[1].target_id, first_id);
+        assert_eq!(moved[1].priority, 20);
+
+        // Update the moved target with custom set constraint, substats and bounds.
+        let update = json!({
+            "targetId": second_id,
+            "enabled": false,
+            "setKind": "twoPlusTwo",
+            "setPrimary": "EmblemOfSeveredFate",
+            "setSecondary": "GladiatorsFinale",
+            "mainStatWeights": [
+                { "slot": "flower", "stat": "hp", "weight": 100 },
+                { "slot": "plume", "stat": "atk", "weight": 100 },
+                { "slot": "sands", "stat": "atk_", "weight": 100 },
+                { "slot": "sands", "stat": "eleMas", "weight": 60 },
+                { "slot": "goblet", "stat": "pyro_dmg_", "weight": 100 },
+                { "slot": "circlet", "stat": "critRate_", "weight": 100 },
+                { "slot": "circlet", "stat": "critDMG_", "weight": 100 }
+            ],
+            "substatWeights": [
+                { "key": "critRate_", "weight": 100 },
+                { "key": "critDMG_", "weight": 90 },
+                { "key": "hp_", "weight": 0 }
+            ],
+            "critRateCap": 85.5,
+            "energyRechargeMin": 120.0
+        });
+        update_target(db, UID, &update)?;
+        let updated = store::load_build_target(db, UID, &second_id)?.expect("updated target");
+        assert!(!updated.enabled);
+        assert_eq!(
+            updated.set_constraint,
+            SetConstraint::TwoPlusTwo {
+                first: ArtifactSetKey::from_key("EmblemOfSeveredFate")?,
+                second: ArtifactSetKey::from_key("GladiatorsFinale")?,
+            }
+        );
+        assert_eq!(updated.substat_weight(StatKey::CritDamage), 90);
+        assert_eq!(updated.crit_rate_cap, Some(85.5));
+        assert_eq!(updated.energy_recharge_min, Some(120.0));
+
+        let bad = json!({ "targetId": second_id, "critRateCap": 120.0 });
+        assert!(update_target(db, UID, &bad).is_err());
+        set_target_enabled(db, UID, &second_id, true)?;
+        assert!(
+            store::load_build_target(db, UID, &second_id)?
+                .expect("enabled")
+                .enabled
+        );
+
+        let scenario = add_scenario(
+            db,
+            UID,
+            &json!({
+                "name": "深渊双队",
+                "equipment": "borrow",
+                "allocation": "independent"
+            }),
+        )?;
+        assert_eq!(scenario.message(), "已添加同时使用场景");
+        let scenarios = store::list_scenarios(db, UID)?;
+        assert_eq!(scenarios.len(), 1);
+        assert_eq!(scenarios[0].policy.equipment, EquipmentPolicy::Borrow);
+        assert_eq!(
+            scenarios[0].policy.allocation,
+            AllocationPolicy::Independent
+        );
+        update_scenario(
+            db,
+            UID,
+            &json!({
+                "scenarioId": scenarios[0].scenario_id,
+                "name": "双队同场",
+                "equipment": "protected",
+                "allocation": "priority"
+            }),
+        )?;
+        let updated_scenario =
+            store::load_scenario(db, UID, &scenarios[0].scenario_id)?.expect("scenario");
+        assert_eq!(updated_scenario.name, "双队同场");
+        assert_eq!(
+            updated_scenario.policy.equipment,
+            EquipmentPolicy::Protected
+        );
+        delete_scenario(db, UID, &scenarios[0].scenario_id)?;
+        assert_eq!(store::list_scenarios(db, UID)?.len(), 0);
+
+        assert_eq!(saved_targets(db, UID_OTHER)?.len(), 0);
+        delete_target(db, UID, &second_id)?;
+        assert_eq!(saved_targets(db, UID)?.len(), 1);
+        assert!(delete_target(db, UID, &second_id).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn evaluation_projects_results_and_honors_cancellation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = crate::local_db::TempDb::with_uids("planner-eval", &[UID])?;
+        let db = &*temp;
+        let data = data_pack();
+        seed_roster(db, UID)?;
+        seed_inventory(db, UID, true)?;
+        let hu_tao = target("hutao", "HuTao", 10);
+        store::save_build_target(db, UID, &hu_tao)?;
+        let request = json!({
+            "equipment": "borrow",
+            "allocation": "priority",
+            "objective": "weightedRolls"
+        });
+
+        let evaluation = evaluate_request(db, UID, &request, false)?;
+        assert!(!evaluation.cancelled);
+        assert_eq!(evaluation.characters.len(), 1);
+        let mut state = PlannerUiState::default();
+        let run_request = prepare_run(db, UID, &request)?;
+        store_run(&mut state, UID, run_request.artifact_levels, evaluation);
+        let snapshot = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(snapshot["state"], "ready");
+        assert_eq!(snapshot["hasSnapshot"], true);
+        assert_eq!(snapshot["targets"].as_array().expect("targets").len(), 1);
+        let result = snapshot["result"].clone();
+        assert_eq!(result["characters"][0]["status"], "solved");
+        assert_eq!(
+            result["characters"][0]["slots"]
+                .as_array()
+                .expect("slots")
+                .len(),
+            5
+        );
+        assert!(result["slotCompletion"].is_array());
+        assert_eq!(result["cancelled"], false);
+
+        let cancelled = evaluate_request(db, UID, &request, true)?;
+        assert!(cancelled.cancelled);
+        let mut cancelled_state = PlannerUiState::default();
+        let cancelled_request = prepare_run(db, UID, &request)?;
+        store_run(
+            &mut cancelled_state,
+            UID,
+            cancelled_request.artifact_levels,
+            cancelled,
+        );
+        let snapshot = snapshot_json(Ok(db), Some(UID), Some(&data), &cancelled_state);
+        assert_eq!(snapshot["result"]["cancelled"], true);
+        Ok(())
+    }
+
+    #[test]
+    fn evaluation_reports_infeasible_without_inventory_candidates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = crate::local_db::TempDb::with_uids("planner-infeasible", &[UID])?;
+        let db = &*temp;
+        seed_inventory(db, UID, false)?;
+        let hu_tao = target("hutao", "HuTao", 10);
+        store::save_build_target(db, UID, &hu_tao)?;
+        let request = json!({ "equipment": "borrow", "allocation": "priority" });
+        let evaluation = evaluate_request(db, UID, &request, false)?;
+        assert!(matches!(
+            evaluation.characters[0].status,
+            CompletionStatus::Infeasible { .. }
+        ));
+        let mut state = PlannerUiState::default();
+        let run_request = prepare_run(db, UID, &request)?;
+        store_run(&mut state, UID, run_request.artifact_levels, evaluation);
+        let snapshot = snapshot_json(Ok(db), Some(UID), None, &state);
+        assert!(snapshot["result"]["infeasibleSummary"].as_str().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn save_preset_confirms_overwrite_and_persists_offline_without_wear()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = crate::local_db::TempDb::with_uids("planner-save", &[UID])?;
+        let db = &*temp;
+        let data = data_pack();
+        seed_roster(db, UID)?;
+        seed_inventory(db, UID, true)?;
+        let hu_tao = target("hutao", "HuTao", 10);
+        store::save_build_target(db, UID, &hu_tao)?;
+        let request = json!({ "equipment": "borrow", "allocation": "priority" });
+        let run_request = prepare_run(db, UID, &request)?;
+        let evaluation = evaluate_request(db, UID, &request, false)?;
+        let mut state = PlannerUiState::default();
+        store_run(&mut state, UID, run_request.artifact_levels, evaluation);
+
+        let notice = save_preset(
+            db,
+            &mut state,
+            UID,
+            Some(&data),
+            &json!({ "targetId": "hutao" }),
+        )?;
+        assert_eq!(notice.message(), "已保存为圣遗物预设「胡桃 · 主C配装」");
+        let presets_after = presets::list_character_presets(db, UID, "1001")?;
+        assert_eq!(presets_after.len(), 1);
+        assert_eq!(presets_after[0].slots.len(), 5);
+        assert!(state.save_confirm.is_none());
+
+        // Saving again requires overwrite confirmation, then updates the same preset.
+        let result = save_preset(
+            db,
+            &mut state,
+            UID,
+            Some(&data),
+            &json!({ "targetId": "hutao" }),
+        );
+        assert!(result.is_err());
+        let confirm = state.save_confirm.as_ref().expect("confirm");
+        assert_eq!(confirm.existing_preset_id, Some(presets_after[0].id));
+        assert!(confirm.title.contains("覆盖已有圣遗物预设"));
+        let confirm_snapshot = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(
+            confirm_snapshot["saveConfirm"]["confirmTestId"],
+            "planner-save-confirm"
+        );
+        let updated = confirm_save(db, &mut state, UID)?;
+        assert_eq!(updated.message(), "已更新圣遗物预设「胡桃 · 主C配装」");
+        assert_eq!(presets::list_character_presets(db, UID, "1001")?.len(), 1);
+
+        // Shared binding with another character preset triggers confirmation.
+        let other = presets::save_preset(
+            db,
+            &PresetDraft {
+                uid: UID.to_owned(),
+                character_guid: "2002".to_owned(),
+                config_id: "10000005".to_owned(),
+                character_name: "旅行者".to_owned(),
+                name: "借用预设".to_owned(),
+                slots: preset_slots_from_existing(db, UID, presets_after[0].id)?,
+            },
+        )?;
+        assert!(other > 0);
+        let result = save_preset(
+            db,
+            &mut state,
+            UID,
+            Some(&data),
+            &json!({ "targetId": "hutao" }),
+        );
+        let _ = result;
+        // The same-name preset still wins overwrite confirmation, while its lines report the sharing preset.
+        let confirm = state.save_confirm.as_ref().expect("shared confirm");
+        assert!(confirm.lines.iter().any(|line| line.contains("借用预设")));
+        cancel_save(&mut state);
+        assert!(state.save_confirm.is_none());
+        Ok(())
+    }
+
+    fn preset_slots_from_existing(
+        db: &LocalDb,
+        uid: &str,
+        preset_id: i64,
+    ) -> Result<Vec<presets::PresetSlotBinding>, String> {
+        let preset =
+            presets::read_preset(db, uid, preset_id)?.ok_or_else(|| "missing preset".to_owned())?;
+        Ok(preset.slots)
+    }
+}

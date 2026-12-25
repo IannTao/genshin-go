@@ -109,6 +109,7 @@ pub(crate) fn target_with_weights(
         crit_rate_cap,
         energy_recharge_min,
         priority: 10,
+        enabled: true,
     }
 }
 

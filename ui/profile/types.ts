@@ -312,12 +312,220 @@ export interface CharacterDetail {
   presets: PresetsSnapshot;
 }
 
+export interface PlannerNotice {
+  tone: string;
+  message: string;
+}
+
+export interface PlannerOption {
+  value: string;
+  label: string;
+}
+
+export interface PlannerMainStatSlotOption {
+  slot: string;
+  slotLabel: string;
+  options: PlannerOption[];
+}
+
+export interface PlannerMeta {
+  setOptions: PlannerOption[];
+  mainStatOptions: PlannerMainStatSlotOption[];
+  substatOptions: PlannerOption[];
+  equipmentOptions: PlannerOption[];
+  allocationOptions: PlannerOption[];
+  objectiveOptions: PlannerOption[];
+}
+
+export interface PlannerRosterCandidate {
+  identity: string;
+  testId: string;
+  key: string;
+  name: string;
+  icon: IconRef | null;
+}
+
+export interface PlannerMainWeight {
+  slot: string;
+  stat: string;
+  weight: number;
+}
+
+export interface PlannerSubstatWeight {
+  key: string;
+  label: string;
+  weight: number;
+}
+
+export type PlannerSetKind = "any" | "fourPiece" | "twoPlusTwo";
+
+export interface PlannerTarget {
+  targetId: string;
+  testId: string;
+  characterKey: string;
+  characterName: string;
+  purpose: string;
+  purposeLabel: string;
+  priority: number;
+  enabled: boolean;
+  setKind: PlannerSetKind;
+  setPrimary: string | null;
+  setSecondary: string | null;
+  setLabel: string;
+  mainStatWeights: PlannerMainWeight[];
+  substatWeights: PlannerSubstatWeight[];
+  critRateCap: number | null;
+  energyRechargeMin: number | null;
+}
+
+export interface PlannerScenario {
+  scenarioId: string;
+  testId: string;
+  name: string;
+  equipment: string;
+  equipmentLabel: string;
+  allocation: string;
+  allocationLabel: string;
+}
+
+export interface PlannerSlotResult {
+  slot: string;
+  label: string;
+  hasArtifact: boolean;
+  setName: string | null;
+  mainStatLabel: string | null;
+  rarity: number | null;
+  level: number | null;
+  normalizedScore: number;
+  weightedRolls: number;
+  gapToTarget: number;
+  weak: boolean;
+  borrowedFrom: string | null;
+  borrowedFromName: string | null;
+  borrowedLabel: string | null;
+}
+
+export interface PlannerCharacterResult {
+  targetId: string;
+  testId: string;
+  characterName: string;
+  purpose: string;
+  purposeLabel: string;
+  priority: number;
+  status: "solved" | "infeasible" | "cancelled";
+  statusText: string;
+  overallCompletion: number;
+  overallWeightedRolls: number;
+  baselineNormalizedScore: number;
+  baselineWeightedRolls: number;
+  deltaNormalizedScore: number;
+  deltaWeightedRolls: number;
+  overallGapToTarget: number;
+  weakestSlot: string | null;
+  weakSlots: string[];
+  weakSlotLabels: string[];
+  borrowedOwners: string[];
+  conflictLines: string[];
+  slots: PlannerSlotResult[];
+  saveName: string;
+  canSave: boolean;
+}
+
+export interface PlannerSlotCompletion {
+  slot: string;
+  label: string;
+  averageScore: number;
+  progress: number;
+  weakCount: number;
+  weak: boolean;
+}
+
+export interface PlannerConflict {
+  firstTargetId: string;
+  secondTargetId: string;
+  text: string;
+}
+
+export interface PlannerResultPolicy {
+  equipment: string;
+  equipmentLabel: string;
+  allocation: string;
+  allocationLabel: string;
+}
+
+export interface PlannerResult {
+  cancelled: boolean;
+  baselineScore: number;
+  totalWeightedRolls: number;
+  nodesExplored: number;
+  combinationsEvaluated: number;
+  policy: PlannerResultPolicy;
+  objective: string;
+  objectiveLabel: string;
+  slotCompletion: PlannerSlotCompletion[];
+  infeasibleSummary: string | null;
+  conflicts: PlannerConflict[];
+  characters: PlannerCharacterResult[];
+}
+
+export interface PlannerSaveConfirm {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  lines: string[];
+  testId: string;
+  cancelTestId: string;
+  confirmTestId: string;
+}
+
+export interface PlannerSnapshot {
+  state: "noUid" | "noSnapshot" | "ready" | "error";
+  uid: string | null;
+  hasSnapshot: boolean;
+  hasRoster: boolean;
+  capturedText: string | null;
+  roster: PlannerRosterCandidate[];
+  targets: PlannerTarget[];
+  scenarios: PlannerScenario[];
+  meta: PlannerMeta;
+  result: PlannerResult | null;
+  error: string | null;
+  notice: PlannerNotice | null;
+  saveConfirm: PlannerSaveConfirm | null;
+}
+
+export function emptyPlannerSnapshot(): PlannerSnapshot {
+  return {
+    state: "noUid",
+    uid: null,
+    hasSnapshot: false,
+    hasRoster: false,
+    capturedText: null,
+    roster: [],
+    targets: [],
+    scenarios: [],
+    meta: {
+      setOptions: [],
+      mainStatOptions: [],
+      substatOptions: [],
+      equipmentOptions: [],
+      allocationOptions: [],
+      objectiveOptions: [],
+    },
+    result: null,
+    error: null,
+    notice: null,
+    saveConfirm: null,
+  };
+}
+
 export interface ProfileSnapshot {
   loadError: string | null;
   activeUid: string | null;
   roleData: ProfileRoleData;
   roster: RosterSnapshot;
   detail: CharacterDetail | null;
+  planner: PlannerSnapshot;
 }
 
 export interface ProfileSubscription {
@@ -332,6 +540,7 @@ export function emptyProfileSnapshot(): ProfileSnapshot {
     roleData: { roster: 0, growth: 0, inventory: 0 },
     roster: { state: "noUid", cards: [] },
     detail: null,
+    planner: emptyPlannerSnapshot(),
   };
 }
 

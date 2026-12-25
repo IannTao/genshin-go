@@ -196,3 +196,84 @@ export function growthSave(request: {
 }): GrowthSaveResponse {
   return NativeProfile.growthSave(request) as GrowthSaveResponse;
 }
+
+export interface PlannerRunRequest {
+  selectedScenarioId: string | null;
+  equipment: string;
+  allocation: string;
+  objective: string;
+}
+
+export function plannerAddTarget(identity: string): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerAddTarget({ identity }));
+}
+
+export function plannerUpdateTarget(request: Record<string, unknown>): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerUpdateTarget(request));
+}
+
+export function plannerSetTargetEnabled(
+  targetId: string,
+  enabled: boolean,
+): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerSetTargetEnabled({ targetId, enabled }));
+}
+
+export function plannerMoveTarget(
+  targetId: string,
+  direction: "up" | "down",
+): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerMoveTarget({ targetId, direction }));
+}
+
+export function plannerDeleteTarget(targetId: string): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerDeleteTarget({ targetId }));
+}
+
+export function plannerAddScenario(request: {
+  name: string;
+  equipment: string;
+  allocation: string;
+}): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerAddScenario(request));
+}
+
+export function plannerUpdateScenario(request: {
+  scenarioId: string;
+  name: string;
+  equipment: string;
+  allocation: string;
+}): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerUpdateScenario(request));
+}
+
+export function plannerDeleteScenario(scenarioId: string): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerDeleteScenario({ scenarioId }));
+}
+
+export function plannerRun(request: PlannerRunRequest): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerRun(request));
+}
+
+export function plannerCancel(): void {
+  plannerCancelCall(NativeProfile.plannerCancel());
+}
+
+function plannerCancelCall(value: unknown): void {
+  const pending = value as { catch?: (handler: () => void) => void };
+  if (typeof pending?.catch === "function") {
+    pending.catch(() => {});
+  }
+}
+
+export function plannerSavePreset(targetId: string): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerSavePreset({ targetId }));
+}
+
+export function plannerSavePresetConfirm(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerSavePresetConfirm());
+}
+
+export function plannerSavePresetCancel(): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerSavePresetCancel());
+}

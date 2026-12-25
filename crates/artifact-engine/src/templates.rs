@@ -399,6 +399,7 @@ pub fn fallback_target(
         },
         energy_recharge_min: None,
         priority: role.default_priority(),
+        enabled: true,
     };
     target
         .validate()
@@ -494,6 +495,7 @@ fn entry_target(entry: &TemplateEntry) -> Result<BuildTarget, EngineError> {
         crit_rate_cap: entry.crit_rate_cap,
         energy_recharge_min: entry.energy_recharge_min,
         priority: entry.role.default_priority(),
+        enabled: true,
     };
     target
         .validate()

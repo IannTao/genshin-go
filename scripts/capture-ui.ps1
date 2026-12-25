@@ -214,6 +214,31 @@ test("capture ui wide dual-theme screenshots", async () => {
     await app.wait(120);
     await app.screenshot(target.dir + "/" + target.key + "-dark.png");
 
+    if (seeded && target.key === "profile") {
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:profile-tab-planner");
+      await app.waitFor("id:profile-planner-panel");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/profile-planner-targets-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/profile-planner-targets-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:planner-section-optimize");
+      await app.waitFor("id:planner-optimize-section");
+      await app.press("id:planner-compute");
+      await app.waitFor("id:planner-result");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/profile-planner-optimize-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/profile-planner-optimize-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+    }
+
     if (seeded && target.key === "inventory") {
       await app.setColorScheme("light");
       await app.wait(120);
