@@ -1050,7 +1050,7 @@ export function InventoryPage(props: InventoryPageProps) {
               >
                 <EmptyState
                   testID="inventory-empty-state"
-                  title="请在账号管理中选择游戏 UID"
+                  title="尚未选择游戏 UID"
                   action={
                     <Button
                       testID="inventory-empty-cta"

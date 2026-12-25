@@ -343,10 +343,10 @@ test(
     expect(app.texts()).toContain("已验证游戏 UID：123456789");
     await app.waitFor("id:nav-account >> text:未选择 UID");
     await app.press("id:nav-profile");
-    expect(app.texts()).toContain("请先在账号管理中选择游戏 UID");
+    expect(app.texts()).toContain("尚未选择游戏 UID");
     expect(app.texts()).not.toContain("当前游戏 UID：123456789");
     await app.press("id:nav-achievements");
-    expect(app.texts()).toContain("请在账号管理中创建或选择游戏 UID");
+    expect(app.texts()).toContain("尚未选择游戏 UID");
     expect(app.texts().join("\n")).not.toContain("当前游戏 UID：123456789");
 
     // The retained authorization can recreate a clean space for the same UID.

@@ -3,6 +3,7 @@ import { Text, View, mount } from "nsh";
 import { Window } from "nsh/desktop";
 import {
   AlertBanner,
+  LoadingNote,
   PillBadge,
   RarityBadge,
   RarityIcon,
@@ -65,6 +66,7 @@ function Probe() {
       </View>
       <AlertBanner testID="badge-alert-warning" tone="warning" message="warning" />
       <AlertBanner testID="badge-alert-neutral" tone="neutral" message="neutral" />
+      <LoadingNote testID="loading-note" delayMs={0} />
       <Text testID="badge-probe-label" style={{ fontSize: META, color: p().mutedInk }}>
         probe
       </Text>

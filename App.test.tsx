@@ -88,7 +88,8 @@ windowsTest("navigates the ten workbench pages from the sidebar", async () => {
   await app.press("id:nav-achievements");
   expect(app.shows("id:achievements-empty-state")).toBe(true);
   expect(app.shows("id:achievement-operation-bar")).toBe(false);
-  expect(app.texts()).not.toContain("尚未选择游戏 UID");
+  expect(app.texts()).toContain("尚未选择游戏 UID");
+  expect(app.texts()).toContain("前往账号管理");
 
   await app.press("id:nav-account");
   expect(app.shows("id:launcher-page-title >> text:账号管理")).toBe(true);
@@ -98,6 +99,7 @@ windowsTest("navigates the ten workbench pages from the sidebar", async () => {
   await app.press("id:nav-wishes");
   expect(app.texts()).toContain("尚未选择游戏 UID");
   expect(app.texts()).toContain("前往账号管理");
+  expect(app.shows("id:wish-sync")).toBe(false);
   expect(app.shows("id:wish-tabs")).toBe(false);
   await app.press("id:wish-open-account");
   expect(app.shows("id:launcher-page-title >> text:账号管理")).toBe(true);
@@ -372,7 +374,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.texts()).toContain("显示首页");
   expect(app.texts()).not.toContain("启动游戏");
   expect(app.shows("id:settings-open-data-directory")).toBe(true);
-  expect(app.texts().some(t => t.startsWith("数据库体积"))).toBe(true);
+  expect(app.texts().some(t => t.startsWith("本地数据大小"))).toBe(true);
 
   const generalIndicator = app.viewStyle("id:settings-tab-indicator-general")?.backgroundColor;
   const libraryIndicator = app.viewStyle("id:settings-tab-indicator-library")?.backgroundColor;
@@ -686,6 +688,8 @@ windowsTest("expands advanced options, updates log level and resets update state
   expect(app.shows("id:settings-startup-learn-more-toggle")).toBe(false);
   expect(app.texts().join("\n")).not.toContain("隔离数据目录");
   expect(app.texts().join("\n")).not.toContain("环境变量覆盖");
+  expect(app.shows("id:settings-advanced-toggle >> text:高级选项")).toBe(true);
+  expect(app.texts().some(t => t.startsWith("本地数据大小"))).toBe(true);
 
   await app.press("id:settings-advanced-toggle");
   await app.press("id:log-level-debug");
@@ -785,7 +789,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await app.press("id:nav-profile");
   expect(app.shows("id:profile-empty-state")).toBe(true);
-  expect(app.texts()).toContain("请先在账号管理中选择游戏 UID");
+  expect(app.texts()).toContain("尚未选择游戏 UID");
   expect(app.texts()).toContain("前往账号管理");
 
   await openAccountSpaces(app);
@@ -805,7 +809,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
   expect(app.texts()).toContain("已拥有角色尚未同步");
-  expect(app.texts()).toContain("当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。");
+  expect(app.texts().join("\n")).not.toContain("启动游戏并登录后自动同步");
   expect(app.texts().join("\n")).not.toContain("下一步：");
   expect(app.texts()).toContain("前往首页");
   expect(app.texts()).not.toContain("暂无角色养成计划");
@@ -815,7 +819,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.texts()).toContain("当前游戏 UID：123450531");
   expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(500);
   expect(app.texts()).toContain("已拥有角色尚未同步");
-  expect(app.texts()).toContain("当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。");
+  expect(app.texts().join("\n")).not.toContain("启动游戏并登录后自动同步");
   expect(app.texts()).not.toContain("UID 123450531 的已拥有角色");
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
 
@@ -1265,6 +1269,13 @@ windowsTest("renders Home and Game Management with the TSX design system and val
       app.texts().some(text => text.startsWith("游戏中 · 本次已玩")),
   ).toBe(true);
   expect(app.shows("id:game-directory-card")).toBe(true);
+  await app.press("更换目录");
+  expect(app.texts()).toContain("收起目录设置");
+  expect(app.texts()).toContain("选择游戏目录");
+  expect(app.shows("id:game-directory-cancel")).toBe(true);
+  await app.press("id:game-directory-cancel");
+  expect(app.texts()).not.toContain("选择游戏目录");
+  expect(app.texts()).toContain("更换目录");
   await app.press("更换目录");
   expect(app.texts()).toContain("选择游戏目录");
   expect(app.texts()).toContain("目录路径");
@@ -2343,10 +2354,19 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(reopened.texts()).toContain("当前游戏 UID：123450542");
   expect(reopened.texts()).toContain("祈愿统计 · 共 2 抽");
   expect(reopened.shows("id:wish-export-menu")).toBe(false);
-  await reopened.press("导出 UIGF");
+  await reopened.press("id:wish-export-open");
   expect(reopened.shows("id:wish-export-menu")).toBe(true);
-  await reopened.press("id:wish-export-default");
+  // The export menu moves focus to its first item; Escape closes it and
+  // restores focus to the trigger, so Enter reopens it from the keyboard.
+  await reopened.keyboard.press("escape");
   expect(reopened.shows("id:wish-export-menu")).toBe(false);
+  await reopened.keyboard.press("enter");
+  expect(reopened.shows("id:wish-export-menu")).toBe(true);
+  await reopened.keyboard.press("enter");
+  expect(reopened.shows("id:wish-export-menu")).toBe(false);
+  await reopened.waitUntil(() =>
+    reopened.texts().some(t => t.startsWith("UID 123450542 的祈愿记录已导出：")),
+  );
   const exportLine = reopened.texts().find(t => t.startsWith("UID 123450542 的祈愿记录已导出："));
   expect(exportLine ?? "").not.toContain("v4.2");
   expect(exportLine).toBeDefined();
@@ -2666,14 +2686,32 @@ function expectProbePillStyles(
   const rarityFour = app.viewStyle("id:badge-rarity-4");
   const rarityThree = app.viewStyle("id:badge-rarity-3");
   expect(rarityFive?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.rarityFiveBg));
+  expect(rarityFive?.borderColors?.map((color) => color.toLowerCase())).toEqual([
+    resolvedColor(palette.border),
+    resolvedColor(palette.border),
+    resolvedColor(palette.border),
+    resolvedColor(palette.border),
+  ]);
   expect(app.spanStyle("id:badge-rarity-5 >> text:5 星")?.color?.toLowerCase()).toBe(
     resolvedColor(palette.rarityFiveInk),
   );
   expect(rarityFour?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.rarityFourBg));
+  expect(rarityFour?.borderColors?.map((color) => color.toLowerCase())).toEqual([
+    resolvedColor(palette.border),
+    resolvedColor(palette.border),
+    resolvedColor(palette.border),
+    resolvedColor(palette.border),
+  ]);
   expect(app.spanStyle("id:badge-rarity-4 >> text:4 星")?.color?.toLowerCase()).toBe(
     resolvedColor(palette.rarityFourInk),
   );
   expect(rarityThree?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.rarityOtherBg));
+  expect(rarityThree?.borderColors?.map((color) => color.toLowerCase())).toEqual([
+    resolvedColor(palette.border),
+    resolvedColor(palette.border),
+    resolvedColor(palette.border),
+    resolvedColor(palette.border),
+  ]);
   expect(app.spanStyle("id:badge-rarity-3 >> text:3 星")?.color?.toLowerCase()).toBe(
     resolvedColor(palette.rarityOtherInk),
   );
@@ -2714,6 +2752,10 @@ function expectProbePillStyles(
     resolvedColor(palette.infoBorder),
     resolvedColor(palette.infoBorder),
   ]);
+  expect(app.shows("id:loading-note >> text:正在读取…")).toBe(true);
+  expect(app.spanStyle("id:loading-note >> text:正在读取…")?.color?.toLowerCase()).toBe(
+    resolvedColor(palette.mutedInk),
+  );
 }
 
 windowsTest("PillBadge tone tokens resolve softly in light start and follow runtime theme switches", async () => {

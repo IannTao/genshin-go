@@ -87,7 +87,7 @@ export function ProfilePage(props: ProfilePageProps) {
             else={
               <EmptyState
                 testID="profile-empty-state"
-                title="请先在账号管理中选择游戏 UID"
+                title="尚未选择游戏 UID"
                 action={
                   <Button
                     label="前往账号管理"

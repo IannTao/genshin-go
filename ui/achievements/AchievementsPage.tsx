@@ -1115,7 +1115,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
             <If when={currentData()?.available === true && currentData()?.uid == null}>
                   <EmptyState
                     testID="achievements-empty-state"
-                    title="请在账号管理中创建或选择游戏 UID"
+                    title="尚未选择游戏 UID"
                     action={
                       <Button
                         testID="achievements-empty-cta"

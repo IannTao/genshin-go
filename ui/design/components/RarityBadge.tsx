@@ -8,10 +8,10 @@ export function RarityBadge(props: { rarity: number; testID?: string }) {
   const colors = () => {
     const c = p();
     return props.rarity >= 5
-      ? { background: c.rarityFiveBg, foreground: c.rarityFiveInk }
+      ? { background: c.rarityFiveBg, foreground: c.rarityFiveInk, border: c.border }
       : props.rarity === 4
-        ? { background: c.rarityFourBg, foreground: c.rarityFourInk }
-        : { background: c.rarityOtherBg, foreground: c.rarityOtherInk };
+        ? { background: c.rarityFourBg, foreground: c.rarityFourInk, border: c.border }
+        : { background: c.rarityOtherBg, foreground: c.rarityOtherInk, border: c.border };
   };
   return (
     <View
@@ -21,6 +21,8 @@ export function RarityBadge(props: { rarity: number; testID?: string }) {
         borderRadius: RADIUS_CAPSULE,
         paddingHorizontal: SPACE_2,
         paddingVertical: 2,
+        borderWidth: 1,
+        borderColor: colors().border,
         backgroundColor: colors().background,
       }}
     >

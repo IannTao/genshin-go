@@ -129,11 +129,24 @@ function RosterList(props: {
       when={roster().state === "list"}
       else={
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+          <If when={roster().state === "noUid"}>
+            <EmptyState
+              testID="roster-no-uid-empty-state"
+              title="尚未选择游戏 UID"
+              action={
+                <Button
+                  testID="roster-no-uid-cta"
+                  label="前往账号管理"
+                  variant="primary"
+                  onPress={() => props.onNavigate("account")}
+                />
+              }
+            />
+          </If>
           <If when={roster().state === "empty"}>
             <EmptyState
               testID="roster-empty-state"
               title="已拥有角色尚未同步"
-              message="当前游戏 UID 暂无已拥有角色记录，启动游戏并登录后自动同步。"
               action={
                 <Button
                   testID="roster-empty-cta"

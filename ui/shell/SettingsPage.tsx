@@ -10,7 +10,9 @@ import {
   Card,
   CardHeading,
   ConfirmDialog,
+  DisclosureSection,
   Hairline,
+  LoadingNote,
   PageHeader,
   PageTabs,
   PillBadge,
@@ -516,7 +518,7 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
 
       <SettingsCard title="数据与缓存">
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <DetailRow label="数据库体积" testID="settings-database-size" value={snap().general.databaseSize} />
+          <DetailRow label="本地数据大小" testID="settings-database-size" value={snap().general.databaseSize} />
           <PathRow label="数据目录" testID="settings-data-directory" value={snap().general.dataDir} />
           <PathRow label="日志目录" testID="settings-log-directory" value={snap().general.logsDir} />
           <ActionRow>
@@ -544,72 +546,73 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
         </View>
       </SettingsCard>
 
-      <SettingsCard title="高级选项">
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <Button
-            testID="settings-advanced-toggle"
-            label={snap().general.advancedExpanded ? "收起高级选项" : "展开高级选项"}
-            variant="secondary"
-            expanded={snap().general.advancedExpanded}
-            onPress={actions.toggleAdvanced}
-          />
-          {snap().general.advancedExpanded ? (
-            <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-              <Text style={{ fontSize: BODY, color: p().mutedInk }}>日志级别</Text>
-              <SegmentedControl
-                label="日志级别"
-                testID="log-level"
-                value={snap().general.logLevel}
-                options={[
-                  { value: "error", label: "错误" },
-                  { value: "warn", label: "警告" },
-                  { value: "info", label: "信息" },
-                  { value: "debug", label: "调试" },
-                ]}
-                onChange={actions.setLogLevel}
+      <Card
+        testID="settings-card-advanced"
+        style={{ width: "100%", minWidth: 0, alignItems: "stretch" }}
+      >
+        <DisclosureSection
+          testID="settings-advanced-section"
+          toggleTestID="settings-advanced-toggle"
+          contentTestID="settings-advanced-content"
+          title="高级选项"
+          open={snap().general.advancedExpanded}
+          onToggle={actions.toggleAdvanced}
+        >
+          <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+            <Text style={{ fontSize: BODY, color: p().mutedInk }}>日志级别</Text>
+            <SegmentedControl
+              label="日志级别"
+              testID="log-level"
+              value={snap().general.logLevel}
+              options={[
+                { value: "error", label: "错误" },
+                { value: "warn", label: "警告" },
+                { value: "info", label: "信息" },
+                { value: "debug", label: "调试" },
+              ]}
+              onChange={actions.setLogLevel}
+            />
+            {snap().general.advancedMessage ? (
+              <View testID="settings-advanced-message" style={{ width: "100%", minWidth: 0 }}>
+                <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                  {snap().general.advancedMessage?.message}
+                </Text>
+              </View>
+            ) : (
+              <View testID="settings-advanced-message" style={{ width: 0, height: 0 }} />
+            )}
+            <ActionRow>
+              <Button
+                testID="settings-advanced-open-logs"
+                label="打开日志文件夹"
+                variant="secondary"
+                onPress={actions.openLogDirectoryInAdvanced}
               />
-              {snap().general.advancedMessage ? (
-                <View testID="settings-advanced-message" style={{ width: "100%", minWidth: 0 }}>
-                  <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                    {snap().general.advancedMessage?.message}
-                  </Text>
-                </View>
-              ) : (
-                <View testID="settings-advanced-message" style={{ width: 0, height: 0 }} />
-              )}
-              <ActionRow>
-                <Button
-                  testID="settings-advanced-open-logs"
-                  label="打开日志文件夹"
-                  variant="secondary"
-                  onPress={actions.openLogDirectoryInAdvanced}
-                />
-                <Button
-                  testID="settings-reset-update-state"
-                  label="重置更新状态"
-                  variant="secondary"
-                  onPress={() => actions.setResetUpdateOpen(true)}
-                />
-              </ActionRow>
-              <ConfirmDialog
-                testID="update-state-reset-dialog"
-                cancelTestID="update-state-reset-cancel"
-                confirmTestID="update-state-reset-confirm"
-                open={actions.resetUpdateOpen()}
-                title="确认重置更新状态？"
-                description="会删除更新状态文件，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。"
-                confirmLabel="重置更新状态"
-                destructive={false}
-                onCancel={() => actions.setResetUpdateOpen(false)}
-                onConfirm={() => {
-                  actions.setResetUpdateOpen(false);
-                  actions.confirmResetUpdate();
-                }}
+              <Button
+                testID="settings-reset-update-state"
+                label="重置更新状态"
+                variant="secondary"
+                onPress={() => actions.setResetUpdateOpen(true)}
               />
-            </View>
-          ) : null}
-        </View>
-      </SettingsCard>
+            </ActionRow>
+            <ConfirmDialog
+              testID="update-state-reset-dialog"
+              cancelTestID="update-state-reset-cancel"
+              confirmTestID="update-state-reset-confirm"
+              open={actions.resetUpdateOpen()}
+              title="确认重置更新状态？"
+              description="会删除更新状态文件，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。"
+              confirmLabel="重置更新状态"
+              destructive={false}
+              onCancel={() => actions.setResetUpdateOpen(false)}
+              onConfirm={() => {
+                actions.setResetUpdateOpen(false);
+                actions.confirmResetUpdate();
+              }}
+            />
+          </View>
+        </DisclosureSection>
+      </Card>
     </View>
   );
 }
@@ -992,43 +995,48 @@ function AboutTab(snap: () => SettingsSnapshot) {
       </SettingsCard>
       <SettingsCard title="开源许可与数据致谢">
         <View style={{ width: "100%", minWidth: 0, gap: 0 }}>
-          {ABOUT_LICENSES.map((entry, index) => (
-            <View
-              style={{ width: "100%", minWidth: 0, paddingVertical: SPACE_2, gap: SPACE_2 }}
-            >
-              {index > 0 ? <Hairline /> : null}
-              <View
-                testID={entry.testID}
-                style={{
-                  width: "100%",
-                  minWidth: 0,
-                  gap: SPACE_1,
-                }}
-              >
+          <Each of={ABOUT_LICENSES} key={(entry) => entry.testID}>
+            {(entry, index) => (
+              <>
+                <If when={index() > 0}>
+                  <Hairline />
+                </If>
                 <View
+                  testID={entry().testID}
                   style={{
                     width: "100%",
                     minWidth: 0,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: SPACE_2,
+                    paddingVertical: SPACE_2,
+                    gap: SPACE_1,
                   }}
                 >
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
-                      {entry.name}
-                    </Text>
+                  <View
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE_2,
+                    }}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink }}>
+                        {entry().name}
+                      </Text>
+                    </View>
+                    <PillBadge
+                      testID={entry().badgeTestID}
+                      label={entry().badge}
+                      tone={entry().licensed ? "positive" : "neutral"}
+                    />
                   </View>
-                  <PillBadge
-                    testID={entry.badgeTestID}
-                    label={entry.badge}
-                    tone={entry.licensed ? "positive" : "neutral"}
-                  />
+                  <Text style={{ fontSize: META, color: p().mutedInk }}>
+                    {entry().description}
+                  </Text>
                 </View>
-                <Text style={{ fontSize: META, color: p().mutedInk }}>{entry.description}</Text>
-              </View>
-            </View>
-          ))}
+              </>
+            )}
+          </Each>
         </View>
       </SettingsCard>
     </View>
@@ -1156,7 +1164,36 @@ export function SettingsPage(props: { collapsed: boolean }) {
 
   return (
     <View style={{ flex: 1, minHeight: 0, minWidth: 0, backgroundColor: p().paper }}>
-      <If when={snapshot()}>
+      <If
+        when={snapshot()}
+        else={
+          <Scroll
+            testID="settings-loading-scroll"
+            style={{ flex: 1, minHeight: 0, minWidth: 0 }}
+            contentStyle={{ alignItems: "center" }}
+          >
+            <View
+              testID="settings-loading"
+              style={{
+                width: "100%",
+                maxWidth: CONTENT_NARROW_MAX_WIDTH,
+                minWidth: 0,
+                padding:
+                  windowSize().width -
+                    (props.collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_EXPANDED_WIDTH) -
+                    1 <
+                  NARROW_CONTENT_WIDTH
+                    ? SPACE_3
+                    : SPACE_7,
+                gap: SPACE_3,
+              }}
+            >
+              <PageHeader title="系统设置" />
+              <LoadingNote testID="settings-loading-note" label="正在读取设置…" />
+            </View>
+          </Scroll>
+        }
+      >
         {(snap) => {
           const narrow = () =>
             windowSize().width -

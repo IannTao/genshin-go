@@ -12,7 +12,7 @@ import {
   signal,
   windowSize,
 } from "nsh";
-import { Button as BaseButton, Tooltip } from "nsh/base";
+import { Button as BaseButton } from "nsh/base";
 import {
   NativePlugins,
   type InstalledPluginSnapshot,
@@ -85,23 +85,6 @@ function noticeTone(tone: string): Tone {
     default:
       return "neutral";
   }
-}
-
-function tooltipFor(text: string) {
-  return (
-    <Tooltip
-      delay={150}
-      placement="top"
-      style={{
-        paddingHorizontal: SPACE_2,
-        paddingVertical: SPACE_1,
-        borderRadius: RADIUS_CONTROL,
-        backgroundColor: p().tooltipBg,
-      }}
-    >
-      <Text style={{ fontSize: META, color: p().tooltipInk }}>{text}</Text>
-    </Tooltip>
-  );
 }
 
 function boolValue(raw: string): boolean {
@@ -260,10 +243,7 @@ function BuiltinAgentCard(props: {
           gap: SPACE_2,
         }}
       >
-        <View
-          style={{ flex: 1, minWidth: 0 }}
-          tooltip={tooltipFor(props.state().builtin.name)}
-        >
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text
             testID="plugins-builtin-agent-name"
             style={{
@@ -272,8 +252,6 @@ function BuiltinAgentCard(props: {
               fontSize: CARD_HEADING,
               fontWeight: "600",
               color: p().ink,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
             }}
           >
             {props.state().builtin.name}
@@ -646,10 +624,7 @@ function PluginCard(props: {
         }}
       >
         <View style={{ flex: 1, minWidth: 160, gap: SPACE_1 }}>
-          <View
-            style={{ width: "100%", minWidth: 0 }}
-            tooltip={tooltipFor(props.plugin().name)}
-          >
+          <View style={{ width: "100%", minWidth: 0 }}>
             <Text
               testID={`plugin-title-${dirName()}`}
               style={{
@@ -658,8 +633,6 @@ function PluginCard(props: {
                 fontSize: CONTROL,
                 fontWeight: "600",
                 color: p().ink,
-                numberOfLines: 1,
-                textOverflow: "ellipsis",
               }}
             >
               {props.plugin().name}
@@ -704,19 +677,21 @@ function PluginCard(props: {
             flexShrink: 0,
           }}
         >
-          <Button
-            testID={`plugin-settings-toggle-${dirName()}`}
-            label="插件设置"
-            variant="secondary"
-            icon={
-              props.plugin().settingsOpen
-                ? ICON_CHEVRON_UP
-                : ICON_CHEVRON_DOWN
-            }
-            expanded={props.plugin().settingsOpen}
-            accessibilityLabel={`插件设置：${props.plugin().name}`}
-            onPress={() => props.actions.toggleSettings(dirName())}
-          />
+          <If when={props.plugin().hasSettings}>
+            <Button
+              testID={`plugin-settings-toggle-${dirName()}`}
+              label="插件设置"
+              variant="secondary"
+              icon={
+                props.plugin().settingsOpen
+                  ? ICON_CHEVRON_UP
+                  : ICON_CHEVRON_DOWN
+              }
+              expanded={props.plugin().settingsOpen}
+              accessibilityLabel={`插件设置：${props.plugin().name}`}
+              onPress={() => props.actions.toggleSettings(dirName())}
+            />
+          </If>
           <Button
             testID={`plugin-delete-${dirName()}`}
             label="删除"

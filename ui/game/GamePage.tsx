@@ -546,11 +546,8 @@ function FreshInstallSection(props: {
       >
         {fresh().destination === "" ? "尚未选择安装位置" : fresh().destination}
       </Text>
-      <ProgressBar value={fresh().progressRatio} />
-      <If when={fresh().phaseLabel.includes("等待退出")}>
-        <Text style={{ fontSize: META, color: p().mutedInk }}>
-          退出游戏后应用更新
-        </Text>
+      <If when={fresh().showProgress && fresh().progressRatio > 0}>
+        <ProgressBar testID="game-fresh-progress" value={fresh().progressRatio} />
       </If>
       <If when={fresh().phaseInterrupted}>
         <AlertBanner tone="danger" message={fresh().phaseMessageGame} />
@@ -1059,8 +1056,10 @@ function DirectoryCard(props: {
       <NoticeBanner notice={dir().message} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
         <Button
-          label="更换目录"
+          testID="game-directory-toggle"
+          label={dir().editing ? "收起目录设置" : "更换目录"}
           variant="secondary"
+          expanded={dir().editing}
           onPress={() => props.apply(NativeHomeGame.toggleDirectoryEditing())}
         />
       </View>
@@ -1130,6 +1129,12 @@ function DirectoryCard(props: {
               label="使用此目录"
               variant="secondary"
               onPress={() => props.apply(NativeHomeGame.useDirectory(props.manualDir()))}
+            />
+            <Button
+              testID="game-directory-cancel"
+              label="取消"
+              variant="secondary"
+              onPress={() => props.apply(NativeHomeGame.toggleDirectoryEditing())}
             />
           </View>
         </View>

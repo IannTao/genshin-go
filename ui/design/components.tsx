@@ -16,6 +16,7 @@ export { StatusStrip } from "./components/StatusStrip";
 export { PillBadge } from "./components/PillBadge";
 export type { BadgeTone } from "./components/PillBadge";
 export { RarityBadge } from "./components/RarityBadge";
+export { LoadingNote } from "./components/LoadingNote";
 export {
   RARITY_ICON_HERO,
   RARITY_ICON_LARGE,

@@ -1,8 +1,8 @@
 //! TSX wishes page: pool overview, pity bars, virtualized record details,
 //! UIGF archive import/export and cross-page encyclopedia links.
 
-import type { JSX, ViewRef } from "nsh";
-import { List, Scroll, Text, View, computed, effect, signal } from "nsh";
+import type { JSX, ViewRef, ViewStyle } from "nsh";
+import { List, Overlay, Scroll, Text, View, computed, effect, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import {
   AlertBanner,
@@ -36,6 +36,7 @@ import {
   OVERVIEW_ONE_COLUMN_WIDTH,
   OVERVIEW_TWO_COLUMN_WIDTH,
   RADIUS_CONTROL,
+  RADIUS_INNER,
   SPACE_1,
   SPACE_2,
   SPACE_3,
@@ -144,6 +145,20 @@ function rarityNumber(rarityKey: string): number {
     default:
       return 0;
   }
+}
+
+function exportMenuRowStyle(): ViewStyle {
+  return {
+    width: "100%",
+    minWidth: 0,
+    minHeight: 32,
+    paddingHorizontal: SPACE_2,
+    paddingVertical: SPACE_1,
+    borderRadius: RADIUS_INNER,
+    backgroundColor: "transparent",
+    flexDirection: "row",
+    alignItems: "center",
+  };
 }
 
 function kindIcon(kind: string): string {
@@ -717,6 +732,9 @@ export function WishesPage(props: WishesPageProps) {
   const importInput = signal("");
   const pending = signal<PendingImport | null>(null);
   const exportOpen = signal(false);
+  const exportTrigger = signal<ViewRef | null>(null);
+  const exportFirst = signal<ViewRef | null>(null);
+  let exportFocusPending = false;
   const syncPending = signal(false);
   const groupRefs = new Map<number, ViewRef | null>();
   const targetRefs = new Map<string, ViewRef | null>();
@@ -905,11 +923,21 @@ export function WishesPage(props: WishesPageProps) {
       .catch(() => {});
   };
 
+  const closeExportMenu = () => {
+    exportFocusPending = false;
+    exportOpen.set(false);
+    exportTrigger()?.focus();
+  };
   const toggleExportMenu = () => {
-    exportOpen.update((open) => !open);
+    if (exportOpen()) {
+      closeExportMenu();
+      return;
+    }
+    exportFocusPending = true;
+    exportOpen.set(true);
   };
   const exportCurrent = () => {
-    exportOpen.set(false);
+    closeExportMenu();
     exportDefault()
       .then((result) => {
         if (result.notice) message.set(result.notice);
@@ -917,13 +945,22 @@ export function WishesPage(props: WishesPageProps) {
       .catch(() => {});
   };
   const exportPicker = () => {
-    exportOpen.set(false);
+    closeExportMenu();
     exportWithPicker()
       .then((result: ExportOutcome) => {
         if (result.notice) message.set(result.notice);
       })
       .catch(() => {});
   };
+
+  effect(() => {
+    if (!exportOpen()) return;
+    const first = exportFirst();
+    if (first && exportFocusPending) {
+      exportFocusPending = false;
+      first.focus();
+    }
+  });
 
   const closeImportPanel = () => {
     importOpen.set(false);
@@ -1178,11 +1215,11 @@ export function WishesPage(props: WishesPageProps) {
                             variant="secondary"
                             onPress={openStandard}
                           />
-                          <If when={snap().hasRecords || snap().activeUid === null}>
+                          <If when={snap().hasRecords}>
                             <Button
                               testID="wish-sync"
                               label="同步祈愿记录"
-                              variant={snap().hasRecords ? "primary" : "secondary"}
+                              variant="primary"
                               disabled={syncBusy()}
                               onPress={startSync}
                             />
@@ -1192,6 +1229,10 @@ export function WishesPage(props: WishesPageProps) {
                               testID="wish-export-open"
                               label="导出 UIGF"
                               variant="secondary"
+                              expanded={exportOpen()}
+                              controlRef={(node) => {
+                                exportTrigger.set(node);
+                              }}
                               onPress={toggleExportMenu}
                             />
                             <Button
@@ -1259,47 +1300,73 @@ export function WishesPage(props: WishesPageProps) {
                         </Card>
                       </If>
                       <If when={exportOpen() && snap().hasRecords}>
-                        <Card
-                          testID="wish-export-menu"
-                          style={{
-                            width: "100%",
-                            maxWidth: 520,
-                            padding: SPACE_3,
-                            gap: SPACE_2,
-                            alignItems: "stretch",
-                          }}
+                        <Overlay
+                          anchor={exportTrigger()}
+                          placement="bottom"
+                          align="end"
+                          offset={4}
+                          onPressOutside={closeExportMenu}
+                          onCancel={closeExportMenu}
                         >
-                          <Text style={{ fontSize: META, color: p().mutedInk }}>
-                            选择导出位置
-                          </Text>
                           <View
+                            testID="wish-export-menu"
                             style={{
-                              flexDirection: "row",
-                              flexWrap: "wrap",
-                              alignItems: "center",
-                              gap: SPACE_2,
+                              width: 240,
+                              padding: SPACE_1,
+                              gap: 2,
+                              borderRadius: RADIUS_CONTROL,
+                              borderWidth: 1,
+                              borderColor: p().border,
+                              backgroundColor: p().dialogSurface,
                             }}
                           >
-                            <Button
+                            <BaseButton
+                              ref={(node) => {
+                                exportFirst.set(node);
+                              }}
                               testID="wish-export-default"
-                              label="导出到本机数据目录"
-                              variant="secondary"
+                              role="button"
+                              accessibilityLabel="导出到本机数据目录"
                               onPress={exportCurrent}
-                            />
-                            <Button
+                              style={exportMenuRowStyle()}
+                              hoverStyle={{ backgroundColor: p().controlHoverBg }}
+                              activeStyle={{ backgroundColor: p().buttonPressBg }}
+                              focusVisibleStyle={focusRing()}
+                            >
+                              <Text style={{ fontSize: BODY, color: p().ink }}>
+                                导出到本机数据目录
+                              </Text>
+                            </BaseButton>
+                            <BaseButton
                               testID="wish-export-picker"
-                              label="选择其他目录…"
-                              variant="secondary"
+                              role="button"
+                              accessibilityLabel="选择其他目录…"
                               onPress={exportPicker}
-                            />
-                            <Button
+                              style={exportMenuRowStyle()}
+                              hoverStyle={{ backgroundColor: p().controlHoverBg }}
+                              activeStyle={{ backgroundColor: p().buttonPressBg }}
+                              focusVisibleStyle={focusRing()}
+                            >
+                              <Text style={{ fontSize: BODY, color: p().ink }}>
+                                选择其他目录…
+                              </Text>
+                            </BaseButton>
+                            <BaseButton
                               testID="wish-export-cancel"
-                              label="取消"
-                              variant="secondary"
-                              onPress={() => exportOpen.set(false)}
-                            />
+                              role="button"
+                              accessibilityLabel="取消"
+                              onPress={closeExportMenu}
+                              style={exportMenuRowStyle()}
+                              hoverStyle={{ backgroundColor: p().controlHoverBg }}
+                              activeStyle={{ backgroundColor: p().buttonPressBg }}
+                              focusVisibleStyle={focusRing()}
+                            >
+                              <Text style={{ fontSize: BODY, color: p().ink }}>
+                                取消
+                              </Text>
+                            </BaseButton>
                           </View>
-                        </Card>
+                        </Overlay>
                       </If>
                       <If when={message()}>
                         {(notice) => (

@@ -100,6 +100,30 @@ impl EncyclopediaBridge {
         }
     }
 
+    /// Re-opens the local encyclopedia pack and returns the refreshed status.
+    #[must_use]
+    pub fn retry() -> Value {
+        let opened = match crate::local_db::AppDataDir::resolve_default() {
+            Ok(directory) => (
+                Encyclopedia::open(&directory).ok(),
+                Some(ImageCache::open(&directory)),
+            ),
+            Err(_) => (None, None),
+        };
+        BRIDGE.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if let Some(state) = slot.as_mut() {
+                state.encyclopedia = opened.0;
+            } else {
+                *slot = Some(BridgeState {
+                    encyclopedia: opened.0,
+                    image_cache: opened.1,
+                });
+            }
+        });
+        Self::status()
+    }
+
     /// Returns one browse page with its active filter groups, summary and cards.
     #[must_use]
     #[expect(

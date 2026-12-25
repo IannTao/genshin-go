@@ -7,7 +7,7 @@
 //! asynchronous changes (catalog loads, archive downloads, picker results) to
 //! the subscribed TSX listener.
 
-use super::{CatalogState, PluginMeta, PluginsSession, SettingKind, SettingsPanel};
+use super::{CatalogState, PluginMeta, PluginSettings, PluginsSession, SettingKind, SettingsPanel};
 use crate::error_text::Notice;
 use crate::game_proxy::{
     AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, GameProxyAccess, GameProxyStatus,
@@ -74,6 +74,8 @@ pub(crate) struct InstalledPluginSnapshot {
     pub developer: Option<String>,
     /// Declared description, if any.
     pub description: Option<String>,
+    /// Whether its configuration declares editable settings.
+    pub has_settings: bool,
     /// Whether this plugin participates in injection.
     pub enabled: bool,
     /// Whether its settings panel is currently expanded.
@@ -253,7 +255,14 @@ impl PluginsBridge {
             },
             plugins: plugins
                 .into_iter()
-                .map(|meta| installed_plugin_snapshot(&state, &open_settings, meta))
+                .map(|meta| {
+                    installed_plugin_snapshot(
+                        &state,
+                        &open_settings,
+                        self.session.plugins_root.as_deref(),
+                        meta,
+                    )
+                })
                 .collect(),
             settings_panels,
             status: self
@@ -280,12 +289,18 @@ impl PluginsBridge {
 fn installed_plugin_snapshot(
     state: &super::PluginState,
     open_settings: &std::collections::BTreeSet<String>,
+    plugins_root: Option<&std::path::Path>,
     meta: PluginMeta,
 ) -> InstalledPluginSnapshot {
     let enabled = state.is_plugin_enabled(&meta.dir_name);
     let settings_open = open_settings.contains(&meta.dir_name);
+    let has_settings = plugins_root.is_some_and(|root| {
+        PluginSettings::load(&root.join(&meta.dir_name))
+            .is_ok_and(|settings| !settings.entries.is_empty())
+    });
     InstalledPluginSnapshot {
         enabled,
+        has_settings,
         settings_open,
         dir_name: meta.dir_name,
         name: meta.name,

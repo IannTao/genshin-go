@@ -1,7 +1,7 @@
 //! TSX Home page over the native Home/Game bridge.
 
 import { Image, Scroll, Text, View, reduceMotion, windowSize } from "nsh";
-import { Button as BaseButton, Tooltip } from "nsh/base";
+import { Button as BaseButton } from "nsh/base";
 import { NativeHomeGame, type HomeGameSnapshot } from "genshin-go/native";
 import {
   AlertBanner,
@@ -9,6 +9,7 @@ import {
   Card,
   CardHeading,
   ConfirmDialog,
+  IconButton,
   PageHeader,
   PillBadge,
   QuietLink,
@@ -17,6 +18,7 @@ import {
   focusRing,
   type BadgeTone,
 } from "../design/components";
+import { ICON_INFO } from "../design/icons";
 import {
   CONTENT_MAX_WIDTH,
   HERO_MAX_HEIGHT,
@@ -307,13 +309,15 @@ function HomeActions(props: {
           }}
         >
           <Button
+            testID="home-empty-pick"
             label="选择已有游戏"
-            variant="secondary"
+            variant="primary"
             disabled={ins().picking}
             onPress={() => props.apply(NativeHomeGame.pickGameDirectory())}
           />
           <If when={ins().supportsInstall}>
             <Button
+              testID="home-empty-install"
               label="下载安装"
               variant="secondary"
               onPress={() => {
@@ -501,32 +505,18 @@ function PresetCard(props: {
       >
         <CardHeading testID="home-preset-title">圣遗物预设与游戏内代理</CardHeading>
         <View style={{ flex: 1, minWidth: 0 }} />
-        <View
-          accessibilityHint={preset().detail}
-          tooltip={
-            <Tooltip
-              delay={150}
-              placement="top"
-              style={{
-                paddingHorizontal: SPACE_2,
-                paddingVertical: SPACE_1,
-                borderRadius: RADIUS_CONTROL,
-                backgroundColor: p().tooltipBg,
-              }}
-            >
-              <Text style={{ fontSize: META, color: p().tooltipInk }}>
-                {preset().detail}
-              </Text>
-            </Tooltip>
-          }
-        >
-          <PillBadge
-            testID="home-preset-badge"
-            textTestID="home-preset-badge-text"
-            label={preset().label}
-            tone={toBadgeTone(preset().tone)}
-          />
-        </View>
+        <PillBadge
+          testID="home-preset-badge"
+          textTestID="home-preset-badge-text"
+          label={preset().label}
+          tone={toBadgeTone(preset().tone)}
+        />
+        <IconButton
+          testID="home-preset-info"
+          icon={ICON_INFO}
+          label={`预设状态：${preset().detail}`}
+          tooltip={preset().detail}
+        />
       </View>
       <If when={preset().autoWearSupported}>
         <View

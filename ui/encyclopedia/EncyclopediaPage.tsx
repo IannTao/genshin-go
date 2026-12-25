@@ -43,6 +43,7 @@ import {
   browseEncyclopedia,
   detailEncyclopedia,
   encyclopediaStatus,
+  retryEncyclopedia,
   searchEncyclopedia,
   searchEncyclopediaGroup,
 } from "./bridge";
@@ -257,6 +258,7 @@ function SearchRow(props: { entry: SearchEntry; onPress: () => void }) {
 
 export function EncyclopediaPage(props: EncyclopediaPageProps) {
   const width = signal(1040);
+  const retryRevision = signal(0);
   const narrow = computed(() => width() < NARROW_CONTENT_WIDTH);
   const columns = computed(() => {
     const current = width();
@@ -269,6 +271,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
   );
   const status = computed(() => {
     props.active();
+    retryRevision();
     return encyclopediaStatus();
   });
   const queryText = computed(() => props.browse.query().trim());
@@ -411,7 +414,17 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                 <EmptyState
                   testID="encyclopedia-unavailable"
                   title="游戏资料暂时不可用"
-                  message="请稍后重试。"
+                  action={
+                    <Button
+                      testID="encyclopedia-retry"
+                      label="重试"
+                      variant="primary"
+                      onPress={() => {
+                        retryEncyclopedia();
+                        retryRevision.update((value) => value + 1);
+                      }}
+                    />
+                  }
                 />
               </View>
             }

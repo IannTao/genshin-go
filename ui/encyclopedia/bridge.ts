@@ -18,6 +18,10 @@ export function encyclopediaStatus(): StatusResponse {
   return EncyclopediaBridge.status() as StatusResponse;
 }
 
+export function retryEncyclopedia(): StatusResponse {
+  return EncyclopediaBridge.retry() as StatusResponse;
+}
+
 export function browseEncyclopedia(
   tab: EncyclopediaTabKey,
   filters: EncyclopediaFilters,

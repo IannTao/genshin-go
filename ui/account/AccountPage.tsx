@@ -25,6 +25,7 @@ import {
   Hairline,
   Icon,
   IconButton,
+  LoadingNote,
   PageHeader,
   PillBadge,
   SelectableButton,
@@ -1340,7 +1341,36 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
         backgroundColor: p().paper,
       }}
     >
-      <If when={snapshot()}>
+      <If
+        when={snapshot()}
+        else={
+          <Scroll
+            testID="account-loading-scroll"
+            style={{ flex: 1, minHeight: 0, minWidth: 0 }}
+            contentStyle={{ alignItems: "center" }}
+          >
+            <View
+              testID="account-loading"
+              style={{
+                width: "100%",
+                maxWidth: CONTENT_WIDE_MAX_WIDTH,
+                minWidth: 0,
+                padding:
+                  windowSize().width -
+                    (props.collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_EXPANDED_WIDTH) -
+                    1 <
+                  NARROW_CONTENT_WIDTH
+                    ? SPACE_3
+                    : SPACE_7,
+                gap: SPACE_3,
+              }}
+            >
+              <PageHeader title="账号管理" />
+              <LoadingNote testID="account-loading-note" label="正在读取账号数据…" />
+            </View>
+          </Scroll>
+        }
+      >
         {(snap) => {
           const narrow = () =>
             windowSize().width -

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { LIGHT } from "../../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 type AccessibilityNode = NonNullable<ReturnType<TestApp["accessibility"]>>;
@@ -78,6 +79,14 @@ async function switchUidSpace(
 
 test("navigates launcher pages and launches from a reopened home without authorization", async () => {
   const app = await open(".", { width: 1040, height: 720 });
+  expect(app.shows("id:home-preset-info")).toBe(true);
+  expect(
+    findAccessibilityNode(
+      app,
+      "button",
+      "预设状态：插件注入总开关关闭，游戏内代理不会加载。",
+    ),
+  ).toBeDefined();
   expect(app.texts()).not.toContain("原神启动器");
   expect(app.texts()).not.toContain("启动游戏");
   expect(app.texts()).toContain("选择：C:/原神");
@@ -1182,6 +1191,14 @@ test("shows both options on an empty home and opens the existing directory picke
   expect(app.texts()).toContain("未找到游戏。可选择已有游戏目录，或下载国服官服。");
   expect(app.texts()).not.toContain("启动游戏");
   expect(app.texts()).toContain("下载安装");
+  expect(app.shows("id:home-empty-pick")).toBe(true);
+  expect(app.shows("id:home-empty-install")).toBe(true);
+  expect(app.viewStyle("id:home-empty-pick")?.backgroundColor?.toLowerCase()).toBe(
+    `${LIGHT.primaryBg}ff`,
+  );
+  expect(app.viewStyle("id:home-empty-install")?.backgroundColor?.toLowerCase()).not.toBe(
+    `${LIGHT.primaryBg}ff`,
+  );
   await app.press("选择已有游戏");
   await app.press("启动游戏");
   expect(app.texts()).toContain("请求启动：E:/手动目录");
@@ -1193,6 +1210,8 @@ test("opens the installation location picker from an empty home", async () => {
   await app.press("重新打开启动器");
   await app.press("下载安装");
   await app.waitFor("开始下载");
+  expect(app.shows("id:game-fresh-progress")).toBe(false);
+  expect(app.texts()).not.toContain("退出游戏后应用更新");
   expect(app.texts().map(text => text.replaceAll("\\", "/")))
     .toContain("安装目录：F:/新安装位置/Genshin Impact Game");
 });
@@ -1298,7 +1317,10 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
 
   expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
   expect(app.shows("id:plugin-card-ZedPlugin")).toBe(true);
+  expect(app.shows("id:plugin-settings-toggle-AlphaTool")).toBe(true);
+  expect(app.shows("id:plugin-settings-toggle-ZedPlugin")).toBe(false);
   expect(app.texts()).toContain("AlphaTool");
+  expect(app.texts()).toContain("游戏内代理（圣遗物穿戴）");
   expect(app.texts()).toContain("2.0");
   expect(app.texts()).toContain("主界面UI自定义");
   expect(app.texts()).toContain("v1.2.0");
@@ -2114,10 +2136,16 @@ test("syncs wish records from the cache with progress, cancel and dedupe refresh
   expect(app.texts().join("\n")).not.toContain("authkey");
 });
 
-test("auto-creates the cached UID and surfaces concise sync error states", async () => {
+test("hides wish sync without a UID and surfaces concise sync error states", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("祈愿分析");
   await app.waitFor("尚未选择游戏 UID");
+  expect(app.shows("id:wish-sync")).toBe(false);
+  expect(app.shows("id:wish-open-account")).toBe(true);
+  await createUidSpace(app, "123450888");
+  await app.press("祈愿分析");
+  await app.waitFor("UID 123450888 暂无祈愿记录");
+  expect(app.shows("id:wish-sync")).toBe(true);
   await app.press("id:wish-sync");
   await app.waitUntil(() =>
     app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),

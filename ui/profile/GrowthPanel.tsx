@@ -283,7 +283,16 @@ export function GrowthPanel(props: GrowthPanelProps) {
         when={activeUid()}
         else={
           <EmptyState
-            title={`尚未选择游戏 UID，暂无${meta().subject}养成计划`}
+            testID="growth-empty-state"
+            title="尚未选择游戏 UID"
+            action={
+              <Button
+                testID="growth-empty-cta"
+                label="前往账号管理"
+                variant="primary"
+                onPress={() => props.onNavigate("account")}
+              />
+            }
           />
         }
       >
