@@ -1,3 +1,9 @@
+#![expect(
+    clippy::expect_used,
+    clippy::too_many_lines,
+    reason = "preset fixtures and multi-step conversion scenarios fail fast with their context"
+)]
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -911,5 +917,299 @@ fn team_trigger_executes_resolved_wear_and_ignores_other_teams()
     assert_eq!(commands.len(), 1);
     assert_eq!(commands[0].character_guid, 1001);
     assert_eq!(commands[0].slots.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn optimizer_build_converts_to_preset_draft_and_round_trips()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::BTreeMap;
+
+    use artifact_engine::{
+        ArtifactId, ArtifactSetKey, OptimizedBuild, SlotAssignment, SlotKey, StatKey,
+    };
+
+    use super::draft::{
+        PresetDraftHint, PresetDraftMetadata, bindings_from_assignments, convert_optimizer_build,
+        preset_draft_from_conversion, validate_preset_draft,
+    };
+    use crate::inventory::ArtifactEntry;
+
+    let slot_main = |slot: super::Slot| match slot {
+        super::Slot::Flower => "hp",
+        super::Slot::Plume => "atk",
+        super::Slot::Sands => "atk_",
+        super::Slot::Goblet => "pyro_dmg_",
+        super::Slot::Circlet => "critRate_",
+    };
+    let assignment = |slot: super::Slot, id: &str| SlotAssignment {
+        slot: match slot {
+            super::Slot::Flower => SlotKey::Flower,
+            super::Slot::Plume => SlotKey::Plume,
+            super::Slot::Sands => SlotKey::Sands,
+            super::Slot::Goblet => SlotKey::Goblet,
+            super::Slot::Circlet => SlotKey::Circlet,
+        },
+        artifact_id: ArtifactId::new(id).expect("artifact id"),
+        set_key: ArtifactSetKey::from_key("GladiatorsFinale").expect("set key"),
+        rarity: 5,
+        level: 20,
+        main_stat: StatKey::from_key(slot_main(slot)).expect("stat key"),
+        borrowed_from: None,
+        main_stat_match: 1.0,
+        weighted_rolls: 4.0,
+        normalized_score: 61.0,
+    };
+    let assignments: Vec<SlotAssignment> = vec![
+        assignment(super::Slot::Circlet, "artifact-circlet"),
+        assignment(super::Slot::Flower, "artifact-flower"),
+        assignment(super::Slot::Sands, "artifact-sands"),
+        assignment(super::Slot::Plume, "artifact-plume"),
+        assignment(super::Slot::Goblet, "artifact-goblet"),
+    ];
+    let build = OptimizedBuild {
+        assignments: assignments.clone(),
+        weighted_rolls: 20.0,
+        normalized_score: 61.0,
+        crit_rate_total: 10.0,
+        crit_rate_counted: 10.0,
+        crit_rate_capped: false,
+        crit_rate_excess: 0.0,
+        energy_recharge_total: 0.0,
+        energy_recharge_min: None,
+        energy_recharge_shortfall: 0.0,
+        meets_energy_recharge_min: true,
+        set_counts: BTreeMap::new(),
+        baseline_weighted_rolls: 0.0,
+        baseline_normalized_score: 0.0,
+        delta_weighted_rolls: 20.0,
+        delta_normalized_score: 61.0,
+        borrowed_owners: Vec::new(),
+    };
+    let warehouse: Vec<ArtifactEntry> = [
+        "artifact-flower",
+        "artifact-plume",
+        "artifact-sands",
+        "artifact-goblet",
+        "artifact-circlet",
+    ]
+    .into_iter()
+    .map(|guid| ArtifactEntry {
+        instance_guid: guid.into(),
+        slot_key: "flower".into(),
+        set_key: "GladiatorsFinale".into(),
+        rarity: 5,
+        level: 20,
+        main_stat_key: "hp".into(),
+        substats: Vec::new(),
+        location: None,
+    })
+    .collect();
+
+    let conversion = convert_optimizer_build(&build, "1001", &warehouse, &[])?;
+    assert!(!conversion.has_missing());
+    assert!(!conversion.has_conflict());
+    assert_eq!(conversion.hints.len(), 0);
+    assert_eq!(conversion.slots.len(), 5);
+    let expected_slots = [
+        (super::Slot::Flower, "artifact-flower", "hp"),
+        (super::Slot::Plume, "artifact-plume", "atk"),
+        (super::Slot::Sands, "artifact-sands", "atk_"),
+        (super::Slot::Goblet, "artifact-goblet", "pyro_dmg_"),
+        (super::Slot::Circlet, "artifact-circlet", "critRate_"),
+    ];
+    for (binding, (slot, guid, main)) in conversion.slots.iter().zip(expected_slots) {
+        assert_eq!(binding.slot, slot);
+        assert_eq!(binding.instance_guid, guid);
+        assert_eq!(binding.fingerprint, guid);
+        assert_eq!(binding.expected_fingerprint(), guid);
+        assert_eq!(binding.set_key, "GladiatorsFinale");
+        assert_eq!(binding.rarity, 5);
+        assert_eq!(binding.level, 20);
+        assert_eq!(binding.main_stat_key, main);
+    }
+    assert_eq!(bindings_from_assignments(&assignments)?, conversion.slots);
+
+    let metadata = PresetDraftMetadata {
+        uid: " 123450111 ",
+        character_guid: " 1001 ",
+        config_id: "10000005",
+        character_name: "空",
+        name: " 优化配装 ",
+    };
+    let draft = preset_draft_from_conversion(&conversion, metadata)?;
+    validate_preset_draft(&draft)?;
+    assert_eq!(draft.uid, UID_A);
+    assert_eq!(draft.character_guid, "1001");
+    assert_eq!(draft.name, "优化配装");
+    let temp = TempDb::with_uids("genshin-go-preset-draft", &[UID_A])?;
+    let preset_id = save_preset(&temp, &draft)?;
+    let loaded = read_preset(&temp, UID_A, preset_id)?.ok_or("missing saved preset")?;
+    assert_eq!(loaded.slots, conversion.slots);
+
+    let mut duplicate_slot = assignments.clone();
+    duplicate_slot[1].slot = duplicate_slot[0].slot;
+    assert!(bindings_from_assignments(&duplicate_slot).is_err());
+    let mut duplicate_instance = assignments.clone();
+    duplicate_instance[1].artifact_id = duplicate_instance[0].artifact_id.clone();
+    assert!(bindings_from_assignments(&duplicate_instance).is_err());
+    assert!(bindings_from_assignments(&[]).is_err());
+    let bad_metadata = PresetDraftMetadata {
+        name: "   ",
+        ..metadata
+    };
+    assert!(preset_draft_from_conversion(&conversion, bad_metadata).is_err());
+    for bad_metadata in [
+        PresetDraftMetadata {
+            uid: "  ",
+            ..metadata
+        },
+        PresetDraftMetadata {
+            character_guid: "",
+            ..metadata
+        },
+        PresetDraftMetadata {
+            config_id: " ",
+            ..metadata
+        },
+        PresetDraftMetadata {
+            character_name: "",
+            ..metadata
+        },
+    ] {
+        assert!(preset_draft_from_conversion(&conversion, bad_metadata).is_err());
+    }
+    let empty_draft = PresetDraft {
+        slots: Vec::new(),
+        ..draft
+    };
+    assert!(validate_preset_draft(&empty_draft).is_err());
+    let _ = PresetDraftHint::MissingSlot {
+        slot: super::Slot::Flower,
+    };
+    Ok(())
+}
+
+#[test]
+fn preset_conversion_reports_missing_borrow_and_shared_conflicts()
+-> Result<(), Box<dyn std::error::Error>> {
+    use artifact_engine::{
+        ArtifactId, ArtifactSetKey, CharacterKey, SlotAssignment, SlotKey, StatKey,
+    };
+
+    use super::draft::{PresetDraftHint, convert_assignments};
+    use crate::inventory::ArtifactEntry;
+
+    let assignment = |slot: SlotKey, id: &str, borrowed: Option<&str>| SlotAssignment {
+        slot,
+        artifact_id: ArtifactId::new(id).expect("artifact id"),
+        set_key: ArtifactSetKey::from_key("GladiatorsFinale").expect("set key"),
+        rarity: 5,
+        level: 20,
+        main_stat: StatKey::Hp,
+        borrowed_from: borrowed.map(|name| CharacterKey::from_key(name).expect("character")),
+        main_stat_match: 1.0,
+        weighted_rolls: 4.0,
+        normalized_score: 61.0,
+    };
+    let assignments = vec![
+        assignment(SlotKey::Flower, "present", Some("Owner")),
+        assignment(SlotKey::Plume, "missing-warehouse", None),
+        assignment(SlotKey::Sands, "shared-same", None),
+        assignment(SlotKey::Goblet, "shared-other", None),
+    ];
+    let warehouse: Vec<ArtifactEntry> = ["present", "shared-same", "shared-other"]
+        .into_iter()
+        .map(|guid| ArtifactEntry {
+            instance_guid: guid.into(),
+            slot_key: "flower".into(),
+            set_key: "GladiatorsFinale".into(),
+            rarity: 5,
+            level: 20,
+            main_stat_key: "hp".into(),
+            substats: Vec::new(),
+            location: None,
+        })
+        .collect();
+    let existing_presets = vec![
+        super::Preset {
+            id: 1,
+            uid: UID_A.into(),
+            character_guid: "1001".into(),
+            config_id: "10000005".into(),
+            character_name: "空".into(),
+            name: "本角色旧预设".into(),
+            slots: vec![binding(Slot::Sands, "shared-same")],
+            automation: Automation::default(),
+            result: None,
+        },
+        super::Preset {
+            id: 2,
+            uid: UID_A.into(),
+            character_guid: "1002".into(),
+            config_id: "10000006".into(),
+            character_name: "安柏".into(),
+            name: "另一角色预设".into(),
+            slots: vec![binding(Slot::Goblet, "shared-other")],
+            automation: Automation::default(),
+            result: None,
+        },
+    ];
+    let conversion = convert_assignments(&assignments, "1001", &warehouse, &existing_presets)?;
+    assert!(conversion.has_missing());
+    assert!(conversion.has_conflict());
+    assert_eq!(conversion.slots.len(), 4);
+    assert!(conversion.hints.contains(&PresetDraftHint::MissingSlot {
+        slot: Slot::Circlet,
+    }));
+    assert!(
+        conversion
+            .hints
+            .contains(&PresetDraftHint::MissingArtifact {
+                slot: Slot::Plume,
+                instance_guid: "missing-warehouse".into(),
+            })
+    );
+    assert!(
+        conversion
+            .hints
+            .contains(&PresetDraftHint::BorrowedArtifact {
+                slot: Slot::Flower,
+                owner: "Owner".into(),
+            })
+    );
+    assert!(
+        conversion
+            .hints
+            .contains(&PresetDraftHint::SharedWithPreset {
+                slot: Slot::Sands,
+                preset_id: 1,
+                preset_name: "本角色旧预设".into(),
+                character_name: "空".into(),
+                same_character: true,
+            })
+    );
+    assert!(
+        conversion
+            .hints
+            .contains(&PresetDraftHint::SharedWithPreset {
+                slot: Slot::Goblet,
+                preset_id: 2,
+                preset_name: "另一角色预设".into(),
+                character_name: "安柏".into(),
+                same_character: false,
+            })
+    );
+
+    // An empty warehouse snapshot does not emit false missing-artifact hints.
+    let no_warehouse = convert_assignments(&assignments, "", &[], &[])?;
+    assert!(
+        no_warehouse
+            .hints
+            .iter()
+            .all(|hint| !matches!(hint, PresetDraftHint::MissingArtifact { .. }))
+    );
+    assert!(no_warehouse.has_missing());
+    assert!(!no_warehouse.has_conflict());
     Ok(())
 }

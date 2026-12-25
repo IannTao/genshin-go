@@ -39,6 +39,9 @@ pub enum EngineError {
     /// A configuration record violates its domain invariant.
     #[error("invalid configuration: {0}")]
     InvalidConfig(String),
+    /// A multi-demand optimization request violates an input invariant.
+    #[error("invalid optimization request: {0}")]
+    InvalidOptimization(String),
     /// A supplied set of artifacts cannot form a valid five-slot evaluation.
     #[error("invalid artifact set: {0}")]
     InvalidSet(String),

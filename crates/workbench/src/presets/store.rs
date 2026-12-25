@@ -350,7 +350,7 @@ pub(crate) fn clear_uid(db: &LocalDb, uid: &str) -> Result<(), String> {
     })
 }
 
-fn validate_slots(slots: &[PresetSlotBinding]) -> Result<(), String> {
+pub(super) fn validate_slots(slots: &[PresetSlotBinding]) -> Result<(), String> {
     if slots.is_empty() {
         return Err("圣遗物预设至少需要绑定一件圣遗物".into());
     }

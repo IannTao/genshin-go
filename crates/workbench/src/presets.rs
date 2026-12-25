@@ -4,6 +4,14 @@ pub(crate) mod auto_wear;
     not(test),
     expect(
         dead_code,
+        reason = "offline preset draft conversion is consumed by the follow-up save-as-preset action"
+    )
+)]
+mod draft;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
         reason = "storage entries are kept for the follow-up preset editing and wear tickets"
     )
 )]

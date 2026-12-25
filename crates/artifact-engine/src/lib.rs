@@ -21,12 +21,18 @@
 //!   protection rules and traceable Chinese rule chains.
 //! - [`builds::filters`]: merged per-set, per-slot game filter rules derived
 //!   from all enabled build targets.
+//! - [`optimizer`]: deterministic multi-demand, multi-scenario branch-and-bound
+//!   loadout optimizer with borrow/protected and priority/independent policies,
+//!   set constraints, crit-rate caps, energy-recharge floors, cancellation, and
+//!   progress callbacks.
+//! - [`evaluation`]: priority-ordered waterfall completion evaluation with
+//!   per-slot scores, target gaps, short-slot markers, and the whole-inventory
+//!   baseline objective `F(I)`.
 //!
-//! The module boundaries are intentional seams for later phases: `#290` can
-//! add `optimizer` and `evaluation` consuming [`builds::BuildTarget`] and
-//! [`scoring::SetScore`], `#292` can add `enhance` consuming [`model::Artifact`]
-//! roll tiers, and `#293` can add `resource` consuming [`config::ResourceState`]
-//! and [`config::ScenarioPolicy`] without replacing these input/output models.
+//! The module boundaries remain seams for later phases: `#292` can add
+//! `enhance` consuming [`model::Artifact`] roll tiers, and `#293` can add
+//! `resource` consuming [`config::ResourceState`] and
+//! [`config::ScenarioPolicy`] without replacing these input/output models.
 //!
 //! # Scoring contract
 //!
@@ -63,7 +69,9 @@
 pub mod builds;
 pub mod config;
 pub mod error;
+pub mod evaluation;
 pub mod model;
+pub mod optimizer;
 pub mod scoring;
 pub mod templates;
 #[cfg(test)]
@@ -82,7 +90,18 @@ pub use config::{
     TriageSettings,
 };
 pub use error::EngineError;
+pub use evaluation::{
+    CharacterCompletion, CompletionStatus, EvaluationConfig, EvaluationEngine, SlotCompletion,
+    WaterfallEvaluation,
+};
+pub use genshin_data::keys::{ArtifactSetKey, CharacterKey, SlotKey, StatKey};
 pub use model::{Artifact, ArtifactId, ArtifactSubstat, UpgradeState};
+pub use optimizer::{
+    AllocationConflict, ArtifactOptimizer, CancellationToken, DemandOutcome, DemandSolution,
+    InfeasibilityReason, OptimizationObjective, OptimizationProgress, OptimizationRequest,
+    OptimizationResult, OptimizationScenario, OptimizedBuild, OptimizerConfig, ProgressPhase,
+    SlotAssignment, SolveControl,
+};
 pub use scoring::{ArtifactScore, ScoringEngine, SetScore, SubstatContribution};
 pub use templates::default_targets_for;
 pub use triage::{
