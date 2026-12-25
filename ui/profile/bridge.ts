@@ -277,3 +277,59 @@ export function plannerSavePresetConfirm(): Promise<ProfileSnapshot> {
 export function plannerSavePresetCancel(): Promise<ProfileSnapshot> {
   return asSnapshotPromise(NativeProfile.plannerSavePresetCancel());
 }
+
+export interface PlannerResourceRefreshRequest {
+  targetId: string;
+  onlyInitialFour: boolean;
+}
+
+export interface PlannerResourceSaveRequest {
+  targetId?: string | null;
+  elixirBudget?: number | null;
+  dustBudget?: number | null;
+  progress?: number;
+  stage?: number;
+  days?: number;
+  dailyResin?: number;
+  resinPerRun?: number;
+  onlyInitialFour?: boolean;
+}
+
+export interface PlannerResourceLongRequest {
+  targetId: string;
+  onlyInitialFour: boolean;
+  progress: number;
+  stage: number;
+  days: number;
+  dailyResin: number;
+  resinPerRun?: number;
+}
+
+export function plannerResourceRefresh(
+  request: PlannerResourceRefreshRequest,
+): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerResourceRefresh(request));
+}
+
+export function plannerResourceSave(
+  request: PlannerResourceSaveRequest,
+): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerResourceSave(request));
+}
+
+export function plannerResourceLong(
+  request: PlannerResourceLongRequest,
+): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(NativeProfile.plannerResourceLong(request));
+}
+
+export function plannerResourceCancel(): void {
+  plannerCancelCall(NativeProfile.plannerResourceCancel());
+}
+
+export function plannerResourceProgress(): Promise<{ active: boolean; progress: number }> {
+  return NativeProfile.plannerResourceProgress() as Promise<{
+    active: boolean;
+    progress: number;
+  }>;
+}

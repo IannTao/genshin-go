@@ -18,12 +18,14 @@ use crate::presets::{
 use crate::profile::Profile;
 use crate::role_data::RoleDataRevisions;
 use crate::roster::{self, Character};
+use artifact_engine::{FarmControl, FarmProgress, ResourceEngine};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
+    sync::atomic::Ordering,
 };
 
 #[derive(Clone, Default, PartialEq)]
@@ -2596,6 +2598,193 @@ impl NativeProfile {
             bridge.0.planner.borrow().request_cancel();
         }
         current_snapshot()
+    }
+
+    /// Requests cancellation of the running long-horizon resource comparison.
+    pub(crate) fn planner_resource_cancel(_cx: &mut ModuleCx) -> Value {
+        if let Some(bridge) = current_bridge() {
+            bridge.0.planner.borrow().request_resource_cancel();
+        }
+        current_snapshot()
+    }
+
+    /// Reads lightweight progress for the active long-horizon comparison.
+    pub(crate) fn planner_resource_progress(_cx: &mut ModuleCx) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({ "active": false, "progress": 0.0 });
+        };
+        crate::planner::resource_progress_json(&bridge.0.planner.borrow())
+    }
+
+    /// Recomputes immediate elixir and dust recommendations for one target.
+    pub(crate) fn planner_resource_refresh(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    if let Some(uid) = bridge.0.profile.get_untracked().active_uid {
+                        crate::planner::store_resource_error(
+                            &mut bridge.0.planner.borrow_mut(),
+                            &uid,
+                            error,
+                        );
+                    } else {
+                        crate::planner::apply_action_result(
+                            &mut bridge.0.planner.borrow_mut(),
+                            None,
+                            Err(error),
+                            false,
+                        );
+                    }
+                    return;
+                }
+            };
+            let result = crate::planner::refresh_resource(
+                &db,
+                &mut bridge.0.planner.borrow_mut(),
+                &uid,
+                &request,
+            );
+            if let Err(error) = result {
+                crate::planner::store_resource_error(
+                    &mut bridge.0.planner.borrow_mut(),
+                    &uid,
+                    error,
+                );
+            }
+        });
+        current_snapshot()
+    }
+
+    /// Saves resource budgets, progress calibration and farming assumptions.
+    pub(crate) fn planner_resource_save(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let context = planner_context(bridge);
+            let (uid, db) = match context {
+                Ok(value) => value,
+                Err(error) => {
+                    if let Some(uid) = bridge.0.profile.get_untracked().active_uid {
+                        crate::planner::store_resource_error(
+                            &mut bridge.0.planner.borrow_mut(),
+                            &uid,
+                            error.clone(),
+                        );
+                    }
+                    crate::planner::apply_action_result(
+                        &mut bridge.0.planner.borrow_mut(),
+                        None,
+                        Err(error),
+                        false,
+                    );
+                    return;
+                }
+            };
+            let result = crate::planner::save_resource(
+                &db,
+                &mut bridge.0.planner.borrow_mut(),
+                &uid,
+                &request,
+            );
+            if let Err(error) = &result {
+                crate::planner::store_resource_error(
+                    &mut bridge.0.planner.borrow_mut(),
+                    &uid,
+                    error.clone(),
+                );
+            }
+            crate::planner::apply_action_result(
+                &mut bridge.0.planner.borrow_mut(),
+                Some(&uid),
+                result,
+                false,
+            );
+        });
+        current_snapshot()
+    }
+
+    /// Runs the H-day natural farming comparison off the UI thread.
+    pub(crate) async fn planner_resource_long(request: Value) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return crate::planner::empty_snapshot_json();
+        };
+        let Some(uid) = bridge.0.profile.get_untracked().active_uid.clone() else {
+            return bridge.snapshot();
+        };
+        let Some(db) = bridge.0.db.as_ref().ok().cloned() else {
+            crate::planner::store_resource_long_error(
+                &mut bridge.0.planner.borrow_mut(),
+                &uid,
+                "本机数据暂不可用".to_owned(),
+            );
+            return bridge.snapshot();
+        };
+        let target_id = request
+            .get("targetId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let long_request = match crate::planner::prepare_resource_long(
+            &db,
+            &mut bridge.0.planner.borrow_mut(),
+            &uid,
+            &request,
+        ) {
+            Ok(long_request) => long_request,
+            Err(error) => {
+                crate::planner::store_resource_long_error(
+                    &mut bridge.0.planner.borrow_mut(),
+                    &uid,
+                    error,
+                );
+                return bridge.snapshot();
+            }
+        };
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let progress = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        crate::planner::begin_resource_long(
+            &mut bridge.0.planner.borrow_mut(),
+            &uid,
+            target_id.as_deref(),
+            std::sync::Arc::clone(&cancel),
+            std::sync::Arc::clone(&progress),
+        );
+        let crate::planner::ResourceLongRequest {
+            uid: run_uid,
+            inventory,
+            target,
+            farm,
+        } = long_request;
+        let progress_atomic = std::sync::Arc::clone(&progress);
+        let cancel_control = std::sync::Arc::clone(&cancel);
+        let result = crate::planner::run_blocking(move || {
+            let engine =
+                ResourceEngine::baseline().map_err(|error| format!("无法载入评分表：{error}"))?;
+            let callback = move |event: FarmProgress| {
+                progress_atomic.store(event.fraction.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+            };
+            let control = FarmControl::new()
+                .with_cancel(cancel_control.as_ref())
+                .with_progress(&callback);
+            engine
+                .farm_plan(&inventory, &target, &farm, &control)
+                .map_err(|error| format!("长期刷本对照失败：{error}"))
+        })
+        .await;
+        let current_uid = bridge.0.profile.get_untracked().active_uid.clone();
+        if current_uid.as_deref() != Some(run_uid.as_str()) {
+            return bridge.snapshot();
+        }
+        let mut planner = bridge.0.planner.borrow_mut();
+        match result {
+            Ok(Ok(plan)) => {
+                crate::planner::store_resource_long(&mut planner, &run_uid, plan);
+            }
+            Ok(Err(error)) | Err(error) => {
+                crate::planner::store_resource_long_error(&mut planner, &run_uid, error);
+            }
+        }
+        drop(planner);
+        bridge.snapshot()
     }
 
     /// Runs the multi-demand optimizer and waterfall evaluation off the UI thread.

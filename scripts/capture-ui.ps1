@@ -237,6 +237,27 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.screenshot(target.dir + "/profile-planner-optimize-dark.png");
       await app.setColorScheme("light");
       await app.wait(120);
+      await app.press("id:planner-section-resource");
+      await app.waitFor("id:planner-resource-settings-card");
+      await app.waitFor("id:planner-resource-baseline");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/profile-planner-resource-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/profile-planner-resource-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:planner-resource-farm-start");
+      await app.waitFor("id:planner-resource-farm-result");
+      await app.wait(160);
+      await app.scroll("id:launcher-profile-scroll", 420);
+      await app.wait(160);
+      await app.screenshot(target.dir + "/profile-planner-farm-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/profile-planner-farm-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
     }
 
     if (seeded && target.key === "inventory") {

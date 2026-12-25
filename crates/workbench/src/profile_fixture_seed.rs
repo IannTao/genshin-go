@@ -6,6 +6,56 @@ use crate::presets::{PresetDraft, PresetSlotBinding, Slot};
 use crate::roster::{Character, Talent};
 use std::collections::BTreeMap;
 
+fn maxed_resource_piece(
+    set_key: &str,
+    slot_key: &str,
+    main_stat_key: &str,
+    location: Option<&str>,
+    initial_count: usize,
+) -> Artifact {
+    let pool: &[(&str, f64)] = &[
+        ("critRate_", 3.1),
+        ("critDMG_", 6.2),
+        ("atk_", 4.7),
+        ("hp_", 4.7),
+        ("eleMas", 16.32),
+    ];
+    let counts: [usize; 4] = if initial_count == 4 {
+        [3, 2, 2, 2]
+    } else {
+        [2, 2, 2, 2]
+    };
+    let selected: Vec<(&str, f64, usize)> = pool
+        .iter()
+        .filter(|(key, _)| *key != main_stat_key)
+        .take(4)
+        .enumerate()
+        .map(|(index, (key, value))| (*key, *value, counts[index]))
+        .collect();
+    let substats = selected
+        .iter()
+        .map(|(key, value, count)| Substat {
+            key: (*key).to_owned(),
+            value: value * *count as f64,
+            initial_value: Some(*value),
+            rolls: vec![*value; *count],
+            extra: BTreeMap::default(),
+        })
+        .collect();
+    Artifact {
+        set_key: set_key.to_owned(),
+        slot_key: slot_key.to_owned(),
+        rarity: 5,
+        main_stat_key: main_stat_key.to_owned(),
+        level: 20,
+        substats,
+        unactivated_substats: Vec::new(),
+        location: location.map(str::to_owned),
+        lock: Some(true),
+        extra: BTreeMap::default(),
+    }
+}
+
 /// Seeds one active UID with a roster, artifact warehouse and wear preset.
 pub fn seed_ui_profile(db: &LocalDb, uid: &str) -> Result<(), String> {
     db.select_uid(uid, true)?;
@@ -73,12 +123,17 @@ pub fn seed_ui_profile(db: &LocalDb, uid: &str) -> Result<(), String> {
         artifacts: vec![
             artifact("AlphaSet", "flower", 5, 20, "hp", Some("Traveler")),
             artifact("BetaSet", "flower", 4, 4, "hp", None),
-            artifact("AlphaSet", "plume", 5, 20, "atk", Some("Traveler")),
+            maxed_resource_piece("AlphaSet", "plume", "atk", Some("Traveler"), 4),
             artifact("AlphaSet", "sands", 5, 12, "atk_", Some("Traveler")),
             artifact("AlphaSet", "goblet", 5, 16, "pyro_dmg_", Some("Traveler")),
             artifact("AlphaSet", "circlet", 5, 8, "critDMG_", Some("Traveler")),
         ],
-        materials: BTreeMap::from([("Mora".to_owned(), 7_000_000), ("HerosWit".to_owned(), 240)]),
+        materials: BTreeMap::from([
+            ("Mora".to_owned(), 7_000_000),
+            ("HerosWit".to_owned(), 240),
+            ("SanctifyingElixir".to_owned(), 12),
+            ("DustOfEnlightenment".to_owned(), 8),
+        ]),
     };
     crate::inventory::save_captured_inventory(db, uid, &inventory, 1_760_000_000_000)?;
     crate::roster::save_captured(

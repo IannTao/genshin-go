@@ -147,6 +147,9 @@ pub struct ResourceState {
     pub dust_budget: Option<u32>,
     /// Progress numerator from `0/6` to `5/6` in the enlightenment guarantee.
     pub enlightenment_progress: u8,
+    /// Current enlightenment guarantee stage in `0..=2` (`3`, `3`, `4` hits
+    /// after crossing the next six-dust threshold, cycling back to zero).
+    pub enlightenment_stage: u8,
     /// Daily natural resin assumed by the farming comparison.
     pub daily_resin: u32,
     /// Horizon in days for the long-term farming comparison.
@@ -161,6 +164,7 @@ impl Default for ResourceState {
             elixir_budget: None,
             dust_budget: None,
             enlightenment_progress: 0,
+            enlightenment_stage: 0,
             daily_resin: default_daily_resin(),
             planning_days: default_planning_days(),
             resin_per_run: default_resin_per_run(),
@@ -174,6 +178,11 @@ impl ResourceState {
         if self.enlightenment_progress > 5 {
             return Err(EngineError::InvalidConfig(
                 "enlightenment_progress must be in 0..=5".into(),
+            ));
+        }
+        if self.enlightenment_stage > 2 {
+            return Err(EngineError::InvalidConfig(
+                "enlightenment_stage must be in 0..=2".into(),
             ));
         }
         if self.daily_resin == 0 {
@@ -214,6 +223,7 @@ mod tests {
 
         let resource = ResourceState::default();
         assert_eq!(resource.enlightenment_progress, 0);
+        assert_eq!(resource.enlightenment_stage, 0);
         assert_eq!(resource.daily_resin, 180);
         assert_eq!(resource.planning_days, 30);
         assert_eq!(resource.resin_per_run, 20);
@@ -225,9 +235,14 @@ mod tests {
         assert_eq!(parsed.high_level_min, 16);
 
         let parsed: ResourceState =
-            serde_json::from_str(r#"{"enlightenmentProgress":3}"#).expect("partial resource");
+            serde_json::from_str(r#"{"enlightenmentProgress":3,"enlightenmentStage":2}"#)
+                .expect("partial resource");
         assert_eq!(parsed.enlightenment_progress, 3);
+        assert_eq!(parsed.enlightenment_stage, 2);
         assert_eq!(parsed.daily_resin, 180);
+        let legacy: ResourceState =
+            serde_json::from_str(r#"{"enlightenmentProgress":3}"#).expect("legacy resource");
+        assert_eq!(legacy.enlightenment_stage, 0);
 
         let policy = ScenarioPolicy::default();
         assert_eq!(policy.equipment, EquipmentPolicy::Protected);
@@ -245,6 +260,11 @@ mod tests {
 
         let resource = ResourceState {
             enlightenment_progress: 6,
+            ..ResourceState::default()
+        };
+        assert!(resource.validate().is_err());
+        let resource = ResourceState {
+            enlightenment_stage: 3,
             ..ResourceState::default()
         };
         assert!(resource.validate().is_err());

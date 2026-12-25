@@ -478,6 +478,141 @@ export interface PlannerSaveConfirm {
   confirmTestId: string;
 }
 
+export interface PlannerResourceCost {
+  slot: string;
+  label: string;
+  cost: number;
+}
+
+export interface PlannerResourceSlotCosts {
+  elixir: PlannerResourceCost[];
+  dust: PlannerResourceCost[];
+}
+
+export interface PlannerResourceElixirRow {
+  testId: string;
+  slot: string;
+  slotLabel: string;
+  cost: number;
+  affordable: boolean;
+  hasRecommendation: boolean;
+  setLabel: string | null;
+  mainStatLabel: string | null;
+  substatsLabel: string | null;
+  expectedGain: number;
+  improvementProbability: number;
+  gainPerCost: number;
+}
+
+export interface PlannerResourceDustRow {
+  testId: string;
+  artifactId: string;
+  setLabel: string;
+  slot: string;
+  slotLabel: string;
+  mainStatLabel: string;
+  sourceSubstatsLabel: string;
+  lockedSubstatsLabel: string;
+  initialFour: boolean;
+  initialLabel: string;
+  enhancementRolls: number;
+  dustCost: number;
+  affordable: boolean;
+  enlightenmentPreview: string;
+  expectedGain: number;
+  improvementProbability: number;
+  gainPerCost: number;
+}
+
+export interface PlannerResourceReport {
+  targetId: string;
+  onlyInitialFour: boolean;
+  baselineScore: number;
+  elixir: {
+    baselineScore: number;
+    rows: PlannerResourceElixirRow[];
+  };
+  dust: {
+    baselineScore: number;
+    total: number;
+    evaluatedArtifacts: number;
+    rows: PlannerResourceDustRow[];
+  };
+}
+
+export interface PlannerFarmNatural {
+  expectedGain: number;
+  improvementProbability: number;
+  meanScore: number;
+}
+
+export interface PlannerFarmSlotDiagnostic {
+  slot: string;
+  label: string;
+  expectedGain: number;
+  improvementProbability: number;
+}
+
+export interface PlannerFarmComparison {
+  resource: "elixir" | "dust";
+  resourceLabel: string;
+  cost: number;
+  slot: string;
+  slotLabel: string;
+  lockedSubstatsLabel: string;
+  artifactId: string | null;
+  immediateExpectedGain: number;
+  immediateProbability: number;
+  afterExpectedGain: number;
+  afterProbability: number;
+  combinedExpectedGain: number;
+}
+
+export interface PlannerFarmResult {
+  cancelled: boolean;
+  days: number;
+  dailyResin: number;
+  resinPerRun: number;
+  runs: number;
+  seed: number;
+  trials: number;
+  expectedDropsPerTrial: number;
+  meanDropsPerTrial: number;
+  initialFourRatio: number;
+  baselineScore: number;
+  natural: PlannerFarmNatural;
+  slotDiagnostics: PlannerFarmSlotDiagnostic[];
+  comparisons: PlannerFarmComparison[];
+}
+
+export interface PlannerResourceLongRun {
+  running: boolean;
+  progress: number;
+  result: PlannerFarmResult | null;
+  error: string | null;
+}
+
+export interface PlannerResourceSnapshot {
+  targetId: string | null;
+  onlyInitialFour: boolean;
+  elixirBudget: number;
+  dustBudget: number;
+  elixirBudgetSource: "manual" | "inventory" | "missing";
+  dustBudgetSource: "manual" | "inventory" | "missing";
+  elixirInventoryQuantity: number | null;
+  dustInventoryQuantity: number | null;
+  progress: number;
+  stage: number;
+  nextGuarantee: number;
+  days: number;
+  dailyResin: number;
+  resinPerRun: number;
+  slotCosts: PlannerResourceSlotCosts;
+  report: PlannerResourceReport | null;
+  longRun: PlannerResourceLongRun;
+  error: string | null;
+}
+
 export interface PlannerSnapshot {
   state: "noUid" | "noSnapshot" | "ready" | "error";
   uid: string | null;
@@ -489,9 +624,33 @@ export interface PlannerSnapshot {
   scenarios: PlannerScenario[];
   meta: PlannerMeta;
   result: PlannerResult | null;
+  resource: PlannerResourceSnapshot;
   error: string | null;
   notice: PlannerNotice | null;
   saveConfirm: PlannerSaveConfirm | null;
+}
+
+export function emptyPlannerResourceSnapshot(): PlannerResourceSnapshot {
+  return {
+    targetId: null,
+    onlyInitialFour: false,
+    elixirBudget: 0,
+    dustBudget: 0,
+    elixirBudgetSource: "missing",
+    dustBudgetSource: "missing",
+    elixirInventoryQuantity: null,
+    dustInventoryQuantity: null,
+    progress: 0,
+    stage: 0,
+    nextGuarantee: 3,
+    days: 30,
+    dailyResin: 180,
+    resinPerRun: 20,
+    slotCosts: { elixir: [], dust: [] },
+    report: null,
+    longRun: { running: false, progress: 0, result: null, error: null },
+    error: null,
+  };
 }
 
 export function emptyPlannerSnapshot(): PlannerSnapshot {
@@ -513,6 +672,7 @@ export function emptyPlannerSnapshot(): PlannerSnapshot {
       objectiveOptions: [],
     },
     result: null,
+    resource: emptyPlannerResourceSnapshot(),
     error: null,
     notice: null,
     saveConfirm: null,

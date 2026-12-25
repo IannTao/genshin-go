@@ -9,17 +9,19 @@ use std::{
     collections::BTreeMap,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
 use artifact_engine::{
     AllocationPolicy, Artifact, ArtifactScenario, ArtifactSetKey, CharacterCompletion,
-    CharacterKey, CompletionStatus, EquipmentPolicy, EvaluationConfig, EvaluationEngine,
+    CharacterKey, CompletionStatus, DustPlan, ElixirPlan, EquipmentPolicy, EvaluationConfig,
+    EvaluationEngine, FARM_DEFAULT_SEED, FARM_DEFAULT_TRIALS, FarmPlan, FarmRequest,
     InfeasibilityReason, MainStatWeight, OptimizationObjective, OptimizationScenario,
-    ScenarioPolicy, SetConstraint, SlotAssignment, SlotKey, SolveControl, StatKey,
-    WaterfallEvaluation,
+    ResourceEngine, ResourceKind, ResourceState, ScenarioPolicy, SetConstraint, SlotAssignment,
+    SlotKey, SolveControl, StatKey, WaterfallEvaluation,
     builds::is_substat_key,
+    dust_cost, elixir_cost, next_enlightenment_guarantee,
     templates::default_targets_for,
     triage::{purpose_label, slot_label, stat_label},
 };
@@ -112,6 +114,7 @@ pub(crate) struct PlannerUiState {
     save_confirm: Option<SaveConfirm>,
     notice: Option<Notice>,
     cancel: Option<Arc<AtomicBool>>,
+    resource: ResourceUiState,
 }
 
 impl PlannerUiState {
@@ -126,6 +129,40 @@ impl PlannerUiState {
             token.store(true, Ordering::Relaxed);
         }
     }
+
+    /// Requests cancellation of the running long-horizon resource comparison.
+    pub(crate) fn request_resource_cancel(&self) {
+        if let Some(token) = &self.resource.cancel {
+            token.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Cached immediate resource report for one target selection.
+struct ResourceReport {
+    uid: String,
+    target_id: String,
+    only_initial_four: bool,
+    elixir_plan: ElixirPlan,
+    dust_plan: DustPlan,
+}
+
+/// Transient resource-planning state kept per active UID.
+#[derive(Default)]
+pub(crate) struct ResourceUiState {
+    target_id: Option<String>,
+    only_initial_four: bool,
+    report: Option<ResourceReport>,
+    error: Option<String>,
+    long_run: Option<ResourceLongRun>,
+    long_error: Option<String>,
+    long_progress: Option<Arc<AtomicU64>>,
+    cancel: Option<Arc<AtomicBool>>,
+}
+
+struct ResourceLongRun {
+    uid: String,
+    plan: FarmPlan,
 }
 
 fn slot_main_stats(slot: SlotKey) -> &'static [StatKey] {
@@ -437,6 +474,323 @@ fn saved_targets(db: &LocalDb, uid: &str) -> Result<Vec<artifact_engine::BuildTa
     store::list_build_targets(db, uid)
 }
 
+fn round2(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+fn round3(value: f64) -> f64 {
+    (value * 1_000.0).round() / 1_000.0
+}
+
+fn round4(value: f64) -> f64 {
+    (value * 10_000.0).round() / 10_000.0
+}
+
+fn slot_costs_json() -> Value {
+    json!({
+        "elixir": SlotKey::ALL
+            .iter()
+            .map(|slot| json!({
+                "slot": slot.as_key(),
+                "label": slot_label(*slot),
+                "cost": elixir_cost(*slot),
+            }))
+            .collect::<Vec<_>>(),
+        "dust": SlotKey::ALL
+            .iter()
+            .map(|slot| json!({
+                "slot": slot.as_key(),
+                "label": slot_label(*slot),
+                "cost": dust_cost(*slot),
+            }))
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn empty_resource_json() -> Value {
+    json!({
+        "targetId": Value::Null,
+        "onlyInitialFour": false,
+        "elixirBudget": 0,
+        "dustBudget": 0,
+        "elixirBudgetSource": "missing",
+        "dustBudgetSource": "missing",
+        "elixirInventoryQuantity": Value::Null,
+        "dustInventoryQuantity": Value::Null,
+        "progress": 0,
+        "stage": 0,
+        "nextGuarantee": 3,
+        "days": ResourceState::default().planning_days,
+        "dailyResin": ResourceState::default().daily_resin,
+        "resinPerRun": ResourceState::default().resin_per_run,
+        "slotCosts": slot_costs_json(),
+        "report": Value::Null,
+        "longRun": {
+            "running": false,
+            "progress": 0.0,
+            "result": Value::Null,
+            "error": Value::Null,
+        },
+        "error": Value::Null,
+    })
+}
+
+fn budget_source(manual: Option<u32>, inventory: Option<u32>) -> &'static str {
+    if manual.is_some() {
+        "manual"
+    } else if inventory.is_some() {
+        "inventory"
+    } else {
+        "missing"
+    }
+}
+
+fn enlightenment_preview_label(step: &artifact_engine::EnlightenmentStep) -> String {
+    if step.crossed {
+        let base = format!(
+            "{}/6 → 6/6 · 触发 {} 次保底",
+            step.progress_before, step.guarantee
+        );
+        if step.progress_after > 0 {
+            format!("{base} · 余 {}/6", step.progress_after)
+        } else {
+            base
+        }
+    } else {
+        format!(
+            "{}/6 → {}/6 · 本次保底 {} 次",
+            step.progress_before, step.progress_after, step.guarantee
+        )
+    }
+}
+
+fn farm_plan_json(plan: &FarmPlan, data: Option<&Data>) -> Value {
+    let slot_diagnostics: Vec<Value> = plan
+        .slot_diagnostics
+        .iter()
+        .map(|item| {
+            json!({
+                "slot": item.slot.as_key(),
+                "label": slot_label(item.slot),
+                "expectedGain": round3(item.expected_gain),
+                "improvementProbability": round4(item.improvement_probability),
+            })
+        })
+        .collect();
+    let comparisons: Vec<Value> = plan
+        .comparisons
+        .iter()
+        .map(|item| {
+            let (resource, resource_label) = match item.resource {
+                ResourceKind::Elixir => ("elixir", "祝圣之霜"),
+                ResourceKind::Dust => ("dust", "启圣之尘"),
+            };
+            let locked_labels: Vec<&str> = item
+                .locked_substats
+                .iter()
+                .map(|stat| stat_label(*stat))
+                .collect();
+            json!({
+                "resource": resource,
+                "resourceLabel": resource_label,
+                "cost": item.cost,
+                "slot": item.slot.as_key(),
+                "slotLabel": slot_label(item.slot),
+                "lockedSubstatsLabel": locked_labels.join(" + "),
+                "artifactId": item.artifact_id.as_ref().map(artifact_engine::ArtifactId::as_str),
+                "immediateExpectedGain": round3(item.immediate_expected_gain),
+                "immediateProbability": round4(item.immediate_probability),
+                "afterExpectedGain": round3(item.after_expected_gain),
+                "afterProbability": round4(item.after_probability),
+                "combinedExpectedGain": round3(item.combined_expected_gain),
+            })
+        })
+        .collect();
+    let _ = data;
+    json!({
+        "cancelled": plan.cancelled,
+        "days": plan.days,
+        "dailyResin": plan.daily_resin,
+        "resinPerRun": plan.resin_per_run,
+        "runs": plan.runs,
+        "seed": plan.seed,
+        "trials": plan.trials,
+        "expectedDropsPerTrial": round2(plan.expected_drops_per_trial),
+        "meanDropsPerTrial": round2(plan.mean_drops_per_trial),
+        "initialFourRatio": round4(plan.initial_four_ratio),
+        "baselineScore": round2(plan.baseline_score),
+        "natural": {
+            "expectedGain": round3(plan.natural.expected_gain),
+            "improvementProbability": round4(plan.natural.improvement_probability),
+            "meanScore": round2(plan.natural.mean_score),
+        },
+        "slotDiagnostics": slot_diagnostics,
+        "comparisons": comparisons,
+    })
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one resource projection keeps configuration, elixir rows, dust rows and farming result together"
+)]
+fn resource_json(
+    data: Option<&Data>,
+    state: &ResourceState,
+    materials: &store::ArtifactMaterialQuantities,
+    ui: &ResourceUiState,
+    uid: &str,
+) -> Value {
+    let elixir_inventory = materials.sanctifying_elixir;
+    let dust_inventory = materials.dust_of_enlightenment;
+    let elixir_budget = state.elixir_budget.or(elixir_inventory).unwrap_or(0);
+    let dust_budget = state.dust_budget.or(dust_inventory).unwrap_or(0);
+    let target_id = ui.target_id.clone();
+    let report = ui
+        .report
+        .as_ref()
+        .filter(|report| {
+            report.uid == uid
+                && report.only_initial_four == ui.only_initial_four
+                && target_id.as_deref() == Some(report.target_id.as_str())
+        })
+        .map_or(Value::Null, |report| {
+            let mut elixir_rows = Vec::with_capacity(SlotKey::ALL.len());
+            for slot in SlotKey::ALL {
+                let recommendation = report
+                    .elixir_plan
+                    .recommendations
+                    .iter()
+                    .find(|item| item.slot == *slot);
+                let cost = elixir_cost(*slot);
+                let row = match recommendation {
+                    Some(item) => json!({
+                        "testId": format!("planner-resource-elixir-{}", slot.as_key()),
+                        "slot": slot.as_key(),
+                        "slotLabel": slot_label(*slot),
+                        "cost": cost,
+                        "affordable": cost <= elixir_budget,
+                        "hasRecommendation": true,
+                        "setLabel": set_name(data, item.set_key.as_str()),
+                        "mainStatLabel": stat_label(item.main_stat),
+                        "substatsLabel": format!(
+                            "{} + {}",
+                            stat_label(item.substats[0]),
+                            stat_label(item.substats[1])
+                        ),
+                        "expectedGain": round3(item.expected_gain),
+                        "improvementProbability": round4(item.improvement_probability),
+                        "gainPerCost": round3(item.gain_per_cost),
+                    }),
+                    None => json!({
+                        "testId": format!("planner-resource-elixir-{}", slot.as_key()),
+                        "slot": slot.as_key(),
+                        "slotLabel": slot_label(*slot),
+                        "cost": cost,
+                        "affordable": cost <= elixir_budget,
+                        "hasRecommendation": false,
+                        "setLabel": Value::Null,
+                        "mainStatLabel": Value::Null,
+                        "substatsLabel": Value::Null,
+                        "expectedGain": 0.0,
+                        "improvementProbability": 0.0,
+                        "gainPerCost": 0.0,
+                    }),
+                };
+                elixir_rows.push(row);
+            }
+            let dust_rows: Vec<Value> = report
+                .dust_plan
+                .recommendations
+                .iter()
+                .take(8)
+                .map(|item| {
+                    let source_labels: Vec<&str> = item
+                        .source_substats
+                        .iter()
+                        .map(|stat| stat_label(*stat))
+                        .collect();
+                    let locked_labels: Vec<&str> = item
+                        .locked_substats
+                        .iter()
+                        .map(|stat| stat_label(*stat))
+                        .collect();
+                    json!({
+                        "testId": format!("planner-resource-dust-{}", sanitized(item.artifact_id.as_str())),
+                        "artifactId": item.artifact_id.as_str(),
+                        "setLabel": set_name(data, item.set_key.as_str()),
+                        "slot": item.slot.as_key(),
+                        "slotLabel": slot_label(item.slot),
+                        "mainStatLabel": stat_label(item.main_stat),
+                        "sourceSubstatsLabel": source_labels.join(" + "),
+                        "lockedSubstatsLabel": locked_labels.join(" + "),
+                        "initialFour": item.initial_substat_count == 4,
+                        "initialLabel": if item.initial_substat_count == 4 {
+                            "初始 4 词条"
+                        } else {
+                            "初始 3 词条"
+                        },
+                        "enhancementRolls": item.enhancement_rolls,
+                        "dustCost": item.dust_cost,
+                        "affordable": item.dust_cost <= dust_budget,
+                        "enlightenmentPreview": enlightenment_preview_label(&item.enlightenment),
+                        "expectedGain": round3(item.expected_gain),
+                        "improvementProbability": round4(item.improvement_probability),
+                        "gainPerCost": round3(item.gain_per_cost),
+                    })
+                })
+                .collect();
+            json!({
+                "targetId": report.target_id,
+                "onlyInitialFour": report.only_initial_four,
+                "baselineScore": round2(report.elixir_plan.baseline_score),
+                "elixir": {
+                    "baselineScore": round2(report.elixir_plan.baseline_score),
+                    "rows": elixir_rows,
+                },
+                "dust": {
+                    "baselineScore": round2(report.dust_plan.baseline_score),
+                    "total": report.dust_plan.recommendations.len(),
+                    "evaluatedArtifacts": report.dust_plan.evaluated_artifacts,
+                    "rows": dust_rows,
+                },
+            })
+        });
+    let long_progress = ui.long_progress.as_ref().map_or(0.0, |progress| {
+        let stored = progress.load(Ordering::Relaxed);
+        f64::from_bits(stored).clamp(0.0, 1.0)
+    });
+    let long_result = ui
+        .long_run
+        .as_ref()
+        .filter(|run| run.uid == uid)
+        .map_or(Value::Null, |run| farm_plan_json(&run.plan, data));
+    json!({
+        "targetId": target_id,
+        "onlyInitialFour": ui.only_initial_four,
+        "elixirBudget": elixir_budget,
+        "dustBudget": dust_budget,
+        "elixirBudgetSource": budget_source(state.elixir_budget, elixir_inventory),
+        "dustBudgetSource": budget_source(state.dust_budget, dust_inventory),
+        "elixirInventoryQuantity": elixir_inventory,
+        "dustInventoryQuantity": dust_inventory,
+        "progress": state.enlightenment_progress,
+        "stage": state.enlightenment_stage,
+        "nextGuarantee": next_enlightenment_guarantee(state.enlightenment_stage),
+        "days": state.planning_days,
+        "dailyResin": state.daily_resin,
+        "resinPerRun": state.resin_per_run,
+        "slotCosts": slot_costs_json(),
+        "report": report,
+        "longRun": {
+            "running": ui.long_run.is_none() && ui.cancel.is_some(),
+            "progress": long_progress.clamp(0.0, 1.0),
+            "result": long_result,
+            "error": ui.long_error,
+        },
+        "error": ui.error,
+    })
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one snapshot projection keeps availability, configuration, metadata, result and confirmation together"
@@ -460,6 +814,7 @@ fn snapshot_success_json(
             "scenarios": [],
             "meta": meta,
             "result": Value::Null,
+            "resource": empty_resource_json(),
             "error": Value::Null,
             "notice": Value::Null,
             "saveConfirm": Value::Null,
@@ -477,6 +832,7 @@ fn snapshot_success_json(
             "scenarios": [],
             "meta": meta,
             "result": Value::Null,
+            "resource": empty_resource_json(),
             "error": "本机数据暂不可用",
             "notice": Value::Null,
             "saveConfirm": Value::Null,
@@ -519,7 +875,21 @@ fn snapshot_success_json(
             |time| format!("采集时间：{} · {}", time.display, time.relative),
         )
     });
-    let error = state.error.clone().or(targets_error).or(scenarios_error);
+    let (resource_state, resource_state_error) = match store::load_resource_state(db, uid) {
+        Ok(state) => (state, None),
+        Err(error) => (
+            ResourceState::default(),
+            Some(format!("无法读取霜尘规划状态：{}", local_db(&error))),
+        ),
+    };
+    let materials = store::latest_artifact_materials(db, uid).unwrap_or_default();
+    let resource = resource_json(data, &resource_state, &materials, &state.resource, uid);
+    let error = state
+        .error
+        .clone()
+        .or(targets_error)
+        .or(scenarios_error)
+        .or(resource_state_error);
     let state_key = if error.is_some() {
         "error"
     } else if has_snapshot {
@@ -560,6 +930,7 @@ fn snapshot_success_json(
         "scenarios": scenarios.iter().map(scenario_json).collect::<Vec<_>>(),
         "meta": meta,
         "result": result,
+        "resource": resource,
         "error": error,
         "notice": state.notice.as_ref().map(notice_json),
         "saveConfirm": save_confirm,
@@ -1197,6 +1568,321 @@ pub(crate) fn delete_scenario(
         return Err("同时使用场景不存在".to_owned());
     }
     Ok(Notice::success("已删除同时使用场景"))
+}
+
+fn parse_request_u32(request: &Value, key: &str) -> Result<Option<u32>, String> {
+    match request.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .and_then(|number| u32::try_from(number).ok())
+            .map(Some)
+            .ok_or_else(|| "数值设置无效".to_owned()),
+    }
+}
+
+enum BudgetUpdate {
+    Absent,
+    Auto,
+    Manual(u32),
+}
+
+fn parse_budget_update(request: &Value, key: &str) -> Result<BudgetUpdate, String> {
+    match request.get(key) {
+        None => Ok(BudgetUpdate::Absent),
+        Some(Value::Null) => Ok(BudgetUpdate::Auto),
+        Some(value) => value
+            .as_u64()
+            .and_then(|number| u32::try_from(number).ok())
+            .map(BudgetUpdate::Manual)
+            .ok_or_else(|| "数值设置无效".to_owned()),
+    }
+}
+
+fn compute_resource_report(
+    db: &LocalDb,
+    uid: &str,
+    target_id: &str,
+    only_initial_four: bool,
+) -> Result<ResourceReport, String> {
+    let target =
+        store::load_build_target(db, uid, target_id)?.ok_or_else(|| "配装目标不存在".to_owned())?;
+    let captured =
+        store::latest_artifacts(db, uid)?.ok_or_else(|| "暂无包含圣遗物的背包快照".to_owned())?;
+    let resource_state = store::load_resource_state(db, uid)?;
+    let engine = ResourceEngine::baseline().map_err(|error| format!("无法载入评分表：{error}"))?;
+    let elixir_plan = engine
+        .plan_elixir(&captured.artifacts, &target)
+        .map_err(|error| format!("无法计算祝圣之霜推荐：{error}"))?;
+    let dust_plan = engine
+        .plan_dust(
+            &captured.artifacts,
+            &target,
+            resource_state.enlightenment_progress,
+            resource_state.enlightenment_stage,
+            only_initial_four,
+        )
+        .map_err(|error| format!("无法计算启圣之尘推荐：{error}"))?;
+    Ok(ResourceReport {
+        uid: uid.to_owned(),
+        target_id: target_id.to_owned(),
+        only_initial_four,
+        elixir_plan,
+        dust_plan,
+    })
+}
+
+fn apply_resource_report(
+    state: &mut PlannerUiState,
+    uid: &str,
+    target_id: Option<&str>,
+    only_initial_four: bool,
+    result: Result<ResourceReport, String>,
+) -> Result<(), String> {
+    state.uid = Some(uid.to_owned());
+    state.resource.only_initial_four = only_initial_four;
+    if let Some(target_id) = target_id {
+        state.resource.target_id = Some(target_id.to_owned());
+    }
+    match result {
+        Ok(report) => {
+            state.resource.error = None;
+            state.resource.report = Some(report);
+            Ok(())
+        }
+        Err(error) => {
+            state.resource.report = None;
+            state.resource.error = Some(error.clone());
+            Err(error)
+        }
+    }
+}
+
+/// Records one resource action failure on the transient resource state.
+pub(crate) fn store_resource_error(state: &mut PlannerUiState, uid: &str, error: String) {
+    state.uid = Some(uid.to_owned());
+    state.resource.error = Some(error);
+}
+
+/// Recomputes the immediate elixir and dust plans for one target selection.
+pub(crate) fn refresh_resource(
+    db: &LocalDb,
+    state: &mut PlannerUiState,
+    uid: &str,
+    request: &Value,
+) -> Result<(), String> {
+    let target_id = request
+        .get("targetId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "请选择配装目标".to_owned())?;
+    let only_initial_four = request
+        .get("onlyInitialFour")
+        .and_then(Value::as_bool)
+        .unwrap_or(state.resource.only_initial_four);
+    let result = compute_resource_report(db, uid, target_id, only_initial_four);
+    apply_resource_report(state, uid, Some(target_id), only_initial_four, result)
+}
+
+/// Persists resource budgets, progress calibration and farming assumptions.
+pub(crate) fn save_resource(
+    db: &LocalDb,
+    state: &mut PlannerUiState,
+    uid: &str,
+    request: &Value,
+) -> Result<Notice, String> {
+    let mut config = store::load_resource_state(db, uid)?;
+    match parse_budget_update(request, "elixirBudget")? {
+        BudgetUpdate::Absent => {}
+        BudgetUpdate::Auto => config.elixir_budget = None,
+        BudgetUpdate::Manual(value) => config.elixir_budget = Some(value),
+    }
+    match parse_budget_update(request, "dustBudget")? {
+        BudgetUpdate::Absent => {}
+        BudgetUpdate::Auto => config.dust_budget = None,
+        BudgetUpdate::Manual(value) => config.dust_budget = Some(value),
+    }
+    if let Some(progress) = parse_request_u32(request, "progress")? {
+        config.enlightenment_progress =
+            u8::try_from(progress).map_err(|_| "圣言解明进度需为 0 到 5".to_owned())?;
+    }
+    if let Some(stage) = parse_request_u32(request, "stage")? {
+        config.enlightenment_stage =
+            u8::try_from(stage).map_err(|_| "保底节点需为 0 到 2".to_owned())?;
+    }
+    if let Some(days) = parse_request_u32(request, "days")? {
+        config.planning_days = days;
+    }
+    if let Some(daily_resin) = parse_request_u32(request, "dailyResin")? {
+        config.daily_resin = daily_resin;
+    }
+    if let Some(resin_per_run) = parse_request_u32(request, "resinPerRun")? {
+        config.resin_per_run = resin_per_run;
+    }
+    config
+        .validate()
+        .map_err(|_| "霜尘规划设置无效，请检查预算、进度与刷取参数".to_owned())?;
+    store::save_resource_state(db, uid, &config)?;
+    let only_initial_four = request
+        .get("onlyInitialFour")
+        .and_then(Value::as_bool)
+        .unwrap_or(state.resource.only_initial_four);
+    let target_id = request
+        .get("targetId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let result = if let Some(target_id) = target_id.as_deref() {
+        compute_resource_report(db, uid, target_id, only_initial_four)
+    } else {
+        Err("请选择配装目标".to_owned())
+    };
+    if let Err(error) =
+        apply_resource_report(state, uid, target_id.as_deref(), only_initial_four, result)
+    {
+        if target_id.is_some() {
+            return Ok(Notice::success("已保存霜尘规划设置"));
+        }
+        state.resource.target_id = None;
+        state.resource.error = Some(error);
+    }
+    Ok(Notice::success("已保存霜尘规划设置"))
+}
+
+/// Request values needed to start one background long-horizon comparison.
+pub(crate) struct ResourceLongRequest {
+    pub(crate) uid: String,
+    pub(crate) inventory: Vec<Artifact>,
+    pub(crate) target: artifact_engine::BuildTarget,
+    pub(crate) farm: FarmRequest,
+}
+
+/// Builds a validated long-horizon comparison request and persists its assumptions.
+pub(crate) fn prepare_resource_long(
+    db: &LocalDb,
+    state: &mut PlannerUiState,
+    uid: &str,
+    request: &Value,
+) -> Result<ResourceLongRequest, String> {
+    let target_id = request
+        .get("targetId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "请选择配装目标".to_owned())?;
+    let target =
+        store::load_build_target(db, uid, target_id)?.ok_or_else(|| "配装目标不存在".to_owned())?;
+    let captured =
+        store::latest_artifacts(db, uid)?.ok_or_else(|| "暂无包含圣遗物的背包快照".to_owned())?;
+    let mut config = store::load_resource_state(db, uid)?;
+    if let Some(progress) = parse_request_u32(request, "progress")? {
+        config.enlightenment_progress =
+            u8::try_from(progress).map_err(|_| "圣言解明进度需为 0 到 5".to_owned())?;
+    }
+    if let Some(stage) = parse_request_u32(request, "stage")? {
+        config.enlightenment_stage =
+            u8::try_from(stage).map_err(|_| "保底节点需为 0 到 2".to_owned())?;
+    }
+    if let Some(days) = parse_request_u32(request, "days")? {
+        config.planning_days = days;
+    }
+    if let Some(daily_resin) = parse_request_u32(request, "dailyResin")? {
+        config.daily_resin = daily_resin;
+    }
+    if let Some(resin_per_run) = parse_request_u32(request, "resinPerRun")? {
+        config.resin_per_run = resin_per_run;
+    }
+    config
+        .validate()
+        .map_err(|_| "长期刷本参数无效，请检查刷取天数与日均树脂".to_owned())?;
+    store::save_resource_state(db, uid, &config)?;
+    let only_initial_four = request
+        .get("onlyInitialFour")
+        .and_then(Value::as_bool)
+        .unwrap_or(state.resource.only_initial_four);
+    state.resource.only_initial_four = only_initial_four;
+    let seed = request
+        .get("seed")
+        .and_then(Value::as_u64)
+        .unwrap_or(FARM_DEFAULT_SEED);
+    let trials = parse_request_u32(request, "trials")?.unwrap_or(FARM_DEFAULT_TRIALS);
+    let farm = FarmRequest {
+        days: config.planning_days,
+        daily_resin: config.daily_resin,
+        resin_per_run: config.resin_per_run,
+        seed,
+        trials,
+        enlightenment_progress: config.enlightenment_progress,
+        enlightenment_stage: config.enlightenment_stage,
+        only_initial_four,
+    };
+    farm.validate()
+        .map_err(|_| "长期刷本参数无效，请检查刷取天数与日均树脂".to_owned())?;
+    Ok(ResourceLongRequest {
+        uid: uid.to_owned(),
+        inventory: captured.artifacts,
+        target,
+        farm,
+    })
+}
+
+/// Marks the start of one background long-horizon resource comparison.
+pub(crate) fn begin_resource_long(
+    state: &mut PlannerUiState,
+    uid: &str,
+    target_id: Option<&str>,
+    cancel: Arc<AtomicBool>,
+    progress: Arc<AtomicU64>,
+) {
+    state.uid = Some(uid.to_owned());
+    if let Some(target_id) = target_id {
+        state.resource.target_id = Some(target_id.to_owned());
+    }
+    state.resource.long_run = None;
+    state.resource.long_error = None;
+    state.resource.cancel = Some(cancel);
+    state.resource.long_progress = Some(progress);
+}
+
+/// Stores one completed long-horizon comparison and returns its projection data.
+pub(crate) fn store_resource_long(state: &mut PlannerUiState, uid: &str, plan: FarmPlan) {
+    state.uid = Some(uid.to_owned());
+    state.resource.long_run = Some(ResourceLongRun {
+        uid: uid.to_owned(),
+        plan,
+    });
+    state.resource.cancel = None;
+    state.resource.long_error = None;
+    if let Some(progress) = &state.resource.long_progress {
+        progress.store(1.0_f64.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// Records a failed long-horizon comparison.
+pub(crate) fn store_resource_long_error(state: &mut PlannerUiState, uid: &str, error: String) {
+    state.uid = Some(uid.to_owned());
+    state.resource.long_run = None;
+    state.resource.cancel = None;
+    state.resource.long_error = Some(error);
+}
+
+/// Returns lightweight progress for the active long-horizon comparison.
+pub(crate) fn resource_progress_json(state: &PlannerUiState) -> Value {
+    let active = state.resource.long_run.is_none() && state.resource.cancel.is_some();
+    let fraction = state
+        .resource
+        .long_progress
+        .as_ref()
+        .map_or(0.0, |progress| {
+            let stored = progress.load(Ordering::Relaxed);
+            f64::from_bits(stored).clamp(0.0, 1.0)
+        });
+    json!({
+        "active": active,
+        "progress": fraction,
+    })
 }
 
 /// Runs the waterfall evaluation off the UI thread with cooperative cancellation.
@@ -2035,5 +2721,322 @@ mod tests {
         let preset =
             presets::read_preset(db, uid, preset_id)?.ok_or_else(|| "missing preset".to_owned())?;
         Ok(preset.slots)
+    }
+
+    fn seed_resource_inventory(db: &LocalDb, uid: &str) -> Result<(), String> {
+        let stat = |key: &str, value: f64, rolls: &[f64]| Substat {
+            key: key.to_owned(),
+            value,
+            initial_value: rolls.first().copied(),
+            rolls: rolls.to_vec(),
+            extra: BTreeMap::new(),
+        };
+        let simple = |slot: &str, main: &str| CapturedArtifact {
+            set_key: "EmblemOfSeveredFate".to_owned(),
+            slot_key: slot.to_owned(),
+            rarity: 5,
+            main_stat_key: main.to_owned(),
+            level: 20,
+            substats: vec![
+                stat("critRate_", 6.2, &[3.1, 3.1]),
+                stat("critDMG_", 12.4, &[6.2, 6.2]),
+            ],
+            unactivated_substats: Vec::new(),
+            location: None,
+            lock: Some(false),
+            extra: BTreeMap::new(),
+        };
+        let candidate = CapturedArtifact {
+            set_key: "EmblemOfSeveredFate".to_owned(),
+            slot_key: "goblet".to_owned(),
+            rarity: 5,
+            main_stat_key: "pyro_dmg_".to_owned(),
+            level: 20,
+            substats: vec![
+                stat("critRate_", 9.3, &[3.1, 3.1, 3.1]),
+                stat("critDMG_", 12.4, &[6.2, 6.2]),
+                stat("atk_", 9.4, &[4.7, 4.7]),
+                stat("hp_", 9.4, &[4.7, 4.7]),
+            ],
+            unactivated_substats: Vec::new(),
+            location: None,
+            lock: Some(true),
+            extra: BTreeMap::new(),
+        };
+        let inventory = Inventory {
+            weapons: Vec::new(),
+            artifacts: vec![
+                simple("flower", "hp"),
+                simple("plume", "atk"),
+                simple("sands", "atk_"),
+                candidate,
+                simple("circlet", "critRate_"),
+            ],
+            materials: BTreeMap::from([
+                ("Mora".to_owned(), 1000),
+                ("SanctifyingElixir".to_owned(), 15),
+                ("DustOfEnlightenment".to_owned(), 7),
+            ]),
+        };
+        crate::inventory::save_captured_inventory(db, uid, &inventory, 1_760_000_000_000)
+            .map(|_| ())
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one resource fixture covers material prefill, refresh, persistence, toggles and UID isolation"
+    )]
+    fn resource_budget_prefill_refresh_and_progress_persistence()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = crate::local_db::TempDb::with_uids("planner-resource", &[UID, UID_OTHER])?;
+        let db = &*temp;
+        let data = data_pack();
+        seed_roster(db, UID)?;
+        seed_resource_inventory(db, UID)?;
+        let hu_tao = target("hutao", "HuTao", 10);
+        store::save_build_target(db, UID, &hu_tao)?;
+
+        let mut state = PlannerUiState::default();
+        let initial = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(initial["resource"]["elixirBudget"], 15);
+        assert_eq!(initial["resource"]["elixirBudgetSource"], "inventory");
+        assert_eq!(initial["resource"]["dustBudget"], 7);
+        assert_eq!(initial["resource"]["dustBudgetSource"], "inventory");
+        assert!(initial["resource"]["report"].is_null());
+        assert_eq!(
+            initial["resource"]["slotCosts"]["elixir"]
+                .as_array()
+                .map(Vec::len),
+            Some(5)
+        );
+
+        refresh_resource(
+            db,
+            &mut state,
+            UID,
+            &json!({ "targetId": "hutao", "onlyInitialFour": false }),
+        )?;
+        let refreshed = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(refreshed["resource"]["targetId"], "hutao");
+        let report = &refreshed["resource"]["report"];
+        assert!(report["baselineScore"].as_f64().is_some());
+        assert_eq!(report["elixir"]["rows"].as_array().map(Vec::len), Some(5));
+        assert_eq!(report["elixir"]["rows"][0]["slot"], "flower");
+        assert_eq!(report["elixir"]["rows"][0]["cost"], 1);
+        assert_eq!(report["elixir"]["rows"][2]["cost"], 2);
+        assert_eq!(report["elixir"]["rows"][3]["cost"], 4);
+        assert_eq!(report["elixir"]["rows"][4]["cost"], 3);
+        assert!(report["dust"]["total"].as_u64().is_some());
+        assert!(
+            report["dust"]["rows"]
+                .as_array()
+                .is_some_and(|rows| !rows.is_empty())
+        );
+
+        refresh_resource(
+            db,
+            &mut state,
+            UID,
+            &json!({ "targetId": "hutao", "onlyInitialFour": true }),
+        )?;
+        let filtered = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(filtered["resource"]["onlyInitialFour"], true);
+        for row in filtered["resource"]["report"]["dust"]["rows"]
+            .as_array()
+            .expect("dust rows")
+        {
+            assert_eq!(row["initialFour"], true);
+        }
+
+        let saved = save_resource(
+            db,
+            &mut state,
+            UID,
+            &json!({
+                "targetId": "hutao",
+                "elixirBudget": 3,
+                "dustBudget": null,
+                "progress": 4,
+                "stage": 2,
+                "days": 10,
+                "dailyResin": 120,
+                "onlyInitialFour": true,
+            }),
+        )?;
+        assert_eq!(saved.message(), "已保存霜尘规划设置");
+        let persisted = store::load_resource_state(db, UID)?;
+        assert_eq!(persisted.elixir_budget, Some(3));
+        assert_eq!(persisted.dust_budget, None);
+        assert_eq!(persisted.enlightenment_progress, 4);
+        assert_eq!(persisted.enlightenment_stage, 2);
+        assert_eq!(persisted.planning_days, 10);
+        assert_eq!(persisted.daily_resin, 120);
+        let after_save = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(after_save["resource"]["elixirBudget"], 3);
+        assert_eq!(after_save["resource"]["elixirBudgetSource"], "manual");
+        assert_eq!(after_save["resource"]["dustBudget"], 7);
+        assert_eq!(after_save["resource"]["dustBudgetSource"], "inventory");
+        assert_eq!(after_save["resource"]["nextGuarantee"], 4);
+        assert_eq!(after_save["resource"]["days"], 10);
+        assert_eq!(after_save["resource"]["dailyResin"], 120);
+        let dust_row = &after_save["resource"]["report"]["dust"]["rows"][0];
+        assert!(
+            dust_row["enlightenmentPreview"]
+                .as_str()
+                .is_some_and(|label| label.contains("触发 4 次保底"))
+        );
+
+        save_resource(
+            db,
+            &mut state,
+            UID,
+            &json!({ "targetId": "hutao", "elixirBudget": null, "dustBudget": 2 }),
+        )?;
+        let reset = store::load_resource_state(db, UID)?;
+        assert_eq!(reset.elixir_budget, None);
+        assert_eq!(reset.dust_budget, Some(2));
+        let after_reset = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(after_reset["resource"]["elixirBudgetSource"], "inventory");
+        assert_eq!(after_reset["resource"]["dustBudgetSource"], "manual");
+
+        let other = snapshot_json(
+            Ok(db),
+            Some(UID_OTHER),
+            Some(&data),
+            &PlannerUiState::default(),
+        );
+        assert_eq!(other["resource"]["elixirBudget"], 0);
+        assert_eq!(other["resource"]["elixirBudgetSource"], "missing");
+        assert_eq!(other["resource"]["dustBudget"], 0);
+        assert_eq!(
+            store::load_resource_state(db, UID_OTHER)?.elixir_budget,
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one resource fixture covers background progress, completion projection and cancellation"
+    )]
+    fn resource_long_run_projects_progress_completion_and_cancellation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = crate::local_db::TempDb::with_uids("planner-resource-long", &[UID])?;
+        let db = &*temp;
+        let data = data_pack();
+        seed_roster(db, UID)?;
+        seed_resource_inventory(db, UID)?;
+        let hu_tao = target("hutao", "HuTao", 10);
+        store::save_build_target(db, UID, &hu_tao)?;
+
+        let mut state = PlannerUiState::default();
+        let request = json!({
+            "targetId": "hutao",
+            "onlyInitialFour": false,
+            "progress": 5,
+            "stage": 1,
+            "days": 2,
+            "dailyResin": 40,
+            "seed": 42,
+            "trials": 8,
+        });
+        let long_request = prepare_resource_long(db, &mut state, UID, &request)?;
+        assert_eq!(long_request.farm.days, 2);
+        assert_eq!(long_request.farm.daily_resin, 40);
+        assert_eq!(long_request.farm.seed, 42);
+        assert_eq!(long_request.farm.trials, 8);
+        assert_eq!(long_request.farm.enlightenment_progress, 5);
+        assert_eq!(long_request.farm.enlightenment_stage, 1);
+        let persisted = store::load_resource_state(db, UID)?;
+        assert_eq!(persisted.planning_days, 2);
+        assert_eq!(persisted.daily_resin, 40);
+        assert_eq!(persisted.enlightenment_progress, 5);
+        assert_eq!(persisted.enlightenment_stage, 1);
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(AtomicU64::new(0));
+        begin_resource_long(
+            &mut state,
+            UID,
+            Some("hutao"),
+            Arc::clone(&cancel),
+            Arc::clone(&progress),
+        );
+        let running = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(running["resource"]["longRun"]["running"], true);
+        let progress_json = resource_progress_json(&state);
+        assert_eq!(progress_json["active"], true);
+        progress.store(0.5_f64.to_bits(), Ordering::Relaxed);
+        let mid = resource_progress_json(&state);
+        assert!((mid["progress"].as_f64().unwrap_or(0.0) - 0.5).abs() < 1e-9);
+
+        let engine = ResourceEngine::baseline()?;
+        let plan = engine.farm_plan(
+            &long_request.inventory,
+            &long_request.target,
+            &long_request.farm,
+            &artifact_engine::FarmControl::new(),
+        )?;
+        assert!(!plan.cancelled);
+        store_resource_long(&mut state, UID, plan);
+        let completed = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(completed["resource"]["longRun"]["running"], false);
+        assert!(
+            (completed["resource"]["longRun"]["progress"]
+                .as_f64()
+                .unwrap_or(0.0)
+                - 1.0)
+                .abs()
+                < 1e-9
+        );
+        assert_eq!(
+            completed["resource"]["longRun"]["result"]["cancelled"],
+            false
+        );
+        assert_eq!(
+            completed["resource"]["longRun"]["result"]["slotDiagnostics"]
+                .as_array()
+                .map(Vec::len),
+            Some(5)
+        );
+        assert!(
+            completed["resource"]["longRun"]["result"]["comparisons"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["resource"] == "elixir"))
+        );
+        assert_eq!(resource_progress_json(&state)["active"], false);
+
+        // Cancellation path records a cancelled result without comparisons.
+        let cancel_token = Arc::new(AtomicBool::new(true));
+        let progress_token = Arc::new(AtomicU64::new(0));
+        begin_resource_long(
+            &mut state,
+            UID,
+            Some("hutao"),
+            Arc::clone(&cancel_token),
+            progress_token,
+        );
+        let cancelled_plan = engine.farm_plan(
+            &long_request.inventory,
+            &long_request.target,
+            &long_request.farm,
+            &artifact_engine::FarmControl::new().with_cancel(cancel_token.as_ref()),
+        )?;
+        assert!(cancelled_plan.cancelled);
+        store_resource_long(&mut state, UID, cancelled_plan);
+        let cancelled = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
+        assert_eq!(
+            cancelled["resource"]["longRun"]["result"]["cancelled"],
+            true
+        );
+        assert_eq!(
+            cancelled["resource"]["longRun"]["result"]["comparisons"]
+                .as_array()
+                .map(Vec::len),
+            Some(0)
+        );
+        Ok(())
     }
 }

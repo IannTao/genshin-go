@@ -871,6 +871,7 @@ mod tests {
             elixir_budget: Some(4),
             dust_budget: None,
             enlightenment_progress: 3,
+            enlightenment_stage: 2,
             daily_resin: 200,
             planning_days: 14,
             resin_per_run: 20,

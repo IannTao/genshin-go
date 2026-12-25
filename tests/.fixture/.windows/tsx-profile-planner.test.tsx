@@ -81,4 +81,31 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
     app.texts().some((text) => text.startsWith("已更新圣遗物预设")),
   );
   expect(app.shows("id:planner-save-dialog")).toBe(false);
+
+  await app.press("id:planner-section-resource");
+  await app.waitFor("id:planner-resource-settings-card");
+  await app.waitUntil(() => app.shows("id:planner-resource-elixir-flower"));
+  const settings = required(app, "id:planner-resource-settings-card");
+  const elixir = required(app, "id:planner-resource-elixir-card");
+  const dust = required(app, "id:planner-resource-dust-card");
+  const farm = required(app, "id:planner-resource-farm-card");
+  expect(settings.width).toBeLessThanOrEqual(shell.width + 0.5);
+  expect(dust.x).toBeGreaterThanOrEqual(elixir.x + elixir.width - 0.5);
+  expect(dust.x + dust.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  expect(farm.width).toBeLessThanOrEqual(shell.width + 0.5);
+  await app.press("id:planner-resource-initial-four");
+  await app.press("id:planner-resource-progress");
+  await app.waitFor("id:planner-resource-progress-4");
+  await app.press("id:planner-resource-progress-4");
+  expect(
+    app.texts().some((text) => text.includes("4/6 → 5/6 · 本次保底 2 次")),
+  ).toBe(true);
+  await app.press("id:planner-resource-save");
+  await app.waitUntil(() => app.texts().includes("试算值"));
+  await app.clear("planner-resource-farm-days");
+  await app.type("planner-resource-farm-days", "2");
+  await app.press("id:planner-resource-farm-start");
+  await app.waitFor("id:planner-resource-farm-result");
+  const resultCard = required(app, "id:planner-resource-farm-result");
+  expect(resultCard.width).toBeLessThanOrEqual(shell.width + 0.5);
 });

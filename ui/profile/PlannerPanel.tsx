@@ -46,6 +46,7 @@ import {
   ProfileSectionCard,
   iconLabel,
 } from "./parts";
+import { ResourcePanel } from "./ResourcePanel";
 import type {
   PlannerCharacterResult,
   PlannerMainStatSlotOption,
@@ -128,7 +129,7 @@ function draftFromTarget(target: PlannerTarget): TargetDraft {
 
 export function PlannerPanel(props: PlannerPanelProps) {
   const planner = () => props.snapshot().planner;
-  const section = signal<"targets" | "optimize">("targets");
+  const section = signal<"targets" | "optimize" | "resource">("targets");
   const editingId = signal<string | null>(null);
   const draft = signal<TargetDraft | null>(null);
   const editorError = signal<string | null>(null);
@@ -487,8 +488,9 @@ export function PlannerPanel(props: PlannerPanelProps) {
         options={[
           { value: "targets", label: "配装目标" },
           { value: "optimize", label: "配装优化" },
+          { value: "resource", label: "霜尘规划" },
         ]}
-        onChange={(value) => section.set(value as "targets" | "optimize")}
+        onChange={(value) => section.set(value as "targets" | "optimize" | "resource")}
       />
       <NoticeBanner testID="planner-notice" notice={planner().notice} />
       <If when={planner().error}>
@@ -1307,6 +1309,42 @@ export function PlannerPanel(props: PlannerPanelProps) {
             action={
               <Button
                 testID="planner-empty-snapshot-cta"
+                label="前往背包仓库"
+                variant="primary"
+                onPress={() => props.onNavigate("inventory")}
+              />
+            }
+          />
+        </If>
+      </View>
+
+      <View
+        testID="planner-resource-section"
+        style={{
+          width: "100%",
+          minWidth: 0,
+          display: section() === "resource" && planner().state !== "noUid" ? "flex" : "none",
+          flexDirection: "column",
+          gap: SPACE_3,
+        }}
+      >
+        <If
+          when={planner().state === "noSnapshot"}
+          else={
+            <ResourcePanel
+              snapshot={props.snapshot}
+              apply={props.apply}
+              active={() => section() === "resource"}
+              onOpenTargets={() => section.set("targets")}
+            />
+          }
+        >
+          <EmptyState
+            testID="planner-resource-empty-snapshot"
+            title="暂无包含圣遗物的背包快照"
+            action={
+              <Button
+                testID="planner-resource-empty-snapshot-cta"
                 label="前往背包仓库"
                 variant="primary"
                 onPress={() => props.onNavigate("inventory")}

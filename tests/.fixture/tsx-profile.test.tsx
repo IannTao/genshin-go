@@ -344,6 +344,88 @@ test(
 );
 
 test(
+  "calibrates frost and dust planning and runs the explicit long farming comparison",
+  async () => {
+    const app = await open("./ProfileApp.tsx", {
+      width: 1600,
+      height: 1280,
+      colorScheme: "light",
+    });
+    await app.press("id:nav-profile");
+    await app.press("id:profile-tab-planner");
+    await app.waitFor("id:profile-planner-panel");
+    await app.press("id:planner-add-target-1001");
+    await app.waitUntil(() => app.shows("id:planner-target-fallback-Traveler-main-dps-name"));
+    await app.press("id:planner-target-fallback-Traveler-main-dps-edit");
+    await app.waitFor("id:planner-target-editor");
+    await app.press("id:planner-edit-main-goblet-pyro_dmg_");
+    await app.press("id:planner-edit-save");
+    await app.waitUntil(() => !app.shows("id:planner-target-editor"));
+
+    await app.press("id:planner-section-resource");
+    await app.waitFor("id:planner-resource-settings-card");
+    await app.waitUntil(() => app.shows("id:planner-resource-elixir-flower"));
+    expect(app.value("planner-resource-elixir-budget")).toBe("12");
+    expect(app.value("planner-resource-dust-budget")).toBe("8");
+    expect(app.texts()).toContain("来自当前背包");
+    expect(app.texts().some((text) => text.includes("本次保底 2 次"))).toBe(true);
+    expect(app.shows("id:planner-resource-elixir-goblet")).toBe(true);
+    expect(app.shows("id:planner-resource-dust-list")).toBe(true);
+    expect(app.texts()).toContain("初始 4 词条");
+    expect(app.texts()).not.toContain("初始 3 词条");
+
+    await app.press("id:planner-resource-initial-four");
+    expect(app.viewStyle("id:planner-resource-initial-four")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.switchOnTrack),
+    );
+    expect(app.texts()).toContain("初始 4 词条");
+
+    await app.clear("planner-resource-elixir-budget");
+    await app.type("planner-resource-elixir-budget", "5");
+    await app.clear("planner-resource-dust-budget");
+    await app.type("planner-resource-dust-budget", "3");
+    await app.press("id:planner-resource-progress");
+    await app.waitFor("id:planner-resource-progress-5");
+    await app.press("id:planner-resource-progress-5");
+    await app.press("id:planner-resource-stage");
+    await app.waitFor("id:planner-resource-stage-2");
+    await app.press("id:planner-resource-stage-2");
+    expect(
+      app.texts().some((text) => text.includes("5/6 → 6/6 · 触发 4 次保底")),
+    ).toBe(true);
+    await app.press("id:planner-resource-save");
+    await app.waitUntil(() => app.texts().includes("试算值"));
+    expect(app.value("planner-resource-elixir-budget")).toBe("5");
+    expect(app.value("planner-resource-dust-budget")).toBe("3");
+    expect(
+      app.texts().some((text) => text.includes("触发 4 次保底")),
+    ).toBe(true);
+
+    await app.clear("planner-resource-farm-days");
+    await app.type("planner-resource-farm-days", "2");
+    await app.clear("planner-resource-farm-resin");
+    await app.type("planner-resource-farm-resin", "40");
+    await app.press("id:planner-resource-farm-start");
+    await app.waitFor("id:planner-resource-farm-result");
+    expect(app.shows("id:planner-resource-farm-natural-gain")).toBe(true);
+    expect(app.shows("id:planner-resource-farm-slot-flower")).toBe(true);
+    expect(app.shows("id:planner-resource-farm-slot-circlet")).toBe(true);
+    expect(app.shows("id:planner-resource-farm-compare-elixir")).toBe(true);
+    expect(app.texts()).toContain("各部位独立统计，不相加");
+
+    await app.clear("planner-resource-farm-days");
+    await app.type("planner-resource-farm-days", "365000");
+    await app.press("id:planner-resource-farm-start");
+    await app.waitFor("id:planner-resource-farm-cancel");
+    await app.wait(150);
+    await app.press("id:planner-resource-farm-cancel");
+    await app.waitFor("id:planner-resource-farm-cancelled");
+    expect(app.texts()).toContain("已取消长期刷本对照");
+  },
+  90000,
+);
+
+test(
   "projects growth stock gaps and returns from material detail with edits intact",
   async () => {
     const app = await open("./ProfileApp.tsx", {

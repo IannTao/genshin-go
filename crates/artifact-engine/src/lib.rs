@@ -32,10 +32,10 @@
 //!   with `rolls` / `unactivated_substats` consumption, per-character baseline
 //!   thresholds (including 4+1 / 2+2 off-piece rearrangement), starter
 //!   estimates, cross-character merge, `excluded_ids`, paging, and cancellation.
-//!
-//! The module boundaries remain seams for later phases: `#293` can add
-//! `resource` consuming [`config::ResourceState`] and
-//! [`config::ScenarioPolicy`] without replacing these input/output models.
+//! - [`resource`]: Sanctifying Elixir customization, Dust of Enlightenment
+//!   reshaping with the account-wide enlightenment guarantee cycle, and
+//!   deterministic H-day natural farming comparisons consuming
+//!   [`config::ResourceState`].
 //!
 //! # Scoring contract
 //!
@@ -76,6 +76,7 @@ pub mod error;
 pub mod evaluation;
 pub mod model;
 pub mod optimizer;
+pub mod resource;
 pub mod scoring;
 pub mod templates;
 #[cfg(test)]
@@ -110,6 +111,15 @@ pub use optimizer::{
     InfeasibilityReason, OptimizationObjective, OptimizationProgress, OptimizationRequest,
     OptimizationResult, OptimizationScenario, OptimizedBuild, OptimizerConfig, ProgressPhase,
     SlotAssignment, SolveControl,
+};
+pub use resource::{
+    BASE_DUST_GUARANTEE, DustPlan, DustRecommendation, ELIXIR_BASE_GUARANTEE,
+    ENLIGHTENMENT_GUARANTEES, ENLIGHTENMENT_THRESHOLD, ElixirPlan, ElixirRecommendation,
+    EnlightenmentStep, FARM_DEFAULT_RESIN_PER_RUN, FARM_DEFAULT_SEED, FARM_DEFAULT_TRIALS,
+    FARM_EXTRA_DROP_RATE, FARM_INITIAL_FOUR_RATE, FarmComparison, FarmControl, FarmNaturalOutcome,
+    FarmPhase, FarmPlan, FarmProgress, FarmRequest, FarmSlotDiagnostic, ResourceEngine,
+    ResourceKind, advance_enlightenment, dust_cost, elixir_cost, main_stat_drop_weights,
+    next_enlightenment_guarantee,
 };
 pub use scoring::{ArtifactScore, ScoringEngine, SetScore, SubstatContribution};
 pub use templates::default_targets_for;
