@@ -3,7 +3,7 @@
 // (`nsh.json` "root").
 import { expect, open, test } from "nsh/test";
 import { platform } from "process";
-import { focusRing } from "./ui/design/components/internal";
+import { focusRing, noticeTone } from "./ui/design/components/internal";
 import {
   DARK,
   LIGHT,
@@ -2614,6 +2614,14 @@ test("shared focus ring is a 2px outline with a 1px offset in both themes", () =
   expect(ring.outlineOffset).toBe(1);
   expect(ring.outlineStyle).toBe("solid");
   expect([LIGHT.focusRing, DARK.focusRing]).toContain(ring.outlineColor);
+});
+
+test("shared notice banner maps bridge tones onto the four alert tones", () => {
+  expect(noticeTone("accent")).toBe("accent");
+  expect(noticeTone("warning")).toBe("warning");
+  expect(noticeTone("danger")).toBe("danger");
+  expect(noticeTone("neutral")).toBe("neutral");
+  expect(noticeTone("unknown")).toBe("neutral");
 });
 
 test("light palette separates surface, paper, card and border planes without weakening text contrast", () => {

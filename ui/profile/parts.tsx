@@ -2,26 +2,13 @@
 
 import type { JSX } from "nsh";
 import { Text, View, effect, signal } from "nsh";
-import { AlertBanner, Button, RarityIcon } from "../design/components";
+import { Button, RarityIcon } from "../design/components";
 import { ICON_LAYERS, ICON_USER } from "../design/icons";
-import { LABEL_SPINE, SPACE_2, SPACE_3 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
-import { BODY, CONTROL, META } from "../design/typography";
+import { SPACE_2 } from "../design/spacing";
+import { p } from "../design/tokens";
+import { CONTROL, META } from "../design/typography";
 import { loadProfileIcon } from "./bridge";
-import type { IconRef, ProfileNotice } from "./types";
-
-export function alertTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
+import type { IconRef } from "./types";
 
 export function iconLabel(name: string, icon: IconRef | null | undefined): string {
   const rarity = icon?.rarity;
@@ -72,23 +59,6 @@ export function ProfileIcon(props: {
       placeholderTestID={`${props.testId}-placeholder`}
       accessibilityLabel={props.accessibilityLabel}
     />
-  );
-}
-
-export function NoticeBanner(props: {
-  testID?: string;
-  notice: () => ProfileNotice | null | undefined;
-}) {
-  return (
-    <If when={props.notice()}>
-      {(notice) => (
-        <AlertBanner
-          testID={props.testID}
-          tone={alertTone(notice().tone)}
-          message={notice().message}
-        />
-      )}
-    </If>
   );
 }
 
@@ -161,41 +131,6 @@ export function DetailField(props: { testID: string; line: string }) {
         }}
       >
         {parts().value}
-      </Text>
-    </View>
-  );
-}
-
-export function PropertyLine(props: {
-  testID?: string;
-  label: string;
-  value: string;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_3,
-      }}
-    >
-      <Text style={{ width: LABEL_SPINE, flexShrink: 0, fontSize: META, color: p().mutedInk }}>
-        {props.label}
-      </Text>
-      <Text
-        style={{
-          flex: 1,
-          minWidth: 0,
-          fontSize: BODY,
-          color: p().ink,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.value}
       </Text>
     </View>
   );

@@ -11,6 +11,7 @@ import {
   EmptyState,
   FormRow,
   Icon,
+  NoticeBanner,
   PillBadge,
   SelectableButton,
   TextInput,
@@ -61,7 +62,6 @@ import {
 import {
   DetailField,
   Labeled,
-  NoticeBanner,
   ProfileIcon,
   iconLabel,
 } from "./parts";
@@ -643,7 +643,7 @@ function PresetsSection(props: {
       </View>
       <NoticeBanner
         testID="profile-preset-warehouse-error"
-        notice={() => presets().warehouseError}
+        notice={presets().warehouseError}
       />
       <If when={!presets().writable && presets().readonlyText}>
         {(text) => (
@@ -654,8 +654,8 @@ function PresetsSection(props: {
           </View>
         )}
       </If>
-      <NoticeBanner testID="profile-preset-error" notice={() => presets().error} />
-      <NoticeBanner testID="profile-preset-notice" notice={() => presets().notice} />
+      <NoticeBanner testID="profile-preset-error" notice={presets().error} />
+      <NoticeBanner testID="profile-preset-notice" notice={presets().notice} />
       <If when={presets().listError}>
         {(error) => <AlertBanner tone="danger" message={error()} />}
       </If>

@@ -9,7 +9,6 @@ import {
   type AccountSnapshot,
   type DataMetricSnapshot,
   type HeroSnapshot,
-  type NoticeSnapshot,
 } from "genshin-go/native";
 import type { PageKey } from "../shell/navigation";
 import {
@@ -26,8 +25,10 @@ import {
   Icon,
   IconButton,
   LoadingNote,
+  NoticeBanner,
   PageHeader,
   PillBadge,
+  PropertyRow,
   SelectableButton,
   TextInput,
   ToggleSwitch,
@@ -49,7 +50,6 @@ import {
 } from "../design/icons";
 import {
   CONTENT_WIDE_MAX_WIDTH,
-  LABEL_SPINE,
   NARROW_CONTENT_WIDTH,
   RADIUS_CONTROL,
   SIDEBAR_COLLAPSED_WIDTH,
@@ -60,7 +60,7 @@ import {
   SPACE_6,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 
 interface AccountActions {
@@ -71,19 +71,6 @@ interface AccountActions {
 }
 
 type SnapshotAccessor = () => AccountSnapshot;
-
-function noticeTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
 
 function gameTone(tone: string): BadgeTone {
   switch (tone) {
@@ -100,50 +87,6 @@ function gameTone(tone: string): BadgeTone {
 
 function qrUri(svg: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
-function NoticeBanner(props: { testID?: string; notice: NoticeSnapshot | null | undefined }) {
-  return (
-    <If when={props.notice}>
-      {(notice) => (
-        <AlertBanner
-          testID={props.testID}
-          tone={noticeTone(notice().tone)}
-          message={notice().message}
-        />
-      )}
-    </If>
-  );
-}
-
-function PropertyLine(props: { label: string; value: string; tabular?: boolean }) {
-  return (
-    <View
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_3,
-      }}
-    >
-      <Text style={{ width: LABEL_SPINE, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
-        {props.label}
-      </Text>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          style={{
-            fontSize: CONTROL,
-            color: p().ink,
-            fontVariant: props.tabular === false ? undefined : ["tabular-nums"],
-          }}
-        >
-          {props.value}
-        </Text>
-      </View>
-    </View>
-  );
 }
 
 function CompactStat(props: { icon: string; label: string; value: string; testID: string }) {
@@ -970,8 +913,8 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
             testID="community-sign-in-notice"
             notice={props.snap().community.notice}
           />
-          <PropertyLine label="今日奖励" value={props.snap().community.rewardLabel} />
-          <PropertyLine label="时区" value="北京时间（UTC+08:00）" tabular={false} />
+          <PropertyRow label="今日奖励" value={props.snap().community.rewardLabel} />
+          <PropertyRow label="时区" value="北京时间（UTC+08:00）" tabular={false} />
           <View
             style={{
               width: "100%",
@@ -1198,16 +1141,16 @@ function GameSignInSection(props: { snap: SnapshotAccessor; actions: AccountActi
             testID="game-sign-in-save-error"
             notice={props.snap().game.saveError}
           />
-          <PropertyLine
+          <PropertyRow
             label="游戏角色"
             value={`UID ${props.snap().game.characterUid}`}
           />
-          <PropertyLine
+          <PropertyRow
             label="本月累计"
             value={props.snap().game.monthValue}
             tabular
           />
-          <PropertyLine
+          <PropertyRow
             label="今日奖励"
             value={props.snap().game.rewardValue}
             tabular={false}

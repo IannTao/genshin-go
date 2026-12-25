@@ -13,6 +13,7 @@ import {
   EmptyState,
   FormRow,
   Hairline,
+  NoticeBanner,
   PageHeader,
   PillBadge,
   ProgressBar,
@@ -31,7 +32,7 @@ import {
   SPACE_4,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
 import {
   BODY,
   CARD_HEADING,
@@ -44,36 +45,6 @@ import { createHomeGameController } from "../home-game/store";
 export interface GamePageProps {
   active: () => boolean;
   collapsed: boolean;
-}
-
-function toAlertTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
-
-function NoticeBanner(props: {
-  testID?: string;
-  notice: { tone: string; message: string } | null | undefined;
-}) {
-  return (
-    <If when={props.notice}>
-      {(notice) => (
-        <AlertBanner
-          testID={props.testID}
-          tone={toAlertTone(notice().tone)}
-          message={notice().message}
-        />
-      )}
-    </If>
-  );
 }
 
 function WeightedButton(props: {
@@ -121,22 +92,6 @@ function ElevationControls(props: {
         }
       />
     </View>
-  );
-}
-
-function CandidateButton(props: {
-  path: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <SelectableButton
-      label={`选择：${props.path}`}
-      selected={props.selected}
-      fullWidth
-      align="start"
-      onPress={props.onPress}
-    />
   );
 }
 
@@ -1083,9 +1038,11 @@ function DirectoryCard(props: {
                 <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}>
                   <Each of={dir().directories} key={(path) => path}>
                     {(path) => (
-                      <CandidateButton
-                        path={path()}
+                      <SelectableButton
+                        label={`选择：${path()}`}
                         selected={dir().candidate === path()}
+                        fullWidth
+                        align="start"
                         onPress={() => props.apply(NativeHomeGame.selectCandidate(path()))}
                       />
                     )}

@@ -21,6 +21,7 @@ import {
   DisclosureSection,
   EmptyState,
   FormRow,
+  NoticeBanner,
   PageHeader,
   PageToolbar,
   Pagination,
@@ -52,7 +53,7 @@ import {
   SPACE_4,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { LinkRef } from "../encyclopedia/types";
@@ -104,33 +105,6 @@ const CATEGORY_OPTIONS = [
 
 function motionMs(ms: number): number {
   return reduceMotion() ? 0 : ms;
-}
-
-function toneForNotice(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
-
-function NoticeBanner(props: { notice: InventoryNotice | null | undefined; testID?: string }) {
-  return (
-    <If when={props.notice}>
-      {(notice) => (
-        <AlertBanner
-          testID={props.testID}
-          tone={toneForNotice(notice().tone)}
-          message={notice().message}
-        />
-      )}
-    </If>
-  );
 }
 
 function kindIcon(kind: string): string {
@@ -667,12 +641,7 @@ function InventorySyncPanel(props: {
                 </Text>
               }
             >
-              {(notice) => (
-                <AlertBanner
-                  tone={toneForNotice(notice().tone)}
-                  message={notice().message}
-                />
-              )}
+              {(notice) => <NoticeBanner notice={notice()} />}
             </If>
           </View>
           <Text

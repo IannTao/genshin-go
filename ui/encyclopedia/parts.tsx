@@ -191,39 +191,6 @@ export function SplitColumns(props: {
   );
 }
 
-/** Label/value row with tabular numerals for numbers. */
-export function StatRow(props: { label: string; value: string; testID?: string }) {
-  return (
-    <View
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
-        gap: SPACE_2,
-        paddingVertical: SPACE_1,
-      }}
-    >
-      <Text style={{ fontSize: META, color: p().mutedInk, minWidth: 0 }}>
-        {props.label}
-      </Text>
-      <Text
-        testID={props.testID}
-        style={{
-          fontSize: BODY,
-          fontWeight: "600",
-          color: p().ink,
-          fontVariant: ["tabular-nums"],
-          minWidth: 0,
-        }}
-      >
-        {props.value}
-      </Text>
-    </View>
-  );
-}
-
 export function PlainChip(props: { label: string; testID?: string | null }) {
   return (
     <View

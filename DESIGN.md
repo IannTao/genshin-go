@@ -219,7 +219,7 @@
 ### 4px 间距网格与控件尺寸刻度
 
 以 [ui/design/spacing.ts](ui/design/spacing.ts) 为唯一常量源：
-- 间距常量：`HAIRLINE = 1.0`（发丝边/分隔线）、`MICRO = 2.0`（分段控件等微内距）、`SPACE_1 = 4.0`、`SPACE_2 = 8.0`、`SPACE_3 = 12.0`、`SPACE_4 = 16.0`、`SPACE_5 = 20.0`、`SPACE_6 = 24.0`、`SPACE_7 = 28.0`、`LABEL_SPINE = 96.0`（`FormRow` / `SettingsRow` / `PropertyLine` 等表单与键值列的统一可见标签列宽）。
+- 间距常量：`HAIRLINE = 1.0`（发丝边/分隔线）、`MICRO = 2.0`（分段控件等微内距）、`SPACE_1 = 4.0`、`SPACE_2 = 8.0`、`SPACE_3 = 12.0`、`SPACE_4 = 16.0`、`SPACE_5 = 20.0`、`SPACE_6 = 24.0`、`SPACE_7 = 28.0`、`LABEL_SPINE = 96.0`（`FormRow` / `SettingsRow` / `PropertyRow` 等表单与键值列的统一可见标签列宽）。
 - 所有 `.p()`、`.px()`、`.py()`、`.gap()` 必须使用 `4` 的倍数（`0 / 1 / 2px` 仅限边线与微内距）。
 - 常用标准节奏：页面内边距宽窗 `28px`（`SPACE_7`）/ 窄窗 `12px`（`SPACE_3`），区块间距 `12–16px`（`gap_3` / `gap_4`），卡片内边距 `16px`（`SPACE_4`），弹窗内边距 `24px`（`SPACE_6`）。
 
@@ -272,8 +272,8 @@ ui/ (全部 TSX/TS 界面源码)
   ├── design/components.tsx         共享原语 barrel（保持 ./components 导入契约）
   ├── design/components/            按组件拆分的单文件原语：Icon / Button / IconButton / Card / Avatar /
   │                                 CardHeading / BodyText / StatusDot / StatusStrip / PillBadge / RarityBadge /
-  │                                 RarityIcon / AlertBanner / ProgressBar / DisclosureSection / SegmentedControl /
-  │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / CompactField / TextInput /
+  │                                 RarityIcon / AlertBanner / NoticeBanner / ProgressBar / DisclosureSection / SegmentedControl /
+  │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / PropertyRow / CompactField / TextInput /
   │                                 ModalDialog / EmptyState /
   │                                 ConfirmDialog / ContentDialog / FilterChip / SelectableButton / QuietLink /
   │                                 PageHeader / PageToolbar / PageTabs / SelectControl / Hairline 与共享私有辅助 internal.ts
@@ -322,9 +322,9 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 | 表单行与字段标签 | `FormRow` / `CompactField` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；`CompactField` 仅用于工具栏/内联行的登记紧凑例外（可见标签在输入上方）；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
 | 常规/可点击卡片与空态 | `Card` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
 | 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠，只在标题条给出摘要计数 |
-| 警示横幅与语义输入框 | `AlertBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
+| 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`，桥接 `{ tone, message }` 通知统一经 `NoticeBanner` 映射，业务页不再复制 tone 适配器；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
 | 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
-| 页内状态条与键值行 | `StatusStrip` / `PropertyLine` / `DetailRow` | 展示当前 UID、来源、采集时间与数量；**同一信息不在页面正文重复堆叠第二条状态行** |
+| 页内状态条与键值行 | `StatusStrip` / `PropertyRow` | 展示当前 UID、来源、采集时间与数量；`PropertyRow` 统一 `regular`（13px 标签 + 14px 值）与 `compact`（12px 标签 + 13px 值）变体及 96px `LABEL_SPINE`（仅窄卡片网格可用 `layout="stacked"`），数值默认等宽对齐；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；保持既有 `testId` 契约 |
 | 轻量状态徽章与进度原语 | `PillBadge` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性进度条统一封装于共享原语，业务页禁止自造胶囊形状；`RarityIcon` 以双主题 `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` 绘制 1–5 星扁平图标槽位（尺寸常量 `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`，占位与真实图片共用同底色，必带可访问标签），角色/武器/圣遗物/物品图标统一复用 |
 | 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `Hairline` 提供 `1px BORDER` 水平/垂直发丝分隔线（更新设置与状态操作、列表行间等）；统一开关尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面 |

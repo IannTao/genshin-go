@@ -393,6 +393,16 @@ try {
                 if ($code -match '\bfocusStyle\s*=\s*\{\{\s*borderColor\s*:\s*p\(\)\.focusRing') {
                     $tsxViolations.Add("${file}:${lineNo}: 输入焦点环禁止仅改 1px 边框色，请复用共享 TextInput 的 2px FOCUS_RING")
                 }
+                # 6c. 通知与键值行单源：业务 TSX 禁止复制 NoticeBanner/PropertyRow 适配器与 tone 映射。
+                if ($code -match '\bfunction\s+NoticeBanner\s*\(') {
+                    $tsxViolations.Add("${file}:${lineNo}: 业务 TSX 禁止复制 NoticeBanner 适配器，请使用 ui/design/components.tsx 导出的 NoticeBanner")
+                }
+                if ($code -match '\bfunction\s+(?:PropertyRow|PropertyLine|DetailRow|StatRow)\s*\(') {
+                    $tsxViolations.Add("${file}:${lineNo}: 业务 TSX 禁止复制属性行实现，请使用 ui/design/components.tsx 导出的 PropertyRow")
+                }
+                if ($code -match '\bfunction\s+(?:noticeTone|toAlertTone|toneForNotice|alertTone)\s*\(') {
+                    $tsxViolations.Add("${file}:${lineNo}: 业务 TSX 禁止复制通知 tone 映射，请使用 ui/design/components.tsx 导出的 NoticeBanner")
+                }
             }
         }
 

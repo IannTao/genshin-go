@@ -16,6 +16,7 @@ import {
   FormRow,
   Icon,
   ModalDialog,
+  NoticeBanner,
   PageHeader,
   Pagination,
   PillBadge,
@@ -42,7 +43,7 @@ import {
   SPACE_4,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { LinkRef } from "../encyclopedia/types";
@@ -102,33 +103,6 @@ const PAGE_SIZE = 30;
 
 function motionMs(ms: number): number {
   return reduceMotion() ? 0 : ms;
-}
-
-function toneForNotice(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
-
-function NoticeBanner(props: { notice: () => AchievementNotice | null | undefined; testID?: string }) {
-  return (
-    <If when={props.notice()}>
-      {(notice) => (
-        <AlertBanner
-          testID={props.testID}
-          tone={toneForNotice(notice().tone)}
-          message={notice().message}
-        />
-      )}
-    </If>
-  );
 }
 
 function CheckboxToggle(props: {
@@ -714,10 +688,7 @@ function OperationBar(props: {
 
       <If when={props.importMessage() != null}>
         <View testID="achievement-import-message" style={{ width: "100%", minWidth: 0 }}>
-          <AlertBanner
-            tone={toneForNotice(props.importMessage()?.tone ?? "danger")}
-            message={props.importMessage()?.message ?? ""}
-          />
+          <NoticeBanner notice={props.importMessage()} />
         </View>
       </If>
       <If
@@ -728,18 +699,12 @@ function OperationBar(props: {
         }
       >
         <View testID="achievement-operation-message" style={{ width: "100%", minWidth: 0 }}>
-          <AlertBanner
-            tone={toneForNotice(props.operationNotice()?.notice.tone ?? "danger")}
-            message={props.operationNotice()?.notice.message ?? ""}
-          />
+          <NoticeBanner notice={props.operationNotice()?.notice} />
         </View>
       </If>
       <If when={props.progressMessage() != null}>
         <View testID="achievement-progress-message" style={{ width: "100%", minWidth: 0 }}>
-          <AlertBanner
-            tone={toneForNotice(props.progressMessage()?.tone ?? "danger")}
-            message={props.progressMessage()?.message ?? ""}
-          />
+          <NoticeBanner notice={props.progressMessage()} />
         </View>
       </If>
     </>

@@ -10,9 +10,12 @@ import {
   CardHeading,
   ConfirmDialog,
   IconButton,
+  NoticeBanner,
   PageHeader,
   PillBadge,
+  PropertyRow,
   QuietLink,
+  SelectableButton,
   StatusDot,
   ToggleSwitch,
   focusRing,
@@ -33,7 +36,7 @@ import {
   SPACE_7,
   TIGHT_CONTENT_WIDTH,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { createHomeGameController } from "../home-game/store";
@@ -55,55 +58,6 @@ function toBadgeTone(tone: string): BadgeTone {
     default:
       return "neutral";
   }
-}
-
-function toAlertTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
-
-function NoticeBanner(props: { notice: { tone: string; message: string } | null | undefined }) {
-  return (
-    <If when={props.notice}>
-      {(notice) => (
-        <AlertBanner tone={toAlertTone(notice().tone)} message={notice().message} />
-      )}
-    </If>
-  );
-}
-
-function PropertyRow(props: {
-  testID: string;
-  label: string;
-  valueID: string;
-  value: string;
-  color?: string;
-}) {
-  return (
-    <View testID={props.testID} style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-      <Text style={{ fontSize: META, color: p().mutedInk }}>{props.label}</Text>
-      <Text
-        testID={props.valueID}
-        style={{
-          width: "100%",
-          minWidth: 0,
-          fontSize: BODY,
-          color: props.color ?? p().bodyInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.value}
-      </Text>
-    </View>
-  );
 }
 
 function CardHeader(props: {
@@ -134,47 +88,6 @@ function CardHeader(props: {
         tone={props.tone}
       />
     </View>
-  );
-}
-
-function CandidateButton(props: {
-  path: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <BaseButton
-      accessibilityLabel={`选择：${props.path}`}
-      accessibilityState={{ selected: props.selected }}
-      selected={props.selected}
-      onPress={props.onPress}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        minHeight: 36,
-        flexDirection: "row",
-        alignItems: "center",
-        paddingHorizontal: SPACE_3,
-        paddingVertical: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: props.selected ? p().navActiveBg : p().border,
-        backgroundColor: props.selected ? p().navActiveBg : p().card,
-      }}
-      hoverStyle={{ backgroundColor: p().controlHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      <Text
-        style={{
-          fontSize: CONTROL,
-          color: props.selected ? p().navActiveInk : p().mutedInk,
-          fontWeight: props.selected ? "500" : "400",
-        }}
-      >
-        {`选择：${props.path}`}
-      </Text>
-    </BaseButton>
   );
 }
 
@@ -282,9 +195,11 @@ function HomeActions(props: {
             <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}>
               <Each of={ins().directories} key={(path) => path}>
                 {(path) => (
-                  <CandidateButton
-                    path={path()}
+                  <SelectableButton
+                    label={`选择：${path()}`}
                     selected={ins().candidate === path()}
+                    fullWidth
+                    align="start"
                     onPress={() => props.apply(NativeHomeGame.selectCandidate(path()))}
                   />
                 )}
@@ -405,28 +320,38 @@ function SignInCard(props: {
           }}
         >
           <PropertyRow
+            variant="compact"
+            layout="stacked"
             testID="home-signin-account"
             label="米哈游账号"
-            valueID="home-signin-account-value"
+            valueTestID="home-signin-account-value"
             value={signIn().accountId}
+            color={p().bodyInk}
           />
           <PropertyRow
+            variant="compact"
+            layout="stacked"
             testID="home-signin-role"
             label="游戏角色"
-            valueID="home-signin-role-value"
+            valueTestID="home-signin-role-value"
             value={signIn().roleLabel}
+            color={p().bodyInk}
           />
           <PropertyRow
+            variant="compact"
+            layout="stacked"
             testID="home-signin-community"
             label="社区签到"
-            valueID="home-signin-community-value"
+            valueTestID="home-signin-community-value"
             value={signIn().communityValue}
             color={signIn().communityFailed ? p().dangerInk : p().bodyInk}
           />
           <PropertyRow
+            variant="compact"
+            layout="stacked"
             testID="home-signin-game"
             label="游戏签到"
-            valueID="home-signin-game-value"
+            valueTestID="home-signin-game-value"
             value={signIn().gameValue}
             color={signIn().gameFailed ? p().dangerInk : p().bodyInk}
           />
@@ -463,10 +388,13 @@ function CurrentSpaceCard(props: {
         tone="neutral"
       />
       <PropertyRow
+        variant="compact"
+        layout="stacked"
         testID="home-current-uid"
         label="当前游戏 UID"
-        valueID="home-current-uid-value"
+        valueTestID="home-current-uid-value"
         value={space().uidLabel}
+        color={p().bodyInk}
       />
       <View style={{ flex: 1, minHeight: SPACE_1 }} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
@@ -568,10 +496,13 @@ function PresetCard(props: {
       <If when={preset().autoWearResult}>
         {(result) => (
           <PropertyRow
+            variant="compact"
+            layout="stacked"
             testID="home-preset-auto-result"
             label="最近自动穿戴"
-            valueID="home-preset-auto-result-value"
+            valueTestID="home-preset-auto-result-value"
             value={result()}
+            color={p().bodyInk}
           />
         )}
       </If>

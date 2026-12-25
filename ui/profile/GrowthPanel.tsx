@@ -8,8 +8,10 @@ import {
   CompactField,
   EmptyState,
   FormRow,
+  NoticeBanner,
   Pagination,
   PillBadge,
+  PropertyRow,
   SegmentedControl,
   TextInput,
 } from "../design/components";
@@ -25,7 +27,6 @@ import {
   growthSave,
   growthSearch,
 } from "./bridge";
-import { NoticeBanner, PropertyLine } from "./parts";
 import type {
   GrowthExperience,
   GrowthKind,
@@ -384,7 +385,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
                         }}
                       />
                     </View>
-                    <NoticeBanner notice={notice} />
+                    <NoticeBanner notice={notice()} />
                   </View>
                 )}
               </If>
@@ -631,7 +632,8 @@ function StockSource(props: {
             gap: SPACE_2,
           }}
         >
-          <PropertyLine
+          <PropertyRow
+            variant="compact"
             testID="growth-stock-captured-at"
             label={stock().capturedLabel ?? "采集时间"}
             value={stock().capturedValue ?? ""}
@@ -715,7 +717,8 @@ function GrowthMaterials(props: {
               key={(property) => property.label}
             >
               {(property) => (
-                <PropertyLine
+                <PropertyRow
+                  variant="compact"
                   label={property().label}
                   value={property().value}
                 />

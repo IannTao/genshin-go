@@ -6,10 +6,11 @@ import {
   Button,
   ContentDialog,
   FormRow,
+  NoticeBanner,
   TextInput,
 } from "../design/components";
 import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
 import { BODY, CONTROL } from "../design/typography";
 import type { PluginsSnapshot } from "genshin-go/native";
 
@@ -30,19 +31,6 @@ export interface AcquirePluginsDialogProps {
   localDraft: () => string;
   setLocalDraft: (value: string) => void;
   actions: AcquirePluginActions;
-}
-
-function noticeTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
 }
 
 export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
@@ -71,15 +59,10 @@ export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
                 正在处理，请稍候…
               </Text>
             </If>
-            <If when={props.snapshot().acquireNotice}>
-              {(notice) => (
-                <AlertBanner
-                  testID="plugins-get-notice"
-                  tone={noticeTone(notice().tone)}
-                  message={notice().message}
-                />
-              )}
-            </If>
+            <NoticeBanner
+              testID="plugins-get-notice"
+              notice={props.snapshot().acquireNotice}
+            />
           </View>
         </If>
         <Scroll

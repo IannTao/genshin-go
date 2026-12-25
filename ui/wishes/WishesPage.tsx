@@ -14,10 +14,12 @@ import {
   EmptyState,
   FilterChip,
   FormRow,
+  NoticeBanner,
   PageHeader,
   Pagination,
   PillBadge,
   ProgressBar,
+  PropertyRow,
   QuietLink,
   RarityBadge,
   RarityIcon,
@@ -43,7 +45,7 @@ import {
   SPACE_4,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { PageKey } from "../shell/navigation";
@@ -72,7 +74,6 @@ import type {
   ExportOutcome,
   ImportOutcome,
   LinkProjection,
-  NoticeTone,
   PendingImport,
   PendingSelection,
   PickFileResponse,
@@ -96,19 +97,6 @@ const DETAIL_WATERMARK_WIDTH = 104;
 const DETAIL_TIME_WIDTH = 170;
 
 type CardRarity = "five" | "four";
-
-function noticeTone(tone: NoticeTone): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
 
 function tierColor(tier: TierKey): string {
   switch (tier) {
@@ -430,34 +418,6 @@ function ProgressEmpty(props: { rarity: () => CardRarity; poolKey: string }) {
   );
 }
 
-function MetricRow(props: { label: string; value: string }) {
-  return (
-    <View
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: SPACE_1,
-      }}
-    >
-      <Text style={{ fontSize: META, color: p().mutedInk }}>{props.label}</Text>
-      <Text
-        style={{
-          fontSize: BODY,
-          fontWeight: "600",
-          color: p().ink,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.value}
-      </Text>
-    </View>
-  );
-}
-
 function PoolCardView(props: {
   pool: () => PoolCard;
   rarity: () => CardRarity;
@@ -566,15 +526,19 @@ function PoolCardView(props: {
         >
           {props.pool().stats.dateRange}
         </Text>
-        <MetricRow
+        <PropertyRow
+          variant="compact"
+          emphasis
           label={props.pool().stats.averageTitle}
           value={props.pool().stats.averageLabel}
         />
-        <MetricRow label="5 星 统计" value={props.pool().stats.fiveLabel} />
-        <MetricRow label="4 星 统计" value={props.pool().stats.fourLabel} />
-        <MetricRow label="3 星 统计" value={props.pool().stats.threeLabel} />
+        <PropertyRow variant="compact" emphasis label="5 星 统计" value={props.pool().stats.fiveLabel} />
+        <PropertyRow variant="compact" emphasis label="4 星 统计" value={props.pool().stats.fourLabel} />
+        <PropertyRow variant="compact" emphasis label="3 星 统计" value={props.pool().stats.threeLabel} />
         <If when={props.pool().stats.unknownLabel}>
-          {(unknown) => <MetricRow label="星级未知" value={unknown()} />}
+          {(unknown) => (
+            <PropertyRow variant="compact" emphasis label="星级未知" value={unknown()} />
+          )}
         </If>
       </DisclosureSection>
     </Card>
@@ -1368,15 +1332,7 @@ export function WishesPage(props: WishesPageProps) {
                           </View>
                         </Overlay>
                       </If>
-                      <If when={message()}>
-                        {(notice) => (
-                          <AlertBanner
-                            testID="wish-notice"
-                            tone={noticeTone(notice().tone)}
-                            message={notice().message}
-                          />
-                        )}
-                      </If>
+                      <NoticeBanner testID="wish-notice" notice={message()} />
                     </View>
 
                     <View

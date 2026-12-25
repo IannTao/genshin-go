@@ -13,10 +13,12 @@ import {
   DisclosureSection,
   Hairline,
   LoadingNote,
+  NoticeBanner,
   PageHeader,
   PageTabs,
   PillBadge,
   ProgressBar,
+  PropertyRow,
   SegmentedControl,
   TextInput,
   ToggleSwitch,
@@ -34,11 +36,10 @@ import {
   SPACE_6,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 
 type TabKey = "general" | "update" | "library" | "about";
-type NoticeValue = { tone: string; message: string } | null | undefined;
 
 interface SettingsActions {
   tab: () => TabKey;
@@ -86,33 +87,6 @@ interface SettingsActions {
   performResetEncyclopedia: () => void;
   setImageCacheLimit: (limitMb: number) => void;
   clearImageCache: () => void;
-}
-
-function noticeTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
-
-function NoticeBanner(props: { testID?: string; notice: NoticeValue }) {
-  return (
-    <If when={props.notice}>
-      {(notice) => (
-        <AlertBanner
-          testID={props.testID}
-          tone={noticeTone(notice().tone)}
-          message={notice().message}
-        />
-      )}
-    </If>
-  );
 }
 
 function SettingsCard(props: {
@@ -169,57 +143,6 @@ function SettingsRow(props: {
         }}
       >
         {props.children}
-      </View>
-    </View>
-  );
-}
-
-function DetailRow(props: { label: string; testID: string; value: string; tabular?: boolean }) {
-  return (
-    <View
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_3,
-      }}
-    >
-      <Text style={{ width: LABEL_SPINE, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
-        {props.label}
-      </Text>
-      <View testID={props.testID} style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          style={{
-            fontSize: CONTROL,
-            color: p().ink,
-            fontVariant: props.tabular === false ? undefined : ["tabular-nums"],
-          }}
-        >
-          {props.value}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-function PathRow(props: { label: string; testID: string; value: string }) {
-  return (
-    <View
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: SPACE_3,
-      }}
-    >
-      <Text style={{ width: LABEL_SPINE, flexShrink: 0, fontSize: BODY, color: p().mutedInk }}>
-        {props.label}
-      </Text>
-      <View testID={props.testID} style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ fontSize: BODY, color: p().ink }}>{props.value}</Text>
       </View>
     </View>
   );
@@ -522,9 +445,29 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
 
       <SettingsCard title="数据与缓存">
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <DetailRow label="本地数据大小" testID="settings-database-size" value={snap().general.databaseSize} />
-          <PathRow label="数据目录" testID="settings-data-directory" value={snap().general.dataDir} />
-          <PathRow label="日志目录" testID="settings-log-directory" value={snap().general.logsDir} />
+          <PropertyRow
+            label="本地数据大小"
+            labelTestID="settings-database-label"
+            valueTestID="settings-database-size"
+            value={snap().general.databaseSize}
+          />
+          <PropertyRow
+            label="数据目录"
+            labelTestID="settings-data-directory-label"
+            valueTestID="settings-data-directory"
+            value={snap().general.dataDir}
+            variant="compact"
+            align="top"
+            tabular={false}
+          />
+          <PropertyRow
+            label="日志目录"
+            valueTestID="settings-log-directory"
+            value={snap().general.logsDir}
+            variant="compact"
+            align="top"
+            tabular={false}
+          />
           <ActionRow>
             <Button
               testID="settings-open-data-directory"
@@ -871,11 +814,11 @@ function LibraryTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
           <SettingsCard title="游戏资料包">
             <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-              <DetailRow label="当前资料版本" testID="encyclopedia-version" value={library().version} />
-              <DetailRow label="当前来源" testID="encyclopedia-source" value={library().source} />
-              <DetailRow
+              <PropertyRow label="当前资料版本" valueTestID="encyclopedia-version" value={library().version} />
+              <PropertyRow label="当前来源" valueTestID="encyclopedia-source" value={library().source} />
+              <PropertyRow
                 label="上次检查"
-                testID="encyclopedia-checked-at"
+                valueTestID="encyclopedia-checked-at"
                 value={library().checkedAt}
               />
               {library().warning ? (

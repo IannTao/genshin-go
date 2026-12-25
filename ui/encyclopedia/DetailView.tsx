@@ -4,6 +4,7 @@
 import { Text, View } from "nsh";
 import {
   AlertBanner,
+  PropertyRow,
   Button,
   EmptyState,
   Icon,
@@ -25,7 +26,6 @@ import {
   NestedCard,
   SectionCard,
   SplitColumns,
-  StatRow,
 } from "./parts";
 import type {
   AscensionGroup,
@@ -352,35 +352,47 @@ function CharacterDetail(props: { ctx: DetailViewProps }) {
               else={<ErrorNote message={data().stats.error ?? "无法试算"} />}
             >
               <View style={{ gap: SPACE_1 }}>
-                <StatRow
+                <PropertyRow
+                  variant="compact"
+                  emphasis
                   label="生命值"
                   value={data().stats.hp ?? "—"}
-                  testID="encyclopedia-stat-hp"
+                  valueTestID="encyclopedia-stat-hp"
                 />
-                <StatRow
+                <PropertyRow
+                  variant="compact"
+                  emphasis
                   label="攻击力"
                   value={data().stats.attack ?? "—"}
-                  testID="encyclopedia-stat-attack"
+                  valueTestID="encyclopedia-stat-attack"
                 />
-                <StatRow
+                <PropertyRow
+                  variant="compact"
+                  emphasis
                   label="防御力"
                   value={data().stats.defense ?? "—"}
-                  testID="encyclopedia-stat-defense"
+                  valueTestID="encyclopedia-stat-defense"
                 />
-                <StatRow
+                <PropertyRow
+                  variant="compact"
+                  emphasis
                   label="暴击率"
                   value={data().stats.critRate ?? "—"}
-                  testID="encyclopedia-stat-crit-rate"
+                  valueTestID="encyclopedia-stat-crit-rate"
                 />
-                <StatRow
+                <PropertyRow
+                  variant="compact"
+                  emphasis
                   label="暴击伤害"
                   value={data().stats.critDamage ?? "—"}
-                  testID="encyclopedia-stat-crit-damage"
+                  valueTestID="encyclopedia-stat-crit-damage"
                 />
-                <StatRow
+                <PropertyRow
+                  variant="compact"
+                  emphasis
                   label="突破加成"
                   value={data().stats.specialized ?? "—"}
-                  testID="encyclopedia-stat-specialized"
+                  valueTestID="encyclopedia-stat-specialized"
                 />
               </View>
             </If>
@@ -575,15 +587,19 @@ function WeaponDetail(props: { ctx: DetailViewProps }) {
               else={<ErrorNote message={data().stats.error ?? "无法试算"} />}
             >
               <View style={{ gap: SPACE_1 }}>
-                <StatRow
+                <PropertyRow
+                  variant="compact"
+                  emphasis
                   label="基础攻击力"
                   value={data().stats.attack ?? "—"}
-                  testID="encyclopedia-weapon-attack"
+                  valueTestID="encyclopedia-weapon-attack"
                 />
-                <StatRow
+                <PropertyRow
+                  variant="compact"
+                  emphasis
                   label="副属性"
                   value={data().stats.secondary ?? "—"}
-                  testID="encyclopedia-weapon-specialized"
+                  valueTestID="encyclopedia-weapon-specialized"
                 />
               </View>
             </If>

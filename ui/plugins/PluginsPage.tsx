@@ -16,16 +16,15 @@ import { Button as BaseButton } from "nsh/base";
 import {
   NativePlugins,
   type InstalledPluginSnapshot,
-  type PluginBridgeNotice,
   type PluginSettingSnapshot,
   type PluginsSnapshot,
 } from "genshin-go/native";
 import {
-  AlertBanner,
   Button,
   ConfirmDialog,
   EmptyState,
   Icon,
+  NoticeBanner,
   PageHeader,
   PillBadge,
   TextInput,
@@ -51,7 +50,7 @@ import {
   SPACE_6,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import {
   AcquirePluginsDialog,
@@ -72,19 +71,6 @@ interface PluginsActions {
   confirmDelete: () => void;
   openAcquire: () => void;
   acquire: AcquirePluginActions;
-}
-
-function noticeTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
 }
 
 function boolValue(raw: string): boolean {
@@ -133,23 +119,6 @@ function validInteger(text: string): boolean {
 
 function validNumber(text: string): boolean {
   return /^-?(?:\d+\.?\d*|\.\d+)$/.test(text);
-}
-
-function NoticeBanner(props: {
-  testID?: string;
-  notice: PluginBridgeNotice | null | undefined;
-}) {
-  return (
-    <If when={props.notice}>
-      {(notice) => (
-        <AlertBanner
-          testID={props.testID}
-          tone={noticeTone(notice().tone)}
-          message={notice().message}
-        />
-      )}
-    </If>
-  );
 }
 
 function RiskCard(props: { state: () => PluginsSnapshot; actions: PluginsActions }) {

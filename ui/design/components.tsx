@@ -26,6 +26,8 @@ export {
 } from "./components/RarityIcon";
 export type { RarityIconProps } from "./components/RarityIcon";
 export { AlertBanner } from "./components/AlertBanner";
+export { NoticeBanner } from "./components/NoticeBanner";
+export type { NoticeValue } from "./components/NoticeBanner";
 export { ProgressBar } from "./components/ProgressBar";
 export { DisclosureSection } from "./components/DisclosureSection";
 export { FilterChip } from "./components/FilterChip";
@@ -41,6 +43,7 @@ export { PageTabs } from "./components/PageTabs";
 export { SelectControl } from "./components/SelectControl";
 export { Hairline } from "./components/Hairline";
 export { FormRow } from "./components/FormRow";
+export { PropertyRow } from "./components/PropertyRow";
 export { CompactField } from "./components/CompactField";
 export { TextInput } from "./components/TextInput";
 export { focusRing } from "./components/internal";
