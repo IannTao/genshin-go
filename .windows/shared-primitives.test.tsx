@@ -1,7 +1,8 @@
-// Real Windows window contract for shared PropertyRow rows on the Settings
-// page: regular and compact variants keep the 96px label spine and stay
-// readable across light/dark switches.
+// Real Windows window contract for shared primitive surfaces: PropertyRow rows
+// on Settings keep the 96px label spine, and Card surfaces follow light/dark
+// switches on the Plugins page.
 import { expect, open, test } from "nsh/test";
+import { DARK, LIGHT } from "../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -34,4 +35,16 @@ test("shared PropertyRow rows keep the 96px label spine on Settings in a real Wi
   await app.wait(120);
   expect(app.shows("id:settings-database-size")).toBe(true);
   expect(app.shows("id:settings-data-directory")).toBe(true);
+
+  // Shared Card surfaces expose the single card token and repaint on theme switches.
+  await app.press("id:nav-plugins");
+  expect(app.shows("id:plugins-builtin-agent")).toBe(true);
+  expect(
+    app.viewStyle("id:plugins-builtin-agent")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${DARK.card.toLowerCase()}ff`);
+  await app.setColorScheme("light");
+  await app.wait(120);
+  expect(
+    app.viewStyle("id:plugins-builtin-agent")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${LIGHT.card.toLowerCase()}ff`);
 });

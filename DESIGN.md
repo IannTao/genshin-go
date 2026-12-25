@@ -311,16 +311,16 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 | 语义角色 | 权威原语（`ui/design/components.tsx` 与 `ui/design/icons.ts`） | 使用约束 |
 |---|---|---|
 | 页面容器与页头 | `PageHeader` / `PageToolbar` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 统一 30px 页面标题 + 右侧操作行（`PageHeader`）、筛选/搜索/次级操作工具栏（`PageToolbar`）与 2px 底部指示条页签（`PageTabs`）；窄窗内容保留 4px 网格内边距 |
-| 主操作按钮 | `Button variant="primary"`（`ui/design/components.tsx`） | **同一视口/同一决策组最多 1 个**；使用 `primary` 变体自动匹配主色前景（禁止页面手写主色背景） |
+| 主操作按钮 | `Button variant="primary"`（`ui/design/components.tsx`） | **同一视口/同一决策组最多 1 个**；使用 `primary` 变体自动匹配主色前景（禁止页面手写主色背景）；可带 `icon` 前置或 `trailingIcon` 后置图标（展开/折叠箭头） |
 | 次操作按钮 | `Button variant="secondary"` / `ghost` | 辅助动作、取消、切换与跳转直接使用；图标按钮用 `IconButton` 并带 `label` + `tooltip` |
 | 危险确认按钮 | `ConfirmDialog destructive` / `Button variant="danger"` | 不可逆删除/移除确认的主危险操作（禁止页面手写危险底色） |
 | 纯图标与内联图标 | `IconButton` / `Icon` + `ICON_*`（`ui/design/icons.ts`） | 图标 `16/20/24px`；SVG 必须 `stroke-width="2"`，禁止 Unicode 伪图标 |
 | 高危确认弹窗 | `ConfirmDialog` | 默认焦点在取消、Tab 在取消/确认间循环、Enter/Esc 默认取消、关闭归还触发按钮焦点 |
 | 内容弹窗 | `ContentDialog` / `ModalDialog` | 焦点陷阱、Esc 安全关闭与可滚动内容；业务页不再手写重复弹窗骨架 |
-| 分段单选切换 | `SegmentedControl` / `SelectControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中 |
+| 分段单选切换 | `SegmentedControl` / `SelectControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中；`dense` 变体为 28px 行内设置触发器（共享 subtle cell 表面） |
 | 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片 28px 紧凑高度、三组筛选可按标签列 + 芯片行压缩行高；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级操作优先有边界的 `Button variant="secondary"` |
 | 表单行与字段标签 | `FormRow` / `CompactField` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；`CompactField` 仅用于工具栏/内联行的登记紧凑例外（可见标签在输入上方）；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
-| 常规/可点击卡片与空态 | `Card` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
+| 常规/可点击卡片与空态 | `Card` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认承载 `CARD` + `BORDER` 卡片表面与 `SPACE_4` 内边距，`nested` 承载无边框 `SUBTLE_CELL_BG` 卡内分组，`onPress` 复用共享可点击卡片的悬停/按压/焦点环；业务页不得自绘 `borderWidth + borderRadius + card` 卡片壳；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
 | 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠，只在标题条给出摘要计数 |
 | 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`，桥接 `{ tone, message }` 通知统一经 `NoticeBanner` 映射，业务页不再复制 tone 适配器；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
 | 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |

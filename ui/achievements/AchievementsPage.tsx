@@ -486,36 +486,16 @@ function CollectionSwitch(props: {
         alignItems: "stretch",
       }}
     >
-      <BaseButton
+      <Button
         testID="achievement-collection-switch-toggle"
-        role="button"
-        accessibilityLabel="切换合集"
+        label={`当前合辑 · ${props.deciding()?.overview?.categoryName ?? ""}`}
+        variant="secondary"
+        trailingIcon={ICON_CHEVRON_DOWN}
         expanded={props.open}
-        accessibilityState={{ expanded: props.open }}
+        accessibilityLabel="切换合集"
         onPress={props.onToggle}
-        style={{
-          width: "100%",
-          minWidth: 0,
-          paddingHorizontal: SPACE_3,
-          paddingVertical: SPACE_2,
-          borderRadius: RADIUS_CONTROL,
-          borderWidth: 1,
-          borderColor: p().border,
-          backgroundColor: p().card,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: SPACE_2,
-        }}
-        hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-        activeStyle={{ backgroundColor: p().buttonPressBg }}
-        focusVisibleStyle={focusRing()}
-      >
-        <Text style={{ fontSize: CONTROL, color: p().ink, minWidth: 0 }}>
-          {`当前合辑 · ${props.deciding()?.overview?.categoryName ?? ""}`}
-        </Text>
-        <Icon markup={ICON_CHEVRON_DOWN} color={p().mutedInk} size={16} />
-      </BaseButton>
+        style={{ width: "100%", minWidth: 0, justifyContent: "space-between" }}
+      />
       <If when={props.open}>
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
           <CollectionPager collection={collection} onPage={props.onPage} />

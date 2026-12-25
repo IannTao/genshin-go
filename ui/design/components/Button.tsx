@@ -59,6 +59,7 @@ function buttonColors(variant: ButtonVariant) {
 export function Button(props: {
   label?: string;
   icon?: string;
+  trailingIcon?: string;
   variant?: ButtonVariant;
   disabled?: boolean;
   selected?: boolean;
@@ -79,6 +80,9 @@ export function Button(props: {
       selected={props.selected}
       expanded={props.expanded}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityState={
+        props.expanded === undefined ? undefined : { expanded: props.expanded }
+      }
       tooltip={
         props.tooltip ? (
           <Tooltip
@@ -148,6 +152,13 @@ export function Button(props: {
       ) : (
         props.children
       )}
+      {props.trailingIcon ? (
+        <Icon
+          markup={props.trailingIcon}
+          color={buttonColors(props.variant ?? "secondary").text}
+          size={ICON_MEDIUM}
+        />
+      ) : null}
     </BaseButton>
   );
 }

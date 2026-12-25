@@ -1335,18 +1335,15 @@ export function WishesPage(props: WishesPageProps) {
                       <NoticeBanner testID="wish-notice" notice={message()} />
                     </View>
 
-                    <View
+                    <Card
                       testID="wish-import-panel"
                       style={{
                         width: "100%",
                         minWidth: 0,
                         flexDirection: "column",
                         padding: SPACE_3,
-                        borderRadius: RADIUS_CONTROL,
-                        borderWidth: 1,
-                        borderColor: p().border,
-                        backgroundColor: p().card,
                         gap: SPACE_2,
+                        alignItems: "stretch",
                         display: importOpen() ? "flex" : "none",
                       }}
                     >
@@ -1401,7 +1398,7 @@ export function WishesPage(props: WishesPageProps) {
                           onPress={closeImportPanel}
                         />
                       </View>
-                    </View>
+                    </Card>
 
                     <If when={snap().activeUid === null}>
                       <EmptyState

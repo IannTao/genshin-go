@@ -3,6 +3,7 @@
 import {
   AlertBanner,
   Button,
+  Card,
   EmptyState,
   PageHeader,
   SegmentedControl,
@@ -11,7 +12,6 @@ import { Scroll, Text, View, cleanup, signal, windowSize } from "nsh";
 import {
   CONTENT_WIDE_MAX_WIDTH,
   NARROW_CONTENT_WIDTH,
-  RADIUS_CONTROL,
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_EXPANDED_WIDTH,
   SPACE_2,
@@ -102,7 +102,7 @@ export function ProfilePage(props: ProfilePageProps) {
               <View
                 style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
               >
-                <View
+                <Card
                   testID="profile-uid-strip"
                   style={{
                     width: "100%",
@@ -114,10 +114,6 @@ export function ProfilePage(props: ProfilePageProps) {
                     gap: SPACE_2,
                     paddingHorizontal: SPACE_3,
                     paddingVertical: SPACE_2,
-                    borderRadius: RADIUS_CONTROL,
-                    borderWidth: 1,
-                    borderColor: p().border,
-                    backgroundColor: p().card,
                   }}
                 >
                   <View testID="profile-active-uid">
@@ -136,7 +132,7 @@ export function ProfilePage(props: ProfilePageProps) {
                     variant="secondary"
                     onPress={() => props.onNavigate("account")}
                   />
-                </View>
+                </Card>
                 <SegmentedControl
                   label="已拥有角色页签"
                   testID="profile-tab"

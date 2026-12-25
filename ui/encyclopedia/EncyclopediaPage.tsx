@@ -10,7 +10,6 @@ import {
   CompactField,
   EmptyState,
   FilterChip,
-  Icon,
   PageHeader,
   PageTabs,
   PageToolbar,
@@ -33,11 +32,10 @@ import {
   SPACE_1,
   SPACE_2,
   SPACE_3,
-  SPACE_4,
   SPACE_7,
 } from "../design/spacing";
 import { p } from "../design/tokens";
-import { BODY, CONTROL, META } from "../design/typography";
+import { CONTROL, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import {
   browseEncyclopedia,
@@ -99,9 +97,8 @@ function EntryCardButton(props: {
   const card = props.card;
   const suffix = `${card.category}-${card.slug}`;
   return (
-    <BaseButton
+    <Card
       testID={`encyclopedia-card-${suffix}`}
-      role="button"
       accessibilityLabel={card.name}
       onPress={props.onPress}
       style={{
@@ -109,19 +106,10 @@ function EntryCardButton(props: {
         minWidth: 0,
         padding: SPACE_3,
         gap: SPACE_3,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
         flexDirection: "column",
         alignItems: "stretch",
         overflow: "hidden",
-        transitionProperty: "background-color",
-        transitionDuration: motionMs(120),
       }}
-      hoverStyle={{ backgroundColor: p().cardHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
     >
       <View
         style={{
@@ -194,7 +182,7 @@ function EntryCardButton(props: {
           {card.blurb}
         </Text>
       </If>
-    </BaseButton>
+    </Card>
   );
 }
 
@@ -505,53 +493,21 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                               label={`资料版本 ${status().gameVersion}`}
                             />
                             <If when={browseData()?.hasFilters ?? false}>
-                              <BaseButton
+                              <Button
                                 testID="encyclopedia-filter-toggle"
-                                accessibilityLabel="筛选"
+                                label="筛选"
+                                variant="secondary"
+                                trailingIcon={
+                                  props.browse.filterOpen()
+                                    ? ICON_CHEVRON_UP
+                                    : ICON_CHEVRON_DOWN
+                                }
                                 expanded={props.browse.filterOpen()}
-                                accessibilityState={{
-                                  expanded: props.browse.filterOpen(),
-                                }}
+                                accessibilityLabel="筛选"
                                 onPress={() =>
                                   props.browse.filterOpen.update((open) => !open)
                                 }
-                                style={{
-                                  minHeight: 36,
-                                  paddingHorizontal: SPACE_4,
-                                  paddingVertical: SPACE_2,
-                                  borderRadius: RADIUS_CONTROL,
-                                  borderWidth: 1,
-                                  borderColor: p().border,
-                                  backgroundColor: p().card,
-                                  flexDirection: "row",
-                                  alignItems: "center",
-                                  gap: SPACE_2,
-                                  transitionProperty: "background-color",
-                                  transitionDuration: motionMs(120),
-                                }}
-                                hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-                                activeStyle={{ backgroundColor: p().buttonPressBg }}
-                                focusVisibleStyle={focusRing()}
-                              >
-                                <Text
-                                  style={{
-                                    fontSize: CONTROL,
-                                    fontWeight: "500",
-                                    color: p().ink,
-                                  }}
-                                >
-                                  筛选
-                                </Text>
-                                <Icon
-                                  markup={
-                                    props.browse.filterOpen()
-                                      ? ICON_CHEVRON_UP
-                                      : ICON_CHEVRON_DOWN
-                                  }
-                                  color={p().mutedInk}
-                                  size={16}
-                                />
-                              </BaseButton>
+                              />
                             </If>
                           </PageToolbar>
 
@@ -583,18 +539,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                           </If>
 
                           <If when={props.browse.filterOpen()}>
-                            <View
-                              testID="encyclopedia-filters"
-                              style={{
-                                width: "100%",
-                                minWidth: 0,
-                                padding: SPACE_3,
-                                gap: SPACE_2,
-                                alignItems: "stretch",
-                                borderRadius: RADIUS_CONTROL,
-                                backgroundColor: p().subtleCellBg,
-                              }}
-                            >
+                            <Card nested testID="encyclopedia-filters">
                               <Each of={filterGroups()} key={(group) => group.field}>
                                 {(group) => (
                                   <View
@@ -635,7 +580,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                                   </View>
                                 )}
                               </Each>
-                            </View>
+                            </Card>
                           </If>
 
                           <If

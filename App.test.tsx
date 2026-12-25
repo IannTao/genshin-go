@@ -133,7 +133,16 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   await app.press("id:encyclopedia-tab-characters");
   expect(app.shows("id:encyclopedia-filters")).toBe(false);
   expect(app.shows("id:encyclopedia-filter-toggle")).toBe(true);
+  expect(app.viewStyle("id:encyclopedia-card-characters-aether")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
+  expect(app.viewStyle("id:encyclopedia-filter-toggle")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
   await app.press("id:encyclopedia-filter-toggle");
+  expect(app.viewStyle("id:encyclopedia-filters")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.subtleCellBg),
+  );
   await app.press("id:encyclopedia-filter-element >> text:火");
   await app.press("id:encyclopedia-filter-weapon >> text:长柄武器");
   await app.press("id:encyclopedia-filter-rarity >> text:5 星");
@@ -1713,6 +1722,12 @@ windowsTest("switches achievement collections from the narrow selector bar", asy
   await app.press("成就管理");
   expect(app.shows("id:achievement-collection-switch")).toBe(true);
   expect(app.shows("id:achievement-collection-sidebar")).toBe(false);
+  expect(app.viewStyle("id:achievement-collection-switch")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
+  expect(app.viewStyle("id:achievement-collection-switch-toggle")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
   expect(app.texts()).toContain("当前合辑 · 全部成就");
   await app.press("id:achievement-collection-switch-toggle");
   await app.press("id:achievement-collection-1");
@@ -1820,6 +1835,9 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   await app.press("id:nav-plugins");
   expect(app.shows("id:launcher-page-title >> text:插件管理")).toBe(true);
   expect(app.shows("id:plugins-risk-card")).toBe(true);
+  expect(app.viewStyle("id:plugins-builtin-agent")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
   expect(app.shows("id:plugins-management-area")).toBe(true);
   expect(app.shows("id:plugins-readonly-hint")).toBe(true);
   expect(app.shows("id:plugins-get")).toBe(false);
@@ -1986,6 +2004,9 @@ windowsTest("edits and persists dynamic plugin configuration values", async () =
   await app.press("id:plugins-get-close");
   await app.wait(300);
   expect(app.shows("id:plugin-card-ConfigProbe")).toBe(true);
+  expect(app.viewStyle("id:plugin-card-ConfigProbe")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
 
   await app.press("id:plugin-settings-toggle-ConfigProbe");
   expect(app.shows("id:plugin-settings-panel-ConfigProbe")).toBe(true);
@@ -2008,8 +2029,16 @@ windowsTest("edits and persists dynamic plugin configuration values", async () =
   expect(app.value("plugin-setting-input-ConfigProbe-2")).toBe("120");
 
   // Enum options open from the trigger and persist the chosen label/value.
+  const enumTrigger = app.layout("id:plugin-setting-select-ConfigProbe-3");
+  expect(enumTrigger?.width).toBeLessThanOrEqual(140.5);
+  expect(
+    app.viewStyle("id:plugin-setting-select-ConfigProbe-3")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.subtleCellBg));
   await app.press("id:plugin-setting-select-ConfigProbe-3");
   expect(app.shows("id:plugin-setting-popup-ConfigProbe-3")).toBe(true);
+  expect(
+    app.viewStyle("id:plugin-setting-popup-ConfigProbe-3")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.dialogSurface));
   await app.press("id:plugin-setting-option-ConfigProbe-3-1");
   expect(app.shows("id:plugin-setting-popup-ConfigProbe-3")).toBe(false);
   expect(app.texts()).toContain("稳定");

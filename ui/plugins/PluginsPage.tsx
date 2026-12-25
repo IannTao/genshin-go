@@ -1,9 +1,7 @@
 //! TSX plugin management page: injection switches, built-in in-game agent,
 //! installed plugin cards, acquisition dialog and dynamic configuration form.
 
-import type { ViewRef } from "nsh";
 import {
-  Overlay,
   Scroll,
   Text,
   View,
@@ -12,7 +10,6 @@ import {
   signal,
   windowSize,
 } from "nsh";
-import { Button as BaseButton } from "nsh/base";
 import {
   NativePlugins,
   type InstalledPluginSnapshot,
@@ -21,15 +18,15 @@ import {
 } from "genshin-go/native";
 import {
   Button,
+  Card,
   ConfirmDialog,
   EmptyState,
-  Icon,
   NoticeBanner,
   PageHeader,
   PillBadge,
+  SelectControl,
   TextInput,
   ToggleSwitch,
-  focusRing,
 } from "../design/components";
 import {
   ICON_CHEVRON_DOWN,
@@ -40,7 +37,6 @@ import {
   CONTENT_MAX_WIDTH,
   NARROW_CONTENT_WIDTH,
   RADIUS_CONTROL,
-  RADIUS_INNER,
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_EXPANDED_WIDTH,
   SPACE_1,
@@ -188,7 +184,7 @@ function BuiltinAgentCard(props: {
   actions: PluginsActions;
 }) {
   return (
-    <View
+    <Card
       testID="plugins-builtin-agent"
       style={{
         width: "100%",
@@ -196,10 +192,7 @@ function BuiltinAgentCard(props: {
         paddingHorizontal: SPACE_4,
         paddingVertical: SPACE_3,
         gap: SPACE_1,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
+        alignItems: "stretch",
       }}
     >
       <View
@@ -284,7 +277,7 @@ function BuiltinAgentCard(props: {
           </Text>
         </View>
       </If>
-    </View>
+    </Card>
   );
 }
 
@@ -346,139 +339,25 @@ function EnumSetting(props: {
   entry: () => PluginSettingSnapshot;
   onCommit: (value: string) => void;
 }) {
-  const open = signal(false);
-  const anchor = signal<ViewRef | null>(null);
-  const currentLabel = () => {
-    const entry = props.entry();
-    const option = entry.options.find((item) => item.value === entry.value);
-    return option ? option.label : entry.value;
-  };
+  const entry = () => props.entry();
+  const options = () =>
+    entry().options.map((option, optionIndex) => ({
+      value: option.value,
+      label: option.label,
+      testID: `plugin-setting-option-${props.dir}-${props.index}-${optionIndex}`,
+    }));
   return (
-    <View style={{ minWidth: 0, flexShrink: 0 }}>
-      <BaseButton
-        ref={(node) => {
-          anchor.set(node);
-        }}
-        testID={`plugin-setting-select-${props.dir}-${props.index}`}
-        role="button"
-        accessibilityLabel={settingLabel(props.entry())}
-        accessibilityState={{ expanded: open() }}
-        onPress={() => open.update((value) => !value)}
-        style={{
-          width: 140,
-          height: 28,
-          minWidth: 0,
-          paddingHorizontal: SPACE_2,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: SPACE_2,
-          borderRadius: RADIUS_CONTROL,
-          borderWidth: 1,
-          borderColor: p().subtleCellBorder,
-          backgroundColor: p().subtleCellBg,
-        }}
-        hoverStyle={{ backgroundColor: p().controlHoverBg }}
-        activeStyle={{ backgroundColor: p().buttonPressBg }}
-        focusVisibleStyle={focusRing()}
-      >
-        <Text
-          style={{
-            flex: 1,
-            minWidth: 0,
-            fontSize: BODY,
-            color: p().ink,
-            fontVariant: ["tabular-nums"],
-            numberOfLines: 1,
-            textOverflow: "ellipsis",
-          }}
-        >
-          {currentLabel()}
-        </Text>
-        <Icon markup={ICON_CHEVRON_DOWN} color={p().ink} size={16} />
-      </BaseButton>
-      <If when={open()}>
-        <Overlay
-          anchor={anchor()}
-          placement="bottom"
-          align="start"
-          offset={4}
-          onPressOutside={() => open.set(false)}
-          onCancel={() => {
-            if (open()) {
-              open.set(false);
-            }
-          }}
-        >
-          <View
-            testID={`plugin-setting-popup-${props.dir}-${props.index}`}
-            style={{
-              width: 180,
-              padding: SPACE_1,
-              gap: 2,
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().border,
-              backgroundColor: p().dialogSurface,
-            }}
-          >
-            <Each of={props.entry().options} key={(option) => option.value}>
-              {(option, optionIndex) => (
-                <BaseButton
-                  testID={`plugin-setting-option-${props.dir}-${props.index}-${optionIndex()}`}
-                  role="button"
-                  accessibilityLabel={option().label}
-                  selected={props.entry().value === option().value}
-                  accessibilityState={{
-                    selected: props.entry().value === option().value,
-                  }}
-                  onPress={() => {
-                    open.set(false);
-                    props.onCommit(option().value);
-                  }}
-                  style={{
-                    width: "100%",
-                    minWidth: 0,
-                    paddingHorizontal: SPACE_2,
-                    paddingVertical: SPACE_1,
-                    borderRadius: RADIUS_INNER,
-                    backgroundColor:
-                      props.entry().value === option().value
-                        ? p().navActiveBg
-                        : "transparent",
-                    flexDirection: "row",
-                    alignItems: "center",
-                  }}
-                  hoverStyle={{
-                    backgroundColor:
-                      props.entry().value === option().value
-                        ? p().navActiveBg
-                        : p().controlHoverBg,
-                  }}
-                  activeStyle={{ backgroundColor: p().buttonPressBg }}
-                  focusVisibleStyle={focusRing()}
-                >
-                  <Text
-                    style={{
-                      fontSize: META,
-                      fontWeight:
-                        props.entry().value === option().value ? "500" : "400",
-                      color:
-                        props.entry().value === option().value
-                          ? p().navActiveInk
-                          : p().ink,
-                      minWidth: 0,
-                    }}
-                  >
-                    {option().label}
-                  </Text>
-                </BaseButton>
-              )}
-            </Each>
-          </View>
-        </Overlay>
-      </If>
-    </View>
+    <SelectControl
+      dense
+      label={settingLabel(entry())}
+      testID={`plugin-setting-select-${props.dir}-${props.index}`}
+      menuTestID={`plugin-setting-popup-${props.dir}-${props.index}`}
+      value={entry().value}
+      options={options()}
+      onChange={props.onCommit}
+      style={{ width: 140 }}
+      menuWidth={180}
+    />
   );
 }
 
@@ -568,7 +447,7 @@ function PluginCard(props: {
   const panel = () =>
     props.state().settingsPanels.find((item) => item.dirName === dirName());
   return (
-    <View
+    <Card
       testID={`plugin-card-${dirName()}`}
       style={{
         width: "100%",
@@ -576,10 +455,7 @@ function PluginCard(props: {
         paddingHorizontal: SPACE_4,
         paddingVertical: SPACE_3,
         gap: SPACE_3,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
+        alignItems: "stretch",
       }}
     >
       <View
@@ -727,7 +603,7 @@ function PluginCard(props: {
           </If>
         </View>
       </If>
-    </View>
+    </Card>
   );
 }
 

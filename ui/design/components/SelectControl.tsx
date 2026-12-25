@@ -1,23 +1,38 @@
-import type { ViewRef } from "nsh";
+import type { StyleProp, ViewStyle, ViewRef } from "nsh";
 import { Overlay, Scroll, Text, View, reduceMotion, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
 import { ICON_CHEVRON_DOWN } from "../icons";
-import { CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_1, SPACE_2 } from "../spacing";
+import {
+  CONTROL_HEIGHT,
+  RADIUS_CONTROL,
+  RADIUS_INNER,
+  SPACE_1,
+  SPACE_2,
+} from "../spacing";
 import { p } from "../tokens";
-import { BODY, CONTROL } from "../typography";
+import { BODY, CONTROL, META } from "../typography";
 
-/** Compact single-choice dropdown built on the shared overlay focus contract. */
+/**
+ * Compact single-choice dropdown built on the shared overlay focus contract.
+ * `dense` matches the 28px inline setting control used inside plugin setting
+ * rows; `style` only adjusts layout constraints such as trigger width.
+ */
 export function SelectControl(props: {
   label: string;
   testID?: string;
+  menuTestID?: string;
   value: string;
   options: readonly { value: string; label: string; testID?: string }[];
   onChange: (value: string) => void;
+  dense?: boolean;
+  style?: StyleProp<ViewStyle>;
+  menuWidth?: number;
 }) {
   const open = signal(false);
   const anchor = signal<ViewRef | null>(null);
+  const dense = () => props.dense === true;
   const current = () => props.options.find((item) => item.value === props.value)?.label ?? props.value;
   return (
     <View style={{ minWidth: 0, flexShrink: 0 }}>
@@ -31,29 +46,34 @@ export function SelectControl(props: {
         expanded={open()}
         accessibilityState={{ expanded: open() }}
         onPress={() => open.update((value) => !value)}
-        style={{
-          minHeight: CONTROL_HEIGHT,
-          minWidth: 112,
-          paddingHorizontal: SPACE_2,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: SPACE_2,
-          borderRadius: RADIUS_CONTROL,
-          borderWidth: 1,
-          borderColor: p().border,
-          backgroundColor: p().card,
-          transitionProperty: "background-color",
-          transitionDuration: reduceMotion() ? 0 : 120,
-        }}
+        style={[
+          {
+            minHeight: dense() ? 28 : CONTROL_HEIGHT,
+            minWidth: dense() ? 0 : 112,
+            paddingHorizontal: SPACE_2,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: SPACE_2,
+            borderRadius: RADIUS_CONTROL,
+            borderWidth: 1,
+            borderColor: dense() ? p().subtleCellBorder : p().border,
+            backgroundColor: dense() ? p().subtleCellBg : p().card,
+            transitionProperty: "background-color",
+            transitionDuration: reduceMotion() ? 0 : 120,
+          },
+          props.style,
+        ]}
         hoverStyle={{ backgroundColor: p().controlHoverBg }}
         activeStyle={{ backgroundColor: p().buttonPressBg }}
         focusVisibleStyle={focusRing()}
       >
         <Text
           style={{
-            fontSize: CONTROL,
-            fontWeight: "500",
+            flex: 1,
+            minWidth: 0,
+            fontSize: dense() ? BODY : CONTROL,
+            fontWeight: dense() ? "400" : "500",
             color: p().ink,
             fontVariant: ["tabular-nums"],
             numberOfLines: 1,
@@ -62,7 +82,11 @@ export function SelectControl(props: {
         >
           {current()}
         </Text>
-        <Icon markup={ICON_CHEVRON_DOWN} color={p().mutedInk} size={ICON_SMALL} />
+        <Icon
+          markup={ICON_CHEVRON_DOWN}
+          color={dense() ? p().ink : p().mutedInk}
+          size={ICON_SMALL}
+        />
       </BaseButton>
       <If when={open()}>
         <Overlay
@@ -76,8 +100,9 @@ export function SelectControl(props: {
           }}
         >
           <View
+            testID={props.menuTestID}
             style={{
-              minWidth: 148,
+              minWidth: props.menuWidth ?? 148,
               maxHeight: 320,
               padding: SPACE_1,
               gap: 2,
@@ -91,7 +116,7 @@ export function SelectControl(props: {
               <View style={{ width: "100%", minWidth: 0, gap: 2 }}>
               <Each of={props.options} key={(option) => option.value}>
                 {(option) => {
-                  const selected = props.value === option().value;
+                  const selected = () => props.value === option().value;
                   return (
                     <BaseButton
                       testID={
@@ -100,8 +125,8 @@ export function SelectControl(props: {
                       }
                       role="button"
                       accessibilityLabel={option().label}
-                      selected={selected}
-                      accessibilityState={{ selected }}
+                      selected={selected()}
+                      accessibilityState={{ selected: selected() }}
                       onPress={() => {
                         open.set(false);
                         props.onChange(option().value);
@@ -109,27 +134,27 @@ export function SelectControl(props: {
                       style={{
                         width: "100%",
                         minWidth: 0,
-                        minHeight: 32,
+                        minHeight: dense() ? 28 : 32,
                         paddingHorizontal: SPACE_2,
                         paddingVertical: SPACE_1,
-                        borderRadius: 4,
-                        backgroundColor: selected ? p().navActiveBg : "transparent",
+                        borderRadius: RADIUS_INNER,
+                        backgroundColor: selected() ? p().navActiveBg : "transparent",
                         flexDirection: "row",
                         alignItems: "center",
                         transitionProperty: "background-color",
                         transitionDuration: reduceMotion() ? 0 : 120,
                       }}
                       hoverStyle={{
-                        backgroundColor: selected ? p().navActiveBg : p().controlHoverBg,
+                        backgroundColor: selected() ? p().navActiveBg : p().controlHoverBg,
                       }}
                       activeStyle={{ backgroundColor: p().buttonPressBg }}
                       focusVisibleStyle={focusRing()}
                     >
                       <Text
                         style={{
-                          fontSize: BODY,
-                          fontWeight: selected ? "500" : "400",
-                          color: selected ? p().navActiveInk : p().ink,
+                          fontSize: dense() ? META : BODY,
+                          fontWeight: selected() ? "500" : "400",
+                          color: selected() ? p().navActiveInk : p().ink,
                           fontVariant: ["tabular-nums"],
                           minWidth: 0,
                         }}

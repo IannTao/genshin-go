@@ -1,12 +1,20 @@
 // Real Windows window keyboard contract for the TSX artifact preset deletion
 // dialog, including hidden embedded Workbench keyboard pass-through.
 import { expect, open, test } from "nsh/test";
+import { LIGHT } from "../../../ui/design/tokens";
+
+function resolvedColor(hex: string): string {
+  return `${hex.toLowerCase()}ff`;
+}
 
 test("TSX preset delete dialog keeps the five Windows keyboard focus contracts", async () => {
   const app = await open("../ProfileApp.tsx", { width: 1200, height: 1100 });
   await app.press("id:nav-profile");
   await app.press("id:roster-character-open-Traveler-Anemo");
   expect(app.shows("id:profile-character-detail-preset-0-delete")).toBe(true);
+  expect(
+    app.viewStyle("id:profile-character-detail-preset-0")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.card));
 
   await app.press("id:profile-character-detail-preset-0-delete");
   expect(app.shows("id:profile-preset-delete-dialog")).toBe(true);

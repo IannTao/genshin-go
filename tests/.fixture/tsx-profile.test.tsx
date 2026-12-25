@@ -25,6 +25,12 @@ test(
     expect(app.texts()).toContain("当前游戏 UID：123450991");
     expect(app.shows("id:roster-character-open-Traveler-Anemo")).toBe(true);
     expect(app.shows("id:roster-character-open-Amber-Pyro")).toBe(true);
+    expect(app.viewStyle("id:profile-uid-strip")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.card),
+    );
+    expect(
+      app.viewStyle("id:roster-character-open-Traveler-Anemo")?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.card));
     expect(
       app
         .viewStyle("id:roster-character-icon-Traveler-Anemo-placeholder")
@@ -66,9 +72,15 @@ test(
     expect(app.shows("id:profile-character-detail-preset-create")).toBe(true);
     expect(app.shows("id:profile-preset-error")).toBe(false);
     expect(app.shows("id:profile-character-detail-preset-readonly")).toBe(false);
+    expect(app.viewStyle("id:profile-character-detail-preset-0")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.card),
+    );
 
     await app.press("id:profile-character-detail-preset-create");
     expectText(app, "profile-preset-editor", "新建圣遗物预设");
+    expect(app.viewStyle("id:profile-preset-editor")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.subtleCellBg),
+    );
     expectText(app, "profile-preset-editor-name-label", "预设名称");
     expect(app.shows("id:profile-preset-editor-name-field >> label:预设名称")).toBe(true);
     await app.type("profile-preset-editor-name", "测试配装");
@@ -137,6 +149,9 @@ test(
     );
     await app.press("id:profile-character-detail-preset-0-auto-config");
     expect(app.shows("id:profile-character-detail-preset-0-auto-panel")).toBe(true);
+    expect(
+      app.viewStyle("id:profile-character-detail-preset-0-auto-panel")?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.subtleCellBg));
     expectText(app, "profile-character-detail-preset-0-scene-input-label", "场景编号");
     expect(
       app.shows("id:profile-character-detail-preset-0-scene-input-field >> label:手动输入场景编号"),
@@ -152,6 +167,9 @@ test(
 
     await app.press("id:profile-character-detail-preset-0-wear");
     expect(app.shows("id:profile-character-detail-preset-0-wear-picker")).toBe(true);
+    expect(
+      app.viewStyle("id:profile-character-detail-preset-0-wear-picker")?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.subtleCellBg));
     expectText(
       app,
       "profile-character-detail-preset-0-wear-picker-title",

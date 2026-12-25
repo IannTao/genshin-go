@@ -1,10 +1,10 @@
 //! Owned roster list, character detail, artifact slots and preset editor.
 
-import { Button as BaseButton } from "nsh/base";
-import { Text, View, effect, reduceMotion, signal, untracked, type Signal, type ViewStyle } from "nsh";
+import { Text, View, effect, signal, untracked, type Signal } from "nsh";
 import {
   AlertBanner,
   Button,
+  Card,
   CardHeading,
   CompactField,
   ConfirmDialog,
@@ -16,7 +16,6 @@ import {
   SelectableButton,
   TextInput,
   ToggleSwitch,
-  focusRing,
 } from "../design/components";
 import { ICON_CHEVRON_RIGHT } from "../design/icons";
 import {
@@ -83,10 +82,6 @@ interface PanelProps {
   apply: (next: ProfileSnapshot) => void;
   run: (action: Promise<ProfileSnapshot>) => void;
   onNavigate: (page: PageKey) => void;
-}
-
-function motionMs(ms: number): number {
-  return reduceMotion() ? 0 : ms;
 }
 
 export function RosterPanel(props: PanelProps) {
@@ -206,9 +201,8 @@ function RosterCardButton(props: {
   onOpen: () => void;
 }) {
   return (
-    <BaseButton
+    <Card
       testID={props.card().testIdOpen}
-      role="button"
       accessibilityLabel={`查看详情：${props.card().name}`}
       onPress={props.onOpen}
       style={{
@@ -218,19 +212,10 @@ function RosterCardButton(props: {
         minHeight: 0,
         padding: SPACE_3,
         gap: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
         flexDirection: "column",
         alignItems: "stretch",
         overflow: "hidden",
-        transitionProperty: "background-color",
-        transitionDuration: motionMs(120),
       }}
-      hoverStyle={{ backgroundColor: p().cardHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
     >
       <View
         style={{
@@ -280,7 +265,7 @@ function RosterCardButton(props: {
       >
         <Icon markup={ICON_CHEVRON_RIGHT} color={p().mutedInk} size={16} />
       </View>
-    </BaseButton>
+    </Card>
   );
 }
 
@@ -292,7 +277,7 @@ function SnapshotStatusStrip(props: {
 }) {
   const status = () => props.status();
   return (
-    <View
+    <Card
       testID={props.testID}
       style={{
         width: "100%",
@@ -304,10 +289,6 @@ function SnapshotStatusStrip(props: {
         gap: SPACE_3,
         paddingHorizontal: SPACE_3,
         paddingVertical: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
       }}
     >
       <View
@@ -371,7 +352,7 @@ function SnapshotStatusStrip(props: {
         variant="secondary"
         onPress={() => props.onNavigate("home")}
       />
-    </View>
+    </Card>
   );
 }
 
@@ -700,17 +681,6 @@ function PresetsSection(props: {
   );
 }
 
-function panelStyle(): ViewStyle {
-  return {
-    width: "100%",
-    minWidth: 0,
-    gap: SPACE_2,
-    padding: SPACE_3,
-    borderRadius: RADIUS_CONTROL,
-    backgroundColor: p().subtleCellBg,
-  };
-}
-
 function PresetCardView(props: {
   card: () => PresetCard;
   writable: () => boolean;
@@ -720,17 +690,14 @@ function PresetCardView(props: {
   const automation = () => card().automation;
   const sceneInput = signal("");
   return (
-    <View
+    <Card
       testID={card().testId}
       style={{
         width: "100%",
         minWidth: 0,
         gap: SPACE_1,
         padding: SPACE_3,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
+        alignItems: "stretch",
       }}
     >
       <View testID={card().nameTestId}>
@@ -823,7 +790,7 @@ function PresetCardView(props: {
       </If>
       <If when={card().wearPicker}>
         {(picker) => (
-          <View testID={picker().testId} style={panelStyle()}>
+          <Card nested testID={picker().testId}>
             <View testID={picker().titleTestId}>
               <Text
                 style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
@@ -874,7 +841,7 @@ function PresetCardView(props: {
                 onPress={() => props.run(presetWearCancel())}
               />
             </View>
-          </View>
+          </Card>
         )}
       </If>
       <If when={!card().gateEnabled}>
@@ -908,7 +875,7 @@ function PresetCardView(props: {
           />
         </View>
       </If>
-    </View>
+    </Card>
   );
 }
 
@@ -922,7 +889,7 @@ function AutomationPanelView(props: {
   const scene = () => panel().scene;
   const team = () => panel().team;
   return (
-    <View testID={panel().testId} style={panelStyle()}>
+    <Card nested testID={panel().testId}>
       <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
         <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
           {scene().title}
@@ -1064,7 +1031,7 @@ function AutomationPanelView(props: {
           </View>
         </If>
       </View>
-    </View>
+    </Card>
   );
 }
 
@@ -1079,7 +1046,7 @@ function PresetEditorView(props: {
     untracked(() => nameDraft.set(nextName));
   });
   return (
-    <View testID="profile-preset-editor" style={panelStyle()}>
+    <Card nested testID="profile-preset-editor">
       <CardHeading>{editor().title}</CardHeading>
       <CompactField
         label={editor().nameLabel}
@@ -1185,7 +1152,7 @@ function PresetEditorView(props: {
       <If when={editor().picker}>
         {(picker) => <PickerView picker={picker} run={props.run} />}
       </If>
-    </View>
+    </Card>
   );
 }
 
@@ -1195,7 +1162,7 @@ function PickerView(props: {
 }) {
   const picker = () => props.picker();
   return (
-    <View testID={picker().testId} style={panelStyle()}>
+    <Card nested testID={picker().testId}>
       <View testID={picker().titleTestId}>
         <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
           {picker().title}
@@ -1299,6 +1266,6 @@ function PickerView(props: {
           )}
         </Each>
       </View>
-    </View>
+    </Card>
   );
 }

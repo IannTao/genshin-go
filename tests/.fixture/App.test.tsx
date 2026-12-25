@@ -1320,6 +1320,9 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
 
   expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
   expect(app.shows("id:plugin-card-ZedPlugin")).toBe(true);
+  expect(app.viewStyle("id:plugin-card-AlphaTool")?.backgroundColor?.toLowerCase()).toBe(
+    `${LIGHT.card.toLowerCase()}ff`,
+  );
   expect(app.shows("id:plugin-settings-toggle-AlphaTool")).toBe(true);
   expect(app.shows("id:plugin-settings-toggle-ZedPlugin")).toBe(false);
   expect(app.texts()).toContain("AlphaTool");

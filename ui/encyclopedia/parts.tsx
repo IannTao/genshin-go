@@ -22,15 +22,13 @@ import {
   ICON_USER,
 } from "../design/icons";
 import {
-  CONTROL_HEIGHT,
   RADIUS_CONTROL,
   SPACE_1,
   SPACE_2,
   SPACE_3,
-  SPACE_4,
 } from "../design/spacing";
 import { p } from "../design/tokens";
-import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
+import { BODY, META } from "../design/typography";
 import { loadEncyclopediaIcon } from "./bridge";
 import type { ChipRef, EncyclopediaCategoryKey, LinkRef } from "./types";
 
@@ -120,18 +118,9 @@ export function ChipButton(props: {
 /** One borderless nested detail block using the shared subtle cell surface. */
 export function NestedCard(props: { children?: JSX.Element }) {
   return (
-    <View
-      style={{
-        width: "100%",
-        minWidth: 0,
-        gap: SPACE_1,
-        padding: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        backgroundColor: p().subtleCellBg,
-      }}
-    >
+    <Card nested style={{ padding: SPACE_2, gap: SPACE_1 }}>
       {props.children}
-    </View>
+    </Card>
   );
 }
 

@@ -1,15 +1,38 @@
 import type { JSX, StyleProp, ViewStyle } from "nsh";
-import { View } from "nsh";
-import { RADIUS_CONTROL, SPACE_2, SPACE_4 } from "../spacing";
+import { View, reduceMotion } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import { RADIUS_CONTROL, SPACE_2, SPACE_3, SPACE_4 } from "../spacing";
 import { p } from "../tokens";
+import { focusRing } from "./internal";
 
-/** Flat card with a 1px hairline border and <= 6px radius. */
-export function Card(props: { testID?: string; children?: JSX.Element; style?: StyleProp<ViewStyle> }) {
-  return (
-    <View
-      testID={props.testID}
-      style={[
-        {
+/**
+ * Flat card with a 1px hairline border and <= 6px radius.
+ *
+ * - Default: `CARD` surface + `BORDER` + `SPACE_4` padding.
+ * - `nested`: borderless in-card subgroup on the shared subtle cell surface.
+ * - `onPress`: keyboard-focusable clickable card surface with shared hover,
+ *   pressed and focus-ring states.
+ */
+export function Card(props: {
+  testID?: string;
+  children?: JSX.Element;
+  style?: StyleProp<ViewStyle>;
+  nested?: boolean;
+  onPress?: () => void;
+  accessibilityLabel?: string;
+}) {
+  const baseStyle = (): ViewStyle =>
+    props.nested
+      ? {
+          width: "100%",
+          minWidth: 0,
+          backgroundColor: p().subtleCellBg,
+          borderRadius: RADIUS_CONTROL,
+          padding: SPACE_3,
+          gap: SPACE_2,
+          alignItems: "stretch",
+        }
+      : {
           backgroundColor: p().card,
           borderWidth: 1,
           borderColor: p().border,
@@ -18,10 +41,36 @@ export function Card(props: { testID?: string; children?: JSX.Element; style?: S
           gap: SPACE_2,
           alignItems: "flex-start",
           minWidth: 0,
-        },
-        props.style,
-      ]}
-    >
+        };
+
+  if (props.onPress) {
+    return (
+      <BaseButton
+        testID={props.testID}
+        role="button"
+        accessibilityLabel={props.accessibilityLabel}
+        onPress={props.onPress}
+        style={[
+          {
+            ...baseStyle(),
+            transitionProperty: "background-color",
+            transitionDuration: reduceMotion() ? 0 : 120,
+          },
+          props.style,
+        ]}
+        hoverStyle={{
+          backgroundColor: props.nested ? p().controlHoverBg : p().cardHoverBg,
+        }}
+        activeStyle={{ backgroundColor: p().buttonPressBg }}
+        focusVisibleStyle={focusRing()}
+      >
+        {props.children}
+      </BaseButton>
+    );
+  }
+
+  return (
+    <View testID={props.testID} style={[baseStyle(), props.style]}>
       {props.children}
     </View>
   );

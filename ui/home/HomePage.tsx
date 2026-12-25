@@ -565,18 +565,17 @@ function HomeBody(props: {
   const ins = () => snap().installation;
   return (
     <View testID="launcher-home" style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-      <View
+      <Card
         testID="launcher-home-hero"
         style={{
           width: "100%",
           maxHeight: narrow() ? undefined : HERO_MAX_HEIGHT,
           minWidth: 0,
           flexDirection: narrow() ? "column" : "row",
-          borderRadius: RADIUS_CONTROL,
           overflow: "hidden",
-          backgroundColor: p().card,
-          borderWidth: 1,
-          borderColor: p().border,
+          padding: 0,
+          gap: 0,
+          alignItems: "stretch",
         }}
       >
         <View
@@ -611,7 +610,7 @@ function HomeBody(props: {
             objectFit: "cover",
           }}
         />
-      </View>
+      </Card>
       <View
         testID="launcher-home-cards"
         style={{
