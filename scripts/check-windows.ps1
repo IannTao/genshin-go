@@ -31,6 +31,24 @@
     同时清理子进程、临时目录和回环 HTTP 夹具服务。-Fast 跳过全部 NSH 阶段，
     因此不适用 -ParallelNsh；带 -Filter 时只跑根项目，同样不并行。
 
+.PARAMETER Changed
+    增量模式：根据 git 工作树与分支改动自动缩小门禁范围，与 -Fast、-OnlyNsh
+    互斥。纯文档或 scripts/（含 docs/）改动只跑静态检查与脚本离线自测；纯
+    ui/ 下 .ts/.tsx 改动跳过 Rust Clippy/单测，只跑静态检查与 NSH 阶段；
+    涉及 Rust、Cargo、桥接、测试夹具或无法确定范围时安全回退全量。显式
+    全量仍是不传 -Changed 的默认模式，供本地合并与 CI 使用。
+
+.PARAMETER BaseRef
+    仅与 -Changed 同用：指定计算改动范围的 git 基线引用；默认优先使用
+    origin/main，不存在时使用 HEAD。工作树（含未跟踪文件）改动始终计入。
+
+.PARAMETER PlanOnly
+    仅与 -Changed 同用：打印识别到的改动面与将要运行的阶段后退出，不执行
+    构建或测试。
+
+.PARAMETER SelfTest
+    只运行 -Changed 改动面分类的离线自测并退出，供脚本门禁回归使用。
+
 .PARAMETER NshWorker
     内部参数：仅由 -ParallelNsh 启动的子进程传入（Root 或 Fixture），
     用于执行单个 NSH 阶段；普通调用请不要使用。
@@ -41,6 +59,10 @@ param(
     [switch]$Fast,
     [string]$Filter,
     [switch]$ParallelNsh,
+    [switch]$Changed,
+    [string]$BaseRef,
+    [switch]$PlanOnly,
+    [switch]$SelfTest,
     [string]$NshWorker
 )
 
@@ -52,43 +74,253 @@ if ($Fast -and $OnlyNsh) {
 if ($Fast -and -not [string]::IsNullOrWhiteSpace($Filter)) {
     throw '参数 -Fast 与 -Filter 不能同用：-Filter 只作用于根项目 nsh test，而 -Fast 会跳过 nsh test'
 }
+if ($Changed -and $Fast) {
+    throw '参数 -Changed 与 -Fast 互斥：-Fast 固定运行 Rust Clippy/单测，-Changed 会按改动面决定是否运行这些阶段'
+}
+if ($Changed -and $OnlyNsh) {
+    throw '参数 -Changed 与 -OnlyNsh 互斥：-OnlyNsh 只跑 NSH，-Changed 会按改动面决定阶段'
+}
+if (-not $Changed -and -not [string]::IsNullOrWhiteSpace($BaseRef)) {
+    throw '参数 -BaseRef 只能与 -Changed 同用'
+}
+if (-not $Changed -and $PlanOnly) {
+    throw '参数 -PlanOnly 只能与 -Changed 同用'
+}
 
 # Keep Chinese check output and `gh` JSON readable in Windows terminals.
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+function Format-StageSeconds([double]$Seconds) {
+    if ($Seconds -ge 60) {
+        return ('{0}m{1:00.0}s' -f [math]::Floor($Seconds / 60), ($Seconds % 60))
+    }
+    return ('{0:n1}s' -f $Seconds)
+}
+
+function Invoke-TimedWorkerNsh([string]$DisplayName, [string]$StageName, [scriptblock]$Body) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        & $Body
+        $code = $LASTEXITCODE
+    } catch {
+        $clock.Stop()
+        Write-Output ("[check-windows-stage] {0}|{1:F2}|failed" -f $StageName, $clock.Elapsed.TotalSeconds)
+        throw
+    }
+    $clock.Stop()
+    $status = if ($code -eq 0) { 'passed' } else { 'failed' }
+    Write-Output ("[check-windows-stage] {0}|{1:F2}|{2}" -f $StageName, $clock.Elapsed.TotalSeconds, $status)
+    if ($code -ne 0) {
+        Write-Host "$DisplayName 失败（退出码 $code）"
+        exit $code
+    }
+}
+
+function Get-CheckScopeFromPaths {
+    param([string[]]$Paths)
+    $files = @($Paths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object {
+            ($_.Trim() -replace '\\', '/') -replace '^\./', ''
+        })
+    if ($files.Count -eq 0) {
+        return [pscustomobject]@{
+            Scope  = 'DocsScripts'
+            Reason = '未检测到改动'
+            Files  = @()
+        }
+    }
+    $allDocsScripts = $true
+    $allUiTsx = $true
+    $breakReasons = [Collections.Generic.List[string]]::new()
+    foreach ($file in $files) {
+        $isDocsScripts = ($file -match '(?i)\.md$') -or ($file -match '^docs/') -or ($file -match '^scripts/')
+        $isUiTsx = ($file -match '^ui/.*\.(ts|tsx)$')
+        if (-not $isDocsScripts) { $allDocsScripts = $false }
+        if (-not $isUiTsx) { $allUiTsx = $false }
+        if (-not $isDocsScripts -and -not $isUiTsx) {
+            if ($breakReasons.Count -lt 5) { $breakReasons.Add($file) }
+        }
+    }
+    if ($allDocsScripts) {
+        return [pscustomobject]@{
+            Scope  = 'DocsScripts'
+            Reason = '仅文档与脚本改动'
+            Files  = $files
+        }
+    }
+    if ($allUiTsx) {
+        return [pscustomobject]@{
+            Scope  = 'UiOnly'
+            Reason = '仅 ui/ 下 TS/TSX 改动'
+            Files  = $files
+        }
+    }
+    $sample = if ($breakReasons.Count -gt 0) {
+        $breakReasons -join ', '
+    } else {
+        '文档/脚本与 ui/ 混合改动'
+    }
+    return [pscustomobject]@{
+        Scope  = 'Full'
+        Reason = "涉及 Rust/Cargo/夹具或不可确定范围（$sample），安全回退全量"
+        Files  = $files
+    }
+}
+
+function Get-ChangedRepoFiles([string]$RequestedBase) {
+    $base = $RequestedBase
+    if ([string]::IsNullOrWhiteSpace($base)) {
+        $origin = & git rev-parse --verify --quiet origin/main 2>$null
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($origin)) {
+            $base = 'origin/main'
+        } else {
+            $base = 'HEAD'
+        }
+    }
+    $resolved = & git rev-parse --verify --quiet "$base^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($resolved)) {
+        return [pscustomobject]@{ Ok = $false; Base = $base; Error = "无法解析基线引用 $base"; Files = @() }
+    }
+    $mergeBase = & git merge-base $base HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($mergeBase)) {
+        return [pscustomobject]@{ Ok = $false; Base = $base; Error = "无法计算 $base 与 HEAD 的 merge-base"; Files = @() }
+    }
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $files = [Collections.Generic.List[string]]::new()
+    foreach ($command in @(
+            @('diff', '--name-only', "$base...HEAD"),
+            @('diff', '--name-only', 'HEAD'),
+            @('ls-files', '--others', '--exclude-standard'))) {
+        $output = & git @command 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            return [pscustomobject]@{ Ok = $false; Base = $base; Error = "git $($command -join ' ') 失败"; Files = @() }
+        }
+        foreach ($line in @($output)) {
+            $path = ([string]$line).Trim()
+            if ([string]::IsNullOrWhiteSpace($path)) { continue }
+            if ($seen.Add($path)) { $files.Add($path) }
+        }
+    }
+    return [pscustomobject]@{ Ok = $true; Base = $base; Error = ''; Files = @($files) }
+}
+
+function Get-CheckChangePlan([string]$RequestedBase) {
+    $gitResult = Get-ChangedRepoFiles $RequestedBase
+    if (-not $gitResult.Ok) {
+        return [pscustomobject]@{
+            Scope  = 'Full'
+            Reason = "$($gitResult.Error)，安全回退全量"
+            Base   = $gitResult.Base
+            Files  = @()
+        }
+    }
+    $classified = Get-CheckScopeFromPaths $gitResult.Files
+    return [pscustomobject]@{
+        Scope  = $classified.Scope
+        Reason = $classified.Reason
+        Base   = $gitResult.Base
+        Files  = @($classified.Files)
+    }
+}
+
+function Invoke-CheckWindowsSelfTest {
+    $cases = @(
+        @{ Name = '纯文档'; Paths = @('README.md', 'docs/performance/sccache.md', 'AGENTS.md'); Expected = 'DocsScripts' },
+        @{ Name = '纯脚本'; Paths = @('scripts/check-windows.ps1'); Expected = 'DocsScripts' },
+        @{ Name = '文档加脚本'; Paths = @('docs/dev-isolation.md', 'scripts/test-dev-launch.ps1'); Expected = 'DocsScripts' },
+        @{ Name = '纯 ui TSX'; Paths = @('ui/home/HomePage.tsx', 'ui/design/tokens.ts'); Expected = 'UiOnly' },
+        @{ Name = 'ui 反斜杠路径'; Paths = @('ui\home\HomePage.tsx'); Expected = 'UiOnly' },
+        @{ Name = 'Rust 改动'; Paths = @('crates/workbench/src/lib.rs'); Expected = 'Full' },
+        @{ Name = 'Cargo 改动'; Paths = @('Cargo.toml', 'Cargo.lock'); Expected = 'Full' },
+        @{ Name = 'ui 与 Rust 混合'; Paths = @('ui/home/HomePage.tsx', 'crates/core/src/lib.rs'); Expected = 'Full' },
+        @{ Name = '根 App.tsx'; Paths = @('App.tsx'); Expected = 'Full' },
+        @{ Name = '夹具测试'; Paths = @('tests/.fixture/App.test.tsx'); Expected = 'Full' },
+        @{ Name = '工作流'; Paths = @('.github/workflows/windows.yml'); Expected = 'Full' },
+        @{ Name = '无改动'; Paths = @(); Expected = 'DocsScripts' }
+    )
+    $failed = $false
+    foreach ($case in $cases) {
+        $actual = (Get-CheckScopeFromPaths $case.Paths).Scope
+        if ($actual -ne $case.Expected) {
+            Write-Host "自测失败（$($case.Name)）：期望 $($case.Expected)，实际 $actual"
+            $failed = $true
+        }
+    }
+    if ($failed) { throw 'check-windows.ps1 -Changed 范围分类自测失败' }
+    Write-Host 'check-windows.ps1 -Changed 范围分类自测通过'
+}
+
+if ($SelfTest) {
+    Invoke-CheckWindowsSelfTest
+    exit 0
+}
 
 # 内部工作进程入口：由 -ParallelNsh 以独立 cwd/env 启动，只运行对应 NSH 阶段。
 if (-not [string]::IsNullOrWhiteSpace($NshWorker)) {
     switch ($NshWorker) {
         'Root' {
-            nsh check
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "nsh check 失败（退出码 $LASTEXITCODE）"
-                exit $LASTEXITCODE
-            }
-            nsh test
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "nsh test 失败（退出码 $LASTEXITCODE）"
-                exit $LASTEXITCODE
-            }
+            Invoke-TimedWorkerNsh 'nsh check' 'NSH 根项目 nsh check' { nsh check }
+            Invoke-TimedWorkerNsh 'nsh test' 'NSH 根项目 nsh test' { nsh test }
             exit 0
         }
         'Fixture' {
-            nsh check
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "nsh check 失败（退出码 $LASTEXITCODE）"
-                exit $LASTEXITCODE
-            }
-            nsh test
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "nsh test 失败（退出码 $LASTEXITCODE）"
-                exit $LASTEXITCODE
-            }
+            Invoke-TimedWorkerNsh 'nsh check' 'NSH 隔离夹具 nsh check' { nsh check }
+            Invoke-TimedWorkerNsh 'nsh test' 'NSH 隔离夹具 nsh test' { nsh test }
             exit 0
         }
         default {
             throw "未知的 NshWorker 值：$NshWorker"
         }
     }
+}
+
+$overallClock = [Diagnostics.Stopwatch]::StartNew()
+$stageResults = [Collections.Generic.List[object]]::new()
+function Add-StageResult([string]$Name, [double]$Seconds, [string]$Status = 'passed', [string]$Note = '') {
+    $stageResults.Add([pscustomobject]@{
+            Name    = $Name
+            Seconds = $Seconds
+            Status  = $Status
+            Note    = $Note
+        })
+}
+
+function Invoke-TimedStage {
+    param(
+        [string]$Name,
+        [scriptblock]$Body,
+        [string]$Note = ''
+    )
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $failure = $null
+    try {
+        & $Body
+    } catch {
+        $failure = $_
+    }
+    $clock.Stop()
+    $status = if ($null -eq $failure) { 'passed' } else { 'failed' }
+    Add-StageResult -Name $Name -Seconds $clock.Elapsed.TotalSeconds -Status $status -Note $Note
+    if ($null -ne $failure) {
+        throw $failure
+    }
+}
+
+function Write-StageSummary {
+    $overallClock.Stop()
+    Write-Host ''
+    Write-Host '阶段耗时汇总'
+    $total = 0.0
+    foreach ($row in $stageResults) {
+        $total += $row.Seconds
+        $status = if ($row.Status -eq 'passed') { '通过' } else { '失败' }
+        $note = if ([string]::IsNullOrWhiteSpace($row.Note)) { '' } else { "  $($row.Note)" }
+        Write-Host ("  {0,-28} {1,9}  {2}{3}" -f $row.Name, (Format-StageSeconds $row.Seconds), $status, $note)
+    }
+    if ($stageResults.Count -eq 0) {
+        Write-Host '  （没有已记录的阶段）'
+    }
+    $wall = $overallClock.Elapsed.TotalSeconds
+    Write-Host ("  {0,-28} {1,9}  墙钟总计（阶段串行合计 {2}）" -f '总计', (Format-StageSeconds $wall), (Format-StageSeconds $total))
 }
 
 $tempRoot = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName)
@@ -543,6 +775,7 @@ function Write-IsolatedNshWorkerLogs([string]$Title, $Worker) {
         Write-Host "===== $Title 日志（$($stream.Label)） ====="
         if (Test-Path -LiteralPath $stream.Path -PathType Leaf) {
             $text = [IO.File]::ReadAllText($stream.Path, $encoding)
+            $text = [regex]::Replace($text, '(?m)^\[check-windows-stage\][^\r\n]*(?:\r?\n)?', '')
             if ($text.Length -gt 0) {
                 if ($text.EndsWith("`n")) {
                     Write-Host -NoNewline $text
@@ -554,40 +787,147 @@ function Write-IsolatedNshWorkerLogs([string]$Title, $Worker) {
     }
 }
 
+function Import-IsolatedNshStageResults($Worker) {
+    if ($null -eq $Worker) { return 0 }
+    if (-not (Test-Path -LiteralPath $Worker.OutPath -PathType Leaf)) { return 0 }
+    $encoding = [Text.UTF8Encoding]::new($false)
+    $imported = 0
+    foreach ($line in [IO.File]::ReadAllLines($Worker.OutPath, $encoding)) {
+        if ($line -match '^\[check-windows-stage\]\s+(.+)\|([0-9.]+)\|(passed|failed)$') {
+            Add-StageResult -Name $Matches[1] -Seconds ([double]$Matches[2]) -Status $Matches[3]
+            $imported++
+        }
+    }
+    return $imported
+}
+
+$suppressStageSummary = $false
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
-    if (-not $OnlyNsh) {
-        if (-not $Fast) {
+    $scope = 'Full'
+    $scopeReason = '显式全量模式'
+    $scopeBase = ''
+    $scopeFiles = @()
+    if ($Changed) {
+        $plan = Get-CheckChangePlan $BaseRef
+        $scope = $plan.Scope
+        $scopeReason = $plan.Reason
+        $scopeBase = $plan.Base
+        $scopeFiles = @($plan.Files)
+        Write-Host "增量检查范围（-Changed）：$scope（基线 $scopeBase；$($scopeFiles.Count) 个改动文件）"
+        Write-Host "  判定：$scopeReason"
+        foreach ($file in @($scopeFiles | Select-Object -First 20)) {
+            Write-Host "  - $file"
+        }
+        if ($scopeFiles.Count -gt 20) {
+            Write-Host "  ... 另有 $($scopeFiles.Count - 20) 个改动文件"
+        }
+    }
+
+    $runStatic = $false
+    $runRust = $false
+    $runScriptTests = $false
+    $runNshStages = $false
+    if ($Changed) {
+        switch ($scope) {
+            'UiOnly' {
+                $runStatic = $true
+                $runNshStages = $true
+                Write-Host '  将运行：静态检查 + NSH 根项目与隔离夹具阶段；跳过 Rust Clippy / 单元测试与脚本离线自测'
+            }
+            'DocsScripts' {
+                $runStatic = $true
+                $runScriptTests = $true
+                Write-Host '  将运行：静态检查 + 脚本离线自测；跳过 Rust Clippy / 单元测试与全部 NSH 阶段'
+            }
+            default {
+                $runStatic = $true
+                $runRust = $true
+                $runScriptTests = $true
+                $runNshStages = $true
+                Write-Host '  将运行：全量阶段（安全回退）'
+            }
+        }
+    } elseif ($OnlyNsh) {
+        $runNshStages = $true
+    } elseif ($Fast) {
+        $runRust = $true
+    } else {
+        $runStatic = $true
+        $runRust = $true
+        $runScriptTests = $true
+        $runNshStages = $true
+    }
+
+    if ($PlanOnly) {
+        $suppressStageSummary = $true
+        Write-Host '只打印范围计划（-PlanOnly），未执行任何构建或测试'
+        return
+    }
+
+    if ($runStatic) {
+        Invoke-TimedStage -Name '静态检查' -Body {
             & "$PSScriptRoot/check-static.ps1"
         }
+    }
 
-        Write-Host 'Rust Clippy 检查'
-        cargo clippy --locked --workspace --all-targets -- -D warnings
-        if ($LASTEXITCODE -ne 0) { throw "cargo clippy --locked --workspace --all-targets -- -D warnings 失败（退出码 $LASTEXITCODE）" }
-        Write-Host 'Rust 单元测试'
-        cargo test --locked --lib
-        if ($LASTEXITCODE -ne 0) { throw "cargo test --locked --lib 失败（退出码 $LASTEXITCODE）" }
-        if (-not $Fast) {
+    if ($runRust) {
+        Invoke-TimedStage -Name 'Rust Clippy' -Body {
+            Write-Host 'Rust Clippy 检查'
+            cargo clippy --locked --workspace --all-targets -- -D warnings
+            if ($LASTEXITCODE -ne 0) { throw "cargo clippy --locked --workspace --all-targets -- -D warnings 失败（退出码 $LASTEXITCODE）" }
+        }
+        Invoke-TimedStage -Name 'Rust 单元测试' -Body {
+            Write-Host 'Rust 单元测试'
+            cargo test --locked --lib
+            if ($LASTEXITCODE -ne 0) { throw "cargo test --locked --lib 失败（退出码 $LASTEXITCODE）" }
+        }
+    }
+    if ($runScriptTests) {
+        Invoke-TimedStage -Name '静态门禁文案规则离线自测' -Body {
             Write-Host '静态门禁玩家文案规则离线自测'
             ./scripts/check-static.ps1 -SelfTest
             if ($LASTEXITCODE -ne 0) { throw "静态门禁玩家文案规则离线自测失败（退出码 $LASTEXITCODE）" }
+        }
+        Invoke-TimedStage -Name 'Issue 同步脚本离线测试' -Body {
             Write-Host 'Issue 同步脚本离线测试'
             ./docs/specs/test-launcher-ticket-sync.ps1
+            if ($LASTEXITCODE -ne 0) { throw "Issue 同步脚本离线测试失败（退出码 $LASTEXITCODE）" }
+        }
+        Invoke-TimedStage -Name '通用子任务发布脚本离线测试' -Body {
             Write-Host '通用子任务发布脚本离线测试'
             ./scripts/test-publish-subissues.ps1
+            if ($LASTEXITCODE -ne 0) { throw "通用子任务发布脚本离线测试失败（退出码 $LASTEXITCODE）" }
+        }
+        Invoke-TimedStage -Name '开发隔离启动脚本自测' -Body {
             Write-Host '开发隔离启动脚本自测'
             ./scripts/test-dev-launch.ps1
+            if ($LASTEXITCODE -ne 0) { throw "开发隔离启动脚本自测失败（退出码 $LASTEXITCODE）" }
+        }
+        Invoke-TimedStage -Name '游戏数据更新脚本离线自测' -Body {
             Write-Host '每日游戏数据更新脚本离线自测'
             ./scripts/update-game-data.ps1 -SelfTest
+            if ($LASTEXITCODE -ne 0) { throw "每日游戏数据更新脚本离线自测失败（退出码 $LASTEXITCODE）" }
+        }
+        Invoke-TimedStage -Name '体验版版本判定离线自测' -Body {
             Write-Host '体验版版本解析与发布判定离线自测'
             ./scripts/resolve-app-beta-version.ps1 -SelfTest
             if ($LASTEXITCODE -ne 0) { throw "体验版版本解析与发布判定离线自测失败（退出码 $LASTEXITCODE）" }
+        }
+        Invoke-TimedStage -Name 'check-windows 范围分类自测' -Body {
+            Write-Host 'check-windows 增量范围分类离线自测'
+            ./scripts/check-windows.ps1 -SelfTest
+            if ($LASTEXITCODE -ne 0) { throw "check-windows 增量范围分类离线自测失败（退出码 $LASTEXITCODE）" }
         }
     }
 
     if ($Fast) {
         Write-Host '快速检查通过：Rust Clippy 与 cargo test --lib；NSH、静态与脚本离线阶段未运行'
         Write-Host '合并前请运行全量 ./scripts/check-windows.ps1'
+        return
+    }
+    if (-not $runNshStages) {
+        Write-Host "增量检查通过（-Changed，范围 $scope）：静态检查与脚本离线自测通过；Rust 与 NSH 阶段按改动面跳过"
         return
     }
 
@@ -668,6 +1008,14 @@ try {
                 $worker.ErrStream = $null
                 Write-Host ("{0} 完成：退出码 {1}，耗时 {2:n1} 秒" -f $item.Title, $worker.ExitCode, $worker.Duration.TotalSeconds)
             }
+            $importedRoot = Import-IsolatedNshStageResults $rootWorker
+            $importedFixture = Import-IsolatedNshStageResults $fixtureWorker
+            if ($importedRoot -eq 0 -and $null -ne $rootWorker) {
+                Add-StageResult -Name 'NSH 根项目（并行）' -Seconds $rootWorker.Duration.TotalSeconds -Status $(if ($rootWorker.ExitCode -eq 0) { 'passed' } else { 'failed' })
+            }
+            if ($importedFixture -eq 0 -and $null -ne $fixtureWorker) {
+                Add-StageResult -Name 'NSH 隔离夹具（并行）' -Seconds $fixtureWorker.Duration.TotalSeconds -Status $(if ($fixtureWorker.ExitCode -eq 0) { 'passed' } else { 'failed' })
+            }
             $failedStages = [Collections.Generic.List[string]]::new()
             if ($rootWorker.ExitCode -eq 0) {
                 if (-not (Test-Path -LiteralPath (Join-Path $parallelRootDataDir 'launcher.sqlite3') -PathType Leaf)) {
@@ -745,8 +1093,10 @@ try {
             $createdDirectory = New-Item -ItemType Directory -Path $testData
             $rootRoamingDir = New-CheckTempDirectory 'genshin-go-check-appdata-root-'
             $env:APPDATA = $rootRoamingDir
-            nsh check
-            if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
+            Invoke-TimedStage -Name 'NSH 根项目 nsh check' -Body {
+                nsh check
+                if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
+            }
             $rootManifest = Get-Content -LiteralPath 'nsh.json' -Raw -Encoding UTF8 | ConvertFrom-Json
             $fixtureBodies = New-LoopbackFixtureBodies $encyclopedia ([string]$rootManifest.id) ([string]$rootManifest.version)
             $fixtureServer = [GenshinGoLoopbackFixture]::new($fixtureBodies.Encyclopedia, $fixtureBodies.Updates, $fixtureBodies.Asset, $fixtureBodies.Beta)
@@ -774,14 +1124,18 @@ try {
             $env:GENSHIN_GO_WISH_CACHE_FILE = [IO.Path]::GetFullPath($wishCacheFile)
             $env:GENSHIN_GO_WISH_API_URL = "$($fixtureServer.BaseUrl)/gacha_info/api/getGachaLog"
             if ([string]::IsNullOrWhiteSpace($Filter)) {
-                nsh test
-                if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
+                Invoke-TimedStage -Name 'NSH 根项目 nsh test' -Body {
+                    nsh test
+                    if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
+                }
                 if (-not (Test-Path -LiteralPath (Join-Path $testData 'launcher.sqlite3') -PathType Leaf)) {
                     throw 'NSH 根组件测试未在临时应用数据目录创建数据库'
                 }
             } else {
-                nsh test App.test.tsx --filter $Filter
-                if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
+                Invoke-TimedStage -Name 'NSH 根项目 nsh test（Filter）' -Body {
+                    nsh test App.test.tsx --filter $Filter
+                    if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
+                }
             }
         } finally {
             $env:GENSHIN_GO_DATA_DIR = $previousDataDir
@@ -839,10 +1193,14 @@ try {
                 $env:GENSHIN_GO_ENCYCLOPEDIA = [IO.Path]::GetFullPath($encyclopedia)
                 $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
                 $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
-                nsh check
-                if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
-                nsh test
-                if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
+                Invoke-TimedStage -Name 'NSH 隔离夹具 nsh check' -Body {
+                    nsh check
+                    if ($LASTEXITCODE -ne 0) { throw "nsh check 失败（退出码 $LASTEXITCODE）" }
+                }
+                Invoke-TimedStage -Name 'NSH 隔离夹具 nsh test' -Body {
+                    nsh test
+                    if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
+                }
             } finally {
                 $env:GENSHIN_GO_GAME_DATA = $previousFixtureGameData
                 $env:GENSHIN_GO_ENCYCLOPEDIA = $previousFixtureEncyclopedia
@@ -858,4 +1216,7 @@ try {
     }
 } finally {
     Pop-Location
+    if (-not $suppressStageSummary) {
+        Write-StageSummary
+    }
 }
