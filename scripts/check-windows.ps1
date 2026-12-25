@@ -921,6 +921,7 @@ try {
     if ($PlanOnly) {
         $suppressStageSummary = $true
         Write-Host '只打印范围计划（-PlanOnly），未执行任何构建或测试'
+        $global:LASTEXITCODE = 0
         return
     }
 
