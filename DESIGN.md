@@ -325,7 +325,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 | 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`，桥接 `{ tone, message }` 通知统一经 `NoticeBanner` 映射，业务页不再复制 tone 适配器；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
 | 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
 | 页内状态条与键值行 | `StatusStrip` / `PropertyRow` | 展示当前 UID、来源、采集时间与数量；`PropertyRow` 统一 `regular`（13px 标签 + 14px 值）与 `compact`（12px 标签 + 13px 值）变体及 96px `LABEL_SPINE`（仅窄卡片网格可用 `layout="stacked"`），数值默认等宽对齐；**同一信息不在页面正文重复堆叠第二条状态行** |
-| 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；保持既有 `testId` 契约 |
+| 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；翻页条统一置于列表底部（列表顶部最多保留只读计数/状态文本）；页码按钮用 `pageWindow` 显示首页、尾页与当前页邻页，`<=7` 页全列、长页以省略号折叠，当前页以 `navActiveBg` / `navActiveInk` 表面和 `aria-current="page"` 标识；760 窄窗自动换行且按钮不压缩，保持既有 `testId` 契约与新增 `{testID}-page-{n}` 页码 `testId` |
 | 轻量状态徽章与进度原语 | `PillBadge` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性进度条统一封装于共享原语，业务页禁止自造胶囊形状；`RarityIcon` 以双主题 `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` 绘制 1–5 星扁平图标槽位（尺寸常量 `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`，占位与真实图片共用同底色，必带可访问标签），角色/武器/圣遗物/物品图标统一复用 |
 | 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `Hairline` 提供 `1px BORDER` 水平/垂直发丝分隔线（更新设置与状态操作、列表行间等）；统一开关尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面 |
 
@@ -336,6 +336,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 3. **非阻塞通知（Toast）与 `AlertBanner` 分工**：需要留存页面上下文的错误、权限受限、离线降级与前置引导使用内联 `AlertBanner` 或 `GlobalNotificationBar`；短暂操作回执若使用 Toast，须非阻塞、不遮挡主按钮、可手动关闭、且**绝不**用自动消失 Toast 替代失败错误态。
 4. **加载态选型**：< `300ms` 瞬时更新直接静默完成不闪占位；可量化进度任务（下载、校验、同步进度）使用 `ProgressBar` + 中文阶段/百分比；不可量化局部异步刷新使用内联状态文案并禁用重复触发按钮，禁止伪造零值或遮罩锁死整页。
 5. **滚动归属**：一级页面垂直主滚动归属外层 `Scroll`（避免内外双垂直滚动条互相抢滚轮）；内部表格仅在窄窗下启用横向滚动（或限高大列表独立滚动）；同页筛选切换回顶部，一级页面切换默认保持页面已挂载状态以保留筛选/搜索体验。
+6. **分页与翻页条位置**：所有列表翻页条统一置于列表底部，列表顶部最多保留只读的计数/状态文本；Achievements 主列表与合辑列表、Wishes 明细、Inventory 列表与快照历史、Encyclopedia 列表与详情链接、Profile 养成计划与候选列表一致遵循，避免同页出现顶部/底部两套翻页条。
 
 ---
 

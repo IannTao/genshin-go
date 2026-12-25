@@ -1222,6 +1222,11 @@ function AchievementGroupDetail(props: { ctx: DetailViewProps }) {
     <If when={group()}>
       {(data) => (
         <SectionCard testID="encyclopedia-detail-achievement-group" title="合辑成就">
+          <If when={data().rewardLine}>
+            <Text style={{ fontSize: META, color: p().mutedInk }}>
+              {data().rewardLine ?? ""}
+            </Text>
+          </If>
           <If
             when={data().members.total > 0}
             else={
@@ -1234,11 +1239,6 @@ function AchievementGroupDetail(props: { ctx: DetailViewProps }) {
               onOpenLink={ctx.onOpenLink}
               onPage={(page) => ctx.onUpdateState({ memberPage: page })}
             />
-          </If>
-          <If when={data().rewardLine}>
-            <Text style={{ fontSize: META, color: p().mutedInk }}>
-              {data().rewardLine ?? ""}
-            </Text>
           </If>
         </SectionCard>
       )}

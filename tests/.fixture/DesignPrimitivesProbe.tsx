@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   NoticeBanner,
+  Pagination,
   PropertyRow,
   SelectControl,
   SelectableButton,
@@ -18,6 +19,7 @@ function Probe() {
   const selected = signal("a");
   const actionCount = signal(0);
   const selectValue = signal("a");
+  const pagerPage = signal(49);
   const notice = signal<{ tone: string; message: string } | null>({
     tone: "warning",
     message: "警告提示",
@@ -112,6 +114,28 @@ function Probe() {
         style={{ width: 140 }}
         menuWidth={180}
       />
+      <View testID="pagination-wide" style={{ width: "100%", maxWidth: 720, minWidth: 0 }}>
+        <Pagination
+          testID="probe-pager"
+          page={pagerPage()}
+          pageCount={100}
+          status={`第 ${pagerPage() + 1}/100 页`}
+          statusTestID="probe-pager-status"
+          onChange={(next) => pagerPage.set(next)}
+        />
+      </View>
+      <View testID="pagination-narrow" style={{ width: 280, minWidth: 0 }}>
+        <Pagination
+          testID="probe-narrow-pager"
+          page={pagerPage()}
+          pageCount={100}
+          prevTestID="probe-narrow-prev"
+          nextTestID="probe-narrow-next"
+          status="窄窗"
+          statusTestID="probe-narrow-status"
+          onChange={(next) => pagerPage.set(next)}
+        />
+      </View>
     </View>
   );
 }

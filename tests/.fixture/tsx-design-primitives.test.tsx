@@ -84,4 +84,69 @@ test("shared PropertyRow, NoticeBanner and SelectableButton primitives keep thei
   await app.press("id:dense-option-b");
   expect(app.shows("id:dense-menu")).toBe(false);
   expect(app.shows("id:dense-select >> text:选项 B")).toBe(true);
+
+  // Pagination shows first/last pages, the current page's neighbors and
+  // ellipses for long lists, exposes aria-current on the page and jumps directly.
+  expect(app.shows("id:probe-pager")).toBe(true);
+  for (const page of [1, 48, 49, 50, 51, 52, 100]) {
+    expect(app.shows(`id:probe-pager-page-${page}`)).toBe(true);
+  }
+  for (const page of [10, 47, 53, 99]) {
+    expect(app.shows(`id:probe-pager-page-${page}`)).toBe(false);
+  }
+  expect(app.texts().filter((text) => text === "…").length).toBe(4);
+  expect(app.texts()).toContain("第 50/100 页");
+  expect(app.viewStyle("id:probe-pager-page-50")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.navActiveBg),
+  );
+  expect(app.viewStyle("id:probe-pager-page-49")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
+  const currentPage = app.accessibility("id:probe-pager-page-50");
+  if (!currentPage) {
+    throw new Error("current page accessibility node missing");
+  }
+  expect(currentPage.role).toBe("button");
+  expect(currentPage.name).toBe("第 50 页，当前页");
+  expect(currentPage.current).toBe("page");
+  expect(currentPage.selected).toBe(true);
+  const otherPage = app.accessibility("id:probe-pager-page-49");
+  if (!otherPage) {
+    throw new Error("adjacent page accessibility node missing");
+  }
+  expect(otherPage.name).toBe("第 49 页");
+  expect(otherPage.selected).toBe(false);
+  expect(otherPage.current ?? null).toBe(null);
+
+  // A 280px-wide container wraps the long pager without squeezing buttons.
+  const narrowBox = required(app, "id:pagination-narrow");
+  for (const page of [1, 48, 49, 50, 51, 52, 100]) {
+    const button = required(app, `id:probe-narrow-pager-page-${page}`);
+    expect(button.width).toBeGreaterThanOrEqual(35.5);
+    expect(button.height).toBeGreaterThanOrEqual(35.5);
+    expect(button.x).toBeGreaterThanOrEqual(narrowBox.x - 0.5);
+    expect(button.x + button.width).toBeLessThanOrEqual(narrowBox.x + narrowBox.width + 0.5);
+  }
+  const narrowPrev = required(app, "id:probe-narrow-prev");
+  const narrowNext = required(app, "id:probe-narrow-next");
+  expect(narrowPrev.x).toBeGreaterThanOrEqual(narrowBox.x - 0.5);
+  expect(narrowPrev.x + narrowPrev.width).toBeLessThanOrEqual(narrowBox.x + narrowBox.width + 0.5);
+  expect(narrowNext.x).toBeGreaterThanOrEqual(narrowBox.x - 0.5);
+  expect(narrowNext.x + narrowNext.width).toBeLessThanOrEqual(narrowBox.x + narrowBox.width + 0.5);
+
+  await app.press("id:probe-pager-page-100");
+  expect(app.texts()).toContain("第 100/100 页");
+  expect(app.shows("id:probe-pager-page-1")).toBe(true);
+  expect(app.shows("id:probe-pager-page-96")).toBe(true);
+  expect(app.shows("id:probe-pager-page-100")).toBe(true);
+  expect(app.shows("id:probe-pager-page-50")).toBe(false);
+  expect(app.accessibility("id:probe-pager-page-100")?.current).toBe("page");
+
+  await app.press("id:probe-pager-page-1");
+  expect(app.texts()).toContain("第 1/100 页");
+  expect(app.shows("id:probe-pager-page-1")).toBe(true);
+  expect(app.shows("id:probe-pager-page-2")).toBe(true);
+  expect(app.shows("id:probe-pager-page-100")).toBe(true);
+  expect(app.shows("id:probe-pager-page-48")).toBe(false);
+  expect(app.accessibility("id:probe-pager-prev")?.disabled).toBe(true);
 });

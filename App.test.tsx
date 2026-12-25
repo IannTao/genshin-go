@@ -133,6 +133,18 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
   await app.press("id:encyclopedia-tab-characters");
   expect(app.shows("id:encyclopedia-filters")).toBe(false);
   expect(app.shows("id:encyclopedia-filter-toggle")).toBe(true);
+  expect(app.shows("id:encyclopedia-pager-page-1")).toBe(true);
+  expect(app.shows("id:encyclopedia-pager-page-5")).toBe(true);
+  expect(app.shows("id:encyclopedia-pager-page-10")).toBe(false);
+  expect(app.accessibility("id:encyclopedia-pager-page-1")?.current).toBe("page");
+  expect(app.shows("id:encyclopedia-pager-page-16")).toBe(true);
+  await app.press("id:encyclopedia-pager-page-16");
+  expect(app.texts().some((text) => text.includes("第 16 / 16 页"))).toBe(true);
+  expect(app.shows("id:encyclopedia-pager-page-12")).toBe(true);
+  expect(app.accessibility("id:encyclopedia-pager-page-16")?.current).toBe("page");
+  expect(app.shows("id:encyclopedia-card-characters-aether")).toBe(false);
+  await app.press("id:encyclopedia-pager-page-1");
+  expect(app.shows("id:encyclopedia-card-characters-aether")).toBe(true);
   expect(app.viewStyle("id:encyclopedia-card-characters-aether")?.backgroundColor?.toLowerCase()).toBe(
     resolvedColor(LIGHT.card),
   );
@@ -1430,6 +1442,22 @@ windowsTest("browses the achievement catalog by name, description, ID, version a
   );
   expect(pageTwoLine).toBeDefined();
   expect(Number(pageTwoLine?.match(/共 (\d+) 项/)?.[1])).toBeGreaterThanOrEqual(1200);
+  expect(app.shows("id:achievement-pager-page-1")).toBe(true);
+  expect(app.shows("id:achievement-pager-page-10")).toBe(false);
+  expect(app.accessibility("id:achievement-pager-page-2")?.current).toBe("page");
+  await app.press("id:achievement-pager-page-5");
+  expect(app.texts().some(line => /^已完成 0 项 · 共 \d+ 项 · 第 5\/\d+ 页$/.test(line))).toBe(true);
+  expect(app.accessibility("id:achievement-pager-page-5")?.current).toBe("page");
+  await app.press("id:achievement-pager-page-1");
+  expect(app.texts().some(line => /^已完成 0 项 · 共 \d+ 项 · 第 1\/\d+ 页$/.test(line))).toBe(true);
+  const firstRow = app.layout("id:achievement-row-80001");
+  const listPager = app.layout("id:achievement-pager");
+  if (!firstRow || !listPager) {
+    throw new Error("achievement list row or bottom pager layout missing");
+  }
+  expect(listPager.y).toBeGreaterThan(firstRow.y);
+  await app.press("id:achievement-pager-page-2");
+  expect(app.texts().some(line => /^已完成 0 项 · 共 \d+ 项 · 第 2\/\d+ 页$/.test(line))).toBe(true);
   await app.type("achievement-search", "寒冬的冒险家");
   expect(app.shows("id:achievement-row-86102 >> text:寒冬的冒险家·其二")).toBe(true);
   expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(false);
@@ -1511,6 +1539,8 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   await app.press("id:achievement-collection-next");
   await app.press("id:achievement-collection-next");
   expect(app.texts()).toContain("第 4 / 4 页");
+  expect(app.shows("id:achievement-collection-pager-page-4")).toBe(true);
+  expect(app.accessibility("id:achievement-collection-pager-page-4")?.current).toBe("page");
 
   expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(false);
   expect(app.shows("id:achievement-row-86103 >> text:未完成")).toBe(false);
@@ -2512,7 +2542,12 @@ windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times
   expect(app.shows("id:wish-detail-row-55 >> text:诺艾尔")).toBe(false);
   expect(app.shows("id:wish-detail-row-1 >> text:2025-11-01 08:00:00")).toBe(true);
   expect(app.shows("id:wish-detail-row-5 >> text:≥5/10")).toBe(true);
+  expect(app.accessibility("id:wish-detail-pager-page-2")?.current).toBe("page");
 
+  await app.press("id:wish-detail-pager-page-1");
+  expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
+  await app.press("id:wish-detail-pager-page-2");
+  expect(app.texts()).toContain("共 55 条 · 第 2/2 页 · 时间 UTC+8");
   await app.press("上一页");
   expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
 

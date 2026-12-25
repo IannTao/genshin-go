@@ -391,9 +391,12 @@ function CollectionPager(props: {
   const collection = () => props.collection();
   const page = () => collection()?.page ?? 0;
   const pages = () => collection()?.pageCount ?? 1;
+  const prefix = () =>
+    collection()?.statusTestId?.replace(/-page-status$/, "") ?? "achievement-collection";
   return (
     <If when={pages() > 1}>
       <Pagination
+        testID={`${prefix()}-pager`}
         page={page()}
         pageCount={pages()}
         status={collection()?.status ?? ""}
@@ -435,7 +438,6 @@ function CollectionSidebar(props: {
           />
         )}
       </If>
-      <CollectionPager collection={collection} onPage={props.onPage} />
       <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
         <Each of={collection()?.items ?? []} key={(item) => item.key}>
           {(item) => (
@@ -462,6 +464,7 @@ function CollectionSidebar(props: {
           />
         )}
       </If>
+      <CollectionPager collection={collection} onPage={props.onPage} />
     </View>
   );
 }
@@ -498,7 +501,6 @@ function CollectionSwitch(props: {
       />
       <If when={props.open}>
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <CollectionPager collection={collection} onPage={props.onPage} />
           <View
             style={{
               width: "100%",
@@ -541,6 +543,7 @@ function CollectionSwitch(props: {
                 )}
               </If>
           </View>
+          <CollectionPager collection={collection} onPage={props.onPage} />
         </View>
       </If>
     </Card>
@@ -1453,14 +1456,19 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                       />
                                     }
                                   >
+                                    <Each of={currentData()?.groups ?? []} key={(group) => group.id}>
+                                      {(group) => (
+                                        <AchievementGroup
+                                          group={() => group()}
+                                          onToggle={applyToggle}
+                                          onOpenDetail={openDetail}
+                                        />
+                                      )}
+                                    </Each>
                                     <Pagination
                                       testID="achievement-pager"
                                       page={currentPage()?.page ?? 0}
-                                      pageCount={
-                                        (currentPage()?.hasNext ?? false)
-                                          ? (currentPage()?.page ?? 0) + 2
-                                          : (currentPage()?.page ?? 0) + 1
-                                      }
+                                      pageCount={currentPage()?.pageCount ?? 1}
                                       status={currentPage()?.status ?? ""}
                                       statusTestID={
                                         currentPage()?.statusTestId ?? "achievement-page-status"
@@ -1474,15 +1482,6 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                       hideDisabled
                                       onChange={(next) => page.set(next)}
                                     />
-                                    <Each of={currentData()?.groups ?? []} key={(group) => group.id}>
-                                      {(group) => (
-                                        <AchievementGroup
-                                          group={() => group()}
-                                          onToggle={applyToggle}
-                                          onOpenDetail={openDetail}
-                                        />
-                                      )}
-                                    </Each>
                                   </If>
                                 </Card>
                               </View>

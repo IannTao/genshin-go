@@ -1226,6 +1226,7 @@ function InventoryBrowser(props: {
             </Each>
             <If when={(history()?.pageCount ?? 1) > 1}>
               <Pagination
+                testID="inventory-history-pager"
                 page={history()?.page ?? 0}
                 pageCount={history()?.pageCount ?? 1}
                 prevTestID="inventory-history-prev"
@@ -1294,6 +1295,7 @@ function InventoryBrowser(props: {
           </Each>
         </View>
         <Pagination
+          testID="inventory-pager"
           page={data()?.page ?? 0}
           pageCount={data()?.pageCount ?? 1}
           prevTestID="inventory-page-prev"
