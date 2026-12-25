@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { LIGHT } from "../../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -205,13 +206,18 @@ test(
     await app.press("模拟签到授权失效");
     await app.press("模拟签到跨日");
     await app.waitFor("社区签到：失败，签到授权不可用");
-    expect(app.texts()).toContain("重新扫码续期");
+    expect(app.shows("id:account-primary-cta >> text:重新扫码续期")).toBe(true);
+    expect(app.shows("id:community-sign-in-rescan >> text:重新扫码续期")).toBe(true);
+    expect(app.shows("id:account-authorization-status >> text:需续期")).toBe(true);
+    expect(app.viewStyle("id:account-authorization-status")?.backgroundColor?.toLowerCase()).toBe(
+      `${LIGHT.warningBadgeBg}ff`.toLowerCase(),
+    );
     expect(app.texts()).not.toContain("重试社区签到");
     expect(app.shows("id:community-sign-in-day-1970-01-04 >> text:失败")).toBe(true);
     expect(app.shows("id:community-sign-in-day-1970-01-04 >> text:未领取")).toBe(true);
 
     await app.press("模拟当天签到尚未完成");
-    await app.press("重新扫码续期");
+    await app.press("id:community-sign-in-rescan");
     await app.waitFor("等待扫描：请使用米游社扫码");
     await app.press("模拟扫码确认新凭据");
     await app.waitFor("米游社授权已续期");
@@ -244,6 +250,14 @@ test(
     await authorize(app);
     expect(app.texts()).toContain("米哈游账号：10001");
     expect(app.texts()).toContain("已验证游戏 UID：123456789");
+    await app.press("id:nav-inventory");
+    expect(app.texts()).toContain("材料同步");
+    expect(app.texts()).not.toContain("同步养成材料");
+    await app.press("id:inventory-sync-toggle");
+    expect(app.shows("id:inventory-sync-materials >> text:同步养成材料")).toBe(true);
+    await app.press("id:inventory-sync-close");
+    expect(app.shows("id:inventory-sync-panel")).toBe(false);
+    await openAccount(app);
     await openSpaces(app);
     expect(app.texts()).toContain("已绑定");
 
@@ -400,6 +414,87 @@ test(
     expect(app.texts()).toContain("当前游戏 UID：987654321");
     expect(app.texts()).not.toContain("切换至 UID：123456789");
     expect(app.texts()).toContain("UID 987654321（当前）");
+  },
+  60000,
+);
+
+function layoutById(app: TestApp, id: string) {
+  const box = app.layout(`id:${id}`);
+  if (!box) throw new Error(`missing layout: ${id}`);
+  return box;
+}
+
+function expectGridRows(
+  app: TestApp,
+  gridId: string,
+  itemIds: string[],
+  columns: number,
+) {
+  const grid = layoutById(app, gridId);
+  const boxes = itemIds.map((id) => layoutById(app, id));
+  for (let index = 0; index < boxes.length; index++) {
+    const box = boxes[index];
+    expect(box.x).toBeGreaterThanOrEqual(grid.x - 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(grid.x + grid.width + 1);
+    const row = Math.floor(index / columns);
+    const column = index % columns;
+    const firstInRow = boxes[row * columns];
+    expect(Math.abs(box.y - firstInRow.y)).toBeLessThanOrEqual(1.5);
+    if (row > 0) {
+      expect(box.y).toBeGreaterThan(boxes[(row - 1) * columns].y + 1);
+    }
+    const firstInColumn = boxes[column];
+    expect(Math.abs(box.x - firstInColumn.x)).toBeLessThanOrEqual(1.5);
+  }
+}
+
+const ACCOUNT_STAT_IDS = [
+  "account-stat-adventure-rank-cell",
+  "account-stat-active-days-cell",
+  "account-stat-achievements-cell",
+  "account-stat-friendship-cell",
+  "account-stat-abyss-cell",
+  "account-stat-theater-cell",
+];
+
+const ACCOUNT_METRIC_IDS = [
+  "account-metric-mora-card",
+  "account-metric-wishes-card",
+  "account-metric-characters-card",
+  "account-metric-weapons-card",
+  "account-metric-artifacts-card",
+  "account-metric-low-artifacts-card",
+];
+
+test(
+  "keeps account statistics and data overview in stable grids across widths",
+  async () => {
+    const variants = [
+      { width: 1040, uid: "123450279", columns: 3 },
+      { width: 1920, uid: "123450379", columns: 3 },
+      { width: 760, uid: "123450479", columns: 2 },
+    ];
+    for (const variant of variants) {
+      const app = await open("./AccountApp.tsx", {
+        clock: {},
+        width: variant.width,
+        height: 1200,
+      });
+      await createUid(app, variant.uid);
+      await app.waitFor(`当前游戏 UID：${variant.uid}`);
+      expectGridRows(
+        app,
+        "account-stats-row",
+        ACCOUNT_STAT_IDS,
+        variant.columns,
+      );
+      expectGridRows(
+        app,
+        "account-data-overview-grid",
+        ACCOUNT_METRIC_IDS,
+        variant.columns,
+      );
+    }
   },
   60000,
 );

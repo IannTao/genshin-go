@@ -9,6 +9,11 @@ export function ToggleSwitch(props: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /**
+   * Render a disabled switch with the neutral off track/thumb instead of a
+   * faded on track, for switches whose effect is gated by a master control.
+   */
+  neutralWhenDisabled?: boolean;
   compact?: boolean;
   testID?: string;
 }) {
@@ -31,7 +36,10 @@ export function ToggleSwitch(props: {
         borderRadius: RADIUS_CAPSULE,
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: props.checked ? p().switchOnTrack : p().switchOffTrack,
+        backgroundColor:
+          props.checked && !(props.disabled && props.neutralWhenDisabled)
+            ? p().switchOnTrack
+            : p().switchOffTrack,
         transitionProperty: "background-color",
         transitionDuration: reduceMotion() ? 0 : 120,
       }}
@@ -45,8 +53,13 @@ export function ToggleSwitch(props: {
         width: 16,
         height: 16,
         borderRadius: RADIUS_CAPSULE,
-        backgroundColor: props.checked ? p().switchOnThumb : p().switchOffThumb,
-        transform: `translateX(${props.checked ? travel : 0}px)`,
+        backgroundColor:
+          props.checked && !(props.disabled && props.neutralWhenDisabled)
+            ? p().switchOnThumb
+            : p().switchOffThumb,
+        transform: `translateX(${
+          props.checked && !(props.disabled && props.neutralWhenDisabled) ? travel : 0
+        }px)`,
         transitionProperty: "transform",
         transitionDuration: reduceMotion() ? 0 : 150,
       }}

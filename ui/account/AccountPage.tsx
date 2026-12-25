@@ -149,6 +149,7 @@ function PropertyLine(props: { label: string; value: string; tabular?: boolean }
 function CompactStat(props: { icon: string; label: string; value: string; testID: string }) {
   return (
     <View
+      testID={`${props.testID}-cell`}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -276,15 +277,15 @@ function HeroContent(props: { hero: HeroSnapshot; masked: boolean; onToggleMaske
   );
 }
 
-function StatsRow(props: { hero: HeroSnapshot }) {
+function StatsRow(props: { hero: HeroSnapshot; narrow: () => boolean }) {
   return (
     <View
       testID="account-stats-row"
       style={{
         width: "100%",
         minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
+        display: "grid",
+        gridTemplateColumns: `repeat(${props.narrow() ? 2 : 3}, minmax(0, 1fr))`,
         alignItems: "center",
         gap: SPACE_3,
       }}
@@ -373,8 +374,10 @@ function AuthorizationCard(props: { snap: SnapshotAccessor; actions: AccountActi
               {`米哈游账号：${accountId()}`}
             </Text>
             <PillBadge
+              testID="account-authorization-status"
+              textTestID="account-authorization-status-text"
               label={props.snap().authorization.statusLabel}
-              tone={props.snap().authorization.needsRenewal ? "neutral" : "accent"}
+              tone={props.snap().authorization.needsRenewal ? "warning" : "accent"}
             />
           </View>
           <Text
@@ -513,8 +516,8 @@ function DataMetricCard(props: {
     </View>
   );
   const style: ViewStyle = {
-    flex: 1,
-    minWidth: 168,
+    width: "100%",
+    minWidth: 0,
     minHeight: 0,
     paddingHorizontal: SPACE_2,
     paddingVertical: SPACE_2,
@@ -557,6 +560,7 @@ function DataOverview(props: {
   sourceText: string;
   sourceTooltip: string;
   metrics: DataMetricSnapshot[];
+  narrow: () => boolean;
   onNavigate: (page: PageKey) => void;
 }) {
   return (
@@ -604,11 +608,12 @@ function DataOverview(props: {
         </View>
       </View>
       <View
+        testID="account-data-overview-grid"
         style={{
           width: "100%",
           minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
+          display: "grid",
+          gridTemplateColumns: `repeat(${props.narrow() ? 2 : 3}, minmax(0, 1fr))`,
           gap: SPACE_3,
         }}
       >
@@ -625,6 +630,7 @@ function DataOverview(props: {
 function OverviewSection(props: {
   snap: SnapshotAccessor;
   actions: AccountActions;
+  narrow: () => boolean;
   onNavigate: (page: PageKey) => void;
 }) {
   const uidMasked = signal(false);
@@ -672,7 +678,7 @@ function OverviewSection(props: {
                   onToggleMasked={() => uidMasked.update((value) => !value)}
                 />
                 <Hairline />
-                <StatsRow hero={hero()} />
+                <StatsRow hero={hero()} narrow={props.narrow} />
                 <Hairline />
                 <AuthorizationCard snap={props.snap} actions={props.actions} />
               </Card>
@@ -980,6 +986,12 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
               <Text style={{ fontSize: META, color: p().mutedInk }}>
                 请重新扫码续期。
               </Text>
+              <Button
+                testID="community-sign-in-rescan"
+                label="重新扫码续期"
+                variant="secondary"
+                onPress={() => props.actions.run(NativeAccount.startScan())}
+              />
             </If>
             <If when={props.snap().community.retryLabel}>
               {(label) => (
@@ -1222,28 +1234,38 @@ function GameSignInSection(props: { snap: SnapshotAccessor; actions: AccountActi
               {props.snap().game.autoLabel}
             </Text>
           </View>
-          <If when={props.snap().game.actionLabel}>
-            {(label) => (
-              <View
-                style={{
-                  width: "100%",
-                  minWidth: 0,
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  gap: SPACE_2,
-                }}
-              >
+          <If when={props.snap().game.actionLabel || props.snap().game.needsRenewal}>
+            <View
+              style={{
+                width: "100%",
+                minWidth: 0,
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: SPACE_2,
+              }}
+            >
+              <If when={props.snap().game.actionLabel}>
+                {(label) => (
+                  <Button
+                    testID="game-sign-in-action"
+                    label={label()}
+                    variant="secondary"
+                    onPress={() =>
+                      props.actions.run(NativeAccount.requestManualGameSignIn())
+                    }
+                  />
+                )}
+              </If>
+              <If when={props.snap().game.needsRenewal}>
                 <Button
-                  testID="game-sign-in-action"
-                  label={label()}
+                  testID="game-sign-in-rescan"
+                  label="重新扫码续期"
                   variant="secondary"
-                  onPress={() =>
-                    props.actions.run(NativeAccount.requestManualGameSignIn())
-                  }
+                  onPress={() => props.actions.run(NativeAccount.startScan())}
                 />
-              </View>
-            )}
+              </If>
+            </View>
           </If>
           <If when={props.snap().game.hint}>
             {(hint) => (
@@ -1397,13 +1419,19 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
                   title="账号管理"
                   actions={<HeaderActions snap={snap} actions={actions} />}
                 />
-                <OverviewSection snap={snap} actions={actions} onNavigate={props.onNavigate} />
+                <OverviewSection
+                  snap={snap}
+                  actions={actions}
+                  narrow={narrow}
+                  onNavigate={props.onNavigate}
+                />
                 <If when={snap().overview.dataOverview}>
                   {(data) => (
                     <DataOverview
                       sourceText={data().sourceText}
                       sourceTooltip={data().sourceTooltip}
                       metrics={data().metrics}
+                      narrow={narrow}
                       onNavigate={props.onNavigate}
                     />
                   )}

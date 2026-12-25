@@ -398,7 +398,9 @@ function CollectionButton(props: {
   return (
     <SelectableButton
       testID={item().testId}
-      label={item().label}
+      label={item().name}
+      meta={item().meta}
+      accessibilityLabel={`${item().name} · ${item().meta}`}
       selected={item().selected}
       fullWidth
       align="start"

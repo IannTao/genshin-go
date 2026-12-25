@@ -314,7 +314,9 @@ test("waits for the user when community sign-in requires verification or a new s
   await app.press("重试社区签到");
   const expired = "社区签到：失败，签到授权不可用";
   await app.waitFor(expired);
-  const recovery = ["重新扫码续期", "已验证游戏 UID：123456789", expired];
+  expect(app.shows("id:account-primary-cta >> text:重新扫码续期")).toBe(true);
+  expect(app.shows("id:community-sign-in-rescan >> text:重新扫码续期")).toBe(true);
+  const recovery = ["已验证游戏 UID：123456789", expired];
   expect(app.texts().filter(text => recovery.includes(text))).toEqual(recovery);
   expect(app.texts()).not.toContain("重试社区签到");
   await app.press("模拟签到跨日");
@@ -322,7 +324,7 @@ test("waits for the user when community sign-in requires verification or a new s
   expect(app.texts()).toContain("签到请求次数：2");
 
   await app.press("模拟当天签到尚未完成");
-  await app.press("重新扫码续期");
+  await app.press("id:community-sign-in-rescan");
   await app.waitFor("id:authorization-qr");
   const scan = ["等待扫描：请使用米游社扫码"];
   expect(app.texts().filter(text => scan.includes(text))).toEqual(scan);
@@ -598,7 +600,8 @@ test("pauses game sign-in when authorization expires and resumes after the share
   await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
   await app.waitFor("授权不可用");
-  expect(app.texts()).toContain("重新扫码续期");
+  expect(app.shows("id:account-primary-cta >> text:重新扫码续期")).toBe(true);
+  expect(app.shows("id:game-sign-in-rescan >> text:重新扫码续期")).toBe(true);
   expect(app.texts()).not.toContain("重新扫码：10001");
   expect(app.texts()).toContain("已暂停");
   expect(app.texts()).not.toContain("已开启");
@@ -611,7 +614,7 @@ test("pauses game sign-in when authorization expires and resumes after the share
   expect(app.texts()).toContain("游戏签到请求次数：1");
 
   await setGameSignInMode(app, "模拟游戏签到已签到");
-  await app.press("重新扫码续期");
+  await app.press("id:game-sign-in-rescan");
   await app.waitFor("id:authorization-qr");
   await app.press("模拟扫码确认新凭据");
   await app.waitFor("米游社授权已续期");
@@ -2041,8 +2044,22 @@ test("persists the administrator launch switch and records a declined UAC once",
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("id:nav-settings");
   await app.waitFor("当前以普通权限运行。");
-  expect(app.texts()).toContain("以管理员身份启动");
+  expect(app.texts()).toContain("管理员启动");
   expect(app.texts()).toContain("管理员重启次数：0");
+  expect(app.shows("id:startup-admin-label >> text:管理员启动")).toBe(true);
+  const adminLabel = app.layout("id:startup-admin-label");
+  const adminSwitch = app.layout("id:startup-launch-as-admin");
+  if (!adminLabel || !adminSwitch) {
+    throw new Error("startup admin label or switch layout missing");
+  }
+  expect(adminLabel.width).toBeLessThanOrEqual(96.5);
+  expect(adminLabel.height).toBeLessThanOrEqual(28);
+  expect(adminLabel.x + adminLabel.width).toBeLessThanOrEqual(adminSwitch.x);
+  expect(
+    Math.abs(
+      adminLabel.y + adminLabel.height / 2 - (adminSwitch.y + adminSwitch.height / 2),
+    ),
+  ).toBeLessThanOrEqual(2);
 
   await app.press("模拟取消管理员启动");
   await app.press("id:startup-launch-as-admin");

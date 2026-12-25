@@ -607,6 +607,7 @@ function InventorySyncPanel(props: {
   outcome: SyncOutcome | null;
   onSync: () => void;
   onCancel: () => void;
+  onClose: () => void;
 }) {
   const available = () => props.sync?.available ?? false;
   const message = () => {
@@ -625,7 +626,26 @@ function InventorySyncPanel(props: {
         alignItems: "stretch",
       }}
     >
-      <CardHeading>米游社材料同步</CardHeading>
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: SPACE_2,
+        }}
+      >
+        <CardHeading>米游社材料同步</CardHeading>
+        <Button
+          testID="inventory-sync-close"
+          label="关闭"
+          accessibilityLabel="关闭材料同步面板"
+          variant="secondary"
+          onPress={props.onClose}
+        />
+      </View>
       <If
         when={available()}
         else={
@@ -951,9 +971,10 @@ export function InventoryPage(props: InventoryPageProps) {
                 />
                 <Button
                   testID="inventory-sync-toggle"
-                  label="同步养成材料"
+                  label="材料同步"
                   variant="secondary"
                   disabled={data()?.uid == null}
+                  expanded={syncOpen()}
                   onPress={() => syncOpen.update((open) => !open)}
                 />
               </>
@@ -988,6 +1009,7 @@ export function InventoryPage(props: InventoryPageProps) {
               outcome={syncOutcome()}
               onSync={runSync}
               onCancel={cancelSync}
+              onClose={() => syncOpen.set(false)}
             />
           </If>
 

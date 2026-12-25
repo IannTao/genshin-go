@@ -76,7 +76,7 @@ windowsTest(
     expect(app.texts()).toContain("内置抓包");
     expect(app.texts()).not.toContain("格式 v3");
     expect(app.texts()).toContain("导入背包快照");
-    expect(app.texts()).toContain("同步养成材料");
+    expect(app.texts()).toContain("材料同步");
     expect(app.texts()).toContain("武器 · 共 5 项 · 第 1/1 页 · 品质");
     expect(app.texts().join("\n")).toContain("无锋剑");
     expect(app.texts().join("\n")).toContain("等级 20");

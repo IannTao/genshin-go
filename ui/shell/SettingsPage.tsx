@@ -130,6 +130,7 @@ function SettingsCard(props: {
 
 function SettingsRow(props: {
   label: string;
+  labelTestID?: string;
   alignTop?: boolean;
   children: JSX.Element;
 }) {
@@ -144,17 +145,20 @@ function SettingsRow(props: {
         gap: SPACE_2,
       }}
     >
-      <Text
-        style={{
-          width: LABEL_SPINE,
-          flexShrink: 0,
-          paddingTop: props.alignTop ? SPACE_1 : 0,
-          fontSize: BODY,
-          color: p().mutedInk,
-        }}
+      <View
+        testID={props.labelTestID}
+        style={{ width: LABEL_SPINE, flexShrink: 0 }}
       >
-        {props.label}
-      </Text>
+        <Text
+          style={{
+            paddingTop: props.alignTop ? SPACE_1 : 0,
+            fontSize: BODY,
+            color: p().mutedInk,
+          }}
+        >
+          {props.label}
+        </Text>
+      </View>
       <View
         style={{
           flex: 1,
@@ -488,10 +492,10 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
         <Hairline />
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
           <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>管理员权限</Text>
-          <SettingsRow label="以管理员身份启动">
+          <SettingsRow label="管理员启动" labelTestID="startup-admin-label">
             <ToggleSwitch
               testID="startup-launch-as-admin"
-              label="以管理员身份启动"
+              label="管理员启动"
               checked={snap().general.admin.enabled}
               onChange={actions.setLaunchAsAdmin}
               disabled={snap().general.admin.busy}

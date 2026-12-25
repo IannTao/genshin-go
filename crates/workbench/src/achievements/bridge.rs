@@ -466,15 +466,11 @@ fn category_name(entries: &Entries, category: Category) -> String {
     }
 }
 
-fn collection_label(entries: &Entries, category: Category) -> String {
+fn collection_meta(entries: &Entries, category: Category) -> String {
     let stats = entries.stats(category);
     format!(
-        "{} · 已完成 {}/{} · 原石 {}/{}",
-        category_name(entries, category),
-        stats.completed,
-        stats.total,
-        stats.earned_reward,
-        stats.total_reward,
+        "已完成 {}/{} · 原石 {}/{}",
+        stats.completed, stats.total, stats.earned_reward, stats.total_reward,
     )
 }
 
@@ -630,7 +626,7 @@ fn collections_json(entries: &Entries, filters: &Filters, page: usize, prefix: &
                 "key": id.to_string(),
                 "id": id,
                 "name": category_name(entries, category),
-                "label": collection_label(entries, category),
+                "meta": collection_meta(entries, category),
                 "selected": filters.category == category,
                 "testId": format!("achievement-collection-{id}"),
             })
@@ -649,7 +645,7 @@ fn collections_json(entries: &Entries, filters: &Filters, page: usize, prefix: &
         "all": {
             "key": "all",
             "name": "全部成就",
-            "label": collection_label(entries, Category::All),
+            "meta": collection_meta(entries, Category::All),
             "selected": filters.category == Category::All,
             "testId": "achievement-collection-all",
         },
@@ -657,7 +653,7 @@ fn collections_json(entries: &Entries, filters: &Filters, page: usize, prefix: &
         "outside": (outside.total > 0).then(|| json!({
             "key": "outside",
             "name": "目录外成就",
-            "label": collection_label(entries, Category::Outside),
+            "meta": collection_meta(entries, Category::Outside),
             "selected": filters.category == Category::Outside,
             "testId": "achievement-collection-outside",
         })),

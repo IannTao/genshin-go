@@ -1153,14 +1153,20 @@ windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry poin
   await createUidSpace(app, "123450120");
   await app.press("背包仓库");
   expect(app.texts()).toContain("导入背包快照");
-  expect(app.texts()).toContain("同步养成材料");
+  expect(app.texts()).toContain("材料同步");
+  expect(app.texts()).not.toContain("同步养成材料");
   expect(app.texts()).toContain("暂无背包快照");
   expect(app.texts().join("\n")).not.toContain("下一步：");
   await app.press("id:inventory-import-toggle");
   expect(app.texts()).toContain("读取文件");
   expect(app.texts().join("\n")).not.toContain("核对 UID");
   await app.press("id:inventory-sync-toggle");
+  expect(app.texts()).toContain("米游社材料同步");
   expect(app.texts()).toContain("当前游戏 UID 与授权账号不一致，无法同步材料。");
+  expect(app.texts()).not.toContain("同步养成材料");
+  expect(app.shows("id:inventory-sync-close")).toBe(true);
+  await app.press("id:inventory-sync-close");
+  expect(app.shows("id:inventory-sync-panel")).toBe(false);
 }, 60000);
 
 windowsTest("browses imported inventory snapshots, links details and returns to the same category", async () => {
@@ -1361,13 +1367,18 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
   await app.press("id:achievement-collection-1");
   expect(app.shows("id:achievement-row-80007")).toBe(false);
-  expect(app.texts()).toContain("尘世巡游·第一辑 · 已完成 0/6 · 原石 0/30");
+  expect(app.shows("id:achievement-collection-1 >> text:尘世巡游·第一辑")).toBe(true);
+  expect(
+    app.shows("id:achievement-collection-1 >> text:已完成 0/6 · 原石 0/30"),
+  ).toBe(true);
+  expect(app.texts()).not.toContain("尘世巡游·第一辑 · 已完成 0/6 · 原石 0/30");
   await app.press("标记完成：风与异乡人");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:已完成")).toBe(true);
   expect(app.texts().some(line => line.includes("进度未记录"))).toBe(true);
   expect(app.texts()).toContain("完成时间未知 · 来源：手动标记");
-  expect(app.texts()).toContain("尘世巡游·第一辑 · 已完成 1/6 · 原石 5/30");
+  expect(app.texts()).toContain("尘世巡游·第一辑");
+  expect(app.texts()).toContain("已完成 1/6 · 原石 5/30");
 
   await createUidSpace(app, "123450117");
   const reopened = await open(".");
@@ -1444,7 +1455,8 @@ windowsTest("combines collection, status, hidden, search and version achievement
   await app.press("成就管理");
 
   await app.press("id:achievement-collection-17");
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  expect(app.texts()).toContain("心跳的记忆");
+  expect(app.texts()).toContain("已完成 0/57 · 原石 0/570");
   await app.press("id:achievement-hide-filter");
   expect(app.texts()).toContain("全部 (38)");
 
@@ -1515,14 +1527,16 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(app.texts().some(line => line.includes("第 2 阶段 · 目标 7") && line.includes("进度未记录"))).toBe(true);
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 2/3 阶段");
   expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
-  expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 2/16 · 原石 15/155");
+  expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二");
+  expect(app.texts()).toContain("已完成 2/16 · 原石 15/155");
 
   await app.press("标记整组完成：寒冬的冒险家·其二");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
   expect(app.shows("id:achievement-row-86104 >> text:已完成")).toBe(true);
   expect(app.texts().some(line => line.includes("第 3 阶段 · 目标 14") && line.includes("进度未记录"))).toBe(true);
   expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
-  expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 3/16 · 原石 35/155");
+  expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二");
+  expect(app.texts()).toContain("已完成 3/16 · 原石 35/155");
 
   await app.press("取消完成：寒冬的冒险家·其二 · 第 1 阶段");
   expect(app.shows("id:achievement-row-86102 >> text:未完成")).toBe(false);
@@ -1531,7 +1545,8 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(app.texts().some(line => line.includes("第 3 阶段 · 目标 14") && line.includes("进度未记录"))).toBe(true);
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 0/3 阶段");
   expect(app.shows("id:achievement-group-toggle-86102")).toBe(true);
-  expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二 · 已完成 0/16 · 原石 0/155");
+  expect(app.texts()).toContain("至冬·冰与苍星的圣都·其之二");
+  expect(app.texts()).toContain("已完成 0/16 · 原石 0/155");
 
   await app.press("标记整组完成：寒冬的冒险家·其二");
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
@@ -1553,13 +1568,15 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   await createUidSpace(app, "123450318");
   await app.press("成就管理");
   await app.press("id:achievement-collection-17");
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  expect(app.texts()).toContain("心跳的记忆");
+  expect(app.texts()).toContain("已完成 0/57 · 原石 0/570");
   expect(app.texts()).toContain("隐藏成就");
   expect(app.texts()).toContain("0/38");
   await app.press("id:achievement-hide-filter");
   expect(app.texts()).toContain("全部 (38)");
   await app.press("标记完成：辣椒英雄");
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
+  expect(app.texts()).toContain("心跳的记忆");
+  expect(app.texts()).toContain("已完成 1/57 · 原石 5/570");
   expect(app.texts()).toContain("隐藏成就");
   expect(app.texts()).toContain("1/38");
 
@@ -1575,21 +1592,24 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   // 默认聚焦「取消」：Enter 不写入，关闭后焦点归还到触发按钮。
   await app.keyboard.press("enter");
   expect(app.shows("id:achievement-batch-dialog")).toBe(false);
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
+  expect(app.texts()).toContain("心跳的记忆");
+  expect(app.texts()).toContain("已完成 1/57 · 原石 5/570");
   await app.keyboard.press("enter");
   expect(app.shows("id:achievement-batch-dialog")).toBe(true);
 
   // Esc 关闭不写入，并把焦点归还到触发按钮。
   await app.keyboard.press("escape");
   expect(app.shows("id:achievement-batch-dialog")).toBe(false);
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
+  expect(app.texts()).toContain("心跳的记忆");
+  expect(app.texts()).toContain("已完成 1/57 · 原石 5/570");
   await app.keyboard.press("enter");
   expect(app.shows("id:achievement-batch-dialog")).toBe(true);
 
   // 点击「取消」关闭不写入，焦点仍归还到触发按钮。
   await app.press("id:achievement-batch-cancel");
   expect(app.shows("id:achievement-batch-dialog")).toBe(false);
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
+  expect(app.texts()).toContain("心跳的记忆");
+  expect(app.texts()).toContain("已完成 1/57 · 原石 5/570");
   await app.keyboard.press("enter");
   expect(app.shows("id:achievement-batch-dialog")).toBe(true);
 
@@ -1598,7 +1618,8 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.shows("id:achievement-batch-dialog")).toBe(false);
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 1/57 · 原石 5/570");
+  expect(app.texts()).toContain("心跳的记忆");
+  expect(app.texts()).toContain("已完成 1/57 · 原石 5/570");
   await app.keyboard.press("enter");
   expect(app.shows("id:achievement-batch-dialog")).toBe(true);
 
@@ -1606,7 +1627,8 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.shows("id:achievement-batch-dialog")).toBe(false);
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 57/57 · 原石 570/570");
+  expect(app.texts()).toContain("心跳的记忆");
+  expect(app.texts()).toContain("已完成 57/57 · 原石 570/570");
   expect(app.texts()).toContain("已完成 57/57 · 100%");
   expect(app.texts()).toContain("原石 570/570");
   expect(app.texts()).toContain("取消全选本合辑");
@@ -1634,7 +1656,8 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
     ),
   ).toBe(true);
   await app.press("id:achievement-batch-confirm");
-  expect(app.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  expect(app.texts()).toContain("心跳的记忆");
+  expect(app.texts()).toContain("已完成 0/57 · 原石 0/570");
   expect(app.texts()).toContain("已完成 0/57 · 0%");
   expect(app.texts()).toContain("原石 0/570");
   expect(app.texts()).toContain("全选本合辑");
@@ -1646,26 +1669,30 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
   const cancelled = await open(".", { width: 1040, height: 720 });
   await cancelled.press("成就管理");
   await cancelled.press("id:achievement-collection-17");
-  expect(cancelled.texts()).toContain("心跳的记忆 · 已完成 0/57 · 原石 0/570");
+  expect(cancelled.texts()).toContain("心跳的记忆");
+  expect(cancelled.texts()).toContain("已完成 0/57 · 原石 0/570");
   expect(cancelled.texts()).toContain("全选本合辑");
 
   // 导入全选后导出的 UIAF，验证导出与完成状态一致。
   await cancelled.type("uiaf-file", exportPath);
   await cancelled.press("id:achievement-uiaf-import");
   expect(cancelled.texts().join("\n")).toContain("已导入 UID 123450318 的成就进度");
-  expect(cancelled.texts()).toContain("心跳的记忆 · 已完成 57/57 · 原石 570/570");
+  expect(cancelled.texts()).toContain("心跳的记忆");
+  expect(cancelled.texts()).toContain("已完成 57/57 · 原石 570/570");
   expect(cancelled.texts()).toContain("取消全选本合辑");
 
   // 重启后全选状态保持。
   const completed = await open(".", { width: 1040, height: 720 });
   await completed.press("成就管理");
   await completed.press("id:achievement-collection-17");
-  expect(completed.texts()).toContain("心跳的记忆 · 已完成 57/57 · 原石 570/570");
+  expect(completed.texts()).toContain("心跳的记忆");
+  expect(completed.texts()).toContain("已完成 57/57 · 原石 570/570");
   expect(completed.texts()).toContain("取消全选本合辑");
 
   // 批量写入覆盖多阶段成就的全部子阶段。
   await completed.press("id:achievement-collection-2");
-  expect(completed.texts()).toContain("冒险手艺 · 已完成 0/7 · 原石 0/80");
+  expect(completed.texts()).toContain("冒险手艺");
+  expect(completed.texts()).toContain("已完成 0/7 · 原石 0/80");
   await completed.press("全选本合辑");
   expect(
     completed.texts().some(text =>
@@ -1673,7 +1700,8 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
     ),
   ).toBe(true);
   await completed.press("id:achievement-batch-confirm");
-  expect(completed.texts()).toContain("冒险手艺 · 已完成 7/7 · 原石 80/80");
+  expect(completed.texts()).toContain("冒险手艺");
+  expect(completed.texts()).toContain("已完成 7/7 · 原石 80/80");
   expect(completed.texts()).toContain("生存专家 · 共 35 原石 · 已完成 3/3 阶段");
   expect(completed.shows("id:achievement-row-80010 >> text:已完成")).toBe(true);
   expect(completed.texts().some(line => line.includes("第 3 阶段 · 目标 40") && line.includes("进度未记录"))).toBe(true);
@@ -1800,6 +1828,8 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
 
   const offSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   expect(offSwitchColor).toBeTruthy();
+  // The built-in agent switch stays visibly neutral while the master switch is off.
+  expect(app.viewStyle("id:plugin-toggle-GenshinGoAgent")?.backgroundColor).toBe(offSwitchColor);
   const copy = app.texts().join("\n");
   // 内部实现细节与规格明确禁止的旧文案；产品词由各自功能用例正向覆盖。
   for (const forbidden of ["[General]", "plugins-state.json", "跨重启保持", "扩展"]) {
@@ -1827,6 +1857,8 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   expect(app.shows("id:plugins-management-area")).toBe(true);
   expect(app.shows("id:plugins-open-folder")).toBe(true);
   expect(app.texts()).toContain("暂未发现游戏插件");
+  const onSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
+  expect(app.viewStyle("id:plugin-toggle-GenshinGoAgent")?.backgroundColor).toBe(onSwitchColor);
 
   const reopenedOn = await open(".", { width: 1040, height: 800 });
   await reopenedOn.press("id:nav-plugins");

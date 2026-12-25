@@ -1,10 +1,10 @@
 import type { StyleProp, ViewStyle } from "nsh";
-import { Text, reduceMotion } from "nsh";
+import { Text, View, reduceMotion } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { focusRing } from "./internal";
-import { CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_2, SPACE_3 } from "../spacing";
+import { CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
-import { CONTROL } from "../typography";
+import { CONTROL, META } from "../typography";
 
 /**
  * Standard 36px selectable button for candidate pickers, data-space switches
@@ -13,6 +13,7 @@ import { CONTROL } from "../typography";
  */
 export function SelectableButton(props: {
   label: string;
+  meta?: string;
   selected: boolean;
   onPress: () => void;
   testID?: string;
@@ -61,18 +62,43 @@ export function SelectableButton(props: {
       focusVisibleStyle={focusRing()}
       disabledStyle={{ opacity: 0.5 }}
     >
-      <Text
+      <View
         style={{
+          flex: props.meta ? 1 : undefined,
           minWidth: 0,
-          flexShrink: 1,
-          fontSize: CONTROL,
-          fontWeight: selected() ? "500" : "400",
-          color: selected() ? p().navActiveInk : p().ink,
-          fontVariant: ["tabular-nums"],
+          flexDirection: "column",
+          alignItems: props.align === "start" ? "flex-start" : "center",
+          gap: SPACE_1,
         }}
       >
-        {props.label}
-      </Text>
+        <Text
+          style={{
+            minWidth: 0,
+            flexShrink: 1,
+            fontSize: CONTROL,
+            fontWeight: selected() ? "500" : "400",
+            color: selected() ? p().navActiveInk : p().ink,
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {props.label}
+        </Text>
+        {props.meta ? (
+          <Text
+            style={{
+              minWidth: 0,
+              flexShrink: 1,
+              fontSize: META,
+              color: selected() ? p().navActiveInk : p().mutedInk,
+              fontVariant: ["tabular-nums"],
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
+            {props.meta}
+          </Text>
+        ) : null}
+      </View>
     </BaseButton>
   );
 }

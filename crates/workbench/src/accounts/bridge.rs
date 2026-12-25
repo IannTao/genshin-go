@@ -233,6 +233,10 @@ pub(crate) struct CommunitySnapshot {
 }
 
 /// Game sign-in card and seven-day history state.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX game sign-in card consumes independent visibility, auto-switch and renewal flags together"
+)]
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub(crate) struct GameSignInSnapshot {
     /// Whether the card is visible for the saved account.
@@ -257,6 +261,8 @@ pub(crate) struct GameSignInSnapshot {
     pub auto_label: String,
     /// Optional manual or retry action label.
     pub action_label: Option<String>,
+    /// Whether game sign-in requires a fresh scan.
+    pub needs_renewal: bool,
     /// Contextual hint for blocked or disabled automatic sign-in.
     pub hint: Option<String>,
     /// Seven day history rows, newest first.
@@ -462,6 +468,7 @@ impl AccountBridge {
                 auto_switch_enabled: game.auto_switch_enabled,
                 auto_label: game.auto_label,
                 action_label: game.action_label,
+                needs_renewal: game_renewal,
                 hint: game.hint,
                 rows: game.rows,
             },

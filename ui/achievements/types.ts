@@ -106,7 +106,7 @@ export interface AchievementCollectionItem {
   key: string;
   id?: number;
   name: string;
-  label: string;
+  meta: string;
   selected: boolean;
   testId: string;
 }

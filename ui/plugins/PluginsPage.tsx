@@ -263,6 +263,7 @@ function BuiltinAgentCard(props: {
             label={`启用插件：${props.state().builtin.name}`}
             checked={props.state().builtin.enabled}
             disabled={!props.state().injectionEnabled}
+            neutralWhenDisabled
             onChange={() => props.actions.togglePlugin(props.state().builtin.dirName)}
           />
         </View>
@@ -704,6 +705,7 @@ function PluginCard(props: {
             label={`启用插件：${props.plugin().name}`}
             checked={props.plugin().enabled}
             disabled={!props.state().injectionEnabled}
+            neutralWhenDisabled
             onChange={() => props.actions.togglePlugin(dirName())}
           />
         </View>
