@@ -54,6 +54,8 @@ export function AcquirePluginsDialog(props: AcquirePluginsDialogProps) {
             <If when={props.snapshot().acquireBusy}>
               <Text
                 testID="plugins-get-busy"
+                role="status"
+                accessibilityLiveRegion="polite"
                 style={{ fontSize: BODY, color: p().mutedInk }}
               >
                 正在处理，请稍候…

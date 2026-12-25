@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { Text, View } from "nsh";
+import { Text, View, reduceMotion } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT } from "../icons";
 import { Icon, ICON_SMALL } from "./Icon";
@@ -46,7 +46,7 @@ export function DisclosureSection(props: {
           borderColor: p().border,
           backgroundColor: p().surface,
           transitionProperty: "background-color",
-          transitionDuration: 120,
+          transitionDuration: reduceMotion() ? 0 : 120,
         }}
         hoverStyle={{ backgroundColor: p().buttonHoverBg }}
         activeStyle={{ backgroundColor: p().buttonPressBg }}

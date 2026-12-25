@@ -1,7 +1,7 @@
 //! The TSX desktop workbench shell: hidden title bar, navigation rail,
 //! account card, global notification bar and the routed TSX pages.
 
-import { Scroll, Text, View, colorScheme, effect, setColorScheme, signal } from "nsh";
+import { Scroll, Text, View, colorScheme, effect, reduceMotion, setColorScheme, signal } from "nsh";
 import { TitleBar, Tooltip, Button as BaseButton } from "nsh/base";
 import {
   NativeAccount,
@@ -204,7 +204,7 @@ function NavItem(props: {
         borderRadius: RADIUS_CONTROL,
         backgroundColor: props.page === props.meta.key ? p().navActiveBg : p().surface,
         transitionProperty: "background-color",
-        transitionDuration: 120,
+        transitionDuration: reduceMotion() ? 0 : 120,
       }}
       hoverStyle={{
         backgroundColor:
@@ -285,7 +285,7 @@ function AccountCard(props: {
         height: props.collapsed ? NAV_ITEM_HEIGHT : undefined,
         justifyContent: props.collapsed ? "center" : "flex-start",
         transitionProperty: "background-color",
-        transitionDuration: 120,
+        transitionDuration: reduceMotion() ? 0 : 120,
       }}
       hoverStyle={{
         backgroundColor:

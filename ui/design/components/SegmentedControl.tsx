@@ -6,7 +6,7 @@ import { RADIUS_CONTROL, SPACE_1, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
 import { BODY } from "../typography";
 
-/** Segmented single-choice control with roving arrow focus from `nsh/base`. */
+/** Segmented single-choice radio group with roving arrow focus and selection. */
 export function SegmentedControl(props: {
   label: string;
   options: readonly { value: string; label: string; testID?: string }[];
@@ -15,20 +15,20 @@ export function SegmentedControl(props: {
   testID?: string;
 }) {
   const refs: Array<ViewRef | null> = [];
-  const step = (from: number, delta: number) => {
+  const select = (index: number) => {
     const count = props.options.length;
-    for (let offset = 1; offset <= count; offset += 1) {
-      const index = (((from + delta * offset) % count) + count) % count;
-      const target = refs[index];
-      if (target) {
-        target.focus();
-        return;
-      }
+    if (count === 0) return;
+    const normalized = ((index % count) + count) % count;
+    const target = props.options[normalized];
+    refs[normalized]?.focus();
+    if (target && target.value !== props.value) {
+      props.onChange(target.value);
     }
   };
   return (
     <View
-      role="tablist"
+      testID={props.testID}
+      role="radiogroup"
       accessibilityLabel={props.label}
       style={{
         alignSelf: "flex-start",
@@ -47,9 +47,13 @@ export function SegmentedControl(props: {
           style={{ flexDirection: "row" }}
           onKeyDown={(event) => {
             if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-              step(index, -1);
+              select(index - 1);
             } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-              step(index, 1);
+              select(index + 1);
+            } else if (event.key === "Home") {
+              select(0);
+            } else if (event.key === "End") {
+              select(props.options.length - 1);
             }
           }}
         >
@@ -61,9 +65,14 @@ export function SegmentedControl(props: {
               option.testID ??
               (props.testID ? `${props.testID}-${option.value}` : undefined)
             }
-            role="tab"
+            role="radio"
             selected={props.value === option.value}
-            accessibilityState={{ selected: props.value === option.value }}
+            focusable={props.value === option.value}
+            accessibilityLabel={option.label}
+            accessibilityState={{
+              checked: props.value === option.value,
+              selected: props.value === option.value,
+            }}
             onPress={() => props.onChange(option.value)}
             style={{
               minHeight: 28,

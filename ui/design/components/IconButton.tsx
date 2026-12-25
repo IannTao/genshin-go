@@ -25,6 +25,9 @@ export function IconButton(props: {
       expanded={props.expanded}
       accessibilityLabel={props.label}
       accessibilityHint={hint}
+      accessibilityState={
+        props.pressed === undefined ? undefined : { pressed: props.pressed }
+      }
       onPress={props.onPress}
       tooltip={
         <Tooltip

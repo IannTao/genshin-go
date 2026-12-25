@@ -220,6 +220,11 @@ windowsTest("opens encyclopedia details with live calculations and a nested retu
   expect(app.texts().join("\n")).toContain("角色 胡桃");
   expect(app.texts()).toContain("1210.7");
   await app.press("id:encyclopedia-level-select");
+  await app.waitFor("id:encyclopedia-level-menu");
+  await app.scroll("id:encyclopedia-level-menu", 1000);
+  await app.press("id:encyclopedia-level-37");
+  expect(app.texts().some((text) => text.startsWith("等级 37 ·"))).toBe(true);
+  await app.press("id:encyclopedia-level-select");
   await app.press("id:encyclopedia-level-90");
   await app.press("id:encyclopedia-phase-6");
   expect(app.texts()).toContain("15552.3");

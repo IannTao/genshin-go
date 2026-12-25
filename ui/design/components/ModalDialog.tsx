@@ -70,7 +70,7 @@ export function ModalDialog(props: {
         <Text
           role="header"
           accessibilityLevel={2}
-          style={{ fontSize: CARD_HEADING, fontWeight: "500", color: p().ink }}
+          style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}
         >
           {props.title}
         </Text>

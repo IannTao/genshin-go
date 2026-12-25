@@ -37,7 +37,7 @@ import type {
 } from "./types";
 import { categoryLabelFor } from "./types";
 
-const LEVELS: readonly number[] = [1, 20, 40, 50, 60, 70, 80, 90];
+const LEVELS: readonly number[] = Array.from({ length: 90 }, (_, index) => index + 1);
 const TALENT_LEVELS: readonly number[] = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 ];
@@ -266,6 +266,7 @@ function LevelSelector(props: { ctx: DetailViewProps; caps: number[] }) {
         <SelectControl
           label="等级"
           testID="encyclopedia-level-select"
+          menuTestID="encyclopedia-level-menu"
           value={String(ctx.state().level)}
           options={LEVELS.map((level) => ({
             value: String(level),

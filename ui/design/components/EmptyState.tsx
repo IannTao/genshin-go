@@ -37,7 +37,7 @@ export function EmptyState(props: {
           width: "100%",
           minWidth: 0,
           fontSize: CARD_HEADING,
-          fontWeight: "500",
+          fontWeight: "600",
           color: p().ink,
         }}
       >
