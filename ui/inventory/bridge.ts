@@ -2,13 +2,17 @@
 
 import { InventoryBridge } from "genshin-go/native";
 import type {
+  InventoryArtifactAnalysisResponse,
   InventoryBrowseResponse,
+  InventoryExportResponse,
   InventoryIconRequest,
   InventoryImportCommitResponse,
   InventoryImportPreviewResponse,
   InventoryImportReadResponse,
   InventoryNotice,
   InventoryPickResponse,
+  InventoryTriageSettings,
+  InventoryTriageSettingsResponse,
 } from "./types";
 
 export interface InventoryBrowseRequest {
@@ -63,4 +67,27 @@ export function syncInventoryMaterials(): Promise<InventoryImportCommitResponse>
 
 export function cancelInventorySync(): { message?: InventoryNotice | null } {
   return InventoryBridge.cancelSync() as { message?: InventoryNotice | null };
+}
+
+export interface InventoryTriageRequest {
+  selectedIndex: number;
+  view: "triage" | "filters";
+  filter: string;
+  page: number;
+}
+
+export function loadInventoryTriage(
+  request: InventoryTriageRequest,
+): Promise<InventoryArtifactAnalysisResponse> {
+  return InventoryBridge.triage(request) as Promise<InventoryArtifactAnalysisResponse>;
+}
+
+export function saveInventoryTriageSettings(
+  request: Partial<InventoryTriageSettings>,
+): InventoryTriageSettingsResponse {
+  return InventoryBridge.saveTriageSettings(request) as InventoryTriageSettingsResponse;
+}
+
+export function exportInventorySnapshot(): Promise<InventoryExportResponse> {
+  return InventoryBridge.exportSnapshot() as Promise<InventoryExportResponse>;
 }

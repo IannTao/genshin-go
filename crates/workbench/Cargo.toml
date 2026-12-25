@@ -12,6 +12,7 @@ fixture = ["genshin-go-core/fixture"]
 workspace = true
 
 [dependencies]
+artifact-engine = { path = "../artifact-engine" }
 genshin-go-core = { path = "../core" }
 nsh-core = { version = "=0.10.1", features = ["svg"] }
 auto-artifactarium = { path = "../../vendor/auto-artifactarium" }

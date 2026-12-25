@@ -17,10 +17,13 @@
 //!   score combining main-stat match with substat rolls.
 //! - [`config`]: typed scenario, triage, and resource-planning configuration
 //!   persisted as JSON by `genshin-go-core`.
+//! - [`triage`]: decoupled quality and supply/demand artifact triage with
+//!   protection rules and traceable Chinese rule chains.
+//! - [`builds::filters`]: merged per-set, per-slot game filter rules derived
+//!   from all enabled build targets.
 //!
-//! The module boundaries are intentional seams for later phases: `#289` can add
-//! `triage` and `builds::filters` on top of [`builds`] and [`scoring`], `#290`
-//! can add `optimizer` and `evaluation` consuming [`builds::BuildTarget`] and
+//! The module boundaries are intentional seams for later phases: `#290` can
+//! add `optimizer` and `evaluation` consuming [`builds::BuildTarget`] and
 //! [`scoring::SetScore`], `#292` can add `enhance` consuming [`model::Artifact`]
 //! roll tiers, and `#293` can add `resource` consuming [`config::ResourceState`]
 //! and [`config::ScenarioPolicy`] without replacing these input/output models.
@@ -69,6 +72,7 @@ pub mod templates;
     reason = "test fixtures fail fast with their context"
 )]
 mod test_support;
+pub mod triage;
 
 pub use builds::{
     ArtifactCatalog, BuildRole, BuildTarget, MainStatWeight, SetConstraint, SetEffects,
@@ -81,3 +85,7 @@ pub use error::EngineError;
 pub use model::{Artifact, ArtifactId, ArtifactSubstat, UpgradeState};
 pub use scoring::{ArtifactScore, ScoringEngine, SetScore, SubstatContribution};
 pub use templates::default_targets_for;
+pub use triage::{
+    HIGH_QUALITY_SCORE, SLOT_KEEP_QUOTA, TriageCategory, TriageEngine, TriageLabels, TriageReport,
+    TriageResult, TriageRule, TriageRuleKind, TriageScore, TriageSummary, USABLE_QUALITY_SCORE,
+};

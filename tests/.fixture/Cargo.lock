@@ -993,6 +993,7 @@ dependencies = [
 name = "genshin-go-workbench"
 version = "1.0.0"
 dependencies = [
+ "artifact-engine",
  "auto-artifactarium",
  "base64 0.23.1",
  "chrono",

@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::EngineError;
 
+pub mod filters;
+
 /// Maximum value of a main-stat or substat preference weight.
 pub const MAX_WEIGHT: u8 = 100;
 

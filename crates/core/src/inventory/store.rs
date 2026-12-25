@@ -97,6 +97,74 @@ pub fn latest_materials(db: &LocalDb, uid: &str) -> Result<Option<MaterialSnapsh
     })
 }
 
+/// Loads the newest available weapons, artifacts, and materials for one UID,
+/// merging category snapshots so later partial imports do not hide earlier
+/// data. Returns `None` when the UID has no saved snapshot yet.
+pub fn latest_export_inventory(
+    db: &LocalDb,
+    uid: &str,
+) -> Result<Option<(String, Inventory, u8)>, String> {
+    db.read(|tx| {
+        let history = headers(tx, uid)?;
+        let Some(newest) = history.first() else {
+            return Ok(None);
+        };
+        let mut loaded: HashMap<i64, Inventory> = HashMap::new();
+        let mut coverage = 0_u8;
+        let mut weapons = Vec::new();
+        let mut artifacts = Vec::new();
+        let mut material_counts = BTreeMap::new();
+        for bit in [super::WEAPONS, super::ARTIFACTS, super::MATERIALS] {
+            let Some(header) = history.iter().find(|header| header.coverage & bit != 0) else {
+                continue;
+            };
+            coverage |= bit;
+            if let std::collections::hash_map::Entry::Vacant(entry) = loaded.entry(header.id) {
+                entry.insert(inventory(tx, uid, header.id)?);
+            }
+            let Some(source) = loaded.get(&header.id) else {
+                continue;
+            };
+            match bit {
+                super::WEAPONS => weapons.clone_from(&source.weapons),
+                super::ARTIFACTS => artifacts.clone_from(&source.artifacts),
+                super::MATERIALS => material_counts.clone_from(&source.materials),
+                _ => {}
+            }
+        }
+        let merged = Inventory {
+            weapons,
+            artifacts,
+            materials: material_counts,
+        };
+        merged.validate_coverage(coverage).map_err(DbError::from)?;
+        Ok(Some((newest.captured_at.clone(), merged, coverage)))
+    })
+}
+
+/// Encodes the latest combined inventory as a standard GOOD snapshot file and
+/// writes it to `destination`.
+pub fn write_latest_export(
+    db: &LocalDb,
+    uid: &str,
+    destination: &std::path::Path,
+) -> Result<super::ExportedSnapshot, String> {
+    let Some((captured_at, inventory, coverage)) = latest_export_inventory(db, uid)? else {
+        return Err("当前游戏 UID 暂无背包快照".into());
+    };
+    let bytes = inventory.encode(VERSION, SOURCE, uid, &captured_at, coverage)?;
+    std::fs::write(destination, &bytes)
+        .map_err(|error| format!("无法写入背包快照文件：{}", crate::player_error::io(&error)))?;
+    Ok(super::ExportedSnapshot {
+        captured_at,
+        coverage,
+        weapons: inventory.weapons.len(),
+        artifacts: inventory.artifacts.len(),
+        materials: inventory.materials.len(),
+        bytes: bytes.len(),
+    })
+}
+
 /// Loads the artifacts equipped by `character_key` from the latest artifact snapshot.
 pub fn equipped_artifacts(
     db: &LocalDb,

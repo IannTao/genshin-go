@@ -172,6 +172,10 @@ fn sample_characters() -> Vec<Character> {
     ]
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "seeded screenshot inventory keeps realistic rolls, pending substats and protection examples in one readable fixture"
+)]
 fn sample_inventory() -> Inventory {
     Inventory {
         weapons: vec![
@@ -253,6 +257,133 @@ fn sample_inventory() -> Inventory {
                 unactivated_substats: Vec::new(),
                 location: None,
                 lock: Some(false),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "CrimsonWitchOfFlames".to_owned(),
+                slot_key: "flower".to_owned(),
+                rarity: 5,
+                main_stat_key: "hp".to_owned(),
+                level: 8,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 11.7,
+                        initial_value: Some(3.9),
+                        rolls: vec![3.9, 3.9, 3.9],
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 7.0,
+                        initial_value: Some(7.0),
+                        rolls: vec![7.0],
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "hp_".to_owned(),
+                        value: 4.7,
+                        initial_value: Some(4.7),
+                        rolls: vec![4.7],
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "atk_".to_owned(),
+                        value: 5.8,
+                        initial_value: Some(5.8),
+                        rolls: vec![5.8],
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(false),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "GoldenTroupe".to_owned(),
+                slot_key: "flower".to_owned(),
+                rarity: 5,
+                main_stat_key: "hp".to_owned(),
+                level: 0,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 3.1,
+                        initial_value: Some(3.1),
+                        rolls: vec![3.1],
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 6.2,
+                        initial_value: Some(6.2),
+                        rolls: vec![6.2],
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "hp_".to_owned(),
+                        value: 4.7,
+                        initial_value: Some(4.7),
+                        rolls: vec![4.7],
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: vec![Substat {
+                    key: "eleMas".to_owned(),
+                    value: 16.32,
+                    initial_value: None,
+                    rolls: Vec::new(),
+                    extra: BTreeMap::default(),
+                }],
+                location: None,
+                lock: Some(false),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "EmblemOfSeveredFate".to_owned(),
+                slot_key: "sands".to_owned(),
+                rarity: 5,
+                main_stat_key: "atk_".to_owned(),
+                level: 12,
+                substats: vec![
+                    Substat {
+                        key: "critRate_".to_owned(),
+                        value: 6.6,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "critDMG_".to_owned(),
+                        value: 12.4,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                    Substat {
+                        key: "atk_".to_owned(),
+                        value: 4.7,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::default(),
+                    },
+                ],
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::default(),
+            },
+            Artifact {
+                set_key: "Adventurer".to_owned(),
+                slot_key: "goblet".to_owned(),
+                rarity: 3,
+                main_stat_key: "physical_dmg_".to_owned(),
+                level: 0,
+                substats: Vec::new(),
+                unactivated_substats: Vec::new(),
+                location: None,
+                lock: Some(true),
                 extra: BTreeMap::default(),
             },
         ],

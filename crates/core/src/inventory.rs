@@ -6,8 +6,9 @@ pub mod archive;
 pub mod store;
 
 use crate::local_db::LocalDb;
-use crate::model::Profile;
+use crate::model::{Profile, validate_uid};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 /// Coverage bit for captured weapons.
 pub const WEAPONS: u8 = 1;
@@ -78,6 +79,35 @@ pub fn list_snapshots(db: &LocalDb, uid: &str) -> Result<Vec<SnapshotHeader>, St
 #[cfg(any(test, feature = "test-support"))]
 pub fn read_snapshot(db: &LocalDb, uid: &str, id: i64) -> Result<archive::Inventory, String> {
     store::read(db, uid, id)
+}
+
+/// Summary returned after writing one exported inventory snapshot file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportedSnapshot {
+    /// Capture time recorded in the exported file's metadata.
+    pub captured_at: String,
+    /// Category coverage bitfield written to the file.
+    pub coverage: u8,
+    /// Number of weapons written.
+    pub weapons: usize,
+    /// Number of artifacts written.
+    pub artifacts: usize,
+    /// Number of distinct materials written.
+    pub materials: usize,
+    /// Encoded file size in bytes.
+    pub bytes: usize,
+}
+
+/// Writes the latest combined inventory snapshot for `uid` to `destination`
+/// using the standard GOOD v3 export encoding, preserving substat roll lists,
+/// initial values, unactivated substats, weapons, and materials.
+pub fn export_latest_snapshot(
+    db: &LocalDb,
+    uid: &str,
+    destination: &Path,
+) -> Result<ExportedSnapshot, String> {
+    validate_uid(uid)?;
+    store::write_latest_export(db, uid, destination)
 }
 
 /// Loads the latest material quantities for one UID.
@@ -188,5 +218,147 @@ pub fn stat_label(key: &str) -> &str {
         "dendro_dmg_" => "草元素伤害加成",
         "physical_dmg_" => "物理伤害加成",
         other => other,
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[expect(
+    clippy::expect_used,
+    reason = "fixture setup and roundtrip assertions fail fast with their context"
+)]
+mod tests {
+    use super::*;
+    use crate::inventory::archive::{Artifact, Inventory, Substat, Weapon};
+    use crate::inventory::store::{ImportEffect, import, preview, save_captured_inventory};
+    use crate::local_db::TempDb;
+
+    const UID_A: &str = "123456789";
+    const UID_B: &str = "987654321";
+
+    fn rolled_substat(key: &str, value: f64, rolls: &[f64]) -> Substat {
+        Substat {
+            key: key.to_owned(),
+            value,
+            initial_value: rolls.first().copied(),
+            rolls: rolls.to_vec(),
+            extra: BTreeMap::new(),
+        }
+    }
+
+    fn sample_inventory() -> Inventory {
+        Inventory {
+            weapons: vec![Weapon {
+                key: "StaffOfHoma".to_owned(),
+                level: 90,
+                ascension: 6,
+                refinement: 1,
+                location: Some("HuTao".to_owned()),
+                lock: Some(true),
+                extra: BTreeMap::new(),
+            }],
+            artifacts: vec![Artifact {
+                set_key: "CrimsonWitchOfFlames".to_owned(),
+                slot_key: "flower".to_owned(),
+                rarity: 5,
+                main_stat_key: "hp".to_owned(),
+                level: 20,
+                substats: vec![
+                    rolled_substat("critRate_", 15.6, &[3.9, 3.9, 3.9, 3.9]),
+                    rolled_substat("critDMG_", 14.0, &[7.0, 7.0]),
+                ],
+                unactivated_substats: vec![rolled_substat("eleMas", 16.32, &[])],
+                location: Some("HuTao".to_owned()),
+                lock: Some(false),
+                extra: BTreeMap::new(),
+            }],
+            materials: BTreeMap::from([("Mora".to_owned(), 100), ("HerosWit".to_owned(), 20)]),
+        }
+    }
+
+    #[test]
+    fn exported_snapshot_round_trips_rolls_unactivated_substats_and_materials()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = TempDb::with_uids("genshin-go-inventory-export", &[UID_A, UID_B])?;
+        assert!(
+            export_latest_snapshot(&temp, UID_A, &temp.app_data().root().join("none.json"))
+                .is_err()
+        );
+        assert!(
+            export_latest_snapshot(&temp, "invalid", &temp.app_data().root().join("x.json"))
+                .is_err()
+        );
+
+        let original = sample_inventory();
+        save_captured_inventory(&temp, UID_A, &original, 1_760_000_000_000)?;
+        let destination = temp.app_data().root().join("exported.json");
+        let exported = export_latest_snapshot(&temp, UID_A, &destination)?;
+        assert_eq!(exported.weapons, 1);
+        assert_eq!(exported.artifacts, 1);
+        assert_eq!(exported.materials, 2);
+        assert_eq!(exported.coverage, ALL);
+        assert_eq!(exported.captured_at, "2025-10-09T08:53:20.000Z");
+        assert_eq!(
+            exported.bytes,
+            usize::try_from(std::fs::metadata(&destination)?.len())?
+        );
+
+        let archive = archive::Archive::read(&destination)?;
+        assert_eq!(archive.version, 3);
+        assert_eq!(archive.source, "Genshin-Go");
+        assert_eq!(archive.uid.as_deref(), Some(UID_A));
+        assert_eq!(
+            archive.captured_at.as_deref(),
+            Some("2025-10-09T08:53:20.000Z")
+        );
+        assert_eq!(archive.coverage, ALL);
+        assert_eq!(archive.inventory, original);
+        let artifact = archive.inventory.artifacts.first().expect("artifact");
+        assert_eq!(artifact.substats[0].rolls, [3.9, 3.9, 3.9, 3.9]);
+        assert_eq!(artifact.substats[0].initial_value, Some(3.9));
+        assert_eq!(artifact.unactivated_substats[0].key, "eleMas");
+
+        let mut for_uid_b = archive;
+        for_uid_b.uid = Some(UID_B.to_owned());
+        let captured_at =
+            archive::CaptureTime::parse(for_uid_b.captured_at.as_deref().expect("captured time"))?;
+        let plan = preview(&temp, UID_B, &for_uid_b, &captured_at, ALL)?;
+        assert_eq!(plan.effect, ImportEffect::Latest);
+        import(&temp, &for_uid_b, &captured_at, &plan)?;
+        assert_eq!(
+            store::read(&temp, UID_B, store::list(&temp, UID_B)?[0].id)?,
+            original
+        );
+
+        let blocked = temp.app_data().root().join("blocked-dir");
+        std::fs::create_dir_all(&blocked)?;
+        assert!(export_latest_snapshot(&temp, UID_A, &blocked).is_err());
+        assert!(export_latest_snapshot(&temp, UID_B, &destination).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn export_merges_latest_category_snapshots_over_partial_updates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = TempDb::with_uids("genshin-go-inventory-export-merge", &[UID_A])?;
+        save_captured_inventory(&temp, UID_A, &sample_inventory(), 1_760_000_000_000)?;
+        let materials_only = Inventory {
+            weapons: Vec::new(),
+            artifacts: Vec::new(),
+            materials: BTreeMap::from([("Mora".to_owned(), 500)]),
+        };
+        save_captured_inventory(&temp, UID_A, &materials_only, 1_760_000_100_000)?;
+        let destination = temp.app_data().root().join("merged.json");
+        let exported = export_latest_snapshot(&temp, UID_A, &destination)?;
+        assert_eq!(exported.coverage, ALL);
+        assert_eq!(exported.weapons, 1);
+        assert_eq!(exported.artifacts, 1);
+        assert_eq!(exported.materials, 1);
+        assert_eq!(exported.captured_at, "2025-10-09T08:55:00.000Z");
+        let archive = archive::Archive::read(&destination)?;
+        assert_eq!(archive.inventory.weapons.len(), 1);
+        assert_eq!(archive.inventory.artifacts.len(), 1);
+        assert_eq!(archive.inventory.materials.get("Mora"), Some(&500));
+        assert_eq!(archive.inventory.materials.get("HerosWit"), None);
+        Ok(())
     }
 }

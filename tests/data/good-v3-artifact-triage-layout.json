@@ -1,0 +1,125 @@
+{
+  "format": "GOOD",
+  "version": 3,
+  "source": "Test-Export",
+  "metadata": {
+    "uid": "123450903",
+    "capturedAt": "2026-10-09T08:00:00+08:00"
+  },
+  "weapons": [
+    {
+      "key": "StaffOfHoma",
+      "level": 90,
+      "ascension": 6,
+      "refinement": 1,
+      "location": "HuTao",
+      "lock": true
+    }
+  ],
+  "artifacts": [
+    {
+      "setKey": "CrimsonWitchOfFlames",
+      "slotKey": "flower",
+      "rarity": 5,
+      "mainStatKey": "hp",
+      "level": 8,
+      "substats": [
+        { "key": "critRate_", "value": 11.7, "initialValue": 3.9, "rolls": [3.9, 3.9, 3.9] },
+        { "key": "critDMG_", "value": 7.0, "initialValue": 7.0, "rolls": [7.0] },
+        { "key": "hp_", "value": 4.7, "initialValue": 4.7, "rolls": [4.7] },
+        { "key": "atk_", "value": 5.8, "initialValue": 5.8, "rolls": [5.8] }
+      ],
+      "location": null,
+      "lock": false
+    },
+    {
+      "setKey": "GoldenTroupe",
+      "slotKey": "flower",
+      "rarity": 5,
+      "mainStatKey": "hp",
+      "level": 0,
+      "substats": [
+        { "key": "critRate_", "value": 3.1, "initialValue": 3.1, "rolls": [3.1] },
+        { "key": "critDMG_", "value": 6.2, "initialValue": 6.2, "rolls": [6.2] },
+        { "key": "hp_", "value": 4.7, "initialValue": 4.7, "rolls": [4.7] }
+      ],
+      "unactivatedSubstats": [
+        { "key": "eleMas", "value": 16.32 }
+      ],
+      "location": null,
+      "lock": false
+    },
+    {
+      "setKey": "EmblemOfSeveredFate",
+      "slotKey": "sands",
+      "rarity": 5,
+      "mainStatKey": "atk_",
+      "level": 12,
+      "substats": [
+        { "key": "critRate_", "value": 6.6 },
+        { "key": "critDMG_", "value": 12.4 },
+        { "key": "atk_", "value": 4.7 }
+      ],
+      "location": null,
+      "lock": true
+    },
+    {
+      "setKey": "ViridescentVenerer",
+      "slotKey": "goblet",
+      "rarity": 5,
+      "mainStatKey": "eleMas",
+      "level": 0,
+      "substats": [
+        { "key": "enerRech_", "value": 5.2, "initialValue": 5.2, "rolls": [5.2] }
+      ],
+      "location": "Furina",
+      "lock": false
+    },
+    {
+      "setKey": "Instructor",
+      "slotKey": "circlet",
+      "rarity": 4,
+      "mainStatKey": "eleMas",
+      "level": 0,
+      "substats": [],
+      "location": null,
+      "lock": false
+    },
+    {
+      "setKey": "Adventurer",
+      "slotKey": "flower",
+      "rarity": 3,
+      "mainStatKey": "hp",
+      "level": 0,
+      "substats": [],
+      "location": null,
+      "lock": false
+    },
+    {
+      "setKey": "Adventurer",
+      "slotKey": "goblet",
+      "rarity": 3,
+      "mainStatKey": "physical_dmg_",
+      "level": 0,
+      "substats": [],
+      "location": null,
+      "lock": true
+    },
+    {
+      "setKey": "CrimsonWitchOfFlames",
+      "slotKey": "circlet",
+      "rarity": 5,
+      "mainStatKey": "critRate_",
+      "level": 16,
+      "substats": [
+        { "key": "critDMG_", "value": 6.2, "initialValue": 6.2, "rolls": [6.2] }
+      ],
+      "location": null,
+      "lock": true
+    }
+  ],
+  "materials": {
+    "Mora": 100
+  }
+}
+

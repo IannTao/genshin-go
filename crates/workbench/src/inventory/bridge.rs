@@ -6,6 +6,7 @@
 
 use super::{
     ALL, ARTIFACTS, MATERIALS, WEAPONS,
+    analysis::{self, CachedAnalysis, TriageCache},
     archive::{Archive, Artifact, CaptureTime, Inventory, Weapon},
     slot_label, stat_label,
     store::{self, Header, ImportEffect},
@@ -20,6 +21,13 @@ use crate::{
     local_db::{GrantScope, LocalDb},
     profile::{Profile, snapshot_time_from_raw},
 };
+use artifact_engine::{
+    BuildTarget, TriageCategory, TriageLabels, TriageRuleKind, TriageSettings,
+    builds::filters::FilterPlan,
+    triage::{purpose_label, slot_label as engine_slot_label, stat_label as engine_stat_label},
+};
+use nsh_core::element::pick_save_path;
+use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 use std::{
@@ -75,6 +83,7 @@ struct InventoryState {
     pending: Rc<RefCell<Option<PendingImport>>>,
     preview: Rc<RefCell<Option<PendingPreview>>>,
     sync: Rc<RefCell<SyncState>>,
+    triage_cache: Rc<RefCell<TriageCache>>,
 }
 
 thread_local! {
@@ -94,6 +103,7 @@ pub(crate) fn install(services: BridgeServices) {
         pending: Rc::new(RefCell::new(None)),
         preview: Rc::new(RefCell::new(None)),
         sync: Rc::new(RefCell::new(SyncState::default())),
+        triage_cache: Rc::new(RefCell::new(TriageCache::default())),
     };
     BRIDGE.with(|slot| {
         *slot.borrow_mut() = Some(bridge);
@@ -114,6 +124,7 @@ fn bridge() -> InventoryState {
             pending: Rc::new(RefCell::new(None)),
             preview: Rc::new(RefCell::new(None)),
             sync: Rc::new(RefCell::new(SyncState::default())),
+            triage_cache: Rc::new(RefCell::new(TriageCache::default())),
         })
 }
 
@@ -295,6 +306,7 @@ struct Row {
     icon: Option<Value>,
     link: Option<Value>,
     missing_text: Option<&'static str>,
+    artifact: Option<Value>,
 }
 
 fn row_json(row: &Row, position: usize) -> Value {
@@ -314,6 +326,7 @@ fn row_json(row: &Row, position: usize) -> Value {
         "icon": row.icon,
         "link": row.link,
         "missingText": row.missing_text,
+        "artifact": row.artifact,
         "titleTestId": format!("inventory-{}-title-{position}", row.kind),
         "subtitleTestId": format!("inventory-{}-subtitle-{position}", row.kind),
         "detailTestId": format!("inventory-{}-detail-{position}", row.kind),
@@ -508,37 +521,101 @@ fn weapon_row(weapon: &Weapon, index: usize, data: Option<&Data>) -> Row {
         icon,
         link,
         missing_text: target.map_or(Some("暂无对应资料"), |_| None),
+        artifact: None,
     }
+}
+
+fn artifact_value_text(key: &str, value: f64) -> String {
+    let unit = if key.ends_with('_') { "%" } else { "" };
+    if key.ends_with('_') {
+        format!("{value:.1}{unit}")
+    } else if (value.fract()).abs() < 1e-6 {
+        format!("{value:.0}{unit}")
+    } else {
+        format!("{value:.2}{unit}")
+    }
+}
+
+fn artifact_initial_substats(artifact: &Artifact) -> Option<u8> {
+    let max_upgrade = artifact.rarity.min(5);
+    let used = (artifact.level / 4).min(max_upgrade);
+    let all_rolls = !artifact.substats.is_empty()
+        && artifact.substats.iter().all(|stat| !stat.rolls.is_empty());
+    if !all_rolls {
+        return None;
+    }
+    let total: usize = artifact.substats.iter().map(|stat| stat.rolls.len()).sum();
+    let candidate = total.checked_sub(usize::from(used))?;
+    let count = u8::try_from(candidate).ok()?;
+    (3..=4).contains(&count).then_some(count)
+}
+
+fn artifact_detail_json(artifact: &Artifact) -> Value {
+    let initial = artifact_initial_substats(artifact);
+    let substats = artifact
+        .substats
+        .iter()
+        .filter(|stat| !stat.key.trim().is_empty() && stat.value > 0.0)
+        .map(|stat| {
+            let label = stat_label(&stat.key);
+            let value = artifact_value_text(&stat.key, stat.value);
+            let growth_count = (!stat.rolls.is_empty()).then_some(stat.rolls.len());
+            let text = match growth_count {
+                Some(count) => format!("{label} {value} · 成长 {count} 次"),
+                None => format!("{label} {value}"),
+            };
+            json!({
+                "key": stat.key,
+                "label": label,
+                "value": value,
+                "growthCount": growth_count,
+                "text": text,
+            })
+        })
+        .collect::<Vec<_>>();
+    let unactivated = artifact
+        .unactivated_substats
+        .iter()
+        .filter(|stat| !stat.key.trim().is_empty() && stat.value > 0.0)
+        .map(|stat| {
+            let label = stat_label(&stat.key);
+            let value = artifact_value_text(&stat.key, stat.value);
+            json!({
+                "key": stat.key,
+                "label": label,
+                "value": value,
+                "text": format!("待激活 {label} {value}"),
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "initialLabel": initial.map(|count| format!("初始 {count} 词条")),
+        "substats": substats,
+        "unactivated": unactivated,
+    })
 }
 
 fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
     let category = DisplayCategory::Artifacts;
     let (name, target) = resolved(data, &artifact.set_key, category);
-    let stats = artifact
-        .substats
-        .iter()
-        .filter(|stat| !stat.key.trim().is_empty() && stat.value > 0.0)
-        .map(|stat| {
-            let unit = if stat.key.ends_with('_') { "%" } else { "" };
-            format!("{} {}{unit}", stat_label(&stat.key), stat.value)
-        })
-        .collect::<Vec<_>>()
-        .join("、");
     let subtitle = format!(
         "{} · {} 星 · +{}",
         slot_label(&artifact.slot_key),
         artifact.rarity,
         artifact.level
     );
-    let mut detail = format!(
-        "主词条 {}{}",
-        stat_label(&artifact.main_stat_key),
-        if artifact.main_stat_key.ends_with('_') {
-            "%"
+    let main_stat_text = if artifact.main_stat_key.ends_with('_') {
+        let raw = &artifact.main_stat_key;
+        let label = stat_label(raw);
+        if label.ends_with("百分比") || label.ends_with("加成") || label.ends_with("效率") {
+            label.to_owned()
         } else {
-            ""
+            format!("{label}%")
         }
-    );
+    } else {
+        stat_label(&artifact.main_stat_key).to_owned()
+    };
+    let mut detail = format!("主词条 {main_stat_text}");
     if let Some(owner) = artifact
         .location
         .as_deref()
@@ -549,10 +626,6 @@ fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
     }
     if artifact.lock == Some(true) {
         detail.push_str(" · 已锁定");
-    }
-    if !stats.is_empty() {
-        detail.push_str(" · 副词条 ");
-        detail.push_str(&stats);
     }
     let icon = icon_projection(
         data,
@@ -577,6 +650,7 @@ fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
         icon,
         link,
         missing_text: target.map_or(Some("暂无对应资料"), |_| None),
+        artifact: Some(artifact_detail_json(artifact)),
     }
 }
 
@@ -606,6 +680,7 @@ fn material_row(key: &str, amount: u32, index: usize, data: Option<&Data>) -> Ro
         icon,
         link,
         missing_text: target.map_or(Some("暂无对应资料"), |_| None),
+        artifact: None,
     }
 }
 
@@ -703,6 +778,437 @@ fn snapshot_error(bridge: &InventoryState) -> Option<String> {
         .as_ref()
         .err()
         .map(|error| format!("无法读取背包数据：{}", local_db(error)))
+}
+
+fn triage_labels(data: Option<&Data>) -> TriageLabels {
+    let mut labels = TriageLabels::default();
+    if let Some(data) = data {
+        let catalog = data.catalog();
+        for character in &catalog.characters {
+            labels = labels.with_character(character.key.clone(), character.name.clone());
+            for alias in character.good_key_aliases() {
+                labels = labels.with_character(alias, character.name.clone());
+            }
+        }
+        for set in &catalog.artifact_sets {
+            labels = labels.with_set(set.key.clone(), set.name.clone());
+        }
+    }
+    labels
+}
+
+fn resolve_triage_targets(
+    db: &LocalDb,
+    uid: &str,
+    data: Option<&Data>,
+) -> Result<Vec<BuildTarget>, String> {
+    let saved = genshin_go_core::artifact::list_build_targets(db, uid)?;
+    if !saved.is_empty() {
+        return Ok(saved);
+    }
+    let data = data.ok_or_else(|| "游戏资料包尚未就绪".to_owned())?;
+    artifact_engine::templates::builtin_templates(data.catalog())
+        .map_err(|error| format!("无法载入默认配装目标：{error}"))
+}
+
+fn triage_settings_json(settings: TriageSettings) -> Value {
+    json!({
+        "protectFourStar": settings.protect_four_star,
+        "protectHighLevel": settings.protect_high_level,
+        "highLevelMin": settings.high_level_min,
+        "protectEquipped": settings.protect_equipped,
+    })
+}
+
+fn parse_triage_settings_update(
+    current: TriageSettings,
+    request: &Value,
+) -> Result<TriageSettings, String> {
+    let mut next = current;
+    if let Some(value) = request.get("protectFourStar") {
+        next.protect_four_star = value
+            .as_bool()
+            .ok_or_else(|| "整理设置格式无效".to_owned())?;
+    }
+    if let Some(value) = request.get("protectHighLevel") {
+        next.protect_high_level = value
+            .as_bool()
+            .ok_or_else(|| "整理设置格式无效".to_owned())?;
+    }
+    if let Some(value) = request.get("protectEquipped") {
+        next.protect_equipped = value
+            .as_bool()
+            .ok_or_else(|| "整理设置格式无效".to_owned())?;
+    }
+    if let Some(value) = request.get("highLevelMin") {
+        let raw = value
+            .as_u64()
+            .and_then(|number| u8::try_from(number).ok())
+            .ok_or_else(|| "高等级保护阈值需在 0 到 20 之间".to_owned())?;
+        next.high_level_min = raw;
+    }
+    next.validate()
+        .map_err(|_| "高等级保护阈值需在 0 到 20 之间".to_owned())?;
+    Ok(next)
+}
+
+fn resolve_artifact_snapshot(
+    db: &LocalDb,
+    uid: &str,
+    selected_index: usize,
+) -> Result<(usize, i64), String> {
+    let history = store::list(db, uid)?;
+    if history.is_empty() {
+        return Err("当前游戏 UID 暂无背包快照".to_owned());
+    }
+    let requested = selected_index.min(history.len().saturating_sub(1));
+    let resolved = if requested == 0 {
+        history
+            .iter()
+            .position(|header| header.coverage & ARTIFACTS != 0)
+            .and_then(|index| history.get(index).map(|header| (index, header.id)))
+    } else {
+        history.get(requested).map(|header| (requested, header.id))
+    };
+    let Some((resolved_index, snapshot_id)) = resolved else {
+        return Err("当前快照未包含圣遗物记录".to_owned());
+    };
+    let Some(header) = history.get(resolved_index) else {
+        return Err("当前快照未包含圣遗物记录".to_owned());
+    };
+    if header.coverage & ARTIFACTS == 0 {
+        return Err("当前快照未包含圣遗物记录".to_owned());
+    }
+    Ok((resolved_index, snapshot_id))
+}
+
+fn category_tone(category: TriageCategory) -> &'static str {
+    match category {
+        TriageCategory::Keep => "positive",
+        TriageCategory::SuggestLock => "info",
+        TriageCategory::SuggestUnlock => "warning",
+        TriageCategory::Material => "neutral",
+        TriageCategory::Protected => "accent",
+    }
+}
+
+fn rule_kind_key(kind: TriageRuleKind) -> &'static str {
+    match kind {
+        TriageRuleKind::Protection => "protection",
+        TriageRuleKind::Quality => "quality",
+        TriageRuleKind::SupplyDemand => "supplyDemand",
+        TriageRuleKind::SupplyGuarantee => "supplyGuarantee",
+        TriageRuleKind::LockState => "lockState",
+    }
+}
+
+fn parse_triage_filter(value: &str) -> Option<TriageCategory> {
+    match value {
+        "keep" => Some(TriageCategory::Keep),
+        "suggestLock" => Some(TriageCategory::SuggestLock),
+        "suggestUnlock" => Some(TriageCategory::SuggestUnlock),
+        "material" => Some(TriageCategory::Material),
+        "protected" => Some(TriageCategory::Protected),
+        _ => None,
+    }
+}
+
+fn triage_row_json(
+    position: usize,
+    index: usize,
+    artifact: &artifact_engine::Artifact,
+    result: &artifact_engine::TriageResult,
+    data: Option<&Data>,
+    labels: &TriageLabels,
+) -> Value {
+    let category = DisplayCategory::Artifacts;
+    let (name, target) = resolved(data, artifact.set_key.as_str(), category);
+    let slot_key = artifact.slot.as_key();
+    let icon = icon_projection(
+        data,
+        target,
+        "artifact",
+        artifact.set_key.as_str(),
+        Some(slot_key),
+    );
+    let link = link_projection(data, target, "artifact", index);
+    let rules = result
+        .rules
+        .iter()
+        .map(|rule| {
+            json!({
+                "kind": rule_kind_key(rule.kind),
+                "text": rule.text,
+            })
+        })
+        .collect::<Vec<_>>();
+    let protected = result.category == TriageCategory::Protected;
+    let target_label = (!protected)
+        .then(|| {
+            result.character_key.as_ref().map(|key| {
+                let character = labels.character_name(key);
+                result.purpose.as_deref().map_or_else(
+                    || character.clone(),
+                    |purpose| format!("{character}·{}", purpose_label(purpose)),
+                )
+            })
+        })
+        .flatten();
+    let score_text = (!protected)
+        .then(|| {
+            result.score.map(|score| {
+                format!(
+                    "评分 {:.1} · 有效词条 {:.2}",
+                    score.normalized_score, score.weighted_rolls
+                )
+            })
+        })
+        .flatten();
+    let lock_text = if artifact.locked {
+        "已锁定"
+    } else {
+        "未锁定"
+    };
+    json!({
+        "position": position,
+        "index": index,
+        "kind": "artifact",
+        "key": artifact.set_key.as_str(),
+        "name": name,
+        "subtitle": format!(
+            "{} · {} 星 · +{} · {lock_text}",
+            engine_slot_label(artifact.slot),
+            artifact.rarity,
+            artifact.level
+        ),
+        "rarity": artifact.rarity,
+        "level": artifact.level,
+        "categoryKey": result.category.key(),
+        "categoryLabel": result.category.label(),
+        "categoryTone": category_tone(result.category),
+        "targetLabel": target_label,
+        "scoreText": score_text,
+        "rules": rules,
+        "icon": icon,
+        "link": link,
+        "missingText": target.map_or(Some("暂无对应资料"), |_| None),
+        "cardTestId": format!("inventory-triage-card-{position}"),
+        "titleTestId": format!("inventory-triage-title-{position}"),
+        "subtitleTestId": format!("inventory-triage-subtitle-{position}"),
+        "rulesTestId": format!("inventory-triage-rules-{position}"),
+        "iconTestId": format!("inventory-triage-icon-{position}"),
+    })
+}
+
+fn filter_targets_json(
+    targets: &[artifact_engine::builds::filters::FilterTarget],
+    labels: &TriageLabels,
+) -> Value {
+    let items = targets
+        .iter()
+        .map(|target| {
+            let label = format!(
+                "{}·{}",
+                labels.character_name(&target.character_key),
+                purpose_label(&target.purpose)
+            );
+            json!({
+                "targetId": target.target_id,
+                "label": label,
+                "priority": target.priority,
+            })
+        })
+        .collect::<Vec<_>>();
+    let text = targets
+        .iter()
+        .map(|target| {
+            format!(
+                "{}·{}",
+                labels.character_name(&target.character_key),
+                purpose_label(&target.purpose)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("、");
+    json!({ "items": items, "text": text })
+}
+
+fn filters_json(plan: &FilterPlan, labels: &TriageLabels) -> Value {
+    let sets = plan
+        .sets
+        .iter()
+        .enumerate()
+        .map(|(set_position, set)| {
+            let set_label = set
+                .set_key
+                .as_ref()
+                .map_or_else(|| "不限套装".to_owned(), |key| labels.set_name(key));
+            let slots = set
+                .slots
+                .iter()
+                .enumerate()
+                .map(|(slot_position, slot)| {
+                    let main_stats = slot
+                        .main_stats
+                        .iter()
+                        .map(|stat| engine_stat_label(*stat))
+                        .collect::<Vec<_>>();
+                    let key_substats = slot
+                        .key_substats
+                        .iter()
+                        .map(|stat| engine_stat_label(*stat))
+                        .collect::<Vec<_>>();
+                    let target_projection = filter_targets_json(&slot.targets, labels);
+                    let substat_text = if key_substats.is_empty() {
+                        "关键副词条：无".to_owned()
+                    } else {
+                        format!("关键副词条：{}", key_substats.join("、"))
+                    };
+                    json!({
+                        "slotKey": slot.slot.as_key(),
+                        "slotLabel": engine_slot_label(slot.slot),
+                        "mainStats": main_stats,
+                        "keySubstats": key_substats,
+                        "mainText": format!("主词条：{}", main_stats.join(" / ")),
+                        "substatText": substat_text,
+                        "targetsText": format!("适用角色：{}", target_projection["text"].as_str().unwrap_or_default()),
+                        "targets": target_projection["items"],
+                        "cardTestId": format!("inventory-filter-slot-{set_position}-{slot_position}"),
+                    })
+                })
+                .collect::<Vec<_>>();
+            json!({
+                "setLabel": set_label,
+                "slots": slots,
+                "targetsText": format!("适用角色：{}", filter_targets_json(&set.targets, labels)["text"].as_str().unwrap_or_default()),
+                "cardTestId": format!("inventory-filter-set-{set_position}"),
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "targetCount": plan.target_count,
+        "clauseCount": plan.clause_count,
+        "sets": sets,
+    })
+}
+
+fn build_analysis_projection(
+    entry: &CachedAnalysis,
+    resolved_index: usize,
+    view: &str,
+    filter: &str,
+    page: usize,
+    labels: &TriageLabels,
+    data: Option<&Data>,
+) -> Value {
+    let summary = entry.report.summary;
+    let summary_options = [
+        ("all", "全部", summary.total),
+        (
+            "suggestLock",
+            TriageCategory::SuggestLock.label(),
+            summary.suggest_lock,
+        ),
+        (
+            "suggestUnlock",
+            TriageCategory::SuggestUnlock.label(),
+            summary.suggest_unlock,
+        ),
+        ("keep", TriageCategory::Keep.label(), summary.keep),
+        (
+            "material",
+            TriageCategory::Material.label(),
+            summary.material,
+        ),
+        (
+            "protected",
+            TriageCategory::Protected.label(),
+            summary.protected,
+        ),
+    ]
+    .into_iter()
+    .map(|(key, label, count)| json!({ "key": key, "label": label, "count": count }))
+    .collect::<Vec<_>>();
+
+    let triage = if view == "filters" {
+        Value::Null
+    } else {
+        let filter_category = parse_triage_filter(filter);
+        let matched = entry
+            .report
+            .results
+            .iter()
+            .zip(entry.artifacts.iter())
+            .enumerate()
+            .filter(|(_, (result, _))| {
+                filter_category.is_none_or(|category| result.category == category)
+            })
+            .collect::<Vec<_>>();
+        let total = matched.len();
+        let page_count = total.div_ceil(PAGE_SIZE).max(1);
+        let current_page = page.min(page_count.saturating_sub(1));
+        let start = current_page.saturating_mul(PAGE_SIZE);
+        let end = (start + PAGE_SIZE).min(total);
+        let rows = matched
+            .get(start..end)
+            .unwrap_or(&[])
+            .iter()
+            .enumerate()
+            .map(|(offset, (index, (result, artifact)))| {
+                triage_row_json(start + offset, *index, artifact, result, data, labels)
+            })
+            .collect::<Vec<_>>();
+        json!({
+            "filter": filter,
+            "total": total,
+            "page": current_page,
+            "pageCount": page_count,
+            "pageSize": PAGE_SIZE,
+            "rows": rows,
+        })
+    };
+    let filters = if view == "filters" {
+        filters_json(&entry.filters, labels)
+    } else {
+        Value::Null
+    };
+    json!({
+        "available": true,
+        "uid": entry.uid,
+        "selectedIndex": resolved_index,
+        "summary": summary_options,
+        "settings": triage_settings_json(entry.settings),
+        "triage": triage,
+        "filters": filters,
+    })
+}
+
+async fn run_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        return handle
+            .spawn_blocking(work)
+            .await
+            .map_err(|error| format!("后台分析任务失败：{error}"));
+    }
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("genshin-go-inventory-analysis".into())
+        .spawn(move || {
+            let _ = sender.send(work());
+        })
+        .map_err(|error| format!("无法启动后台分析任务：{error}"))?;
+    receiver
+        .await
+        .map_err(|error| format!("后台分析任务中断：{error}"))
+}
+
+fn analysis_error(message: impl AsRef<str>) -> Value {
+    json!({
+        "available": true,
+        "error": message.as_ref(),
+    })
 }
 
 #[module]
@@ -965,6 +1471,301 @@ impl InventoryBridge {
             "emptyMessage": Value::Null,
             "sync": sync_json(&bridge, &profile),
         })
+    }
+
+    /// Computes paged artifact triage rows and merged filter rules off the UI
+    /// thread, caching one bounded analysis per `(uid, snapshot_id)`.
+    #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one async projection coordinates snapshot resolution, cached analysis, settings and paging"
+    )]
+    pub async fn triage(request: Value) -> Value {
+        let bridge = bridge();
+        if let Some(error) = snapshot_error(&bridge) {
+            return analysis_error(error);
+        }
+        let Ok(db) = bridge.db.clone() else {
+            return analysis_error("背包数据服务尚未就绪");
+        };
+        let profile = match db.load_profile() {
+            Ok(profile) => profile,
+            Err(error) => {
+                return analysis_error(format!("无法读取本机数据：{}", local_db(&error)));
+            }
+        };
+        let Some(uid) = profile.active_uid.clone() else {
+            return json!({ "available": true, "uid": Value::Null });
+        };
+        let selected_index = request
+            .get("selectedIndex")
+            .and_then(Value::as_u64)
+            .and_then(|value| usize::try_from(value).ok())
+            .unwrap_or(0);
+        let view = if request.get("view").and_then(Value::as_str) == Some("filters") {
+            "filters"
+        } else {
+            "triage"
+        };
+        let filter = request
+            .get("filter")
+            .and_then(Value::as_str)
+            .unwrap_or("all")
+            .to_owned();
+        let page = request
+            .get("page")
+            .and_then(Value::as_u64)
+            .and_then(|value| usize::try_from(value).ok())
+            .unwrap_or(0);
+        let (resolved_index, snapshot_id) =
+            match resolve_artifact_snapshot(&db, &uid, selected_index) {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    return analysis_error(format!("无法读取背包快照：{}", local_db(&error)));
+                }
+            };
+        let settings = match genshin_go_core::artifact::load_triage_settings(&db, &uid) {
+            Ok(settings) => settings,
+            Err(error) => {
+                return analysis_error(format!("无法读取整理设置：{}", local_db(&error)));
+            }
+        };
+        let data = bridge
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok());
+        let targets = match resolve_triage_targets(&db, &uid, data.as_deref()) {
+            Ok(targets) => targets,
+            Err(error) => return analysis_error(format!("无法载入配装目标：{}", local_db(&error))),
+        };
+        let labels = triage_labels(data.as_deref());
+        let cached = {
+            let cache = bridge.triage_cache.borrow();
+            cache.get(&uid, snapshot_id, settings).map(|entry| {
+                build_analysis_projection(
+                    entry,
+                    resolved_index,
+                    view,
+                    &filter,
+                    page,
+                    &labels,
+                    data.as_deref(),
+                )
+            })
+        };
+        if let Some(value) = cached {
+            return value;
+        }
+        let db_clone = db.clone();
+        let uid_clone = uid.clone();
+        let targets_clone = targets.clone();
+        let labels_clone = labels.clone();
+        let computed = run_blocking(move || {
+            analysis::analyze_snapshot(
+                &db_clone,
+                &uid_clone,
+                snapshot_id,
+                &targets_clone,
+                settings,
+                &labels_clone,
+            )
+        })
+        .await;
+        let computed = match computed {
+            Ok(Ok(computed)) => computed,
+            Ok(Err(error)) => {
+                return analysis_error(format!("无法计算整理结果：{}", local_db(&error)));
+            }
+            Err(error) => return analysis_error(error),
+        };
+        let estimated_bytes =
+            analysis::estimate_bytes(&computed.artifacts, &computed.report, &computed.filters);
+        let entry = CachedAnalysis {
+            uid: uid.clone(),
+            snapshot_id,
+            settings,
+            artifacts: computed.artifacts,
+            report: computed.report,
+            filters: computed.filters,
+            estimated_bytes,
+        };
+        let projection = build_analysis_projection(
+            &entry,
+            resolved_index,
+            view,
+            &filter,
+            page,
+            &labels,
+            data.as_deref(),
+        );
+        bridge.triage_cache.borrow_mut().insert(entry);
+        projection
+    }
+
+    /// Persists triage protection switches and the high-level threshold.
+    #[must_use]
+    pub fn save_triage_settings(request: Value) -> Value {
+        let bridge = bridge();
+        if let Some(error) = snapshot_error(&bridge) {
+            return json!({ "ok": false, "message": danger_json(error) });
+        }
+        let Ok(db) = bridge.db.clone() else {
+            return json!({ "ok": false, "message": danger_json("背包数据服务尚未就绪") });
+        };
+        let uid = match db.load_profile() {
+            Ok(profile) => profile.active_uid,
+            Err(error) => {
+                return json!({
+                    "ok": false,
+                    "message": danger_json(format!("无法读取本机数据：{}", local_db(&error))),
+                });
+            }
+        };
+        let Some(uid) = uid else {
+            return json!({ "ok": false, "message": danger_json("请先选择游戏 UID") });
+        };
+        let current = match genshin_go_core::artifact::load_triage_settings(&db, &uid) {
+            Ok(settings) => settings,
+            Err(error) => {
+                return json!({
+                    "ok": false,
+                    "message": danger_json(format!("无法读取整理设置：{}", local_db(&error))),
+                });
+            }
+        };
+        let next = match parse_triage_settings_update(current, &request) {
+            Ok(settings) => settings,
+            Err(error) => {
+                return json!({ "ok": false, "message": danger_json(error) });
+            }
+        };
+        if let Err(error) = genshin_go_core::artifact::save_triage_settings(&db, &uid, &next) {
+            return json!({
+                "ok": false,
+                "message": danger_json(format!("无法保存整理设置：{}", local_db(&error))),
+            });
+        }
+        json!({ "ok": true, "settings": triage_settings_json(next) })
+    }
+
+    /// Writes the latest combined inventory snapshot through the system save
+    /// dialog using the standard export encoding.
+    #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "export keeps profile lookup, empty-snapshot guard, save dialog and result notice together"
+    )]
+    pub async fn export_snapshot() -> Value {
+        let bridge = bridge();
+        if let Some(error) = snapshot_error(&bridge) {
+            return json!({
+                "ok": false,
+                "status": "failed",
+                "message": danger_json(error),
+            });
+        }
+        let Ok(db) = bridge.db.clone() else {
+            return json!({
+                "ok": false,
+                "status": "failed",
+                "message": danger_json("背包数据服务尚未就绪"),
+            });
+        };
+        let profile = match db.load_profile() {
+            Ok(profile) => profile,
+            Err(error) => {
+                return json!({
+                    "ok": false,
+                    "status": "failed",
+                    "message": danger_json(format!("无法读取本机数据：{}", local_db(&error))),
+                });
+            }
+        };
+        let Some(uid) = profile.active_uid.clone() else {
+            return json!({
+                "ok": false,
+                "status": "failed",
+                "message": danger_json("请先选择游戏 UID"),
+            });
+        };
+        let history = match store::list(&db, &uid) {
+            Ok(history) => history,
+            Err(error) => {
+                return json!({
+                    "ok": false,
+                    "status": "failed",
+                    "message": danger_json(format!("无法读取背包快照：{}", local_db(&error))),
+                });
+            }
+        };
+        if history.is_empty() {
+            return json!({
+                "ok": false,
+                "status": "failed",
+                "message": danger_json("当前游戏 UID 暂无背包快照"),
+            });
+        }
+        let suffix = format!("背包快照-{uid}.json");
+        let picked = pick_save_path(
+            SaveDialog::new()
+                .title("导出背包快照")
+                .file_name(suffix)
+                .filter(FileFilter::new("背包快照文件", ["json"])),
+        )
+        .await;
+        let path = match picked {
+            Ok(Some(path)) => path,
+            Ok(None) => {
+                let notice = Notice::info("已取消导出背包快照");
+                return json!({
+                    "ok": false,
+                    "status": "cancelled",
+                    "message": notice_json(&notice),
+                });
+            }
+            Err(error) => {
+                log::warn!("选择背包快照保存位置失败：{error}");
+                return json!({
+                    "ok": false,
+                    "status": "failed",
+                    "message": danger_json("无法选择保存位置，请稍后重试。"),
+                });
+            }
+        };
+        let db_clone = db.clone();
+        let uid_clone = uid.clone();
+        let destination = path.clone();
+        let result = run_blocking(move || {
+            super::export_latest_snapshot(&db_clone, &uid_clone, &destination)
+        })
+        .await;
+        let outcome = match result {
+            Ok(Ok(exported)) => Ok(exported),
+            Ok(Err(error)) | Err(error) => Err(error),
+        };
+        match outcome {
+            Ok(exported) => {
+                let notice =
+                    Notice::success(format!("已导出 UID {uid} 的背包快照：{}", path.display()));
+                json!({
+                    "ok": true,
+                    "status": "saved",
+                    "path": path.display().to_string(),
+                    "message": notice_json(&notice),
+                    "weapons": exported.weapons,
+                    "artifacts": exported.artifacts,
+                    "materials": exported.materials,
+                })
+            }
+            Err(error) => {
+                log::warn!("导出背包快照失败：{error}");
+                json!({
+                    "ok": false,
+                    "status": "failed",
+                    "message": danger_json(format!("导出背包快照失败：{error}")),
+                })
+            }
+        }
     }
 
     /// Loads and caches one official item icon, or returns `null` when unavailable.
@@ -1464,4 +2265,271 @@ impl InventoryBridge {
 
 fn profile_uids_contains(uids: &[String], uid: &str) -> bool {
     uids.iter().any(|candidate| candidate == uid)
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[expect(
+    clippy::expect_used,
+    reason = "bridge projection and persistence tests fail fast with their context"
+)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use artifact_engine::{
+        ArtifactId, TriageCategory, TriageReport, TriageResult, TriageRule, TriageRuleKind,
+        TriageSummary,
+        builds::filters::{FilterPlan, SetFilter, SlotFilter},
+    };
+    use genshin_go_core::encyclopedia::keys::{ArtifactSetKey, CharacterKey, SlotKey, StatKey};
+
+    use super::*;
+    use crate::local_db::TempDb;
+
+    fn engine_artifact(index: usize) -> artifact_engine::Artifact {
+        artifact_engine::Artifact {
+            id: ArtifactId::new(format!("artifact-{index}")).expect("artifact id"),
+            set_key: ArtifactSetKey::from_key("CrimsonWitchOfFlames").expect("set key"),
+            slot: SlotKey::Flower,
+            rarity: 5,
+            level: 0,
+            main_stat: StatKey::Hp,
+            substats: Vec::new(),
+            unactivated_substats: Vec::new(),
+            location: None,
+            locked: false,
+        }
+    }
+
+    fn cached_fixture(count: usize) -> CachedAnalysis {
+        let artifacts = (0..count).map(engine_artifact).collect::<Vec<_>>();
+        let mut results = Vec::with_capacity(count);
+        let mut summary = TriageSummary::default();
+        for index in 0..count {
+            let category = match index % 3 {
+                0 => TriageCategory::Keep,
+                1 => TriageCategory::Material,
+                _ => TriageCategory::SuggestLock,
+            };
+            summary.total += 1;
+            match category {
+                TriageCategory::Keep => summary.keep += 1,
+                TriageCategory::SuggestLock => summary.suggest_lock += 1,
+                TriageCategory::SuggestUnlock => summary.suggest_unlock += 1,
+                TriageCategory::Material => summary.material += 1,
+                TriageCategory::Protected => summary.protected += 1,
+            }
+            results.push(TriageResult {
+                artifact_id: ArtifactId::new(format!("artifact-{index}")).expect("artifact id"),
+                category,
+                target_id: Some("default:HuTao:main-dps".into()),
+                character_key: Some(CharacterKey::from_key("HuTao").expect("character key")),
+                purpose: Some("main-dps".into()),
+                score: Some(artifact_engine::TriageScore {
+                    normalized_score: 62.5,
+                    weighted_rolls: 4.2,
+                    main_stat_match: 1.0,
+                }),
+                rules: vec![TriageRule {
+                    kind: TriageRuleKind::LockState,
+                    text: "加锁状态：当前未锁定，建议加锁".into(),
+                }],
+            });
+        }
+        let report = TriageReport { results, summary };
+        let filters = FilterPlan {
+            sets: vec![SetFilter {
+                set_key: Some(ArtifactSetKey::from_key("CrimsonWitchOfFlames").expect("set key")),
+                slots: vec![SlotFilter {
+                    slot: SlotKey::Flower,
+                    main_stats: vec![StatKey::Hp],
+                    key_substats: vec![StatKey::CritRate, StatKey::CritDamage],
+                    targets: Vec::new(),
+                }],
+                targets: Vec::new(),
+            }],
+            target_count: 13,
+            clause_count: 5,
+        };
+        let bytes = analysis::estimate_bytes(&artifacts, &report, &filters);
+        CachedAnalysis {
+            uid: "123456789".into(),
+            snapshot_id: 7,
+            settings: TriageSettings::default(),
+            artifacts,
+            report,
+            filters,
+            estimated_bytes: bytes,
+        }
+    }
+
+    #[test]
+    fn triage_projection_pages_thirty_rows_and_filters_categories() {
+        let entry = cached_fixture(45);
+        let labels = TriageLabels::default();
+        let first = build_analysis_projection(&entry, 0, "triage", "all", 0, &labels, None);
+        assert_eq!(first["available"], true);
+        assert_eq!(first["selectedIndex"], 0);
+        let triage = &first["triage"];
+        assert_eq!(triage["total"], 45);
+        assert_eq!(triage["page"], 0);
+        assert_eq!(triage["pageCount"], 2);
+        assert_eq!(triage["pageSize"], 30);
+        let rows = triage["rows"].as_array().expect("rows");
+        assert_eq!(rows.len(), 30);
+        assert_eq!(rows[0]["categoryLabel"], "保留");
+        assert_eq!(rows[1]["categoryLabel"], "可作素材");
+        assert_eq!(rows[2]["categoryLabel"], "建议加锁");
+        assert_eq!(
+            rows[0]["rules"][0]["text"],
+            "加锁状态：当前未锁定，建议加锁"
+        );
+        assert_eq!(rows[0]["targetLabel"], "胡桃·主C");
+
+        let second = build_analysis_projection(&entry, 0, "triage", "all", 1, &labels, None);
+        assert_eq!(second["triage"]["page"], 1);
+        assert_eq!(second["triage"]["rows"].as_array().expect("rows").len(), 15);
+
+        let filtered = build_analysis_projection(&entry, 0, "triage", "material", 0, &labels, None);
+        assert_eq!(filtered["triage"]["total"], 15);
+        assert_eq!(filtered["triage"]["pageCount"], 1);
+        assert_eq!(
+            filtered["triage"]["rows"].as_array().expect("rows").len(),
+            15
+        );
+        assert!(
+            filtered["triage"]["rows"]
+                .as_array()
+                .expect("rows")
+                .iter()
+                .all(|row| row["categoryLabel"] == "可作素材")
+        );
+
+        let summary = first["summary"].as_array().expect("summary");
+        assert_eq!(summary.len(), 6);
+        assert_eq!(summary[0]["key"], "all");
+        assert_eq!(summary[0]["count"], 45);
+    }
+
+    #[test]
+    fn triage_projection_returns_merged_filter_rules_for_filter_view() {
+        let entry = cached_fixture(3);
+        let labels = TriageLabels::default();
+        let value = build_analysis_projection(&entry, 2, "filters", "all", 0, &labels, None);
+        assert_eq!(value["selectedIndex"], 2);
+        assert!(value["triage"].is_null());
+        let filters = &value["filters"];
+        assert_eq!(filters["targetCount"], 13);
+        assert_eq!(filters["clauseCount"], 5);
+        let set = &filters["sets"][0];
+        assert_eq!(set["setLabel"], "炽烈的炎之魔女");
+        let slot = &set["slots"][0];
+        assert_eq!(slot["slotLabel"], "生之花");
+        assert_eq!(slot["mainText"], "主词条：生命值");
+        assert_eq!(slot["substatText"], "关键副词条：暴击率、暴击伤害");
+    }
+
+    #[test]
+    fn triage_settings_update_validates_bounds_and_persists_across_reopen()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let current = TriageSettings::default();
+        let parsed = parse_triage_settings_update(
+            current,
+            &json!({
+                "protectFourStar": false,
+                "protectHighLevel": true,
+                "highLevelMin": 20,
+                "protectEquipped": false,
+            }),
+        )?;
+        assert!(!parsed.protect_four_star);
+        assert_eq!(parsed.high_level_min, 20);
+        assert!(!parsed.protect_equipped);
+        assert!(parse_triage_settings_update(current, &json!({ "highLevelMin": 21 })).is_err());
+        assert!(
+            parse_triage_settings_update(current, &json!({ "protectEquipped": "yes" })).is_err()
+        );
+        assert!(parse_triage_settings_update(current, &json!({ "highLevelMin": -1 })).is_err());
+
+        let temp = TempDb::with_uids("genshin-go-bridge-triage-settings", &["123456789"])?;
+        assert_eq!(
+            genshin_go_core::artifact::load_triage_settings(&temp, "123456789")?,
+            TriageSettings::default()
+        );
+        genshin_go_core::artifact::save_triage_settings(&temp, "123456789", &parsed)?;
+        let reopened = LocalDb::open(temp.app_data().clone())?;
+        assert_eq!(
+            genshin_go_core::artifact::load_triage_settings(&reopened, "123456789")?,
+            parsed
+        );
+        assert!(
+            genshin_go_core::artifact::save_triage_settings(
+                &reopened,
+                "123456789",
+                &TriageSettings {
+                    high_level_min: 21,
+                    ..TriageSettings::default()
+                }
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn export_helper_writes_standard_snapshot_for_latest_uid()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = TempDb::with_uids("genshin-go-bridge-export", &["123456789"])?;
+        let destination = temp.app_data().root().join("exported.json");
+        assert!(super::super::export_latest_snapshot(&temp, "123456789", &destination).is_err());
+
+        let mut inventory = Inventory {
+            weapons: vec![Weapon {
+                key: "StaffOfHoma".into(),
+                level: 90,
+                ascension: 6,
+                refinement: 1,
+                location: None,
+                lock: Some(true),
+                extra: BTreeMap::new(),
+            }],
+            artifacts: vec![Artifact {
+                set_key: "CrimsonWitchOfFlames".into(),
+                slot_key: "flower".into(),
+                rarity: 5,
+                main_stat_key: "hp".into(),
+                level: 20,
+                substats: vec![super::super::archive::Substat {
+                    key: "critRate_".into(),
+                    value: 15.6,
+                    initial_value: Some(3.9),
+                    rolls: vec![3.9, 3.9, 3.9, 3.9],
+                    extra: BTreeMap::new(),
+                }],
+                unactivated_substats: vec![super::super::archive::Substat {
+                    key: "eleMas".into(),
+                    value: 16.32,
+                    initial_value: None,
+                    rolls: Vec::new(),
+                    extra: BTreeMap::new(),
+                }],
+                location: None,
+                lock: Some(false),
+                extra: BTreeMap::new(),
+            }],
+            materials: BTreeMap::from([("Mora".into(), 500)]),
+        };
+        super::super::save_captured_inventory(&temp, "123456789", &inventory, 1_760_000_000_000)?;
+        let exported = super::super::export_latest_snapshot(&temp, "123456789", &destination)?;
+        assert_eq!(exported.weapons, 1);
+        assert_eq!(exported.artifacts, 1);
+        assert_eq!(exported.materials, 1);
+        let archive = super::super::archive::Archive::read(&destination)?;
+        assert_eq!(archive.uid.as_deref(), Some("123456789"));
+        assert_eq!(archive.coverage, ALL);
+        assert_eq!(archive.inventory.artifacts[0].substats[0].rolls.len(), 4);
+        assert_eq!(archive.inventory.artifacts[0].unactivated_substats.len(), 1);
+        inventory.materials.clear();
+        assert_ne!(archive.inventory.weapons.len(), inventory.materials.len());
+        Ok(())
+    }
 }

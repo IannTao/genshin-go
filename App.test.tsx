@@ -1190,6 +1190,91 @@ windowsTest("opens material details from a growth plan and returns with edits in
   expect(app.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");
 }, 60000);
 
+windowsTest("shows artifact tier details, triage suggestions, settings persistence and merged farm rules", async () => {
+  const app = await open(".", { width: 1280, height: 1000 });
+  await createUidSpace(app, "123450902");
+  await app.press("背包仓库");
+  expect(app.shows("id:inventory-export-snapshot")).toBe(true);
+  expect(app.enabled("id:inventory-export-snapshot")).toBe(false);
+  await app.press("id:inventory-import-toggle");
+  await app.type("inventory-file", "tests/data/good-v3-artifact-triage.json");
+  await app.press("id:inventory-import-read");
+  await app.press("id:inventory-import-preview-123450902");
+  await app.press("id:inventory-import-confirm");
+  await app.waitUntil(() =>
+    app.shows("id:inventory-status-strip >> text:导入的背包快照文件"),
+  );
+  expect(app.enabled("id:inventory-export-snapshot")).toBe(true);
+
+  await app.press("id:inventory-category-artifacts");
+  await app.waitUntil(() => app.texts().includes("初始 4 词条"));
+  expect(app.texts()).toContain("初始 3 词条");
+  expect(app.texts().some((text) => text.includes("成长 3 次"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("成长 1 次"))).toBe(true);
+  expect(app.texts()).toContain("待激活 元素精通 16.32");
+
+  await app.type("inventory-search", "绝缘");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("绝缘之旗印")));
+  expect(app.texts().join("\n")).not.toContain("初始 4 词条");
+  expect(app.texts().join("\n")).not.toContain("成长 1 次");
+  expect(app.shows("id:inventory-artifact-card-0 >> text:暴击率 6.6%")).toBe(true);
+  await app.clear("inventory-search");
+
+  await app.press("id:inventory-artifact-view-triage");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("整理清单 · 共 8 件")),
+  );
+  expect(app.texts()).toContain("保护区 (3)");
+  expect(app.texts()).toContain("建议解锁 (1)");
+  expect(app.texts()).toContain("可作素材 (1)");
+  expect(app.texts().some((text) => text.includes("四星保护"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("已装备保护（装备于 芙宁娜）"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("高等级保护（+16 达到 +16 阈值）"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("主词条硬筛选"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("加锁状态：当前已锁定但结论为素材，建议解锁"))).toBe(true);
+
+  await app.press("id:inventory-triage-filter-protected");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("整理清单 · 共 3 件")),
+  );
+  await app.press("id:inventory-triage-filter-suggestUnlock");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("整理清单 · 共 1 件")),
+  );
+  expect(app.texts()).toContain("建议解锁");
+  expect(app.texts().some((text) => text.includes("物理伤害加成"))).toBe(true);
+  await app.press("id:inventory-triage-filter-all");
+
+  await app.press("id:inventory-triage-protect-four-star");
+  await app.waitFor("id:inventory-triage-filter-protected >> text:保护区 (2)");
+  await app.press("id:inventory-triage-level");
+  await app.press("id:inventory-triage-level-20");
+  await app.waitFor("id:inventory-triage-filter-protected >> text:保护区 (1)");
+
+  await app.press("id:inventory-artifact-view-filters");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("已合并 13 个配装目标")),
+  );
+  expect(app.texts()).toContain("炽烈的炎之魔女");
+  expect(app.texts()).toContain("绝缘之旗印");
+  expect(app.texts().some((text) => text.includes("主词条：暴击率 / 暴击伤害"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("关键副词条：暴击率、暴击伤害"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("适用角色：雷电将军·主C、行秋·副C、夜兰·副C"))).toBe(true);
+
+  const reopened = await open(".", { width: 1280, height: 1000 });
+  await reopened.press("id:nav-inventory");
+  await reopened.press("id:inventory-category-artifacts");
+  await reopened.press("id:inventory-artifact-view-triage");
+  await reopened.waitUntil(() =>
+    reopened.texts().some((text) => text.includes("整理清单 · 共 8 件")),
+  );
+  await reopened.waitFor("id:inventory-triage-filter-protected >> text:保护区 (1)");
+  expect(reopened.shows("id:inventory-triage-level >> text:+20")).toBe(true);
+  expect(reopened.texts().join("\n")).not.toContain("GOOD");
+  expect(reopened.texts().join("\n")).not.toContain("GUID");
+  expect(reopened.texts().join("\n")).not.toContain("SQLite");
+}, 90000);
+
 windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry points", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await createUidSpace(app, "123450120");

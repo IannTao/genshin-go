@@ -4,6 +4,8 @@ import type { EncyclopediaCategoryKey } from "../encyclopedia/types";
 
 export type InventoryCategoryKey = "weapons" | "artifacts" | "materials";
 export type InventoryOrderKey = "rarity" | "name" | "level" | "quantity";
+// Future enhancement view can extend the artifact view union naturally.
+export type InventoryArtifactViewKey = "all" | "triage" | "filters";
 
 export interface InventoryNotice {
   tone: "neutral" | "accent" | "warning" | "danger";
@@ -24,6 +26,20 @@ export interface InventoryLinkRef {
   testId: string;
 }
 
+export interface InventoryArtifactSubstatDetail {
+  key: string;
+  label: string;
+  value: string;
+  growthCount: number | null;
+  text: string;
+}
+
+export interface InventoryArtifactDetail {
+  initialLabel: string | null;
+  substats: InventoryArtifactSubstatDetail[];
+  unactivated: InventoryArtifactSubstatDetail[];
+}
+
 export interface InventoryRow {
   position: number;
   index: number;
@@ -40,6 +56,7 @@ export interface InventoryRow {
   icon: InventoryIconRequest | null;
   link: InventoryLinkRef | null;
   missingText: string | null;
+  artifact: InventoryArtifactDetail | null;
   titleTestId: string;
   subtitleTestId: string;
   detailTestId: string;
@@ -181,4 +198,131 @@ export interface InventoryImportCommitResponse {
 export interface InventoryPickResponse {
   path: string | null;
   error?: string;
+}
+
+export type InventoryTriageCategoryKey =
+  | "keep"
+  | "suggestLock"
+  | "suggestUnlock"
+  | "material"
+  | "protected";
+
+export type InventoryTriageTone =
+  | "neutral"
+  | "accent"
+  | "positive"
+  | "negative"
+  | "info"
+  | "warning"
+  | "highlight"
+  | "danger";
+
+export interface InventoryTriageSettings {
+  protectFourStar: boolean;
+  protectHighLevel: boolean;
+  highLevelMin: number;
+  protectEquipped: boolean;
+}
+
+export interface InventoryTriageSummaryOption {
+  key: "all" | InventoryTriageCategoryKey;
+  label: string;
+  count: number;
+}
+
+export interface InventoryTriageRule {
+  kind: string;
+  text: string;
+}
+
+export interface InventoryTriageRow {
+  position: number;
+  index: number;
+  kind: "artifact";
+  key: string;
+  name: string;
+  subtitle: string;
+  rarity: number;
+  level: number;
+  categoryKey: InventoryTriageCategoryKey;
+  categoryLabel: string;
+  categoryTone: InventoryTriageTone;
+  targetLabel: string | null;
+  scoreText: string | null;
+  rules: InventoryTriageRule[];
+  icon: InventoryIconRequest | null;
+  link: InventoryLinkRef | null;
+  missingText: string | null;
+  cardTestId: string;
+  titleTestId: string;
+  subtitleTestId: string;
+  rulesTestId: string;
+  iconTestId: string;
+}
+
+export interface InventoryTriagePage {
+  filter: string;
+  total: number;
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  rows: InventoryTriageRow[];
+}
+
+export interface InventoryFilterTarget {
+  targetId: string;
+  label: string;
+  priority: number;
+}
+
+export interface InventoryFilterSlot {
+  slotKey: string;
+  slotLabel: string;
+  mainStats: string[];
+  keySubstats: string[];
+  mainText: string;
+  substatText: string;
+  targetsText: string;
+  targets: InventoryFilterTarget[];
+  cardTestId: string;
+}
+
+export interface InventoryFilterSet {
+  setLabel: string;
+  slots: InventoryFilterSlot[];
+  targetsText: string;
+  cardTestId: string;
+}
+
+export interface InventoryFilterProjection {
+  targetCount: number;
+  clauseCount: number;
+  sets: InventoryFilterSet[];
+}
+
+export interface InventoryArtifactAnalysisResponse {
+  available: boolean;
+  error?: string;
+  uid?: string | null;
+  selectedIndex?: number;
+  summary?: InventoryTriageSummaryOption[];
+  settings?: InventoryTriageSettings;
+  triage?: InventoryTriagePage | null;
+  filters?: InventoryFilterProjection | null;
+}
+
+export interface InventoryTriageSettingsResponse {
+  ok: boolean;
+  settings?: InventoryTriageSettings;
+  message?: InventoryNotice | null;
+}
+
+export interface InventoryExportResponse {
+  ok: boolean;
+  status?: "saved" | "cancelled" | "failed";
+  path?: string;
+  message?: InventoryNotice | null;
+  weapons?: number;
+  artifacts?: number;
+  materials?: number;
 }

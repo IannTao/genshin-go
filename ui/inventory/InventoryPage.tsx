@@ -20,7 +20,10 @@ import {
   CompactField,
   DisclosureSection,
   EmptyState,
+  FilterChip,
   FormRow,
+  Hairline,
+  LoadingNote,
   NoticeBanner,
   PageHeader,
   PageToolbar,
@@ -30,9 +33,12 @@ import {
   RarityBadge,
   RarityIcon,
   SegmentedControl,
+  SelectControl,
+  SwitchRow,
   TextInput,
   focusRing,
 } from "../design/components";
+import { noticeTone } from "../design/components/internal";
 import {
   ICON_CHEVRON_DOWN,
   ICON_CHEVRON_UP,
@@ -42,6 +48,7 @@ import {
 } from "../design/icons";
 import {
   CONTENT_WIDE_MAX_WIDTH,
+  LABEL_SPINE,
   NARROW_CONTENT_WIDTH,
   OVERVIEW_ONE_COLUMN_WIDTH,
   OVERVIEW_TWO_COLUMN_WIDTH,
@@ -57,18 +64,24 @@ import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { LinkRef } from "../encyclopedia/types";
+import { notify } from "../shell/notifications";
 import {
   browseInventory,
   cancelInventoryImport,
   cancelInventorySync,
   commitInventoryImport,
+  exportInventorySnapshot,
   loadInventoryIcon,
+  loadInventoryTriage,
   pickInventoryFile,
   previewInventoryImport,
   readInventoryImport,
+  saveInventoryTriageSettings,
   syncInventoryMaterials,
 } from "./bridge";
 import type {
+  InventoryArtifactAnalysisResponse,
+  InventoryArtifactViewKey,
   InventoryBrowseResponse,
   InventoryCategoryKey,
   InventoryIconRequest,
@@ -76,6 +89,8 @@ import type {
   InventoryImportPreviewResponse,
   InventoryNotice,
   InventoryRow,
+  InventoryTriageRow,
+  InventoryTriageSettings,
 } from "./types";
 
 export interface InventoryPageProps {
@@ -101,6 +116,11 @@ const CATEGORY_OPTIONS = [
   { value: "weapons", label: "武器" },
   { value: "artifacts", label: "圣遗物" },
   { value: "materials", label: "材料" },
+] as const;
+const ARTIFACT_VIEW_OPTIONS = [
+  { value: "all", label: "全部圣遗物" },
+  { value: "triage", label: "整理清单" },
+  { value: "filters", label: "刷本规则" },
 ] as const;
 
 function motionMs(ms: number): number {
@@ -270,6 +290,82 @@ function ItemCard(props: {
           {row().detail}
         </Text>
       </View>
+      <If when={row().artifact}>
+        {(detail) => (
+          <View
+            testID={`${row().cardTestId}-detail`}
+            style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
+          >
+            <If when={detail().initialLabel !== null}>
+              <Text
+                testID={`${row().cardTestId}-initial`}
+                style={{
+                  fontSize: META,
+                  fontWeight: "500",
+                  color: p().bodyInk,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {detail().initialLabel ?? ""}
+              </Text>
+            </If>
+            <If when={detail().substats.length > 0}>
+              <View
+                testID={`${row().cardTestId}-substats`}
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  columnGap: SPACE_2,
+                  rowGap: SPACE_1,
+                }}
+              >
+                <Each of={detail().substats} key={(stat) => stat.key}>
+                  {(stat) => (
+                    <Text
+                      style={{
+                        fontSize: META,
+                        color: p().bodyInk,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      {stat().text}
+                    </Text>
+                  )}
+                </Each>
+              </View>
+            </If>
+            <If when={detail().unactivated.length > 0}>
+              <View
+                testID={`${row().cardTestId}-unactivated`}
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  columnGap: SPACE_2,
+                  rowGap: SPACE_1,
+                }}
+              >
+                <Each of={detail().unactivated} key={(stat) => stat.key}>
+                  {(stat) => (
+                    <Text
+                      style={{
+                        fontSize: META,
+                        color: p().mutedInk,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      {stat().text}
+                    </Text>
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
+        )}
+      </If>
       <If
         when={row().link}
         else={
@@ -742,6 +838,27 @@ export function InventoryPage(props: InventoryPageProps) {
     props.uid();
     return null;
   });
+  const artifactView = linkedSignal<InventoryArtifactViewKey>(() => {
+    props.uid();
+    return "all";
+  });
+  const triageFilter = linkedSignal(() => {
+    props.uid();
+    return "all";
+  });
+  const triagePage = linkedSignal(() => {
+    props.uid();
+    return 0;
+  });
+  const triageRevision = signal(0);
+  const triageData = linkedSignal<InventoryArtifactAnalysisResponse | null>(() => {
+    props.uid();
+    return null;
+  });
+  const exporting = linkedSignal(() => {
+    props.uid();
+    return false;
+  });
 
   const data = computed<InventoryBrowseResponse | null>(() => {
     props.active();
@@ -758,14 +875,95 @@ export function InventoryPage(props: InventoryPageProps) {
     });
   });
 
+  let triageRequestToken = 0;
+  effect(() => {
+    if (!props.active()) return;
+    const uid = props.uid();
+    const currentCategory = category();
+    const view = artifactView();
+    if (uid == null || currentCategory !== "artifacts" || view === "all") {
+      return;
+    }
+    const selected = selectedIndex();
+    const filter = triageFilter();
+    const currentPage = triagePage();
+    triageRequestToken += 1 + revision() + triageRevision();
+    const token = triageRequestToken;
+    let active = true;
+    loadInventoryTriage({
+      selectedIndex: selected,
+      view: view === "filters" ? "filters" : "triage",
+      filter,
+      page: currentPage,
+    })
+      .then((response) => {
+        if (!active || token !== triageRequestToken) return;
+        if (response.uid != null && response.uid !== uid) return;
+        triageData.set(response);
+      })
+      .catch(() => {
+        if (!active || token !== triageRequestToken) return;
+        triageData.set({ available: false, error: "无法读取整理分析" });
+      });
+    return () => {
+      active = false;
+    };
+  });
+
   const selectCategory = (next: string) => {
     category.set(next as InventoryCategoryKey);
     page.set(0);
+    triageData.set(null);
     if (next === "materials") {
       if (order() === "level") order.set("rarity");
     } else if (order() === "quantity") {
       order.set("rarity");
     }
+  };
+
+  const selectArtifactView = (next: string) => {
+    artifactView.set(next as InventoryArtifactViewKey);
+    triagePage.set(0);
+    triageData.set(null);
+  };
+
+  const selectTriageFilter = (next: string) => {
+    triageFilter.set(next);
+    triagePage.set(0);
+    triageData.set(null);
+  };
+
+  const updateTriageSettings = (patch: Partial<InventoryTriageSettings>) => {
+    const response = saveInventoryTriageSettings(patch);
+    if (!response.ok) {
+      if (response.message) {
+        notify({
+          tone: noticeTone(response.message.tone),
+          message: response.message.message,
+        });
+      }
+      return;
+    }
+    triageRevision.update((value) => value + 1);
+  };
+
+  const exportSnapshot = () => {
+    if (exporting()) return;
+    exporting.set(true);
+    exportInventorySnapshot()
+      .then((response) => {
+        exporting.set(false);
+        if (response.message) {
+          notify({
+            tone: noticeTone(response.message.tone),
+            message: response.message.message,
+          });
+        }
+      })
+      .catch(() => {
+        exporting.set(false);
+        notify({ tone: "danger", message: "导出背包快照失败" });
+      });
   };
 
   const readFile = (path: string) => {
@@ -933,6 +1131,17 @@ export function InventoryPage(props: InventoryPageProps) {
             actions={
               <>
                 <Button
+                  testID="inventory-export-snapshot"
+                  label="导出背包快照"
+                  variant="secondary"
+                  disabled={
+                    data()?.uid == null ||
+                    data()?.hasHistory === false ||
+                    exporting()
+                  }
+                  onPress={exportSnapshot}
+                />
+                <Button
                   testID="inventory-import-toggle"
                   label="导入背包快照"
                   variant="secondary"
@@ -1007,8 +1216,18 @@ export function InventoryPage(props: InventoryPageProps) {
                           onSelectHistory={(index) => {
                             selectedIndex.set(index);
                             page.set(0);
+                            triagePage.set(0);
+                            triageData.set(null);
                           }}
                           onCategory={selectCategory}
+                          artifactView={artifactView()}
+                          triageData={triageData()}
+                          triageFilter={triageFilter()}
+                          triagePage={triagePage()}
+                          onArtifactView={selectArtifactView}
+                          onTriageFilter={selectTriageFilter}
+                          onTriagePage={(next) => triagePage.set(next)}
+                          onSaveTriageSettings={updateTriageSettings}
                           onOrder={(next) => {
                             order.set(next);
                             page.set(0);
@@ -1072,10 +1291,18 @@ function InventoryBrowser(props: {
   historyPage: number;
   historyOpen: boolean;
   selectedIndex: number;
+  artifactView: InventoryArtifactViewKey;
+  triageData: InventoryArtifactAnalysisResponse | null;
+  triageFilter: string;
+  triagePage: number;
   onToggleHistory: () => void;
   onHistoryPage: (page: number) => void;
   onSelectHistory: (index: number) => void;
   onCategory: (category: string) => void;
+  onArtifactView: (view: string) => void;
+  onTriageFilter: (filter: string) => void;
+  onTriagePage: (page: number) => void;
+  onSaveTriageSettings: (patch: Partial<InventoryTriageSettings>) => void;
   onOrder: (order: string) => void;
   onQuery: (query: string) => void;
   onPage: (page: number) => void;
@@ -1102,32 +1329,45 @@ function InventoryBrowser(props: {
           options={CATEGORY_OPTIONS}
           onChange={props.onCategory}
         />
-        <SegmentedControl
-          label="背包排序"
-          testID="inventory-order"
-          value={props.order}
-          options={orders().map((option) => ({
-            value: option.key,
-            label: option.label,
-            testID: option.testId,
-          }))}
-          onChange={props.onOrder}
-        />
-        <View style={{ flex: 1, minWidth: 180, maxWidth: 320 }}>
-          <CompactField
-            label="查找背包物品"
-            testID="inventory-search-field"
-            labelTestID="inventory-search-label"
-          >
-            <TextInput
-              testID="inventory-search"
-              accessibilityLabel="查找背包物品"
-              placeholder="按名称、类型或品质查找"
-              value={props.query}
-              onChange={({ value }) => props.onQuery(value)}
-            />
-          </CompactField>
-        </View>
+        <If when={props.category === "artifacts"}>
+          <SegmentedControl
+            label="圣遗物视图"
+            testID="inventory-artifact-view"
+            value={props.artifactView}
+            options={ARTIFACT_VIEW_OPTIONS}
+            onChange={props.onArtifactView}
+          />
+        </If>
+        <If when={props.category !== "artifacts" || props.artifactView === "all"}>
+          <SegmentedControl
+            label="背包排序"
+            testID="inventory-order"
+            value={props.order}
+            options={orders().map((option) => ({
+              value: option.key,
+              label: option.label,
+              testID: option.testId,
+            }))}
+            onChange={props.onOrder}
+          />
+        </If>
+        <If when={props.category !== "artifacts" || props.artifactView === "all"}>
+          <View style={{ flex: 1, minWidth: 180, maxWidth: 320 }}>
+            <CompactField
+              label="查找背包物品"
+              testID="inventory-search-field"
+              labelTestID="inventory-search-label"
+            >
+              <TextInput
+                testID="inventory-search"
+                accessibilityLabel="查找背包物品"
+                placeholder="按名称、类型或品质查找"
+                value={props.query}
+                onChange={({ value }) => props.onQuery(value)}
+              />
+            </CompactField>
+          </View>
+        </If>
       </PageToolbar>
 
       <If when={data()?.categoryRecordsMissing || data()?.missingText != null}>
@@ -1252,26 +1492,354 @@ function InventoryBrowser(props: {
         <AlertBanner tone="danger" message={data()?.error ?? "无法读取背包快照"} />
       </If>
 
-      <If when={data()?.emptyKind != null}>
-        <EmptyState
-          testID={data()?.emptyKind === "no-match" ? "inventory-empty-filter" : "inventory-empty-category"}
-          title={data()?.emptyTitle ?? ""}
-          message={data()?.emptyMessage || undefined}
-          action={
-            data()?.emptyKind === "no-match" ? (
-              <Button
-                label="清除搜索"
-                variant="secondary"
-                onPress={() => props.onQuery("")}
-              />
-            ) : undefined
-          }
+      <If when={props.category === "artifacts" && props.artifactView === "triage"}>
+        <InventoryTriageView
+          data={props.triageData}
+          columns={props.columns}
+          filter={props.triageFilter}
+          onFilter={props.onTriageFilter}
+          onPage={props.onTriagePage}
+          onSaveSettings={props.onSaveTriageSettings}
+          onOpenDetail={props.onOpenDetail}
         />
       </If>
 
-      <If when={(data()?.total ?? 0) > 0}>
+      <If when={props.category === "artifacts" && props.artifactView === "filters"}>
+        <InventoryFilterRules data={props.triageData} />
+      </If>
+
+      <If when={props.category !== "artifacts" || props.artifactView === "all"}>
+        <If when={data()?.emptyKind != null}>
+          <EmptyState
+            testID={
+              data()?.emptyKind === "no-match"
+                ? "inventory-empty-filter"
+                : "inventory-empty-category"
+            }
+            title={data()?.emptyTitle ?? ""}
+            message={data()?.emptyMessage || undefined}
+            action={
+              data()?.emptyKind === "no-match" ? (
+                <Button
+                  label="清除搜索"
+                  variant="secondary"
+                  onPress={() => props.onQuery("")}
+                />
+              ) : undefined
+            }
+          />
+        </If>
+
+        <If when={(data()?.total ?? 0) > 0}>
+          <View
+            testID="inventory-summary"
+            style={{ width: "100%", minWidth: 0 }}
+          >
+            <Text
+              style={{
+                fontSize: META,
+                color: p().mutedInk,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {data()?.summary ?? ""}
+            </Text>
+          </View>
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              alignItems: "center",
+            }}
+          >
+            <View
+              testID="inventory-list"
+              style={{
+                width: "100%",
+                maxWidth: gridMaxWidth(),
+                minWidth: 0,
+                display: "grid",
+                gridTemplateColumns: `repeat(${visibleColumns()}, minmax(0, 1fr))`,
+                gap: SPACE_3,
+              }}
+            >
+              <Each of={rows()} key={(row) => `${row.kind}-${row.key}-${row.index}`}>
+                {(row) => <ItemCard row={row()} onOpenDetail={props.onOpenDetail} />}
+              </Each>
+            </View>
+          </View>
+          <Pagination
+            testID="inventory-pager"
+            page={data()?.page ?? 0}
+            pageCount={data()?.pageCount ?? 1}
+            prevTestID="inventory-page-prev"
+            nextTestID="inventory-page-next"
+            prevLabel="上一页背包"
+            nextLabel="下一页背包"
+            showStatus={false}
+            hideDisabled
+            onChange={props.onPage}
+          />
+        </If>
+      </If>
+    </View>
+  );
+}
+
+function TriageSettingsCard(props: {
+  settings: InventoryTriageSettings;
+  onSave: (patch: Partial<InventoryTriageSettings>) => void;
+}) {
+  const thresholdOptions = () => {
+    const preset = [4, 8, 12, 16, 20];
+    const current = props.settings.highLevelMin;
+    const values = preset.includes(current)
+      ? preset
+      : [...preset, current].sort((left, right) => left - right);
+    return values.map((value) => ({
+      value: String(value),
+      label: `+${value}`,
+    }));
+  };
+  return (
+    <Card
+      testID="inventory-triage-settings"
+      style={{
+        width: "100%",
+        minWidth: 0,
+        alignItems: "stretch",
+        padding: SPACE_4,
+        gap: SPACE_3,
+      }}
+    >
+      <CardHeading>整理保护</CardHeading>
+      <Hairline />
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "flex-start",
+          gap: SPACE_4,
+        }}
+      >
+        <SwitchRow
+          testID="inventory-triage-protect-four-star"
+          label="四星保护"
+          checked={props.settings.protectFourStar}
+          onChange={(checked) => props.onSave({ protectFourStar: checked })}
+        />
+        <SwitchRow
+          testID="inventory-triage-protect-equipped"
+          label="已装备保护"
+          checked={props.settings.protectEquipped}
+          onChange={(checked) => props.onSave({ protectEquipped: checked })}
+        />
+        <SwitchRow
+          testID="inventory-triage-protect-high-level"
+          label="高等级保护"
+          checked={props.settings.protectHighLevel}
+          onChange={(checked) => props.onSave({ protectHighLevel: checked })}
+        />
+      </View>
+      <If when={props.settings.protectHighLevel}>
+        <FormRow
+          label="高等级保护阈值"
+          testID="inventory-triage-level-field"
+          labelTestID="inventory-triage-level-label"
+        >
+          <SelectControl
+            testID="inventory-triage-level"
+            label="高等级保护阈值"
+            value={String(props.settings.highLevelMin)}
+            options={thresholdOptions()}
+            onChange={(value) => props.onSave({ highLevelMin: Number(value) })}
+            style={{ width: 140 }}
+          />
+        </FormRow>
+      </If>
+    </Card>
+  );
+}
+
+function TriageCard(props: {
+  row: InventoryTriageRow;
+  onOpenDetail: (link: LinkRef) => void;
+}) {
+  const row = () => props.row;
+  const metaText = () =>
+    [row().targetLabel ?? "", row().scoreText ?? ""]
+      .filter((part) => part !== "")
+      .join(" · ");
+  return (
+    <Card
+      testID={row().cardTestId}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        padding: SPACE_3,
+        gap: SPACE_2,
+        alignItems: "stretch",
+      }}
+    >
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          alignItems: "flex-start",
+          gap: SPACE_2,
+        }}
+      >
+        <ItemIcon
+          icon={row().icon}
+          testId={row().iconTestId}
+          kind={row().kind}
+          rarity={row().rarity}
+          accessibilityLabel={`${row().name} · ${row().categoryLabel}`}
+        />
+        <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
+          <View testID={row().titleTestId} style={{ width: "100%", minWidth: 0 }}>
+            <Text style={{ fontSize: CONTROL, fontWeight: "600", color: p().ink, minWidth: 0 }}>
+              {row().name}
+            </Text>
+          </View>
+          <View testID={row().subtitleTestId} style={{ width: "100%", minWidth: 0 }}>
+            <Text
+              style={{
+                fontSize: BODY,
+                color: p().bodyInk,
+                fontVariant: ["tabular-nums"],
+                minWidth: 0,
+              }}
+            >
+              {row().subtitle}
+            </Text>
+          </View>
+        </View>
+      </View>
+      <PageToolbar>
+        <PillBadge label={row().categoryLabel} tone={row().categoryTone} />
+        <RarityBadge rarity={row().rarity} />
+      </PageToolbar>
+      <If when={metaText() !== ""}>
+        <Text
+          style={{
+            fontSize: META,
+            color: p().mutedInk,
+            fontVariant: ["tabular-nums"],
+            minWidth: 0,
+          }}
+        >
+          {metaText()}
+        </Text>
+      </If>
+      <View
+        testID={row().rulesTestId}
+        style={{
+          width: "100%",
+          minWidth: 0,
+          padding: SPACE_2,
+          gap: SPACE_1,
+          borderRadius: RADIUS_INNER,
+          backgroundColor: p().subtleCellBg,
+        }}
+      >
+        <Each of={row().rules} key={(rule) => `${rule.kind}-${rule.text}`}>
+          {(rule) => (
+            <Text style={{ fontSize: BODY, color: p().bodyInk, minWidth: 0 }}>
+              {rule().text}
+            </Text>
+          )}
+        </Each>
+      </View>
+      <If
+        when={row().link}
+        else={
+          <Text style={{ fontSize: META, color: p().mutedInk }}>
+            {row().missingText ?? "暂无对应资料"}
+          </Text>
+        }
+      >
+        {(link) => (
+          <QuietLink
+            testID={link().testId}
+            label="查看资料"
+            onPress={() => props.onOpenDetail(link())}
+          />
+        )}
+      </If>
+    </Card>
+  );
+}
+
+function InventoryTriageView(props: {
+  data: InventoryArtifactAnalysisResponse | null;
+  columns: number;
+  filter: string;
+  onFilter: (filter: string) => void;
+  onPage: (page: number) => void;
+  onSaveSettings: (patch: Partial<InventoryTriageSettings>) => void;
+  onOpenDetail: (link: LinkRef) => void;
+}) {
+  const response = () => props.data;
+  const triage = () => response()?.triage ?? null;
+  const rows = () => triage()?.rows ?? [];
+  const summary = () => response()?.summary ?? [];
+  const visibleColumns = () =>
+    Math.max(1, Math.min(props.columns, rows().length));
+  const gridMaxWidth = () =>
+    visibleColumns() * 500 + (visibleColumns() - 1) * SPACE_3;
+  return (
+    <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+      <If when={props.data == null}>
+        <LoadingNote
+          testID="inventory-triage-loading"
+          label="正在计算整理建议…"
+        />
+      </If>
+      <If when={response()?.error != null}>
+        <AlertBanner
+          tone="danger"
+          message={response()?.error ?? "无法读取整理分析"}
+        />
+      </If>
+      <If when={response()?.settings}>
+        {(settings) => (
+          <TriageSettingsCard
+            settings={settings()}
+            onSave={props.onSaveSettings}
+          />
+        )}
+      </If>
+      <If when={summary().length > 0}>
         <View
-          testID="inventory-summary"
+          testID="inventory-triage-filters"
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: SPACE_2,
+          }}
+        >
+          <Each of={summary()} key={(item) => item.key}>
+            {(item) => (
+              <FilterChip
+                testID={`inventory-triage-filter-${item().key}`}
+                label={`${item().label} (${item().count})`}
+                selected={props.filter === item().key}
+                onPress={() => props.onFilter(item().key)}
+              />
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={triage() != null && (triage()?.total ?? 0) > 0}>
+        <View
+          testID="inventory-triage-summary"
           style={{ width: "100%", minWidth: 0 }}
         >
           <Text
@@ -1281,18 +1849,12 @@ function InventoryBrowser(props: {
               fontVariant: ["tabular-nums"],
             }}
           >
-            {data()?.summary ?? ""}
+            {`整理清单 · 共 ${triage()?.total ?? 0} 件 · 第 ${(triage()?.page ?? 0) + 1}/${triage()?.pageCount ?? 1} 页`}
           </Text>
         </View>
-        <View
-          style={{
-            width: "100%",
-            minWidth: 0,
-            alignItems: "center",
-          }}
-        >
+        <View style={{ width: "100%", minWidth: 0, alignItems: "center" }}>
           <View
-            testID="inventory-list"
+            testID="inventory-triage-list"
             style={{
               width: "100%",
               maxWidth: gridMaxWidth(),
@@ -1302,23 +1864,168 @@ function InventoryBrowser(props: {
               gap: SPACE_3,
             }}
           >
-            <Each of={rows()} key={(row) => `${row.kind}-${row.key}-${row.index}`}>
-              {(row) => <ItemCard row={row()} onOpenDetail={props.onOpenDetail} />}
+            <Each of={rows()} key={(row) => row.cardTestId}>
+              {(row) => (
+                <TriageCard row={row()} onOpenDetail={props.onOpenDetail} />
+              )}
             </Each>
           </View>
         </View>
         <Pagination
-          testID="inventory-pager"
-          page={data()?.page ?? 0}
-          pageCount={data()?.pageCount ?? 1}
-          prevTestID="inventory-page-prev"
-          nextTestID="inventory-page-next"
-          prevLabel="上一页背包"
-          nextLabel="下一页背包"
+          testID="inventory-triage-pager"
+          page={triage()?.page ?? 0}
+          pageCount={triage()?.pageCount ?? 1}
+          prevTestID="inventory-triage-prev"
+          nextTestID="inventory-triage-next"
+          prevLabel="上一页整理"
+          nextLabel="下一页整理"
           showStatus={false}
           hideDisabled
           onChange={props.onPage}
         />
+      </If>
+      <If
+        when={
+          triage() != null &&
+          (triage()?.total ?? 0) === 0 &&
+          response()?.error == null
+        }
+      >
+        <EmptyState
+          testID="inventory-triage-empty"
+          title={
+            props.filter === "all"
+              ? "当前快照没有圣遗物"
+              : "没有符合条件的圣遗物"
+          }
+          action={
+            props.filter !== "all" ? (
+              <Button
+                label="查看全部建议"
+                variant="secondary"
+                onPress={() => props.onFilter("all")}
+              />
+            ) : undefined
+          }
+        />
+      </If>
+    </View>
+  );
+}
+
+function InventoryFilterRules(props: {
+  data: InventoryArtifactAnalysisResponse | null;
+}) {
+  const plan = () => props.data?.filters ?? null;
+  return (
+    <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+      <If when={props.data == null}>
+        <LoadingNote
+          testID="inventory-filter-loading"
+          label="正在生成刷本规则…"
+        />
+      </If>
+      <If when={props.data?.error != null}>
+        <AlertBanner
+          tone="danger"
+          message={props.data?.error ?? "无法读取整理分析"}
+        />
+      </If>
+      <If when={plan()}>
+        {(current) => (
+          <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+            <Text
+              testID="inventory-filter-summary"
+              style={{
+                fontSize: META,
+                color: p().mutedInk,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {`已合并 ${current().targetCount} 个配装目标 · ${current().sets.length} 组套装规则`}
+            </Text>
+            <View
+              testID="inventory-filter-list"
+              style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
+            >
+              <Each of={current().sets} key={(set) => set.cardTestId}>
+                {(set) => (
+                  <Card
+                    testID={set().cardTestId}
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      alignItems: "stretch",
+                      padding: SPACE_4,
+                      gap: SPACE_3,
+                    }}
+                  >
+                    <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+                      <CardHeading>{set().setLabel}</CardHeading>
+                      <Text
+                        style={{
+                          fontSize: META,
+                          color: p().mutedInk,
+                          fontVariant: ["tabular-nums"],
+                        }}
+                      >
+                        {set().targetsText}
+                      </Text>
+                    </View>
+                    <Hairline />
+                    <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+                      <Each of={set().slots} key={(slot) => slot.cardTestId}>
+                        {(slot, slotIndex) => (
+                          <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+                            <If when={slotIndex() > 0}>
+                              <Hairline />
+                            </If>
+                            <View
+                              testID={slot().cardTestId}
+                              style={{
+                                width: "100%",
+                                minWidth: 0,
+                                flexDirection: "row",
+                                alignItems: "flex-start",
+                                gap: SPACE_3,
+                              }}
+                            >
+                              <View style={{ width: LABEL_SPINE, flexShrink: 0 }}>
+                                <Text
+                                  style={{
+                                    fontSize: BODY,
+                                    fontWeight: "500",
+                                    color: p().ink,
+                                  }}
+                                >
+                                  {slot().slotLabel}
+                                </Text>
+                              </View>
+                              <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
+                                <Text style={{ fontSize: BODY, color: p().ink, minWidth: 0 }}>
+                                  {slot().mainText}
+                                </Text>
+                                <Text
+                                  style={{
+                                    fontSize: BODY,
+                                    color: p().bodyInk,
+                                    minWidth: 0,
+                                  }}
+                                >
+                                  {slot().substatText}
+                                </Text>
+                              </View>
+                            </View>
+                          </View>
+                        )}
+                      </Each>
+                    </View>
+                  </Card>
+                )}
+              </Each>
+            </View>
+          </View>
+        )}
       </If>
     </View>
   );

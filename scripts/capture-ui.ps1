@@ -213,6 +213,38 @@ test("capture ui wide dual-theme screenshots", async () => {
     await app.setColorScheme("dark");
     await app.wait(120);
     await app.screenshot(target.dir + "/" + target.key + "-dark.png");
+
+    if (seeded && target.key === "inventory") {
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:inventory-category-artifacts");
+      await app.waitFor("id:inventory-list");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/inventory-artifacts-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/inventory-artifacts-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:inventory-artifact-view-triage");
+      await app.waitFor("id:inventory-triage-list");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/inventory-triage-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/inventory-triage-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:inventory-artifact-view-filters");
+      await app.waitFor("id:inventory-filter-list");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/inventory-filters-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/inventory-filters-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+    }
   }
 }, 300000);
 "@
