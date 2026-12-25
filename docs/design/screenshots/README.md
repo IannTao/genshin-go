@@ -33,7 +33,7 @@
 `GENSHIN_GO_DATA_DIR` 指向从本机真实应用数据复制的隔离目录（活动 UID 249917230），
 通过 `app.screenshot(path)` 输出。
 
-## 一键四态截图自检（`scripts/capture-ui.ps1`）
+## 一键宽屏双主题截图自检（`scripts/capture-ui.ps1`）
 
 日常开发或评审界面改动时，无需手工编写临时 `.test.tsx`，直接运行：
 
@@ -44,4 +44,4 @@
 ./scripts/capture-ui.ps1 -Page all
 ```
 
-脚本会在隔离临时 `GENSHIN_GO_DATA_DIR` 与离线夹具下自动拉起 Windows 真机渲染窗口，按页输出 `light-wide`、`dark-wide`、`dark-narrow`、`light-narrow` 四态截图至 `.scratch/ui-review/<page>/`（已 gitignore），并在结束后清理临时测试脚本。
+脚本会在隔离临时 `GENSHIN_GO_DATA_DIR` 与离线夹具下自动拉起 Windows 真机渲染窗口，按页输出默认 `1920×1280` 宽屏的 `light`、`dark` 双主题两张截图（`<page>-light.png`、`<page>-dark.png`）至 `.scratch/ui-review/<page>/`（已 gitignore），并校验截图比例、纯黑帧、页面限宽/居中与浅/深主题亮度关系，结束后清理临时测试脚本。此前批次的 `1040×720` / `760×600` 历史截图仅作存档，不再是截图审查基线。

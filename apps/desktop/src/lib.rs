@@ -24,11 +24,15 @@ pub use genshin_go_workbench::{
     BridgeHost, NativeAccount, NativeHomeGame, NativePlugins, NativeSettings,
 };
 
-/// The launcher's first window: the design's standard wide window
-/// (`DESIGN.md` 「窗口外壳、响应式断点与防溢出」).
+/// The launcher's first window: the design's default `1920×1280` wide
+/// desktop viewport (`DESIGN.md` 「窗口外壳、响应式断点与防溢出」). NSH fits a
+/// default window larger than the display work area to that work area
+/// (visible frame included) and centers it, so smaller screens keep the top
+/// bar and bottom edge on-screen; manual resizing still stops at
+/// [`MIN_WINDOW_SIZE`].
 #[expect(
     clippy::cast_possible_wrap,
-    reason = "窗口默认尺寸是 1920×1080 这样的正整数，远小于 i32 上限"
+    reason = "窗口默认尺寸是 1920×1280 这样的正整数，远小于 i32 上限"
 )]
 pub const WINDOW_SIZE: (i32, i32) = (DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32);
 
@@ -52,11 +56,13 @@ pub const TITLE_BAR_HEIGHT: f32 = 48.0;
 /// `nsh_json_window_matches_the_direct_entry` keeps equal to this: the system
 /// title bar is hidden and the app draws the top bar, and the window cannot be
 /// resized below the design's narrow window. `cargo run` never reads
-/// `nsh.json`, so it sets them here.
+/// `nsh.json`, so it sets them here. A default window larger than the active
+/// display work area is fitted to that work area by NSH's opening placement
+/// (frame and taskbar respected, then centered).
 #[must_use]
 #[expect(
     clippy::cast_precision_loss,
-    reason = "窗口尺寸是 1920×1080 这样的整数点，f32 精确表示"
+    reason = "窗口尺寸是 1920×1280 这样的整数点，f32 精确表示"
 )]
 pub fn main_window_options() -> MainWindowOptions {
     let mut title_bar = TitleBarOptions::default();
@@ -123,6 +129,14 @@ mod tests {
         let options = MainWindowOptions::from_json(window)
             .unwrap_or_else(|error| panic!("nsh.json \"window\": {error}"));
         assert_eq!(options, main_window_options());
+    }
+
+    /// The default launch window is the wide desktop `1920×1280` viewport; NSH
+    /// fits it to the display work area when a smaller screen cannot hold it.
+    #[test]
+    fn default_window_is_wide_desktop_1920_by_1280() {
+        assert_eq!(super::WINDOW_SIZE, (1920, 1280));
+        assert_eq!(super::MIN_WINDOW_SIZE, (760.0, 600.0));
     }
 
     /// Saved settings clamp against the same minimum and default the window

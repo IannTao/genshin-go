@@ -168,11 +168,13 @@ function RosterList(props: {
             onNavigate={props.onNavigate}
           />
           <View
+            testID="roster-grid"
             style={{
               width: "100%",
               minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 340px))",
+              justifyContent: "center",
               alignItems: "stretch",
               gap: SPACE_3,
             }}
@@ -204,9 +206,8 @@ function RosterCardButton(props: {
       accessibilityLabel={`查看详情：${props.card().name}`}
       onPress={props.onOpen}
       style={{
-        flex: 1,
-        minWidth: 240,
-        maxWidth: 340,
+        width: "100%",
+        minWidth: 0,
         minHeight: 0,
         padding: SPACE_3,
         gap: SPACE_2,

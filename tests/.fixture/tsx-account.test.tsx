@@ -471,14 +471,14 @@ test(
   async () => {
     const variants = [
       { width: 1040, uid: "123450279", columns: 3 },
-      { width: 1920, uid: "123450379", columns: 3 },
+      { width: 1920, uid: "123450379", columns: 6 },
       { width: 760, uid: "123450479", columns: 2 },
     ];
     for (const variant of variants) {
       const app = await open("./AccountApp.tsx", {
         clock: {},
         width: variant.width,
-        height: 1200,
+        height: 1280,
       });
       await createUid(app, variant.uid);
       await app.waitFor(`当前游戏 UID：${variant.uid}`);

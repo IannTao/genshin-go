@@ -236,7 +236,7 @@ const ABOUT_LICENSES: readonly {
 
 const WINDOW_PRESETS = [
   { value: "1280x720", label: "1280 × 720", width: 1280, height: 720 },
-  { value: "1920x1080", label: "1920 × 1080", width: 1920, height: 1080 },
+  { value: "1920x1280", label: "1920 × 1280", width: 1920, height: 1280 },
 ] as const;
 
 const CACHE_LIMIT_OPTIONS = [
@@ -376,7 +376,7 @@ function GeneralTab(snap: () => SettingsSnapshot, actions: SettingsActions) {
               />
             </View>
             <Text testID="window-size-note" style={{ fontSize: BODY, color: p().mutedInk }}>
-              默认 1920 × 1080，最小 760 × 600，下次启动生效。
+              默认 1920 × 1280，最小 760 × 600，下次启动生效。
             </Text>
             <NoticeBanner testID="window-size-message" notice={snap().general.windowMessage} />
           </View>
@@ -995,7 +995,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
   const snapshot = signal<SettingsSnapshot | null>(null);
   const draftsReady = signal(false);
   const widthDraft = signal("1920");
-  const heightDraft = signal("1080");
+  const heightDraft = signal("1280");
   const resetUpdateOpen = signal(false);
   const betaOpen = signal(false);
   const rollbackOpen = signal(false);

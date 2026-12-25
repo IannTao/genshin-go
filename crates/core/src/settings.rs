@@ -101,11 +101,12 @@ impl Default for StartupSettings {
 }
 
 /// Default main-window content width in points, matching `nsh.json`
-/// `window.defaultSize.width`.
+/// `window.defaultSize.width`; the `1920×1280` default is fitted to the
+/// screen work area by NSH when the display is smaller.
 pub const DEFAULT_WINDOW_WIDTH: u32 = 1920;
 /// Default main-window content height in points, matching `nsh.json`
 /// `window.defaultSize.height`.
-pub const DEFAULT_WINDOW_HEIGHT: u32 = 1080;
+pub const DEFAULT_WINDOW_HEIGHT: u32 = 1280;
 /// Smallest main-window content width in points, matching `nsh.json`
 /// `window.minSize.width`.
 pub const MIN_WINDOW_WIDTH: u32 = 760;
@@ -640,7 +641,7 @@ mod tests {
             }
         );
         assert_eq!(loaded.settings.window_size().width, 1920);
-        assert_eq!(loaded.settings.window_size().height, 1080);
+        assert_eq!(loaded.settings.window_size().height, 1280);
         assert_eq!(loaded.settings.startup, StartupSettings::default());
         assert_eq!(loaded.settings.startup.on_close, OnCloseBehavior::Quit);
         assert!(!loaded.settings.startup.launch_as_admin);
@@ -664,7 +665,7 @@ mod tests {
             load_at(&path).settings.window_size(),
             WindowSettings {
                 width: 1920,
-                height: 1080,
+                height: 1280,
             }
         );
 
@@ -940,7 +941,7 @@ mod tests {
         );
         assert_eq!(
             window.get("height").and_then(serde_json::Value::as_u64),
-            Some(1080)
+            Some(1280)
         );
         let startup = value
             .get("startup")

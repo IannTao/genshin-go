@@ -796,8 +796,8 @@ mod tests {
         );
         assert!(parse_window_size_input("", "600").is_err());
         assert!(parse_window_size_input("1920", "abc").is_err());
-        assert!(parse_window_size_input("-1920", "1080").is_err());
-        assert!(parse_window_size_input("1920.5", "1080").is_err());
+        assert!(parse_window_size_input("-1920", "1280").is_err());
+        assert!(parse_window_size_input("1920.5", "1280").is_err());
     }
 
     #[test]

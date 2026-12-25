@@ -78,7 +78,7 @@ test("routes installation task actions from Home's read-only summary to Game Man
 test("shows an update summary on Home without update controls when elevation is required", async () => {
   const app = await open("../App.tsx", {
     width: 1920,
-    height: 1080,
+    height: 1280,
     colorScheme: "light",
   });
   await app.press("模拟仅发现一处安装");

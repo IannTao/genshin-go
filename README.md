@@ -490,7 +490,8 @@ verify the same contracts on the TSX Game Management playtime clear dialog.
 Run `nsh test .windows/topbar-controls.test.tsx --target windows` to verify the
 48px hidden custom title bar keeps the theme toggle and sidebar toggle clear of
 NSH's drawn Windows minimize/maximize/close caption buttons at `760×600`,
-`1040×720` and `1920×1080` in both color schemes, with both controls remaining
+`1040×720` and the `1920×1280` default window in both color schemes, with both
+controls remaining
 independently clickable.
 Run the [live account validation](docs/validation/t02.md#重跑验证) separately.
 
@@ -538,4 +539,4 @@ Cargo keeps its normal `target/` directory and respects your existing `CARGO_TAR
 
 ## UI/UX 规范与视觉评审
 
-桌面工作台的跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 `ui/design/`（[tokens.ts](ui/design/tokens.ts)、[components.tsx](ui/design/components.tsx)），可通过 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 一键导出 Windows 真实多视口双主题截图对照。新页面/改版的设计方向探索、按需并排对比与真实截图视觉审计工作流见 [.agents/skills/ui-design-workflow/SKILL.md](.agents/skills/ui-design-workflow/SKILL.md)（规范与验收清单仍以 [DESIGN.md](DESIGN.md) 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 为准）。
+桌面工作台的跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 `ui/design/`（[tokens.ts](ui/design/tokens.ts)、[components.tsx](ui/design/components.tsx)），可通过 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 一键导出 `1920×1280` 宽屏双主题截图对照。新页面/改版的设计方向探索、按需并排对比与真实截图视觉审计工作流见 [.agents/skills/ui-design-workflow/SKILL.md](.agents/skills/ui-design-workflow/SKILL.md)（规范与验收清单仍以 [DESIGN.md](DESIGN.md) 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 为准）。

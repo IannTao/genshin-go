@@ -19,13 +19,14 @@ export const SIDEBAR_EXPANDED_WIDTH = 212;
 export const SIDEBAR_COLLAPSED_WIDTH = 72;
 export const TOPBAR_HEIGHT = 48;
 
-export const CONTENT_NARROW_MAX_WIDTH = 880;
-export const CONTENT_MAX_WIDTH = 1120;
-export const CONTENT_WIDE_MAX_WIDTH = 1280;
+export const CONTENT_NARROW_MAX_WIDTH = 1120;
+export const CONTENT_MAX_WIDTH = 1440;
+export const CONTENT_WIDE_MAX_WIDTH = 1600;
 export const HERO_MAX_HEIGHT = 320;
 export const NARROW_CONTENT_WIDTH = 560;
 export const OVERVIEW_ONE_COLUMN_WIDTH = 480;
 export const OVERVIEW_TWO_COLUMN_WIDTH = 960;
+export const OVERVIEW_SIX_COLUMN_WIDTH = 1280;
 export const TIGHT_CONTENT_WIDTH = 280;
 
 export const CONTROL_HEIGHT = 36;

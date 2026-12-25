@@ -353,7 +353,7 @@ windowsTest("keeps the topbar content row clear of platform inset overrides acro
   const viewports = [
     [760, 600],
     [1040, 720],
-    [1920, 1080],
+    [1920, 1280],
   ] as const;
   for (const [width, height] of viewports) {
     await app.setViewport(width, height);
@@ -656,9 +656,9 @@ windowsTest("persists custom window size, clamps and explains launch effect thro
   const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
   await app.press("id:nav-settings");
   expect(app.shows("id:settings-window-size")).toBe(true);
-  expect(app.shows("id:window-size-1920x1080")).toBe(true);
+  expect(app.shows("id:window-size-1920x1280")).toBe(true);
   expect(app.shows("id:window-size-1280x720")).toBe(true);
-  expect(app.texts().join("\n")).toContain("默认 1920 × 1080");
+  expect(app.texts().join("\n")).toContain("默认 1920 × 1280");
   expect(app.texts().join("\n")).toContain("最小 760 × 600");
   expect(app.texts().join("\n")).toContain("下次启动生效");
 
@@ -700,9 +700,9 @@ windowsTest("persists custom window size, clamps and explains launch effect thro
   await reopened.waitUntil(() =>
     reopened.texts().some((text) => text.includes("窗口大小已保存为 1360 × 768")),
   );
-  await reopened.press("id:window-size-1920x1080");
+  await reopened.press("id:window-size-1920x1280");
   await reopened.waitUntil(() =>
-    reopened.texts().some((text) => text.includes("窗口大小已保存为 1920 × 1080")),
+    reopened.texts().some((text) => text.includes("窗口大小已保存为 1920 × 1280")),
   );
 });
 

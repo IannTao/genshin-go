@@ -1086,6 +1086,10 @@ function InventoryBrowser(props: {
   const history = () => data()?.history;
   const status = () => data()?.status;
   const rows = () => data()?.rows ?? [];
+  const visibleColumns = () =>
+    Math.max(1, Math.min(props.columns, rows().length));
+  const gridMaxWidth = () =>
+    visibleColumns() * 500 + (visibleColumns() - 1) * SPACE_3;
   const orders = () => data()?.orders ?? [];
   const historyItems = () => history()?.items ?? [];
   return (
@@ -1281,18 +1285,27 @@ function InventoryBrowser(props: {
           </Text>
         </View>
         <View
-          testID="inventory-list"
           style={{
             width: "100%",
             minWidth: 0,
-            display: "grid",
-            gridTemplateColumns: `repeat(${Math.max(1, props.columns)}, minmax(0, 1fr))`,
-            gap: SPACE_3,
+            alignItems: "center",
           }}
         >
-          <Each of={rows()} key={(row) => `${row.kind}-${row.key}-${row.index}`}>
-            {(row) => <ItemCard row={row()} onOpenDetail={props.onOpenDetail} />}
-          </Each>
+          <View
+            testID="inventory-list"
+            style={{
+              width: "100%",
+              maxWidth: gridMaxWidth(),
+              minWidth: 0,
+              display: "grid",
+              gridTemplateColumns: `repeat(${visibleColumns()}, minmax(0, 1fr))`,
+              gap: SPACE_3,
+            }}
+          >
+            <Each of={rows()} key={(row) => `${row.kind}-${row.key}-${row.index}`}>
+              {(row) => <ItemCard row={row()} onOpenDetail={props.onOpenDetail} />}
+            </Each>
+          </View>
         </View>
         <Pagination
           testID="inventory-pager"

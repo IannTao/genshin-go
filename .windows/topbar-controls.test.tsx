@@ -80,7 +80,7 @@ test("topbar theme toggle stays clear of Windows caption buttons at narrow, wide
   const viewports = [
     { width: 760, height: 600, label: "narrow" },
     { width: 1040, height: 720, label: "wide" },
-    { width: 1920, height: 1080, label: "maximized" },
+    { width: 1920, height: 1280, label: "default" },
   ];
   for (const viewport of viewports) {
     for (const colorScheme of ["light", "dark"] as const) {

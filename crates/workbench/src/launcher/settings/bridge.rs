@@ -694,7 +694,7 @@ impl NativeSettings {
                     preferences
                         .window_size_message()
                         .set(Some(Notice::danger(format!(
-                            "{reason}（例如 1920 × 1080）"
+                            "{reason}（例如 1920 × 1280）"
                         ))));
                 }
             }

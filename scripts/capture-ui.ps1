@@ -2,12 +2,8 @@
 param(
     [string[]]$Page = @('home'),
     [string]$OutDir = '.scratch/ui-review',
-    [int]$WideWidth = 1040,
-    [int]$WideHeight = 720,
-    [int]$NarrowWidth = 760,
-    [int]$NarrowHeight = 600,
-    [int]$MaxWidth = 1920,
-    [int]$MaxHeight = 1080,
+    [int]$Width = 1920,
+    [int]$Height = 1280,
     [switch]$Seeded,
     [switch]$Foreground
 )
@@ -26,6 +22,21 @@ $pageCatalog = [ordered]@{
     encyclopedia = 'nav-encyclopedia'
     plugins      = 'nav-plugins'
     settings     = 'nav-settings'
+}
+# Each page's centered content ceiling at the 1920x1280 review viewport:
+# settings uses CONTENT_NARROW_MAX_WIDTH (1120), standard pages use
+# CONTENT_MAX_WIDTH (1440), and dense data pages use CONTENT_WIDE_MAX_WIDTH (1600).
+$pageMaxWidth = @{
+    home         = 1440
+    game         = 1440
+    account      = 1600
+    profile      = 1600
+    wishes       = 1600
+    inventory    = 1600
+    achievements = 1600
+    encyclopedia = 1600
+    plugins      = 1440
+    settings     = 1120
 }
 $pageAliases = @{
     playtime  = 'game'
@@ -56,6 +67,9 @@ foreach ($item in $Page) {
 }
 if ($selectedKeys.Count -eq 0) {
     throw '至少需要指定一个页面'
+}
+if ($Width -le 0 -or $Height -le 0) {
+    throw '截图视口宽高必须为正整数'
 }
 
 if (-not (Get-Command nsh -ErrorAction SilentlyContinue)) {
@@ -90,8 +104,9 @@ foreach ($key in $selectedKeys) {
         key = $key
         nav = "id:$($pageCatalog[$key])"
         dir = $relDir
+        maxWidth = $pageMaxWidth[$key]
     })
-    foreach ($variant in @('light-wide', 'dark-wide', 'dark-narrow', 'light-narrow', 'light-max', 'dark-max')) {
+    foreach ($variant in @('light', 'dark')) {
         $generatedShots.Add(@{
             key     = $key
             variant = $variant
@@ -123,82 +138,81 @@ $seededJs = if ($Seeded) { 'true' } else { 'false' }
 $tsx = @"
 import { open, test } from "nsh/test";
 
-test("capture ui four-state screenshots", async () => {
+test("capture ui wide dual-theme screenshots", async () => {
   // Open the production TSX application entry (nsh.json has no Rust root, so
   // "." is App.tsx): the native BridgeHost performs the Ready handshake before
   // AppShell mounts, and the viewport resizes that visible window for screenshots.
-  const app = await open(".", { width: $WideWidth, height: $WideHeight, colorScheme: "light" });
-  const targets: Array<{ key: string; nav: string; dir: string }> = $targetsJson;
+  const app = await open(".", { width: $Width, height: $Height, colorScheme: "light" });
+  const targets: Array<{ key: string; nav: string; dir: string; maxWidth: number }> = $targetsJson;
   const seeded = $seededJs;
   for (const target of targets) {
-    await app.setViewport($WideWidth, $WideHeight);
+    await app.setViewport($Width, $Height);
     await app.setColorScheme("light");
     await app.press(target.nav);
     await app.wait(120);
-    await app.screenshot(target.dir + "/" + target.key + "-light-wide.png");
 
-    await app.setColorScheme("dark");
-    await app.wait(120);
-    await app.screenshot(target.dir + "/" + target.key + "-dark-wide.png");
-
-    await app.setViewport($NarrowWidth, $NarrowHeight);
-    await app.wait(120);
     const shell = app.layout("id:launcher-page-shell");
     const title = app.layout("id:launcher-page-title");
+    const sidebar = app.layout("id:launcher-sidebar");
     if (!shell || !title) {
-      throw new Error(target.key + ": 760x600 shell or title layout missing");
+      throw new Error(target.key + ": review viewport shell or title layout missing");
     }
     const padding = title.x - shell.x;
-    if (Math.abs(padding - 12) > 1.5) {
-      throw new Error(target.key + ": 760x600 narrow padding should be 12px, got " + padding + " (shell=" + JSON.stringify(shell) + ", title=" + JSON.stringify(title) + ")");
+    if (Math.abs(padding - 28) > 1.5) {
+      throw new Error(target.key + ": desktop shell padding should be 28px, got " + padding + " (shell=" + JSON.stringify(shell) + ", title=" + JSON.stringify(title) + ")");
+    }
+    if (shell.width > target.maxWidth + 0.5) {
+      throw new Error(target.key + ": shell width " + shell.width + " exceeds its content ceiling " + target.maxWidth);
+    }
+    if (sidebar && shell.x < sidebar.x + sidebar.width - 0.5) {
+      throw new Error(target.key + ": page shell overlaps the sidebar: shell=" + JSON.stringify(shell) + ", sidebar=" + JSON.stringify(sidebar));
+    }
+    if (shell.x + shell.width > $Width + 0.5) {
+      throw new Error(target.key + ": page shell overflows the window: " + JSON.stringify(shell));
     }
     if (seeded && target.key === "home") {
       const copy = app.layout("id:launcher-home-copy");
       const image = app.layout("id:launcher-home-landscape");
       if (!copy || !image) {
-        throw new Error("home: 760x600 hero copy or landscape layout missing");
+        throw new Error("home: wide hero copy or landscape layout missing");
       }
-      const stacked = image.y >= copy.y + copy.height - 0.5;
-      if (stacked) {
-        if (copy.width < 320 || image.width < 320) {
-          throw new Error("home: 760x600 stacked hero should span the narrow card, got copy=" + JSON.stringify(copy) + ", image=" + JSON.stringify(image));
-        }
-      } else if (copy.width > 260) {
-        throw new Error("home: 760x600 narrow hero copy width should stay near 236px, got " + JSON.stringify(copy));
+      if (image.x < copy.x + copy.width - 0.5) {
+        throw new Error("home: wide desktop hero should place copy and landscape side by side, got copy=" + JSON.stringify(copy) + ", image=" + JSON.stringify(image));
+      }
+      if (copy.width > 361) {
+        throw new Error("home: wide hero copy width should stay bounded at 360px, got " + JSON.stringify(copy));
       }
     }
     if (seeded && target.key === "wishes") {
       const standard = app.layout("id:wish-pool-standard");
       const character = app.layout("id:wish-pool-character");
-      if (!standard || !character || character.y <= standard.y) {
-        throw new Error("wishes: 760x600 must stack pool cards in one column: standard=" + JSON.stringify(standard) + ", character=" + JSON.stringify(character));
+      const weapon = app.layout("id:wish-pool-weapon");
+      const chronicled = app.layout("id:wish-pool-chronicled");
+      if (!standard || !character || !weapon || !chronicled) {
+        throw new Error("wishes: pool cards layout missing");
+      }
+      const ys = [standard.y, character.y, weapon.y, chronicled.y];
+      if (Math.max(...ys) - Math.min(...ys) > 0.5 || character.x < standard.x + standard.width - 0.5 || weapon.x < character.x + character.width - 0.5 || chronicled.x < weapon.x + weapon.width - 0.5) {
+        throw new Error("wishes: wide desktop must keep four pool cards in one row: " + JSON.stringify([standard, character, weapon, chronicled]));
       }
     }
     if (seeded && target.key === "encyclopedia") {
       const card = app.layout("id:encyclopedia-card-characters-aether");
-      if (!card || card.width < 180) {
-        throw new Error("encyclopedia: 760x600 must drop to two columns: card=" + JSON.stringify(card));
+      if (!card || card.width < 280) {
+        throw new Error("encyclopedia: wide desktop grid should keep four columns: card=" + JSON.stringify(card));
       }
     }
     if (seeded && target.key === "achievements") {
-      if (!app.shows("id:achievement-collection-switch") || app.shows("id:achievement-collection-sidebar")) {
-        throw new Error("achievements: 760x600 must use the narrow single-column collection selector");
+      if (!app.shows("id:achievement-collection-sidebar") || app.shows("id:achievement-collection-switch")) {
+        throw new Error("achievements: wide desktop must keep the collection sidebar and hide the narrow selector");
       }
     }
-    await app.screenshot(target.dir + "/" + target.key + "-dark-narrow.png");
 
-    await app.setColorScheme("light");
-    await app.wait(120);
-    await app.screenshot(target.dir + "/" + target.key + "-light-narrow.png");
-
-    await app.setViewport($MaxWidth, $MaxHeight);
-    await app.setColorScheme("light");
-    await app.wait(120);
-    await app.screenshot(target.dir + "/" + target.key + "-light-max.png");
+    await app.screenshot(target.dir + "/" + target.key + "-light.png");
 
     await app.setColorScheme("dark");
     await app.wait(120);
-    await app.screenshot(target.dir + "/" + target.key + "-dark-max.png");
+    await app.screenshot(target.dir + "/" + target.key + "-dark.png");
   }
 }, 300000);
 "@
@@ -239,7 +253,7 @@ try {
     Add-Type -AssemblyName System.Drawing
     $lumaByPage = @{}
 
-    Write-Host '已生成 UI 四态截图：'
+    Write-Host "已生成 UI 宽屏双主题截图（$Width x $Height）："
     foreach ($shot in $generatedShots) {
         $png = $shot.path
         if (-not (Test-Path -LiteralPath $png -PathType Leaf)) {
@@ -254,8 +268,13 @@ try {
         try {
             $imgW = $bmp.Width
             $imgH = $bmp.Height
-            if ($imgW -le 0 -or $imgH -le 0) {
-                throw "截图尺寸无效：$png ($imgW x $imgH)"
+            if ($imgW -lt $Width -or $imgH -lt $Height) {
+                throw "截图尺寸无效：$png ($imgW x $imgH，小于预期 $Width x $Height 点)"
+            }
+            $expectedRatio = $Width / $Height
+            $actualRatio = $imgW / $imgH
+            if ([Math]::Abs($actualRatio - $expectedRatio) -gt 0.005) {
+                throw "截图宽高比不符合 $Width x $Height：$png ($imgW x $imgH)"
             }
             $nonBlack = 0
             $lumaSum = 0.0
@@ -288,15 +307,10 @@ try {
     }
 
     foreach ($key in $selectedKeys) {
-        $lightLuma = $lumaByPage[$key]['light-wide']
-        $darkLuma = $lumaByPage[$key]['dark-wide']
+        $lightLuma = $lumaByPage[$key]['light']
+        $darkLuma = $lumaByPage[$key]['dark']
         if ($lightLuma -le $darkLuma) {
-            throw ("页面 '$key' 浅色/深色主题亮度异常：light-wide={0:F1} <= dark-wide={1:F1}" -f $lightLuma, $darkLuma)
-        }
-        $lightMaxLuma = $lumaByPage[$key]['light-max']
-        $darkMaxLuma = $lumaByPage[$key]['dark-max']
-        if ($lightMaxLuma -le $darkMaxLuma) {
-            throw ("页面 '$key' 最大化视口亮度异常：light-max={0:F1} <= dark-max={1:F1}" -f $lightMaxLuma, $darkMaxLuma)
+            throw ("页面 '$key' 浅色/深色主题亮度异常：light={0:F1} <= dark={1:F1}" -f $lightLuma, $darkLuma)
         }
     }
 } finally {

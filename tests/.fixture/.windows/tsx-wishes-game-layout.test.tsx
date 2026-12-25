@@ -47,9 +47,10 @@ test("wishes pool progress lists expand without nested scrolling at 7 and 20 rec
   await app.waitFor("id:wish-overview-grid");
   await app.waitFor("id:wish-pool-character-progress");
 
-  // 1920 wide keeps four pool columns and truncates the long real-data name
-  // inside its own slot instead of covering the badge or draw count.
-  await app.setViewport(1920, 1080);
+  // The 1920-wide default viewport keeps four pool columns and truncates the
+  // long real-data name inside its own slot instead of covering the badge or
+  // draw count.
+  await app.setViewport(1920, 1280);
   await app.wait(180);
   const standard = mustLayout(app, "wish-pool-standard");
   const character = mustLayout(app, "wish-pool-character");
@@ -171,9 +172,9 @@ test("Game Management switches playtime columns by content width, not window wid
   await app.wait(180);
   expectSideBySideWithoutTableScroll();
 
-  // 1920 expanded keeps the two-column layout under the 1120 content cap.
+  // 1920 expanded keeps the two-column layout under the 1440 content cap.
   await app.press("id:launcher-sidebar-toggle");
-  await app.setViewport(1920, 1000);
+  await app.setViewport(1920, 1280);
   await app.wait(180);
   expectSideBySideWithoutTableScroll();
 }, 60000);

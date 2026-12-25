@@ -51,6 +51,7 @@ import {
 import {
   CONTENT_WIDE_MAX_WIDTH,
   NARROW_CONTENT_WIDTH,
+  OVERVIEW_SIX_COLUMN_WIDTH,
   RADIUS_CONTROL,
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_EXPANDED_WIDTH,
@@ -220,7 +221,7 @@ function HeroContent(props: { hero: HeroSnapshot; masked: boolean; onToggleMaske
   );
 }
 
-function StatsRow(props: { hero: HeroSnapshot; narrow: () => boolean }) {
+function StatsRow(props: { hero: HeroSnapshot; narrow: () => boolean; wide: () => boolean }) {
   return (
     <View
       testID="account-stats-row"
@@ -228,7 +229,7 @@ function StatsRow(props: { hero: HeroSnapshot; narrow: () => boolean }) {
         width: "100%",
         minWidth: 0,
         display: "grid",
-        gridTemplateColumns: `repeat(${props.narrow() ? 2 : 3}, minmax(0, 1fr))`,
+        gridTemplateColumns: `repeat(${props.narrow() ? 2 : props.wide() ? 6 : 3}, minmax(0, 1fr))`,
         alignItems: "center",
         gap: SPACE_3,
       }}
@@ -504,6 +505,7 @@ function DataOverview(props: {
   sourceTooltip: string;
   metrics: DataMetricSnapshot[];
   narrow: () => boolean;
+  wide: () => boolean;
   onNavigate: (page: PageKey) => void;
 }) {
   return (
@@ -556,7 +558,7 @@ function DataOverview(props: {
           width: "100%",
           minWidth: 0,
           display: "grid",
-          gridTemplateColumns: `repeat(${props.narrow() ? 2 : 3}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${props.narrow() ? 2 : props.wide() ? 6 : 3}, minmax(0, 1fr))`,
           gap: SPACE_3,
         }}
       >
@@ -574,6 +576,7 @@ function OverviewSection(props: {
   snap: SnapshotAccessor;
   actions: AccountActions;
   narrow: () => boolean;
+  wide: () => boolean;
   onNavigate: (page: PageKey) => void;
 }) {
   const uidMasked = signal(false);
@@ -621,7 +624,7 @@ function OverviewSection(props: {
                   onToggleMasked={() => uidMasked.update((value) => !value)}
                 />
                 <Hairline />
-                <StatsRow hero={hero()} narrow={props.narrow} />
+                <StatsRow hero={hero()} narrow={props.narrow} wide={props.wide} />
                 <Hairline />
                 <AuthorizationCard snap={props.snap} actions={props.actions} />
               </Card>
@@ -1337,11 +1340,12 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
         }
       >
         {(snap) => {
-          const narrow = () =>
+          const contentWidth = () =>
             windowSize().width -
-              (props.collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_EXPANDED_WIDTH) -
-              1 <
-            NARROW_CONTENT_WIDTH;
+            (props.collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_EXPANDED_WIDTH) -
+            1;
+          const narrow = () => contentWidth() < NARROW_CONTENT_WIDTH;
+          const wide = () => contentWidth() >= OVERVIEW_SIX_COLUMN_WIDTH;
           return (
             <Scroll
               testID="launcher-account-scroll"
@@ -1366,6 +1370,7 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
                   snap={snap}
                   actions={actions}
                   narrow={narrow}
+                  wide={wide}
                   onNavigate={props.onNavigate}
                 />
                 <If when={snap().overview.dataOverview}>
@@ -1375,6 +1380,7 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
                       sourceTooltip={data().sourceTooltip}
                       metrics={data().metrics}
                       narrow={narrow}
+                      wide={wide}
                       onNavigate={props.onNavigate}
                     />
                   )}

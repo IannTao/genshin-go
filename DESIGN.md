@@ -243,17 +243,17 @@
 
 | 常量 / 部位 | 阈值 / 尺寸 | 行为与归属 |
 |---|---|---|
-| 默认桌面启动尺寸 | `1920 × 1080` | [apps/desktop/src/lib.rs](apps/desktop/src/lib.rs) `WINDOW_SIZE` / `AppOptions.size`、[nsh.json](nsh.json) `window.defaultSize` 与 [crates/core/src/settings.rs](crates/core/src/settings.rs) `WindowSettings::default()`（所有桌面平台，横屏比例）；可在设置「启动与窗口」调整并持久化到 `window.width/height`，保存后下次启动生效，屏幕工作区较小时由 NSH 自动适配 |
+| 默认桌面启动尺寸 | `1920 × 1280` | [apps/desktop/src/lib.rs](apps/desktop/src/lib.rs) `WINDOW_SIZE` / `AppOptions.size`、[nsh.json](nsh.json) `window.defaultSize` 与 [crates/core/src/settings.rs](crates/core/src/settings.rs) `WindowSettings::default()`（所有桌面平台，横屏比例）；可在设置「启动与窗口」调整并持久化到 `window.width/height`，保存后下次启动生效。屏幕工作区小于该尺寸时由 NSH 按可见边框与任务栏工作区等比约束并居中，不把标题栏或底部挤出可见工作区 |
 | 窗口最小尺寸 | `760 × 600` | [nsh.json](nsh.json) `window.minSize`（`nsh run`/打包）、`apps/desktop/src/lib.rs` `MainWindowOptions`（`cargo run`）与设置项钳制下限（`MIN_WINDOW_WIDTH/HEIGHT`）；同时是全工作台无水平越界与信息可操作下限基线 |
 | 顶栏（`launcher-topbar`） | 高度 `48px` | 承载侧栏切换、品牌标与深浅模式按钮；窗口隐藏系统标题栏（`TitleBarStyle::Hidden`）后，应用顶栏按 `title_bar()` 报告的系统控制区宽度留出左右安全留白，整条可拖拽，最小化/最大化/关闭由平台绘制并响应 |
 | `SIDEBAR_EXPANDED_WIDTH` / `SIDEBAR_COLLAPSED_WIDTH` | `212px` / `72px` | 侧栏展开与仅图标收起态宽度；状态持久化至本地配置 `appearance.sidebar_collapsed`，由用户点击顶栏按钮或设置项手动切换（不做视口自动折起） |
-| `CONTENT_NARROW_MAX_WIDTH` / `CONTENT_MAX_WIDTH` / `CONTENT_WIDE_MAX_WIDTH` | `880px` / `1120px` / `1280px` | 三档内容区居中最大宽度上限（`launcher-page-shell`），滚动条贴窗右缘，避免 `1920×1080` 最大化后整行失控拉伸；窄单栏表单页用 `880`、标准页用 `1120`、高密度筛选/图鉴/记录页用 `1280` |
+| `CONTENT_NARROW_MAX_WIDTH` / `CONTENT_MAX_WIDTH` / `CONTENT_WIDE_MAX_WIDTH` | `1120px` / `1440px` / `1600px` | 三档内容区居中最大宽度上限（`launcher-page-shell`），滚动条贴窗右缘；默认 `1920×1280` 宽屏扣掉 `212px` 展开侧栏后主内容区约 `1707px`，三档分别居中限宽而不把页面挤在中间：窄单栏表单/设置页用 `1120`（避免阅读行长失控）、标准页用 `1440`、高密度数据页用 `1600`（几乎铺满宽屏内容区） |
 | `HERO_MAX_HEIGHT` | `320px` | 首页启动 Hero 卡片在宽窗并排布局时的最大高度，防止超宽/全屏下纵向膨胀；内容区窄于 `NARROW_CONTENT_WIDTH` 时改为文案在上、立绘在下的纵向布局并允许高度自适应，避免窄窗立绘被压窄裁切 |
 | `NARROW_CONTENT_WIDTH` | `560px` | 内容区宽度低于 `560px` 触发窄窗布局（页边距降为 `12px`，多栏切换为单栏或堆叠） |
-| `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` | `480px` / `960px` | 总览卡片网格列数按内容区宽度在 `1 / 2 / 4` 列间切换（其中祈愿分析在 `< NARROW_CONTENT_WIDTH` 即 `< 560px` 时提前切换为 1 列，避免保底卡片内容在 `760×600` 窄窗拥挤或裁切） |
+| `OVERVIEW_ONE_COLUMN_WIDTH` / `OVERVIEW_TWO_COLUMN_WIDTH` / `OVERVIEW_SIX_COLUMN_WIDTH` | `480px` / `960px` / `1280px` | 总览与数据卡片网格列数按内容区宽度切换：祈愿/图鉴在 `1 / 2 / 4` 列间切换（祈愿在 `< NARROW_CONTENT_WIDTH` 即 `< 560px` 时提前 1 列，避免保底卡片在 `760×600` 窄窗拥挤或裁切）；背包在 `1 / 2 / 3` 列间切换；账户页 6 项统计/数据指标在窄窗 2 列、标准 3 列，内容区 `>= 1280px`（默认 `1920×1280`）时切换为单行 6 列，避免 6 项指标配 3 列出现孤行或纵向拉长 |
 | `TIGHT_CONTENT_WIDTH` | `280px` | 极窄内容区保护阈值 |
 
-**防溢出强制写法**：所有弹性子容器（`flex_1` / `flex_row` 内文本或包裹容器）必须显式补 `.min_w(px(0.0))` 或 `.flex_wrap()`，确保在 `760×600` 窄窗、`1040×720` 测试宽窗与默认 `1920×1080` 视口下均零水平越界。
+**防溢出强制写法**：所有弹性子容器（`flex_1` / `flex_row` 内文本或包裹容器）必须显式补 `.min_w(px(0.0))` 或 `.flex_wrap()`，确保在 `760×600` 最小窗口、`1040×720` 中间测试视口与默认 `1920×1280` 宽屏视口下均零水平越界。
 
 ---
 
@@ -472,11 +472,11 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 | 字号与排版原语 | 只使用 `30 / 20 / 16 / 14 / 13 / 12 / 11px` 7 档字号常量；数字与统计列使用 `fontVariant: ["tabular-nums"]`，中文不用负字距 | `scripts/check-static.ps1` 自动门禁（TSX 字号白名单与伪图标）+ 代码评审（等宽数字与字距） |
 | 键盘与模态安全 | 所有按钮复用 `Button` / `IconButton` 等共享原语；高危弹窗复用 `ConfirmDialog`，内容弹窗复用 `ContentDialog` / `ModalDialog`；`Enter`/`Esc` 默认取消并归还焦点 | `scripts/check-static.ps1` 自动门禁（禁业务 TSX 直接 `AlertDialog` / `Dialog`）+ [.windows/*.test.tsx](.windows) Windows 键盘合同测试 |
 | 对比度与非文本可见性 | 双主题文本/徽标 WCAG AA ≥ `4.5:1`，焦点环/开关/进度/状态点 WCAG 1.4.11 ≥ `3.0:1` | `ui/design/tokens.ts` 调色板审校 + 双主题真实截图 |
-| 视口、防拉伸与限宽 | 弹性节点加 `flex: 1, minWidth: 0` / `flexWrap: "wrap"`；一级内容走 3 档居中 `CONTENT_*_MAX_WIDTH`（`880/1120/1280`），覆盖 `760×600`、`1040×720` 与 `1920×1080` 最大化；按钮不横向撑满行，输入框按语义限宽；玩家文案无内部技术词 | `App.test.tsx` 多宽窄/双主题断言 + `.windows/*.test.tsx` + 真实截图 |
+| 视口、防拉伸与限宽 | 弹性节点加 `flex: 1, minWidth: 0` / `flexWrap: "wrap"`；一级内容走 3 档居中 `CONTENT_*_MAX_WIDTH`（`1120/1440/1600`），覆盖 `760×600` 最小窗口、`1040×720` 中间测试视口与 `1920×1280` 默认宽屏；按钮不横向撑满行，输入框按语义限宽；玩家文案无内部技术词 | `App.test.tsx` 多宽窄/双主题断言 + `.windows/*.test.tsx`（含宽屏限宽契约）+ 真实截图 |
 | 防错原语与渐进披露 | 主/危险按钮使用 `Button variant` / `ConfirmDialog destructive`；明细/日历/历史列表默认折叠（`DisclosureSection`）；空闲态不渲染占位横幅；列表条目遵守 3 级字号层级 | `scripts/check-static.ps1` 自动门禁 + 代码评审 + 截图审校 |
 | 零注释性文案 | 禁止复述型副标题、控件说明书、实现细节泄露与说教型空态；空态只保留简洁原因 + 唯一主 CTA；`ConfirmDialog.description` 仅限高危后果/数据保留说明；`crates/workbench` 桥接用户文案同步遵守 | `scripts/check-static.ps1` 零豁免文案门禁（含 `-SelfTest` 正反用例）+ `App.test.tsx` 技术词检查 + Design Review 必检项 |
 | 动效与频率闸门 | 编码前更新 Motion Inventory 并过频率闸门；禁键盘/高频动画、禁 `ease-in`、禁 `scale(0)`、常规 `< 300ms`、尊重 `reduceMotion()` | [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 评审与清单检查 + 真实截图/交互验证 |
-| UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 导出真实渲染图并逐张审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1 -Seeded`（注入隔离夹具数据后输出 `1040×720`、`760×600` 与 `1920×1080` 双主题六视图截图） |
+| UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 导出真实渲染图并逐张审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1 -Seeded`（注入隔离夹具数据后按 `1920×1280` 输出浅/深双主题两视图截图） |
 
 ### 四步组件与页面核验闭环
 
@@ -484,8 +484,8 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 
 1. **静态门禁**：`./scripts/check-static.ps1`（零豁免拦截 TSX 颜色/字号/间距/圆角/伪图标逃逸、业务 TSX 直接 `AlertDialog`/`Dialog`、注释性/实现泄露玩家文案、架构分层与文档断链；离线自测 `./scripts/check-static.ps1 -SelfTest` 覆盖正反用例）。
 2. **类型与桥接单测**：`nsh check` 与 `cargo test --locked --workspace --lib`（Rust/TSX 类型检查、`genshin-go/native` 桥接投影、核心领域与夹具契约）。
-3. **TSX 交互契约**：`nsh test` 与 `.windows/*.test.tsx`（覆盖 `1040×720` 宽窗、`760×600` 窄窗、`1920×1080` 最大化、双主题、键盘默认取消/焦点归还、玩家文案与 `testId` 稳定性；所有测试使用隔离 `GENSHIN_GO_DATA_DIR` / `APPDATA`）。
-4. **真机全视口有数据截图与清单收口**：`./scripts/capture-ui.ps1 -Seeded -Page <page>` 输出 `light-wide`、`dark-wide`、`dark-narrow`、`light-narrow`、`light-max`、`dark-max` 六张截图（覆盖 `1040×720`、`760×600` 与 `1920×1080` 最大化视口；涉及侧栏或错误态时另行截图核验），对照本文档逐组执行 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 检查。
+3. **TSX 交互契约**：`nsh test` 与 `.windows/*.test.tsx`（覆盖 `760×600` 最小窗口、`1040×720` 中间测试视口、`1920×1280` 默认宽屏、双主题、键盘默认取消/焦点归还、玩家文案与 `testId` 稳定性；所有测试使用隔离 `GENSHIN_GO_DATA_DIR` / `APPDATA`）。
+4. **真机宽屏双主题有数据截图与清单收口**：`./scripts/capture-ui.ps1 -Seeded -Page <page>` 输出 `<page>-light.png`、`<page>-dark.png` 两张 `1920×1280` 截图（双主题；脚本校验截图比例、纯黑帧、页面限宽/居中与浅/深主题亮度关系；涉及侧栏收起、错误/降级或交互后状态时另行截图核验），对照本文档逐组执行 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 检查。
 
 ---
 
