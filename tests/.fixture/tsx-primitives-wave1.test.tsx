@@ -2,9 +2,26 @@
 // Button/IconButton, ToggleSwitch/Checkbox/SegmentedControl, PillBadge/
 // StatusChip, ProgressBar and dialog chrome).
 import { expect, open, test } from "nsh/test";
-import { LIGHT } from "../../ui/design/tokens";
+import { DARK, LIGHT } from "../../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
+
+function channelLuminance(hex: string): number {
+  const value = hex.replace("#", "");
+  const channels = [0, 2, 4].map((index) => {
+    const channel = parseInt(value.slice(index, index + 2), 16) / 255;
+    return channel <= 0.03928
+      ? channel / 12.92
+      : Math.pow((channel + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const a = channelLuminance(foreground);
+  const b = channelLuminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
 
 function resolvedColor(hex: string): string {
   return `${hex.toLowerCase()}ff`;
@@ -52,8 +69,13 @@ test("wave-1 shared primitives keep their visual and accessibility contracts", a
     resolvedColor(LIGHT.primaryBg),
   );
   expect(app.viewStyle("id:btn-secondary")?.backgroundColor?.toLowerCase()).toBe(
-    resolvedColor(LIGHT.control),
+    resolvedColor(LIGHT.subtleBadgeBg),
   );
+  expect(app.viewStyle("id:btn-secondary")?.borderColors?.[0]?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.subtleCellBorder),
+  );
+  expect(contrastRatio(LIGHT.subtleBadgeBg, LIGHT.card)).toBeGreaterThanOrEqual(1.2);
+  expect(contrastRatio(DARK.subtleBadgeBg, DARK.card)).toBeGreaterThanOrEqual(1.2);
   expect(app.viewStyle("id:btn-outline")?.backgroundColor?.toLowerCase()).toBe(
     resolvedColor(LIGHT.card),
   );

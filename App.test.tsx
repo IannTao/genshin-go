@@ -153,7 +153,7 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
     resolvedColor(LIGHT.card),
   );
   expect(app.viewStyle("id:encyclopedia-filter-toggle")?.backgroundColor?.toLowerCase()).toBe(
-    resolvedColor(LIGHT.control),
+    resolvedColor(LIGHT.subtleBadgeBg),
   );
   await app.press("id:encyclopedia-filter-toggle");
   expect(app.viewStyle("id:encyclopedia-filters")?.backgroundColor?.toLowerCase()).toBe(
@@ -1898,7 +1898,7 @@ windowsTest("switches achievement collections from the narrow selector bar", asy
     resolvedColor(LIGHT.card),
   );
   expect(app.viewStyle("id:achievement-collection-switch-toggle")?.backgroundColor?.toLowerCase()).toBe(
-    resolvedColor(LIGHT.control),
+    resolvedColor(LIGHT.subtleBadgeBg),
   );
   expect(app.texts()).toContain("当前合辑 · 全部成就");
   await app.press("id:achievement-collection-switch-toggle");
@@ -2901,6 +2901,7 @@ test("light palette separates surface, paper, card and border planes without wea
   expect(contrastRatio(LIGHT.border, LIGHT.card)).toBeGreaterThanOrEqual(1.4);
   expect(contrastRatio(LIGHT.border, LIGHT.paper)).toBeGreaterThanOrEqual(1.3);
   expect(contrastRatio(LIGHT.control, LIGHT.card)).toBeGreaterThanOrEqual(1.2);
+  expect(contrastRatio(LIGHT.subtleBadgeBg, LIGHT.card)).toBeGreaterThanOrEqual(1.2);
   expect(contrastRatio(LIGHT.ink, LIGHT.surface)).toBeGreaterThanOrEqual(4.5);
   expect(contrastRatio(LIGHT.bodyInk, LIGHT.surface)).toBeGreaterThanOrEqual(4.5);
   expect(contrastRatio(LIGHT.mutedInk, LIGHT.surface)).toBeGreaterThanOrEqual(4.5);
@@ -2911,6 +2912,7 @@ test("light palette separates surface, paper, card and border planes without wea
   expect(contrastRatio(DARK.border, DARK.card)).toBeGreaterThanOrEqual(1.5);
   expect(contrastRatio(DARK.card, DARK.surface)).toBeGreaterThanOrEqual(1.03);
   expect(contrastRatio(DARK.mutedInk, DARK.control)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(DARK.subtleBadgeBg, DARK.card)).toBeGreaterThanOrEqual(1.2);
 });
 
 test("icon rarity tokens cover 1-5 stars with dual-theme contrast and neutral fallback", () => {

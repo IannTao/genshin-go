@@ -102,9 +102,10 @@
 | 开关与轨道 | `SWITCH_OFF_THUMB` | `#fbf8f3` | `#e6f0f5` | 开关关闭态滑块拇指 |
 | 开关与轨道 | `SWITCH_ON_THUMB` | `#fbf8f3` | `#142821` | 开关开启态滑块拇指 |
 | 开关与轨道 | `PROGRESS_TRACK` | `#d5ccb9` | `#2a3a48` | `progress_bar` 未填充底轨 |
-| 微件与对话单元 | `SUBTLE_BADGE_BG` | `#e6dfd1` | `#243440` | `BadgeTone::Subtle` 低存在感徽章底 |
+| 微件与对话单元 | `SUBTLE_BADGE_BG` | `#e6dfd1` | `#243440` | `BadgeTone::Subtle` 低存在感徽章底；`Button variant="secondary"` 柔填底（与 `CARD` ≥ `1.20:1`） |
 | 微件与对话单元 | `SUBTLE_CELL_BG` | `#f4efe5` | `#1f2b35` | 弹窗内选项细格底色 |
-| 微件与对话单元 | `SUBTLE_CELL_BORDER` | `#ccc2af` | `#344652` | 弹窗内选项细格边框 |
+| 微件与对话单元 | `SUBTLE_CELL_BORDER` | `#ccc2af` | `#344652` | 弹窗内选项细格边框；`secondary` 柔填按钮常态 `1px` 结构边线 |
+| 微件与对话单元 | `SECONDARY_HOVER_BG` | `#ddd5c5` | `#2c3e4c` | `Button variant="secondary"` 悬停柔填底，配合悬停边框提亮至 `BORDER` |
 | 微件与对话单元 | `SEGMENTED_THUMB_BG` / `SEGMENTED_THUMB_BORDER` | `#fbf8f3` / `#ccc2af` | `#243440` / `#3b5263` | `SegmentedControl` 抬升卡面滑块底与 1px 细边，零投影 |
 | 微件与对话单元 | `DANGER_ICON_BG` | `#b83c361c` | `#f29b9524` | `ConfirmDialog destructive` 危险圆标 ~10% 语义浅底 |
 | 微件与对话单元 | `SOLID_BADGE_INK` | `#ffffff` | `#111c18` | `CATEGORY_PALETTE` 与 `RARITY_*_SOLID` 实心徽标上的高对比文字色 |
@@ -315,7 +316,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 |---|---|---|
 | 页面容器与页头 | `PageHeader` / `PageToolbar` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 统一 30px 页面标题 + 右侧操作行（`PageHeader`）、筛选/搜索/次级操作工具栏（`PageToolbar`）与 2px 底部指示条页签（`PageTabs`）；窄窗内容保留 4px 网格内边距 |
 | 主操作按钮 | `Button variant="primary"`（`ui/design/components.tsx`） | **同一视口/同一决策组最多 1 个**；使用 `primary` 变体自动匹配主色前景（禁止页面手写主色背景）；可带 `icon` 前置或 `trailingIcon` 后置图标（展开/折叠箭头） |
-| 次操作按钮 | `Button variant="secondary"`（柔填）/ `outline`（描边）/ `ghost` | 辅助动作、取消、切换与跳转直接使用；带边界的同级动作优先 `outline`，图标按钮用 `IconButton` 并带 `label` + `tooltip`；`loading` 锁定测量宽度并提供 `busy` 语义 |
+| 次操作按钮 | `Button variant="secondary"`（柔填）/ `outline`（描边）/ `ghost` | 辅助动作、取消、切换与跳转直接使用；`secondary` 为 `SUBTLE_BADGE_BG` 柔填底 + `SUBTLE_CELL_BORDER` `1px` 结构边线，悬停过渡到 `SECONDARY_HOVER_BG` + `BORDER`（双主题常态底色与 `CARD` ≥ `1.20:1`），与 `outline`（`CARD` 原底 + `1px BORDER`）及 `ghost`（透明无边）三档明确区分；带边界的同级动作优先 `outline`，图标按钮用 `IconButton` 并带 `label` + `tooltip`；`loading` 锁定测量宽度并提供 `busy` 语义 |
 | 危险确认按钮 | `ConfirmDialog destructive` / `Button variant="danger"` | 不可逆删除/移除确认的主危险操作（禁止页面手写危险底色） |
 | 纯图标与内联图标 | `IconButton` / `Icon` + `ICON_*`（`ui/design/icons.ts`） | 图标 `16/20/24px`；SVG 必须 `stroke-width="2"`，禁止 Unicode 伪图标 |
 | 高危确认弹窗 | `ConfirmDialog` | 默认焦点在取消、Tab 在取消/确认间循环、Enter/Esc 默认取消、关闭归还触发按钮焦点 |

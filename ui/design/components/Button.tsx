@@ -65,11 +65,11 @@ function buttonColors(variant: ButtonVariant) {
       };
     default:
       return {
-        background: c.control,
-        border: "transparent",
-        hoverBorder: "transparent",
+        background: c.subtleBadgeBg,
+        border: c.subtleCellBorder,
+        hoverBorder: c.border,
         text: c.ink,
-        hover: c.controlHoverBg,
+        hover: c.secondaryHoverBg,
         active: c.controlHoverBg,
       };
   }

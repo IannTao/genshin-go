@@ -52,6 +52,7 @@ export interface Palette {
   subtleBadgeBg: string;
   subtleCellBg: string;
   subtleCellBorder: string;
+  secondaryHoverBg: string;
   segmentedThumbBg: string;
   segmentedThumbBorder: string;
   dangerIconBg: string;
@@ -141,6 +142,7 @@ export const LIGHT: Palette = {
   subtleBadgeBg: "#e6dfd1",
   subtleCellBg: "#f4efe5",
   subtleCellBorder: "#ccc2af",
+  secondaryHoverBg: "#ddd5c5",
   segmentedThumbBg: "#fbf8f3",
   segmentedThumbBorder: "#ccc2af",
   dangerIconBg: "#b83c361c",
@@ -239,6 +241,7 @@ export const DARK: Palette = {
   subtleBadgeBg: "#243440",
   subtleCellBg: "#1f2b35",
   subtleCellBorder: "#344652",
+  secondaryHoverBg: "#2c3e4c",
   segmentedThumbBg: "#243440",
   segmentedThumbBorder: "#3b5263",
   dangerIconBg: "#f29b9524",
