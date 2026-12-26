@@ -210,7 +210,7 @@ test(
     expect(app.shows("id:community-sign-in-rescan >> text:重新扫码续期")).toBe(true);
     expect(app.shows("id:account-authorization-status >> text:需续期")).toBe(true);
     expect(app.viewStyle("id:account-authorization-status")?.backgroundColor?.toLowerCase()).toBe(
-      `${LIGHT.warningBadgeBg}ff`.toLowerCase(),
+      `${LIGHT.warningBg}ff`.toLowerCase(),
     );
     expect(app.texts()).not.toContain("重试社区签到");
     expect(app.shows("id:community-sign-in-day-1970-01-04 >> text:失败")).toBe(true);

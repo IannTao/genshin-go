@@ -1,14 +1,14 @@
 //! TSX achievement management page: offline Simplified Chinese catalog,
 //! collection progress, multi-stage groups, manual marks and UIAF exchange.
 
-import { Scroll, Text, View, computed, linkedSignal, reduceMotion, signal } from "nsh";
+import { Scroll, Text, View, computed, linkedSignal, signal } from "nsh";
 import type { ViewRef } from "nsh";
-import { Button as BaseButton } from "nsh/base";
 import {
   AlertBanner,
   Button,
   Card,
   CardHeading,
+  Checkbox,
   CompactField,
   ConfirmDialog,
   EmptyState,
@@ -23,14 +23,11 @@ import {
   ProgressBar,
   QuietLink,
   SelectableButton,
+  StatusChip,
   TextInput,
-  focusRing,
 } from "../design/components";
 import {
-  ICON_CHECK_SQUARE,
   ICON_CHEVRON_DOWN,
-  ICON_MINUS_SQUARE,
-  ICON_SQUARE,
   ICON_TROPHY,
 } from "../design/icons";
 import {
@@ -101,50 +98,6 @@ interface NoticeRecord {
 
 const PAGE_SIZE = 30;
 
-function motionMs(ms: number): number {
-  return reduceMotion() ? 0 : ms;
-}
-
-function CheckboxToggle(props: {
-  testID: string;
-  label: string;
-  checked: boolean | "mixed";
-  onPress: () => void;
-}) {
-  const icon = () =>
-    props.checked === true
-      ? ICON_CHECK_SQUARE
-      : props.checked === "mixed"
-        ? ICON_MINUS_SQUARE
-        : ICON_SQUARE;
-  const ink = () => (props.checked === true ? p().accent : p().mutedInk);
-  return (
-    <BaseButton
-      testID={props.testID}
-      role="checkbox"
-      accessibilityLabel={props.label}
-      accessibilityState={{ checked: props.checked }}
-      onPress={props.onPress}
-      style={{
-        width: 36,
-        height: 36,
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: RADIUS_CONTROL,
-        backgroundColor: "transparent",
-        transitionProperty: "background-color",
-        transitionDuration: motionMs(120),
-      }}
-      hoverStyle={{ backgroundColor: p().navActiveBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      <Icon markup={icon()} color={ink()} size={16} />
-    </BaseButton>
-  );
-}
-
 function AchievementRow(props: {
   row: () => AchievementRowProjection;
   onToggle: (ids: number[], completed: boolean) => void;
@@ -182,11 +135,11 @@ function AchievementRow(props: {
             gap: SPACE_2,
           }}
         >
-          <CheckboxToggle
+          <Checkbox
             testID={row().toggleTestId}
-            label={row().toggleLabel}
+            accessibilityLabel={row().toggleLabel}
             checked={row().completed}
-            onPress={() => props.onToggle(row().toggleIds, !row().completed)}
+            onChange={() => props.onToggle(row().toggleIds, !row().completed)}
           />
           <Text
             style={{
@@ -199,7 +152,7 @@ function AchievementRow(props: {
             {row().title}
           </Text>
           <If when={row().completed}>
-            <PillBadge label={row().badgeLabel ?? "已完成"} tone="accent" />
+            <StatusChip label={row().badgeLabel ?? "已完成"} status="done" />
           </If>
           <If when={row().stageBadge != null}>
             <PillBadge label={row().stageBadge ?? ""} tone="neutral" />
@@ -317,9 +270,9 @@ function AchievementGroup(props: {
             gap: SPACE_2,
           }}
         >
-          <CheckboxToggle
+          <Checkbox
             testID={group().toggleTestId ?? `achievement-group-toggle-${group().id}`}
-            label={group().toggleLabel ?? ""}
+            accessibilityLabel={group().toggleLabel ?? ""}
             checked={
               group().checked === "true"
                 ? true
@@ -327,7 +280,7 @@ function AchievementGroup(props: {
                   ? "mixed"
                   : false
             }
-            onPress={() =>
+            onChange={() =>
               props.onToggle(group().toggleIds ?? [], group().toggleCompleted ?? !group().allCompleted)
             }
           />
@@ -1206,76 +1159,29 @@ export function AchievementsPage(props: AchievementsPageProps) {
                                       tone="info"
                                     />
                                   </View>
-                                  <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-                                    <View
-                                      style={{
-                                        width: "100%",
-                                        minWidth: 0,
-                                        flexDirection: "row",
-                                        alignItems: "center",
-                                        justifyContent: "space-between",
-                                        gap: SPACE_2,
-                                      }}
-                                    >
-                                      <Text style={{ fontSize: META, color: p().mutedInk }}>
-                                        总进度
-                                      </Text>
-                                      <Text
-                                        style={{
-                                          fontSize: META,
-                                          color: p().mutedInk,
-                                          fontVariant: ["tabular-nums"],
-                                        }}
-                                      >
-                                        {`${currentOverview()?.percent ?? 0}%`}
-                                      </Text>
-                                    </View>
-                                    <ProgressBar
-                                      testID="achievement-progress"
-                                      label="总进度"
-                                      value={
-                                        (currentOverview()?.total ?? 0) > 0
-                                          ? (currentOverview()?.completed ?? 0) / (currentOverview()?.total ?? 1)
-                                          : 0
-                                      }
-                                    />
-                                  </View>
-                                  <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-                                    <View
-                                      style={{
-                                        width: "100%",
-                                        minWidth: 0,
-                                        flexDirection: "row",
-                                        alignItems: "center",
-                                        justifyContent: "space-between",
-                                        gap: SPACE_2,
-                                      }}
-                                    >
-                                      <Text style={{ fontSize: META, color: p().mutedInk }}>
-                                        隐藏成就
-                                      </Text>
-                                      <Text
-                                        style={{
-                                          fontSize: META,
-                                          color: p().mutedInk,
-                                          fontVariant: ["tabular-nums"],
-                                        }}
-                                      >
-                                        {`${currentOverview()?.hiddenCompleted ?? 0}/${currentOverview()?.hiddenTotal ?? 0}`}
-                                      </Text>
-                                    </View>
-                                    <ProgressBar
-                                      testID="achievement-hidden-progress"
-                                      label="隐藏成就进度"
-                                      tone="muted"
-                                      value={
-                                        (currentOverview()?.hiddenTotal ?? 0) > 0
-                                          ? (currentOverview()?.hiddenCompleted ?? 0) /
-                                            (currentOverview()?.hiddenTotal ?? 1)
-                                          : 0
-                                      }
-                                    />
-                                  </View>
+                                  <ProgressBar
+                                    testID="achievement-progress"
+                                    title="总进度"
+                                    valueLabel={`${currentOverview()?.percent ?? 0}%`}
+                                    value={
+                                      (currentOverview()?.total ?? 0) > 0
+                                        ? (currentOverview()?.completed ?? 0) /
+                                          (currentOverview()?.total ?? 1)
+                                        : 0
+                                    }
+                                  />
+                                  <ProgressBar
+                                    testID="achievement-hidden-progress"
+                                    title="隐藏成就"
+                                    valueLabel={`${currentOverview()?.hiddenCompleted ?? 0}/${currentOverview()?.hiddenTotal ?? 0}`}
+                                    tone="muted"
+                                    value={
+                                      (currentOverview()?.hiddenTotal ?? 0) > 0
+                                        ? (currentOverview()?.hiddenCompleted ?? 0) /
+                                          (currentOverview()?.hiddenTotal ?? 1)
+                                        : 0
+                                    }
+                                  />
                                 </Card>
 
                                 <Card

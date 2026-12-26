@@ -30,11 +30,12 @@ import {
   PillBadge,
   PropertyRow,
   SelectableButton,
+  StatusChip,
   TextInput,
   ToggleSwitch,
   focusRing,
-  type BadgeTone,
 } from "../design/components";
+import type { StatusChipStatus } from "../design/components";
 import {
   ICON_CALENDAR,
   ICON_CHEVRON_DOWN,
@@ -73,10 +74,10 @@ interface AccountActions {
 
 type SnapshotAccessor = () => AccountSnapshot;
 
-function gameTone(tone: string): BadgeTone {
+function gameStatus(tone: string): StatusChipStatus {
   switch (tone) {
     case "accent":
-      return "accent";
+      return "done";
     case "warning":
       return "warning";
     case "danger":
@@ -317,11 +318,11 @@ function AuthorizationCard(props: { snap: SnapshotAccessor; actions: AccountActi
             >
               {`米哈游账号：${accountId()}`}
             </Text>
-            <PillBadge
+            <StatusChip
               testID="account-authorization-status"
               textTestID="account-authorization-status-text"
               label={props.snap().authorization.statusLabel}
-              tone={props.snap().authorization.needsRenewal ? "warning" : "accent"}
+              status={props.snap().authorization.needsRenewal ? "warning" : "done"}
             />
           </View>
           <Text
@@ -761,7 +762,7 @@ function SpacesPanel(props: { snap: SnapshotAccessor; actions: AccountActions })
                     props.actions.run(NativeAccount.selectUid(space().uid))
                   }
                 />
-                {space().bound ? <PillBadge label="已绑定" tone="accent" /> : null}
+                {space().bound ? <StatusChip label="已绑定" status="done" /> : null}
                 <Button
                   testID={space().removeTestId}
                   label="移除"
@@ -1134,10 +1135,10 @@ function GameSignInSection(props: { snap: SnapshotAccessor; actions: AccountActi
                 原神 · 天空岛（国服官服）
               </Text>
             </View>
-            <PillBadge
+            <StatusChip
               testID="game-sign-in-status"
               label={props.snap().game.statusLabel}
-              tone={gameTone(props.snap().game.statusTone)}
+              status={gameStatus(props.snap().game.statusTone)}
             />
           </View>
           <NoticeBanner

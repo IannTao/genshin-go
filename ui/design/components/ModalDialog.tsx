@@ -2,6 +2,7 @@ import type { JSX, ViewRef } from "nsh";
 import { Scroll, Text, View, effect, reduceMotion } from "nsh";
 import { Dialog } from "nsh/base";
 import { Button } from "./Button";
+import { Hairline } from "./Hairline";
 import { RADIUS_CONTROL, SPACE_2, SPACE_3, SPACE_4, SPACE_6 } from "../spacing";
 import { p } from "../tokens";
 import { CARD_HEADING } from "../typography";
@@ -80,6 +81,7 @@ export function ModalDialog(props: {
         >
           <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>{props.children}</View>
         </Scroll>
+        <Hairline />
         <View
           style={{
             width: "100%",
@@ -92,7 +94,7 @@ export function ModalDialog(props: {
         >
           <Button
             label={cancelLabel}
-            variant="secondary"
+            variant="outline"
             testID={props.cancelTestID}
             controlRef={(node) => {
               refs[0] = node;

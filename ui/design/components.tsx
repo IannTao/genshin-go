@@ -15,6 +15,11 @@ export { StatusDot } from "./components/StatusDot";
 export { StatusStrip } from "./components/StatusStrip";
 export { PillBadge } from "./components/PillBadge";
 export type { BadgeTone } from "./components/PillBadge";
+export { StatusChip } from "./components/StatusChip";
+export type { StatusChipStatus } from "./components/StatusChip";
+export { StepIndicator } from "./components/StepIndicator";
+export type { StepIndicatorStep, StepIndicatorVariant } from "./components/StepIndicator";
+export { Checkbox } from "./components/Checkbox";
 export { RarityBadge } from "./components/RarityBadge";
 export { LoadingNote } from "./components/LoadingNote";
 export {

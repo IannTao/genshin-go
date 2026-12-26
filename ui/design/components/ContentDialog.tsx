@@ -1,7 +1,8 @@
 import type { JSX } from "nsh";
 import { Text, View, reduceMotion } from "nsh";
 import { Dialog } from "nsh/base";
-import { Button } from "./Button";
+import { IconButton } from "./IconButton";
+import { ICON_DISMISS } from "../icons";
 import { RADIUS_CONTROL, SPACE_1, SPACE_3, SPACE_6 } from "../spacing";
 import { p } from "../tokens";
 import { CARD_HEADING } from "../typography";
@@ -64,7 +65,7 @@ export function ContentDialog(props: {
             width: "100%",
             minWidth: 0,
             flexDirection: "row",
-            alignItems: "flex-start",
+            alignItems: "center",
             gap: SPACE_3,
           }}
         >
@@ -77,10 +78,12 @@ export function ContentDialog(props: {
               {props.title}
             </Text>
           </View>
-          <Button
+          <IconButton
             testID={props.closeTestID}
+            icon={ICON_DISMISS}
             label={props.closeLabel ?? "关闭"}
-            variant="secondary"
+            variant="ghost"
+            compact
             onPress={props.onClose}
           />
         </View>

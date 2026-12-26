@@ -3,7 +3,11 @@ import { Switch as BaseSwitch } from "nsh/base";
 import { RADIUS_CAPSULE } from "../spacing";
 import { p } from "../tokens";
 
-/** Accessible on/off switch whose test id stays on the coloured track. */
+/**
+ * Accessible on/off switch whose test id stays on the coloured track.
+ * Regular is 40x22 with a 16px thumb and compact is 34x18 with a 14px thumb;
+ * both add a 1px hairline edge and keep the flat zero-shadow surface.
+ */
 export function ToggleSwitch(props: {
   label: string;
   checked: boolean;
@@ -17,10 +21,12 @@ export function ToggleSwitch(props: {
   compact?: boolean;
   testID?: string;
 }) {
-  const width = props.compact ? 36 : 48;
-  const height = props.compact ? 20 : 24;
-  const padding = props.compact ? 2 : 4;
-  const travel = props.compact ? 16 : 24;
+  const width = () => (props.compact ? 34 : 40);
+  const height = () => (props.compact ? 18 : 22);
+  const padding = () => (props.compact ? 1 : 2);
+  const thumbSize = () => (props.compact ? 14 : 16);
+  const travel = () => (props.compact ? 16 : 18);
+  const active = () => props.checked && !(props.disabled && props.neutralWhenDisabled);
   return (
     <BaseSwitch
       testID={props.testID}
@@ -29,19 +35,19 @@ export function ToggleSwitch(props: {
       accessibilityLabel={props.label}
       onChange={({ checked }) => props.onChange(checked)}
       style={{
-        width,
-        height,
-        padding,
+        width: width(),
+        height: height(),
+        padding: padding(),
         flexShrink: 0,
         borderRadius: RADIUS_CAPSULE,
+        borderWidth: 1,
+        borderColor: active() ? p().switchOnTrack : p().border,
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor:
-          props.checked && !(props.disabled && props.neutralWhenDisabled)
-            ? p().switchOnTrack
-            : p().switchOffTrack,
-        transitionProperty: "background-color",
-        transitionDuration: reduceMotion() ? 0 : 120,
+        backgroundColor: active() ? p().switchOnTrack : p().switchOffTrack,
+        transitionProperty: "background-color, border-color",
+        transitionDuration: reduceMotion() ? 0 : 140,
+        transitionTimingFunction: "ease-out",
       }}
       trackStyle={{
         width: "100%",
@@ -50,18 +56,14 @@ export function ToggleSwitch(props: {
         alignItems: "center",
       }}
       thumbStyle={{
-        width: 16,
-        height: 16,
+        width: thumbSize(),
+        height: thumbSize(),
         borderRadius: RADIUS_CAPSULE,
-        backgroundColor:
-          props.checked && !(props.disabled && props.neutralWhenDisabled)
-            ? p().switchOnThumb
-            : p().switchOffThumb,
-        transform: `translateX(${
-          props.checked && !(props.disabled && props.neutralWhenDisabled) ? travel : 0
-        }px)`,
-        transitionProperty: "transform",
+        backgroundColor: active() ? p().switchOnThumb : p().switchOffThumb,
+        transform: `translateX(${active() ? travel() : 0}px)`,
+        transitionProperty: "transform, background-color",
         transitionDuration: reduceMotion() ? 0 : 150,
+        transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
       }}
       disabledStyle={{ opacity: 0.55 }}
     />

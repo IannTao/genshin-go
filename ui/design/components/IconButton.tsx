@@ -1,16 +1,22 @@
 import { Text, reduceMotion } from "nsh";
 import { Button as BaseButton, Tooltip } from "nsh/base";
-import { Icon, ICON_MEDIUM } from "./Icon";
+import { Icon, ICON_MEDIUM, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
 import { RADIUS_CONTROL, SPACE_1, SPACE_2 } from "../spacing";
 import { p } from "../tokens";
 import { META } from "../typography";
 
-/** 36x36 icon-only button with a required accessible label and tooltip. */
+/**
+ * Icon-only button with a required accessible label and tooltip. The default
+ * ghost form is 36x36; `outline` adds a flat 1px BORDER card surface, and
+ * `compact` is the 32x32 close/small affordance with a 16px icon.
+ */
 export function IconButton(props: {
   icon: string;
   label: string;
   tooltip?: string;
+  variant?: "ghost" | "outline";
+  compact?: boolean;
   testID?: string;
   pressed?: boolean;
   expanded?: boolean;
@@ -18,6 +24,27 @@ export function IconButton(props: {
   onPress?: () => void;
 }) {
   const hint = props.tooltip ?? props.label;
+  const compact = () => props.compact === true;
+  const outlined = () => props.variant === "outline";
+  const side = () => (compact() ? 32 : 36);
+  const colors = () => {
+    const c = p();
+    return outlined()
+      ? {
+          background: c.card,
+          border: c.border,
+          hoverBackground: c.buttonHoverBg,
+          hoverBorder: c.mutedInk,
+          activeBackground: c.buttonPressBg,
+        }
+      : {
+          background: "transparent",
+          border: "transparent",
+          hoverBackground: c.navHoverBg,
+          hoverBorder: "transparent",
+          activeBackground: c.buttonPressBg,
+        };
+  };
   return (
     <BaseButton
       testID={props.testID}
@@ -46,24 +73,33 @@ export function IconButton(props: {
         </Tooltip>
       }
       style={{
-        width: 36,
-        height: 36,
+        width: side(),
+        height: side(),
         borderRadius: RADIUS_CONTROL,
+        borderWidth: 1,
+        borderColor: colors().border,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "transparent",
-        transitionProperty: "background-color, transform",
+        backgroundColor: colors().background,
+        transitionProperty: "background-color, border-color, transform",
         transitionDuration: reduceMotion() ? 0 : 120,
       }}
-      hoverStyle={{ backgroundColor: p().navHoverBg }}
+      hoverStyle={{
+        backgroundColor: colors().hoverBackground,
+        borderColor: colors().hoverBorder,
+      }}
       activeStyle={{
-        backgroundColor: p().buttonPressBg,
+        backgroundColor: colors().activeBackground,
         transform: reduceMotion() ? undefined : "scale(0.95)",
       }}
       focusVisibleStyle={focusRing()}
       disabledStyle={{ opacity: 0.5 }}
     >
-      <Icon markup={props.icon} color={p().ink} size={ICON_MEDIUM} />
+      <Icon
+        markup={props.icon}
+        color={p().ink}
+        size={compact() ? ICON_SMALL : ICON_MEDIUM}
+      />
     </BaseButton>
   );
 }

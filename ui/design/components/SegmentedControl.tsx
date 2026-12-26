@@ -1,12 +1,17 @@
 import type { ViewRef } from "nsh";
-import { Text, View } from "nsh";
+import { Text, View, reduceMotion, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { focusRing } from "./internal";
-import { RADIUS_CONTROL, SPACE_1, SPACE_3 } from "../spacing";
+import { RADIUS_CONTROL, RADIUS_INNER, SPACE_1, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
 import { BODY } from "../typography";
 
-/** Segmented single-choice radio group with roving arrow focus and selection. */
+/**
+ * Segmented single-choice radio group with a flat CONTROL track and a raised
+ * CARD-face thumb (1px subtle border, zero shadow). Pointer selection slides
+ * the thumb over 160ms ease-out; keyboard arrow selection and reduced-motion
+ * environments switch in 0ms. Roving focus, roles and states are unchanged.
+ */
 export function SegmentedControl(props: {
   label: string;
   options: readonly { value: string; label: string; testID?: string }[];
@@ -15,6 +20,16 @@ export function SegmentedControl(props: {
   testID?: string;
 }) {
   const refs: Array<ViewRef | null> = [];
+  const geometry = props.options.map(() => ({ x: signal(0), width: signal(0) }));
+  const hovered = props.options.map(() => signal(false));
+  const keyboard = signal(false);
+  const activeIndex = () => {
+    const index = props.options.findIndex((option) => option.value === props.value);
+    return index >= 0 ? index : 0;
+  };
+  const thumbX = () => geometry[activeIndex()]?.x() ?? 0;
+  const thumbWidth = () => geometry[activeIndex()]?.width() ?? 0;
+  const thumbVisible = () => thumbWidth() > 0;
   const select = (index: number) => {
     const count = props.options.length;
     if (count === 0) return;
@@ -22,6 +37,7 @@ export function SegmentedControl(props: {
     const target = props.options[normalized];
     refs[normalized]?.focus();
     if (target && target.value !== props.value) {
+      keyboard.set(true);
       props.onChange(target.value);
     }
   };
@@ -32,6 +48,7 @@ export function SegmentedControl(props: {
       accessibilityLabel={props.label}
       style={{
         alignSelf: "flex-start",
+        position: "relative",
         flexDirection: "row",
         alignItems: "center",
         gap: 2,
@@ -42,9 +59,36 @@ export function SegmentedControl(props: {
         backgroundColor: p().control,
       }}
     >
+      <View
+        testID={props.testID ? `${props.testID}-thumb` : undefined}
+        style={{
+          position: "absolute",
+          top: 2,
+          bottom: 2,
+          left: 0,
+          width: thumbVisible() ? thumbWidth() : 0,
+          transform: `translateX(${thumbX()}px)`,
+          borderRadius: RADIUS_INNER,
+          borderWidth: thumbVisible() ? 1 : 0,
+          borderColor: p().segmentedThumbBorder,
+          backgroundColor: thumbVisible() ? p().segmentedThumbBg : "transparent",
+          transitionProperty: "transform, background-color, border-color",
+          transitionDuration: reduceMotion() || keyboard() ? 0 : 160,
+          transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+      />
       {props.options.map((option, index) => (
         <View
-          style={{ flexDirection: "row" }}
+          onLayout={(event) => {
+            const measuredX = event.bounds.origin.x;
+            const measuredWidth = event.bounds.size.width;
+            if (Math.abs(measuredX - geometry[index].x()) > 0.5) {
+              geometry[index].x.set(measuredX);
+            }
+            if (Math.abs(measuredWidth - geometry[index].width()) > 0.5) {
+              geometry[index].width.set(measuredWidth);
+            }
+          }}
           onKeyDown={(event) => {
             if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
               select(index - 1);
@@ -56,6 +100,7 @@ export function SegmentedControl(props: {
               select(props.options.length - 1);
             }
           }}
+          style={{ position: "relative", zIndex: 1, flexDirection: "row" }}
         >
           <BaseButton
             ref={(node) => {
@@ -73,22 +118,29 @@ export function SegmentedControl(props: {
               checked: props.value === option.value,
               selected: props.value === option.value,
             }}
-            onPress={() => props.onChange(option.value)}
+            onMouseEnter={() => hovered[index].set(true)}
+            onMouseLeave={() => hovered[index].set(false)}
+            onPress={() => {
+              keyboard.set(false);
+              props.onChange(option.value);
+            }}
             style={{
               minHeight: 28,
               paddingHorizontal: SPACE_3,
               paddingVertical: SPACE_1,
-              borderRadius: 4,
+              borderRadius: RADIUS_INNER,
+              backgroundColor: "transparent",
             }}
-            selectedStyle={{ backgroundColor: p().navActiveBg }}
-            hoverStyle={{ backgroundColor: p().controlHoverBg }}
             focusVisibleStyle={focusRing()}
           >
             <Text
               style={{
                 fontSize: BODY,
                 fontWeight: props.value === option.value ? "500" : "400",
-                color: props.value === option.value ? p().navActiveInk : p().bodyInk,
+                color:
+                  props.value === option.value || hovered[index]()
+                    ? p().ink
+                    : p().mutedInk,
                 fontVariant: ["tabular-nums"],
               }}
             >

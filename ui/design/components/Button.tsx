@@ -1,13 +1,19 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { Text, reduceMotion } from "nsh";
+import { Text, View, reduceMotion, signal } from "nsh";
 import { Button as BaseButton, Tooltip } from "nsh/base";
-import { Icon, ICON_MEDIUM } from "./Icon";
+import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
-import { CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_4 } from "../spacing";
+import { CONTROL_HEIGHT, RADIUS_CAPSULE, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_4 } from "../spacing";
 import { p } from "../tokens";
 import { CONTROL, META } from "../typography";
 
-type ButtonVariant = "primary" | "secondary" | "danger" | "dangerQuiet" | "ghost";
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "outline"
+  | "ghost"
+  | "danger"
+  | "dangerQuiet";
 
 function buttonColors(variant: ButtonVariant) {
   const c = p();
@@ -15,15 +21,26 @@ function buttonColors(variant: ButtonVariant) {
     case "primary":
       return {
         background: c.primaryBg,
-        border: c.primaryBg,
+        border: "transparent",
+        hoverBorder: "transparent",
         text: c.primaryInk,
         hover: c.primaryHoverBg,
         active: c.primaryPressBg,
       };
+    case "outline":
+      return {
+        background: c.card,
+        border: c.border,
+        hoverBorder: c.mutedInk,
+        text: c.ink,
+        hover: c.buttonHoverBg,
+        active: c.buttonPressBg,
+      };
     case "danger":
       return {
         background: c.dangerSolidBg,
-        border: c.dangerSolidBg,
+        border: "transparent",
+        hoverBorder: "transparent",
         text: c.dangerSolidInk,
         hover: c.dangerHoverBg,
         active: c.dangerPressBg,
@@ -32,6 +49,7 @@ function buttonColors(variant: ButtonVariant) {
       return {
         background: "transparent",
         border: "transparent",
+        hoverBorder: c.dangerBorder,
         text: c.dangerInk,
         hover: c.dangerBg,
         active: c.dangerBg,
@@ -40,27 +58,36 @@ function buttonColors(variant: ButtonVariant) {
       return {
         background: "transparent",
         border: "transparent",
+        hoverBorder: "transparent",
         text: c.ink,
         hover: c.navHoverBg,
         active: c.buttonPressBg,
       };
     default:
       return {
-        background: c.card,
-        border: c.border,
+        background: c.control,
+        border: "transparent",
+        hoverBorder: "transparent",
         text: c.ink,
-        hover: c.buttonHoverBg,
-        active: c.buttonPressBg,
+        hover: c.controlHoverBg,
+        active: c.controlHoverBg,
       };
   }
 }
 
-/** Standard 36px desktop button (`primary`, `secondary`, `danger`, `dangerQuiet` or `ghost`). */
+/**
+ * Standard 36px desktop button with six semantic variants: primary, soft-fill
+ * secondary, bordered outline, ghost, solid danger and quiet dangerQuiet.
+ * Loading locks the measured width while showing a spinning 16px indicator,
+ * blocks repeated presses and exposes `busy`; embedded icons use 16px and all
+ * states stay flat with no shadows.
+ */
 export function Button(props: {
   label?: string;
   icon?: string;
   trailingIcon?: string;
   variant?: ButtonVariant;
+  loading?: boolean;
   disabled?: boolean;
   selected?: boolean;
   expanded?: boolean;
@@ -72,17 +99,43 @@ export function Button(props: {
   style?: StyleProp<ViewStyle>;
   children?: JSX.Element;
 }) {
+  const measuredWidth = signal(0);
+  const isBusy = () => props.loading === true;
+  const colors = () => buttonColors(props.variant ?? "secondary");
+  const accessibilityState = () => {
+    if (props.expanded === undefined && !isBusy()) return undefined;
+    return {
+      ...(props.expanded === undefined ? {} : { expanded: props.expanded }),
+      ...(isBusy() ? { busy: true } : {}),
+    };
+  };
+  const spinner = (
+    <View
+      testID={props.testID ? `${props.testID}-spinner` : undefined}
+      style={{
+        width: 16,
+        height: 16,
+        borderRadius: RADIUS_CAPSULE,
+        borderWidth: 2,
+        borderColor: colors().text,
+        borderRightColor: "transparent",
+        flexShrink: 0,
+        animationName: reduceMotion() ? "none" : "spin",
+        animationDuration: 700,
+        animationTimingFunction: "linear",
+        animationIterationCount: "infinite",
+      }}
+    />
+  );
   return (
     <BaseButton
       ref={props.controlRef}
       testID={props.testID}
-      disabled={props.disabled}
+      disabled={props.disabled || isBusy()}
       selected={props.selected}
       expanded={props.expanded}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      accessibilityState={
-        props.expanded === undefined ? undefined : { expanded: props.expanded }
-      }
+      accessibilityState={accessibilityState()}
       tooltip={
         props.tooltip ? (
           <Tooltip
@@ -102,6 +155,12 @@ export function Button(props: {
         ) : undefined
       }
       onPress={props.onPress}
+      onLayout={(event) => {
+        const width = event.bounds.size.width;
+        if (!isBusy() && width > 0 && Math.abs(width - measuredWidth()) > 0.5) {
+          measuredWidth.set(width);
+        }
+      }}
       style={[
         {
           minHeight: CONTROL_HEIGHT,
@@ -109,8 +168,8 @@ export function Button(props: {
           paddingVertical: SPACE_2,
           borderRadius: RADIUS_CONTROL,
           borderWidth: 1,
-          borderColor: buttonColors(props.variant ?? "secondary").border,
-          backgroundColor: buttonColors(props.variant ?? "secondary").background,
+          borderColor: colors().border,
+          backgroundColor: colors().background,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
@@ -118,32 +177,31 @@ export function Button(props: {
           transitionProperty: "background-color, border-color",
           transitionDuration: reduceMotion() ? 0 : 120,
         },
+        isBusy() && measuredWidth() > 0 ? { minWidth: measuredWidth() } : null,
         props.style,
       ]}
       hoverStyle={{
-        backgroundColor: buttonColors(props.variant ?? "secondary").hover,
-        borderColor: buttonColors(props.variant ?? "secondary").border,
+        backgroundColor: colors().hover,
+        borderColor: colors().hoverBorder,
       }}
       activeStyle={{
-        backgroundColor: buttonColors(props.variant ?? "secondary").active,
+        backgroundColor: colors().active,
+        borderColor: colors().hoverBorder,
         transform: reduceMotion() ? undefined : "scale(0.97)",
       }}
       focusVisibleStyle={focusRing()}
-      disabledStyle={{ opacity: 0.5 }}
+      disabledStyle={{ opacity: props.disabled ? 0.5 : isBusy() ? 1 : 0.5 }}
     >
-      {props.icon ? (
-        <Icon
-          markup={props.icon}
-          color={buttonColors(props.variant ?? "secondary").text}
-          size={ICON_MEDIUM}
-        />
+      {isBusy() ? spinner : null}
+      {!isBusy() && props.icon ? (
+        <Icon markup={props.icon} color={colors().text} size={ICON_SMALL} />
       ) : null}
       {props.label ? (
         <Text
           style={{
             fontSize: CONTROL,
             fontWeight: "500",
-            color: buttonColors(props.variant ?? "secondary").text,
+            color: colors().text,
             fontVariant: ["tabular-nums"],
           }}
         >
@@ -153,11 +211,7 @@ export function Button(props: {
         props.children
       )}
       {props.trailingIcon ? (
-        <Icon
-          markup={props.trailingIcon}
-          color={buttonColors(props.variant ?? "secondary").text}
-          size={ICON_MEDIUM}
-        />
+        <Icon markup={props.trailingIcon} color={colors().text} size={ICON_SMALL} />
       ) : null}
     </BaseButton>
   );

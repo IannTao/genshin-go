@@ -31,6 +31,10 @@ test("shared ConfirmDialog satisfies the five Windows keyboard focus contracts",
     ALERT_DIALOG_ROLE,
   );
   expect(findAccessibilityNode(app, "header", "确认删除历史记录？")?.level).toBe(2);
+  expect(app.shows("id:confirm-dialog-danger-icon")).toBe(true);
+  const footerHairline = app.layout("id:confirm-dialog-footer-hairline");
+  expect(footerHairline).toBeDefined();
+  expect(footerHairline?.height).toBe(1);
 
   // Default focus is 取消: Enter safely cancels and restores focus to the trigger.
   await app.keyboard.press("enter");

@@ -105,6 +105,8 @@
 | 微件与对话单元 | `SUBTLE_BADGE_BG` | `#e6dfd1` | `#243440` | `BadgeTone::Subtle` 低存在感徽章底 |
 | 微件与对话单元 | `SUBTLE_CELL_BG` | `#f4efe5` | `#1f2b35` | 弹窗内选项细格底色 |
 | 微件与对话单元 | `SUBTLE_CELL_BORDER` | `#ccc2af` | `#344652` | 弹窗内选项细格边框 |
+| 微件与对话单元 | `SEGMENTED_THUMB_BG` / `SEGMENTED_THUMB_BORDER` | `#fbf8f3` / `#ccc2af` | `#243440` / `#3b5263` | `SegmentedControl` 抬升卡面滑块底与 1px 细边，零投影 |
+| 微件与对话单元 | `DANGER_ICON_BG` | `#b83c361c` | `#f29b9524` | `ConfirmDialog destructive` 危险圆标 ~10% 语义浅底 |
 | 微件与对话单元 | `SOLID_BADGE_INK` | `#ffffff` | `#111c18` | `CATEGORY_PALETTE` 与 `RARITY_*_SOLID` 实心徽标上的高对比文字色 |
 | 风险警示 | `WARNING_BG` | `#fef7ec` | `#2a2216` | 警告横幅浅底 |
 | 风险警示 | `WARNING_BORDER` | `#e9c992` | `#5c4626` | 警告横幅边框 |
@@ -143,7 +145,7 @@
    - 所有非文本功能控件边界与图形满足 **WCAG 1.4.11 ≥ `3.0:1`**（`FOCUS_RING` 焦点环、`SWITCH_ON_TRACK`/`SWITCH_OFF_TRACK` 开关轨道与滑块、`progress_bar` 填充与 `PROGRESS_TRACK`、`status_dot` 状态点）；
    - 上述两类比例由 `ui/design/tokens.ts` 的 `LIGHT`/`DARK` 调色板与双主题真实截图审校共同保证。
 2. **发丝边 `BORDER` 的界定**：`BORDER`（`1px` 分隔线/卡片描边）属于低存在感结构辅助线，不独立承载 ≥ 3:1 交互控件辨识任务；可交互控件（按钮、输入框、开关）必须叠加底色明度差、悬停态及高对比 `FOCUS_RING` 确保可见边界。
-   - **浅色三层平面门槛**：纯平无投影下由 `SURFACE`（暖沙侧栏/顶栏）/ `PAPER`（沙米画布）/ `CARD`（微暖象牙卡片）拉开三层明度：`CARD/PAPER ≥ 1.08:1`、`PAPER/SURFACE ≥ 1.06:1`、`CARD/SURFACE ≥ 1.15:1`，发丝边 `BORDER/CARD ≥ 1.40:1`、`CONTROL/CARD ≥ 1.20:1`；当前色板实测约 `1.14:1` / `1.11:1` / `1.26:1` / `1.78:1` / `1.38:1`，深色色板保持不变。`PillBadge` 胶囊使用语义浅底/深字配 `1px` 同主题 `BORDER` 发丝边，且所有色值必须随 `colorScheme()` 响应式更新。
+   - **浅色三层平面门槛**：纯平无投影下由 `SURFACE`（暖沙侧栏/顶栏）/ `PAPER`（沙米画布）/ `CARD`（微暖象牙卡片）拉开三层明度：`CARD/PAPER ≥ 1.08:1`、`PAPER/SURFACE ≥ 1.06:1`、`CARD/SURFACE ≥ 1.15:1`，发丝边 `BORDER/CARD ≥ 1.40:1`、`CONTROL/CARD ≥ 1.20:1`；当前色板实测约 `1.14:1` / `1.11:1` / `1.26:1` / `1.78:1` / `1.38:1`，深色色板保持不变。`PillBadge` 胶囊使用统一 `24px` 高度与等宽数字：正向状态采用中性 `CARD` 底 + `1px` `BORDER` 实线边 + 仅绿色勾选图标 + `INK` 墨字；待核验状态采用透明底 + `1px` 虚线 `BORDER` + 虚环图标；警告/危险保留语义浅底与图标；全部色值必须随 `colorScheme()` 响应式更新。`StatusChip` 以 done/pending/warning/danger 语义封装该状态徽标。
 3. **不仅靠颜色传达状态**：`status_dot`、星级稀有度（`RARITY_*`）、抽数分段（`METER_*_FILL`）与警示横幅必须同步搭配中文文本、星级数字或语义图标，兼顾红绿/蓝黄色觉障碍用户。
 4. **Windows 高对比度与强制颜色原则**：严禁把纯背景色作为唯一区分状态或选中态的手段；所有交互组件必须声明完整 `AccessibilityRole` / `AccessibilityState` 与显式 `border_1()` 结构边线，避免在系统高对比模式下丢失边界或状态。
 
@@ -230,9 +232,9 @@
 | 文本输入框（`Input` + 页面限宽容器） | 标准 `36px`；紧凑 `26px` | 搜索输入建议 `<= 320px`、UID 输入 `<= 220px`、路径输入 `<= 520px`，禁止随宽窗铺满整行 | `14px`（`CONTROL`） |
 | 侧栏导航项（`sidebar` `page_button`） | `h(40px)` | 展开 `px(12px)` / 收起 `px(4px)` | `14px` + `20px` 图标 |
 | 分段控件项（`segmented_control` + `segment_button`） | 约 `32px` | 外轨 `p(2px)` + `gap(2px)`；项 `px(12px)` `py(4px)` | `13px`（`BODY`） |
-| 开关控件（`toggle_switch_sized`） | `Regular`: `48 × 24px`；`Compact`: `36 × 20px` | 滑块拇指 `16px`，内距 `4px` / `2px` | — |
+| 开关控件（`toggle_switch_sized`） | `Regular`: `40 × 22px`；`Compact`: `34 × 18px` | 滑块拇指 `16px` / `14px`，1px 微边，内距 `2px` / `1px` | — |
 | 状态点（`status_dot`） | `Small`: `6px`；`Medium`: `8px`；`Large`: `12px` | — | — |
-| 进度条（`progress_bar`） | `Thin`: `4px`；`Regular`: `8px` | 满宽圆角胶囊 | — |
+| 进度条（`progress_bar`） | `Thin`: `4px`；`Regular`: `8px`；分段格 `6px` | 满宽圆角胶囊；填充 `scaleX` `200ms ease-out`，顶部标签 + 右侧 `tabular-nums` 读数 | — |
 | 表格 / 数据列表行（规划规范） | 建议紧凑 `36–40px` | `px(SPACE_3)` `12px` / `py(SPACE_2)` `8px` | `12px` 表头 / `13px` 行内容 |
 
 - **同行对齐约束**：同一水平工具栏或表单操作行内的按钮与输入框保持 `36px` 视觉高度对齐与垂直居中（`alignItems: "center"`）。
@@ -276,7 +278,8 @@ ui/ (全部 TSX/TS 界面源码)
   │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / PropertyRow / CompactField / TextInput /
   │                                 ModalDialog / EmptyState /
   │                                 ConfirmDialog / ContentDialog / FilterChip / SelectableButton / QuietLink /
-  │                                 PageHeader / PageToolbar / PageTabs / SelectControl / Hairline 与共享私有辅助 internal.ts
+  │                                 PageHeader / PageToolbar / PageTabs / SelectControl / Hairline / StepIndicator /
+  │                                 Checkbox / StatusChip 与共享私有辅助 internal.ts
   ├── home / game / account / plugins / wishes / profile / encyclopedia / achievements / inventory
   └── shell/notifications.tsx       全局通知栏
         │
@@ -312,13 +315,13 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 |---|---|---|
 | 页面容器与页头 | `PageHeader` / `PageToolbar` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 统一 30px 页面标题 + 右侧操作行（`PageHeader`）、筛选/搜索/次级操作工具栏（`PageToolbar`）与 2px 底部指示条页签（`PageTabs`）；窄窗内容保留 4px 网格内边距 |
 | 主操作按钮 | `Button variant="primary"`（`ui/design/components.tsx`） | **同一视口/同一决策组最多 1 个**；使用 `primary` 变体自动匹配主色前景（禁止页面手写主色背景）；可带 `icon` 前置或 `trailingIcon` 后置图标（展开/折叠箭头） |
-| 次操作按钮 | `Button variant="secondary"` / `ghost` | 辅助动作、取消、切换与跳转直接使用；图标按钮用 `IconButton` 并带 `label` + `tooltip` |
+| 次操作按钮 | `Button variant="secondary"`（柔填）/ `outline`（描边）/ `ghost` | 辅助动作、取消、切换与跳转直接使用；带边界的同级动作优先 `outline`，图标按钮用 `IconButton` 并带 `label` + `tooltip`；`loading` 锁定测量宽度并提供 `busy` 语义 |
 | 危险确认按钮 | `ConfirmDialog destructive` / `Button variant="danger"` | 不可逆删除/移除确认的主危险操作（禁止页面手写危险底色） |
 | 纯图标与内联图标 | `IconButton` / `Icon` + `ICON_*`（`ui/design/icons.ts`） | 图标 `16/20/24px`；SVG 必须 `stroke-width="2"`，禁止 Unicode 伪图标 |
 | 高危确认弹窗 | `ConfirmDialog` | 默认焦点在取消、Tab 在取消/确认间循环、Enter/Esc 默认取消、关闭归还触发按钮焦点 |
 | 内容弹窗 | `ContentDialog` / `ModalDialog` | 焦点陷阱、Esc 安全关闭与可滚动内容；业务页不再手写重复弹窗骨架 |
 | 分段单选切换 | `SegmentedControl` / `SelectControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中；`dense` 变体为 28px 行内设置触发器（共享 subtle cell 表面） |
-| 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片 28px 紧凑高度、三组筛选可按标签列 + 芯片行压缩行高；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级操作优先有边界的 `Button variant="secondary"` |
+| 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片 28px 紧凑高度、三组筛选可按标签列 + 芯片行压缩行高；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级带边界操作优先使用 `Button variant="outline"`；步骤流程用 `StepIndicator`，复选用 `Checkbox` |
 | 表单行与字段标签 | `FormRow` / `CompactField` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；`CompactField` 仅用于工具栏/内联行的登记紧凑例外（可见标签在输入上方）；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
 | 常规/可点击卡片与空态 | `Card` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认承载 `CARD` + `BORDER` 卡片表面与 `SPACE_4` 内边距，`nested` 承载无边框 `SUBTLE_CELL_BG` 卡内分组，`onPress` 复用共享可点击卡片的悬停/按压/焦点环；业务页不得自绘 `borderWidth + borderRadius + card` 卡片壳；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
 | 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠，只在标题条给出摘要计数 |
@@ -326,7 +329,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 | 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
 | 页内状态条与键值行 | `StatusStrip` / `PropertyRow` | 展示当前 UID、来源、采集时间与数量；`PropertyRow` 统一 `regular`（13px 标签 + 14px 值）与 `compact`（12px 标签 + 13px 值）变体及 96px `LABEL_SPINE`（仅窄卡片网格可用 `layout="stacked"`），数值默认等宽对齐；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；翻页条统一置于列表底部（列表顶部最多保留只读计数/状态文本）；页码按钮用 `pageWindow` 显示首页、尾页与当前页邻页，`<=7` 页全列、长页以省略号折叠，当前页以 `navActiveBg` / `navActiveInk` 表面和 `aria-current="page"` 标识；760 窄窗自动换行且按钮不压缩，保持既有 `testId` 契约与新增 `{testID}-page-{n}` 页码 `testId` |
-| 轻量状态徽章与进度原语 | `PillBadge` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性进度条统一封装于共享原语，业务页禁止自造胶囊形状；`RarityIcon` 以双主题 `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` 绘制 1–5 星扁平图标槽位（尺寸常量 `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`，占位与真实图片共用同底色，必带可访问标签），角色/武器/圣遗物/物品图标统一复用 |
+| 轻量状态徽章与进度原语 | `PillBadge` / `StatusChip` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性/分段进度条统一封装于共享原语，业务页禁止自造胶囊形状；`PillBadge` / `StatusChip` 统一 `24px` 高与 `tabular-nums`，正向状态仅图标着绿、待核验为虚线边 + 虚环图标；`ProgressBar` 支持顶部标签与读数行、`thin` 4px、告警/危险态和 `segments` 分段；`RarityIcon` 以双主题 `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` 绘制 1–5 星扁平图标槽位（尺寸常量 `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`，占位与真实图片共用同底色，必带可访问标签），角色/武器/圣遗物/物品图标统一复用 |
 | 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `Hairline` 提供 `1px BORDER` 水平/垂直发丝分隔线（更新设置与状态操作、列表行间等）；统一开关尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面 |
 
 ### 高频复合模式规范与待收敛原语

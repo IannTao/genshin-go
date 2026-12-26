@@ -2,7 +2,10 @@ import type { JSX, ViewRef } from "nsh";
 import { Text, View, computed, effect, keymap, platform, reduceMotion } from "nsh";
 import { Dialog } from "nsh/base";
 import { Button } from "./Button";
-import { RADIUS_CONTROL, SPACE_2, SPACE_4, SPACE_6 } from "../spacing";
+import { Icon, ICON_MEDIUM } from "./Icon";
+import { Hairline } from "./Hairline";
+import { ICON_ALERT_TRIANGLE } from "../icons";
+import { RADIUS_CAPSULE, RADIUS_CONTROL, SPACE_2, SPACE_3, SPACE_4, SPACE_6 } from "../spacing";
 import { p } from "../tokens";
 import { BODY, CARD_HEADING } from "../typography";
 
@@ -93,16 +96,16 @@ export function ConfirmDialog(props: {
         gridTemplateColumns: "minmax(0, 1fr) auto auto",
         alignItems: "center",
         columnGap: SPACE_2,
-        rowGap: SPACE_4,
+        rowGap: SPACE_2,
       }}
     >
       <Button
         label={cancelLabel}
-        variant="secondary"
+        variant="outline"
         testID={
           props.cancelTestID ?? (props.testID ? `${props.testID}-cancel` : undefined)
         }
-        style={{ gridRowStart: 2, gridColumnStart: 2, justifySelf: "end" }}
+        style={{ gridRowStart: 3, gridColumnStart: 2, justifySelf: "end" }}
         controlRef={(node) => {
           cancelRef[0] = node;
         }}
@@ -112,23 +115,49 @@ export function ConfirmDialog(props: {
         style={{
           gridColumn: "1 / -1",
           gridRowStart: 1,
-          gap: SPACE_2,
+          flexDirection: "row",
+          alignItems: "flex-start",
+          gap: SPACE_3,
           minWidth: 0,
         }}
       >
-        <Text
-          role="header"
-          accessibilityLevel={2}
-          style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}
-        >
-          {props.title}
-        </Text>
-        {props.description ? (
-          <View testID={props.bodyTestID}>
-            <Text style={{ fontSize: BODY, color: p().bodyInk }}>{props.description}</Text>
+        {props.destructive ? (
+          <View
+            testID={props.testID ? `${props.testID}-danger-icon` : undefined}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: RADIUS_CAPSULE,
+              backgroundColor: p().dangerIconBg,
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <Icon markup={ICON_ALERT_TRIANGLE} color={p().dangerInk} size={ICON_MEDIUM} />
           </View>
         ) : null}
-        {props.children}
+        <View style={{ flex: 1, minWidth: 0, gap: SPACE_2 }}>
+          <Text
+            role="header"
+            accessibilityLevel={2}
+            style={{ fontSize: CARD_HEADING, fontWeight: "600", color: p().ink }}
+          >
+            {props.title}
+          </Text>
+          {props.description ? (
+            <View testID={props.bodyTestID}>
+              <Text style={{ fontSize: BODY, color: p().bodyInk }}>{props.description}</Text>
+            </View>
+          ) : null}
+          {props.children}
+        </View>
+      </View>
+      <View
+        testID={props.testID ? `${props.testID}-footer-hairline` : undefined}
+        style={{ gridColumn: "1 / -1", gridRowStart: 2 }}
+      >
+        <Hairline />
       </View>
       <Button
         label={props.confirmLabel}
@@ -137,7 +166,7 @@ export function ConfirmDialog(props: {
         testID={
           props.confirmTestID ?? (props.testID ? `${props.testID}-confirm` : undefined)
         }
-        style={{ gridRowStart: 2, gridColumnStart: 3, justifySelf: "end" }}
+        style={{ gridRowStart: 3, gridColumnStart: 3, justifySelf: "end" }}
         controlRef={(node) => {
           confirmRef[0] = node;
         }}

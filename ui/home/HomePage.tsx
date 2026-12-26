@@ -50,6 +50,8 @@ function toBadgeTone(tone: string): BadgeTone {
   switch (tone) {
     case "accent":
       return "accent";
+    case "positive":
+      return "positive";
     case "warning":
       return "warning";
     case "danger":

@@ -1,15 +1,16 @@
-import { Text, reduceMotion } from "nsh";
+import { Text, reduceMotion, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { ICON_CHEVRON_RIGHT } from "../icons";
 import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
-import { RADIUS_CONTROL, SPACE_1, SPACE_2 } from "../spacing";
+import { RADIUS_CONTROL, SPACE_1 } from "../spacing";
 import { p } from "../tokens";
 import { META } from "../typography";
 
 /**
  * Borderless inline navigation link with a right arrow and 28/32px hit area.
- * Replaces repeated outlined list-row buttons.
+ * Replaces repeated outlined list-row buttons; hover lifts onto the shared
+ * nav-active surface with accent ink while staying flat.
  */
 export function QuietLink(props: {
   label: string;
@@ -19,12 +20,15 @@ export function QuietLink(props: {
   size?: "compact" | "regular";
 }) {
   const compact = props.size !== "regular";
+  const hovered = signal(false);
   return (
     <BaseButton
       testID={props.testID}
       role="link"
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       onPress={props.onPress}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
       style={{
         alignSelf: "flex-start",
         flexShrink: 0,
@@ -39,21 +43,25 @@ export function QuietLink(props: {
         transitionProperty: "background-color",
         transitionDuration: reduceMotion() ? 0 : 120,
       }}
-      hoverStyle={{ backgroundColor: p().buttonHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
+      hoverStyle={{ backgroundColor: p().navActiveBg }}
+      activeStyle={{ backgroundColor: p().navActiveBg }}
       focusVisibleStyle={focusRing()}
     >
       <Text
         style={{
           fontSize: META,
           fontWeight: "500",
-          color: p().ink,
+          color: hovered() ? p().navActiveInk : p().ink,
           fontVariant: ["tabular-nums"],
         }}
       >
         {props.label}
       </Text>
-      <Icon markup={ICON_CHEVRON_RIGHT} color={p().mutedInk} size={ICON_SMALL} />
+      <Icon
+        markup={ICON_CHEVRON_RIGHT}
+        color={hovered() ? p().navActiveInk : p().mutedInk}
+        size={ICON_SMALL}
+      />
     </BaseButton>
   );
 }

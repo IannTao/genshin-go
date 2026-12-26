@@ -153,7 +153,7 @@ windowsTest("browses all encyclopedia categories and searches Chinese keywords w
     resolvedColor(LIGHT.card),
   );
   expect(app.viewStyle("id:encyclopedia-filter-toggle")?.backgroundColor?.toLowerCase()).toBe(
-    resolvedColor(LIGHT.card),
+    resolvedColor(LIGHT.control),
   );
   await app.press("id:encyclopedia-filter-toggle");
   expect(app.viewStyle("id:encyclopedia-filters")?.backgroundColor?.toLowerCase()).toBe(
@@ -435,8 +435,10 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.texts()).toContain("已用 0.0 MB / 256 MB");
   await app.press("id:image-cache-limit-512");
   expect(app.texts()).toContain("已用 0.0 MB / 512 MB");
-  expect(app.viewStyle("id:image-cache-limit-512")?.backgroundColor)
-    .not.toBe(app.viewStyle("id:image-cache-limit-128")?.backgroundColor);
+  const selectedLimit = app.spanStyle("id:image-cache-limit-512 >> text:512 MB");
+  const unselectedLimit = app.spanStyle("id:image-cache-limit-128 >> text:128 MB");
+  expect(selectedLimit?.color).toBeTruthy();
+  expect(selectedLimit?.color).not.toBe(unselectedLimit?.color);
   // With an empty cache the clear action is disabled, so no receipt is shown.
   expect(app.texts()).not.toContain("已清理图片缓存");
   expect(app.texts()).toContain("已用 0.0 MB / 512 MB");
@@ -487,8 +489,10 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   await reopened.press("id:nav-settings");
   await reopened.press("id:settings-tab-library");
   expect(reopened.texts()).toContain("已用 0.0 MB / 512 MB");
-  expect(reopened.viewStyle("id:image-cache-limit-512")?.backgroundColor)
-    .not.toBe(reopened.viewStyle("id:image-cache-limit-128")?.backgroundColor);
+  const reopenedSelected = reopened.spanStyle("id:image-cache-limit-512 >> text:512 MB");
+  const reopenedUnselected = reopened.spanStyle("id:image-cache-limit-128 >> text:128 MB");
+  expect(reopenedSelected?.color).toBeTruthy();
+  expect(reopenedSelected?.color).not.toBe(reopenedUnselected?.color);
 
   await reopened.press("id:settings-tab-general");
   await reopened.press("id:sidebar-option-expanded");
@@ -1894,7 +1898,7 @@ windowsTest("switches achievement collections from the narrow selector bar", asy
     resolvedColor(LIGHT.card),
   );
   expect(app.viewStyle("id:achievement-collection-switch-toggle")?.backgroundColor?.toLowerCase()).toBe(
-    resolvedColor(LIGHT.card),
+    resolvedColor(LIGHT.control),
   );
   expect(app.texts()).toContain("当前合辑 · 全部成就");
   await app.press("id:achievement-collection-switch-toggle");
@@ -2945,22 +2949,33 @@ test("icon rarity tokens cover 1-5 stars with dual-theme contrast and neutral fa
 });
 
 type BadgeExpectation = {
-  background: string;
-  border: string;
+  background: string | null;
+  border: string | null;
   foreground: string;
 };
 
 function badgeExpectations(palette: Palette): Record<string, BadgeExpectation> {
   return {
-    neutral: { background: palette.subtleBadgeBg, border: palette.border, foreground: palette.mutedInk },
+    neutral: { background: palette.subtleBadgeBg, border: null, foreground: palette.bodyInk },
     accent: { background: palette.navActiveBg, border: palette.border, foreground: palette.navActiveInk },
-    positive: { background: palette.positiveBadgeBg, border: palette.border, foreground: palette.positiveBadgeInk },
+    positive: { background: palette.card, border: palette.border, foreground: palette.ink },
+    pending: { background: null, border: palette.border, foreground: palette.mutedInk },
     negative: { background: palette.negativeBadgeBg, border: palette.border, foreground: palette.negativeBadgeInk },
     info: { background: palette.infoBadgeBg, border: palette.infoBorder, foreground: palette.infoBadgeInk },
-    warning: { background: palette.warningBadgeBg, border: palette.warningBorder, foreground: palette.warningBadgeInk },
+    warning: { background: palette.warningBg, border: palette.warningBorder, foreground: palette.warningInk },
     highlight: { background: palette.highlightBadgeBg, border: palette.border, foreground: palette.highlightBadgeInk },
     danger: { background: palette.dangerBg, border: palette.dangerBorder, foreground: palette.dangerInk },
   };
+}
+
+function isTransparentColor(color: string | null | undefined): boolean {
+  if (!color) return true;
+  const normalized = color.toLowerCase();
+  return (
+    normalized === "transparent" ||
+    normalized === "00000000" ||
+    normalized === "0"
+  );
 }
 
 function resolvedColor(hex: string): string {
@@ -2976,18 +2991,33 @@ function expectProbePillStyles(
   for (const [tone, expected] of Object.entries(expectations)) {
     const viewStyle = app.viewStyle(`id:badge-pill-${tone}`);
     const textStyle = app.spanStyle(`id:badge-pill-${tone} >> text:${tone}`);
-    expect(viewStyle?.backgroundColor?.toLowerCase()).toBe(resolvedColor(expected.background));
-    expect(viewStyle?.borderColors?.map((color) => color.toLowerCase())).toEqual([
-      resolvedColor(expected.border),
-      resolvedColor(expected.border),
-      resolvedColor(expected.border),
-      resolvedColor(expected.border),
-    ]);
+    const layout = app.layout(`id:badge-pill-${tone}`);
+    if (!layout) {
+      throw new Error(`badge layout missing: ${tone}`);
+    }
+    expect(Math.abs(layout.height - 24)).toBeLessThanOrEqual(0.5);
+    if (expected.background === null) {
+      expect(isTransparentColor(viewStyle?.backgroundColor)).toBe(true);
+    } else {
+      expect(viewStyle?.backgroundColor?.toLowerCase()).toBe(
+        resolvedColor(expected.background),
+      );
+      const lum = channelLuminance(expected.background);
+      expect(lum).toBeGreaterThan(scheme === "light" ? 0.6 : 0);
+      expect(lum).toBeLessThan(scheme === "light" ? 1 : 0.15);
+    }
+    if (expected.border !== null) {
+      expect(viewStyle?.borderColors?.map((color) => color.toLowerCase())).toEqual([
+        resolvedColor(expected.border),
+        resolvedColor(expected.border),
+        resolvedColor(expected.border),
+        resolvedColor(expected.border),
+      ]);
+    }
     expect(textStyle?.color?.toLowerCase()).toBe(resolvedColor(expected.foreground));
-    const lum = channelLuminance(expected.background);
-    expect(lum).toBeGreaterThan(scheme === "light" ? 0.6 : 0);
-    expect(lum).toBeLessThan(scheme === "light" ? 1 : 0.15);
-    expect(contrastRatio(expected.foreground, expected.background)).toBeGreaterThanOrEqual(4.5);
+    if (expected.background !== null) {
+      expect(contrastRatio(expected.foreground, expected.background)).toBeGreaterThanOrEqual(4.5);
+    }
   }
   const rarityFive = app.viewStyle("id:badge-rarity-5");
   const rarityFour = app.viewStyle("id:badge-rarity-4");

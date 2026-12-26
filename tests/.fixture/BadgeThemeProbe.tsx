@@ -42,6 +42,7 @@ function Probe() {
       <ProbeBadge tone="neutral" />
       <ProbeBadge tone="accent" />
       <ProbeBadge tone="positive" />
+      <ProbeBadge tone="pending" />
       <ProbeBadge tone="negative" />
       <ProbeBadge tone="info" />
       <ProbeBadge tone="warning" />
