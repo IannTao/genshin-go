@@ -3,6 +3,30 @@ import { platform } from "process";
 
 const windowsTest = platform === "windows" ? test : test.skip;
 
+async function openNotificationCenter(app: Awaited<ReturnType<typeof open>>) {
+  if (!app.shows("id:launcher-notification-center")) {
+    await app.press("id:launcher-notifications-toggle");
+  }
+  await app.waitFor("id:launcher-notification-center");
+}
+
+async function closeNotificationCenter(app: Awaited<ReturnType<typeof open>>) {
+  if (app.shows("id:launcher-notification-center")) {
+    await app.keyboard.press("escape");
+    await app.waitFor("id:launcher-notification-center", { state: "gone" });
+  }
+}
+
+async function dismissLaunchToast(app: Awaited<ReturnType<typeof open>>) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (app.shows("id:home-launch-toast-dismiss")) {
+      await app.press("id:home-launch-toast-dismiss");
+      return;
+    }
+    await app.wait(20);
+  }
+}
+
 async function enableFixturePlugins(app: Awaited<ReturnType<typeof open>>) {
   await app.press("id:nav-plugins");
   await app.press("id:plugins-injection-switch");
@@ -49,7 +73,11 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
 
   // 严格按子目录名字母序（AlphaTool < BetaSub < ZedPlugin）加载对应入口 .dll。
   await app.press("启动游戏（已启用注入）");
-  await app.waitFor("已请求启动游戏");
+  await app.waitFor("总游戏启动次数：1");
+  await openNotificationCenter(app);
+  await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
+  await closeNotificationCenter(app);
+  await dismissLaunchToast(app);
   expect(app.texts()).toContain("注入启动请求：1");
   expect(app.texts()).toContain("常规启动次数：0");
   expect(app.texts()).toContain("总游戏启动次数：1");
@@ -62,6 +90,8 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
   expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏（已启用注入）")).toBe(true);
   await app.press("启动游戏（已启用注入）");
   await app.waitFor("注入启动请求：2");
+  await app.waitFor("总游戏启动次数：2");
+  await dismissLaunchToast(app);
   expect(app.texts()).toContain("注入顺序：AlphaTool/only.dll -> ZedPlugin/Entry.DLL");
   expect(app.texts()).toContain("常规启动次数：0");
   expect(app.texts()).toContain("总游戏启动次数：2");
@@ -73,7 +103,12 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
   await app.press("id:nav-home");
   expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏")).toBe(true);
   await app.press("启动游戏");
+  await app.waitFor("总游戏启动次数：3");
+  await openNotificationCenter(app);
+  await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
   expect(app.texts()).toContain("已请求启动游戏");
+  await closeNotificationCenter(app);
+  await dismissLaunchToast(app);
   expect(app.texts()).toContain("注入启动请求：2");
   expect(app.texts()).toContain("常规启动次数：1");
   expect(app.texts()).toContain("总游戏启动次数：3");
@@ -85,6 +120,8 @@ windowsTest("updates home launch button state and injects enabled plugins in dir
   await app.press("id:nav-home");
   expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏")).toBe(true);
   await app.press("启动游戏");
+  await app.waitFor("总游戏启动次数：4");
+  await dismissLaunchToast(app);
   expect(app.texts()).toContain("注入启动请求：2");
   expect(app.texts()).toContain("常规启动次数：2");
   expect(app.texts()).toContain("总游戏启动次数：4");
@@ -107,19 +144,26 @@ windowsTest("silently falls back to single-instance normal launch without blocki
     expectedNormal += 1;
     expectedTotal += 1;
     await app.waitFor(`总游戏启动次数：${expectedTotal}`);
+    await openNotificationCenter(app);
+    await app.waitUntil(() =>
+      app.texts().some(line => line.includes("插件注入启动失败：")),
+    );
     expect(app.dialogs()).toHaveLength(0);
     expect(
       app.texts().some(line => line.includes("插件注入启动失败：")),
     ).toBe(true);
+    expect(app.texts().some(line => line.startsWith("启动失败："))).toBe(false);
+    await closeNotificationCenter(app);
+    await dismissLaunchToast(app);
     expect(app.texts()).toContain(`注入启动请求：${expectedPlugins}`);
     expect(app.texts()).toContain(`常规启动次数：${expectedNormal}`);
-    expect(app.texts().some(line => line.startsWith("启动失败："))).toBe(false);
   }
 
   // 等待提权期间重复点击主启动按钮，仅发起一次注入且最多只生成一个游戏实例。
   await app.press("模拟插件等待提权");
   await app.press("启动游戏（已启用注入）");
   await app.waitFor("注入启动请求：4");
+  await dismissLaunchToast(app);
   expect(app.texts()).toContain("总游戏启动次数：3");
   await app.press("放行插件提权");
   await app.waitFor("总游戏启动次数：4");
@@ -130,6 +174,7 @@ windowsTest("silently falls back to single-instance normal launch without blocki
   await app.press("模拟插件等待提权");
   await app.press("启动游戏（已启用注入）");
   await app.waitFor("注入启动请求：5");
+  await dismissLaunchToast(app);
   await app.press("拒绝插件提权");
   await app.waitFor("总游戏启动次数：5");
   expect(app.texts()).toContain("注入启动请求：5");
@@ -149,16 +194,22 @@ windowsTest("coordinates built-in capture preparation before plugin injection an
 
   // 抓包监听就绪后执行按序注入并由抓包同步追踪该游戏进程生命周期。
   await app.press("模拟内置抓包无流量");
+  await openNotificationCenter(app);
   await app.waitFor("内置抓包无流量：监听已启动，请从启动器进入游戏并完成登录。");
+  await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("注入启动请求：1");
   expect(app.texts()).toContain("常规启动次数：0");
   expect(app.texts()).toContain("总游戏启动次数：1");
   expect(app.texts()).toContain("注入顺序：AlphaTool/only.dll -> BetaSub/bin/main.dll -> ZedPlugin/Entry.DLL");
+  await closeNotificationCenter(app);
+  await dismissLaunchToast(app);
 
   // 游戏退出后关闭本次内置抓包会话。
   await app.press("模拟游戏进程退出");
+  await openNotificationCenter(app);
   await app.waitUntil(() => app.texts().some(line => line.includes("游戏已退出，已结束本次同步")));
+  await closeNotificationCenter(app);
   expect(app.texts()).toContain("内置抓包关闭请求：1");
 }, 45000);
 
@@ -168,7 +219,11 @@ windowsTest("tracks fallback single game handle when plugin injection fails afte
   await appA.press("模拟内置抓包无流量");
   await appA.press("模拟插件取消提权");
   await appA.press("启动游戏（已启用注入）");
+  await openNotificationCenter(appA);
   await appA.waitFor("内置抓包无流量：监听已启动，请从启动器进入游戏并完成登录。");
+  await appA.waitUntil(() =>
+    appA.texts().some(line => line.includes("插件注入启动失败：")),
+  );
   expect(
     appA.texts().some(line => line.includes("插件注入启动失败：")),
   ).toBe(true);
@@ -176,35 +231,46 @@ windowsTest("tracks fallback single game handle when plugin injection fails afte
   expect(appA.texts()).toContain("常规启动次数：1");
   expect(appA.texts()).toContain("总游戏启动次数：1");
   expect(appA.dialogs()).toHaveLength(0);
+  await closeNotificationCenter(appA);
+  await dismissLaunchToast(appA);
   await appA.press("模拟游戏进程退出");
+  await openNotificationCenter(appA);
   await appA.waitUntil(() => appA.texts().some(line => line.includes("游戏已退出，已结束本次同步")));
+  await closeNotificationCenter(appA);
   expect(appA.texts()).toContain("内置抓包关闭请求：1");
 
   // 场景 B：内置抓包自身提权被取消时，报告抓包未启动原因的同时仍执行带插件注入的单实例启动。
   const appB = await setupCaptureWithPlugins();
   await appB.press("模拟内置抓包取消提权");
   await appB.press("启动游戏（已启用注入）");
+  await openNotificationCenter(appB);
   await appB.waitUntil(() =>
     appB.texts().some(line => line.includes("内置抓包监听未启动：已取消内置抓包管理员权限请求")),
   );
   await appB.waitFor("总游戏启动次数：1");
+  await appB.waitUntil(() => appB.texts().includes("已请求启动游戏"));
   expect(appB.texts()).toContain("已请求启动游戏");
   expect(appB.texts()).toContain("注入启动请求：1");
   expect(appB.texts()).toContain("常规启动次数：0");
   expect(appB.texts()).toContain("内置抓包启动请求：1");
   expect(appB.texts()).toContain("内置抓包关闭请求：0");
+  await closeNotificationCenter(appB);
+  await dismissLaunchToast(appB);
 
   // 场景 C：等待内置抓包期间选择「直接启动游戏」，配合注入失败静默回退单实例启动。
   await appB.press("模拟插件取消提权");
   await appB.press("模拟内置抓包等待提权");
   await appB.press("启动游戏（已启用注入）");
+  await openNotificationCenter(appB);
   await appB.waitFor("正在准备内置抓包监听");
   await appB.press("直接启动游戏");
   await appB.waitFor("总游戏启动次数：2");
+  await appB.waitUntil(() => appB.texts().includes("已跳过本次同步"));
   expect(appB.texts()).toContain("已跳过本次同步");
   expect(appB.texts()).toContain("注入启动请求：2");
   expect(appB.texts()).toContain("常规启动次数：1");
   expect(appB.dialogs()).toHaveLength(0);
+  await closeNotificationCenter(appB);
 }, 45000);
 
 windowsTest("keeps plugin injection state independent of MiYouShe authorization and UID switching", async () => {
@@ -225,6 +291,10 @@ windowsTest("keeps plugin injection state independent of MiYouShe authorization 
   expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏（已启用注入）")).toBe(true);
   await app.press("启动游戏（已启用注入）");
   await app.waitFor("总游戏启动次数：1");
+  await openNotificationCenter(app);
+  await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
+  await closeNotificationCenter(app);
+  await dismissLaunchToast(app);
   expect(app.texts()).toContain("注入启动请求：1");
 
   await app.press("id:nav-account");

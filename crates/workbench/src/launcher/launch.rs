@@ -11,7 +11,7 @@ use std::{
 /// Owns the whole game launch flow: directory validation, single re-entry guard,
 /// built-in capture preparation, plugin injection, and silent fallback.
 #[derive(Clone)]
-pub(super) struct GameLauncher {
+pub(crate) struct GameLauncher {
     desktop: Rc<dyn DesktopHost>,
     state: Signal<InstallationState>,
     launching: Rc<Cell<bool>>,
@@ -53,16 +53,32 @@ impl GameLauncher {
         }
     }
 
-    /// Returns the built-in capture phase key and notice for the TSX bridge.
-    pub(super) fn capture_snapshot(&self) -> (Option<Notice>, &'static str) {
-        #[cfg(target_os = "windows")]
-        {
-            (self.capture.message_snapshot(), self.capture.phase_key())
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            (None, "idle")
-        }
+    /// Returns the built-in capture phase key, notice and sync progress for the TSX bridge.
+    #[cfg(target_os = "windows")]
+    pub(super) fn capture_snapshot(
+        &self,
+    ) -> (
+        Option<Notice>,
+        &'static str,
+        crate::launcher::CaptureProgress,
+    ) {
+        (
+            self.capture.message_snapshot(),
+            self.capture.phase_key(),
+            self.capture.progress_snapshot(),
+        )
+    }
+
+    /// Returns the built-in capture phase key, notice and sync progress for the TSX bridge.
+    #[cfg(not(target_os = "windows"))]
+    pub(super) fn capture_snapshot(
+        &self,
+    ) -> (
+        Option<Notice>,
+        &'static str,
+        crate::launcher::CaptureProgress,
+    ) {
+        (None, "idle", crate::launcher::CaptureProgress::default())
     }
 
     /// Skips built-in capture preparation from the Home page.

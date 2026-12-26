@@ -484,6 +484,18 @@ impl GameSignIn {
         self.board.with(GameSignInBoard::card_value)
     }
 
+    /// Returns the one-click manual sign-in or retry label offered on Home.
+    pub(crate) fn action_label(&self) -> Option<String> {
+        if !self.visible() {
+            return None;
+        }
+        match self.board.with(GameSignInBoard::action) {
+            Action::Manual => Some("立即游戏签到".into()),
+            Action::Retry => Some("重试游戏签到".into()),
+            Action::None | Action::Renew => None,
+        }
+    }
+
     /// Exposes the authorization-renewal flag for the community page header.
     pub(crate) fn needs_renewal(&self) -> Memo<bool> {
         self.needs_renewal

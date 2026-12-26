@@ -264,6 +264,8 @@ pub(crate) struct GameInstallSnapshot {
     pub preload: PreloadTaskSnapshot,
     /// Whether preload staging is being cleared.
     pub preload_clearing: bool,
+    /// Deterministic 0..1 progress ratio of the active home-visible task.
+    pub progress_ratio: f32,
 }
 
 const fn primary_action_key(action: PrimaryAction) -> &'static str {
@@ -586,16 +588,27 @@ impl InstallView {
     }
 
     fn progress_ratio(&self) -> f32 {
-        self.progress.map_or(0.0, |progress| {
-            #[expect(
-                clippy::cast_precision_loss,
-                clippy::cast_possible_truncation,
-                reason = "进度轨只需要 0 到 1 的近似比例"
-            )]
-            {
-                (progress.written as f64 / progress.total.max(1) as f64).clamp(0.0, 1.0) as f32
-            }
-        })
+        self.progress.map_or(0.0, DirectoryTaskProgress::ratio)
+    }
+
+    fn home_progress_ratio(&self) -> f32 {
+        if self.phase.has_task() || self.phase == InstallPhase::Complete {
+            return if self.phase == InstallPhase::Complete {
+                1.0
+            } else {
+                self.progress_ratio()
+            };
+        }
+        if self.update_home_visible() {
+            return self.update_progress_ratio();
+        }
+        if self.verify_home_visible() {
+            return self.verify_progress_ratio();
+        }
+        if self.preload_home_visible() {
+            return self.preload_progress_ratio();
+        }
+        0.0
     }
 
     #[cfg(test)]
@@ -705,6 +718,48 @@ impl InstallView {
     fn update_notice_or_default(&self) -> String {
         self.update_notice()
             .map_or_else(String::new, |notice| notice.message().to_owned())
+    }
+
+    fn update_progress_ratio(&self) -> f32 {
+        self.update
+            .progress
+            .map_or(0.0, DirectoryTaskProgress::ratio)
+    }
+
+    fn verify_progress_ratio(&self) -> f32 {
+        if self.verify.resumable
+            || matches!(
+                self.verify.phase,
+                verify::VerifyPhase::Downloading
+                    | verify::VerifyPhase::Applying
+                    | verify::VerifyPhase::Verifying
+            )
+        {
+            self.verify
+                .repair_progress
+                .map_or(0.0, DirectoryTaskProgress::ratio)
+        } else {
+            self.verify
+                .progress
+                .map_or(0.0, verify::VerifyProgress::ratio)
+        }
+    }
+
+    fn preload_progress_ratio(&self) -> f32 {
+        if matches!(
+            self.preload.phase,
+            preload::PreloadPhase::Downloading
+                | preload::PreloadPhase::Installing
+                | preload::PreloadPhase::Paused
+                | preload::PreloadPhase::Downloaded
+                | preload::PreloadPhase::ReadyToInstall
+        ) {
+            self.preload
+                .progress
+                .map_or(0.0, DirectoryTaskProgress::ratio)
+        } else {
+            0.0
+        }
     }
 
     fn update_progress_label(&self) -> String {
@@ -1677,6 +1732,7 @@ impl InstallSession {
             verify,
             preload,
             preload_clearing: self.clearing_preload.get(),
+            progress_ratio: view.home_progress_ratio(),
         }
     }
 
@@ -2441,6 +2497,48 @@ mod tests {
         assert_eq!(progress(40, 100).percent(), 40);
         assert_eq!(progress(1, 0).percent(), 0);
         assert_eq!(progress(0, 0).percent(), 0);
+        assert!((progress(40, 100).ratio() - 0.4).abs() < f32::EPSILON);
+        assert_eq!(progress(1, 0).ratio(), 0.0);
+        assert_eq!(progress(0, 0).ratio(), 0.0);
+    }
+
+    #[test]
+    fn home_task_progress_ratio_tracks_the_active_visible_task() {
+        let fresh = InstallView {
+            phase: InstallPhase::Downloading,
+            progress: Some(progress(25, 100)),
+            ..InstallView::default()
+        };
+        assert!(fresh.phase.has_task());
+        assert!((fresh.home_progress_ratio() - 0.25).abs() < f32::EPSILON);
+        let complete = InstallView {
+            phase: InstallPhase::Complete,
+            ..InstallView::default()
+        };
+        assert_eq!(complete.home_progress_ratio(), 1.0);
+
+        let mut update = update_view();
+        update.update.phase = update::UpdatePhase::Downloading;
+        update.update.progress = Some(progress(40, 100));
+        assert!((update.home_progress_ratio() - 0.4).abs() < f32::EPSILON);
+
+        let mut verify = verify_view();
+        verify.verify.phase = verify::VerifyPhase::Scanning;
+        verify.verify.progress = Some(verify::VerifyProgress {
+            checked: 1,
+            total: 4,
+        });
+        assert!((verify.home_progress_ratio() - 0.25).abs() < f32::EPSILON);
+        verify.verify.phase = verify::VerifyPhase::Downloading;
+        verify.verify.repair_progress = Some(progress(30, 100));
+        assert!((verify.home_progress_ratio() - 0.3).abs() < f32::EPSILON);
+
+        let mut preload = preload_view();
+        preload.preload.phase = preload::PreloadPhase::Downloading;
+        preload.preload.progress = Some(progress(60, 100));
+        assert!(preload.preload_home_visible());
+        assert!((preload.home_progress_ratio() - 0.6).abs() < f32::EPSILON);
+        assert_eq!(InstallView::default().home_progress_ratio(), 0.0);
     }
 
     fn update_view() -> InstallView {

@@ -163,6 +163,20 @@ impl DirectoryTaskProgress {
             .checked_div(u128::from(self.total))
             .unwrap_or(0)
     }
+
+    pub(crate) fn ratio(self) -> f32 {
+        if self.total == 0 {
+            return 0.0;
+        }
+        #[expect(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            reason = "进度轨只需要 0 到 1 的近似比例"
+        )]
+        {
+            (self.written as f64 / self.total as f64).clamp(0.0, 1.0) as f32
+        }
+    }
 }
 
 /// Files checked so far in one verification scan.
@@ -177,6 +191,20 @@ impl VerifyProgress {
         let checked = u128::try_from(self.checked).unwrap_or(0);
         let total = u128::try_from(self.total).unwrap_or(0);
         (checked * 100).checked_div(total).unwrap_or(0)
+    }
+
+    pub(crate) fn ratio(self) -> f32 {
+        if self.total == 0 {
+            return 0.0;
+        }
+        #[expect(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            reason = "进度轨只需要 0 到 1 的近似比例"
+        )]
+        {
+            (self.checked as f64 / self.total as f64).clamp(0.0, 1.0) as f32
+        }
     }
 }
 

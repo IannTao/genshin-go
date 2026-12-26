@@ -1,0 +1,253 @@
+// Headless TSX contracts for issue 297 Home redesign: text launch bar,
+// 2x2 quadrants, task progress, home sign-in actions, live UID counts and the
+// topbar session notification center.
+import { expect, open, test } from "nsh/test";
+import { platform } from "process";
+
+const windowsTest = platform === "windows" ? test : test.skip;
+
+type TestApp = Awaited<ReturnType<typeof open>>;
+
+async function openNotificationCenter(app: TestApp) {
+  if (!app.shows("id:launcher-notification-center")) {
+    await app.press("id:launcher-notifications-toggle");
+  }
+  await app.waitFor("id:launcher-notification-center");
+}
+
+async function closeNotificationCenter(app: TestApp) {
+  if (app.shows("id:launcher-notification-center")) {
+    await app.keyboard.press("escape");
+    await app.waitFor("id:launcher-notification-center", { state: "gone" });
+  }
+}
+
+function requiredLayout(app: TestApp, selector: string) {
+  const layout = app.layout(selector);
+  if (!layout) throw new Error(`layout missing: ${selector}`);
+  return layout;
+}
+
+async function confirmDirectory(app: TestApp, path = "D:/原神") {
+  await app.press(`选择：${path}`);
+  await app.press("确认保存目录");
+  await app.waitFor("id:launcher-ordinary-launch");
+}
+
+test("renders the text launch bar and a 2x2 quadrant grid without any banner image", async () => {
+  const app = await open(".", { width: 1920, height: 1280, colorScheme: "light" });
+  expect(app.shows("id:home-launch-bar")).toBe(true);
+  expect(app.shows("id:home-launch-info")).toBe(true);
+  expect(app.shows("id:launcher-home-hero")).toBe(false);
+  expect(app.shows("id:launcher-home-landscape")).toBe(false);
+  expect(app.shows("id:home-install-row")).toBe(false);
+  expect(app.shows("id:home-library >> text:游戏资料库")).toBe(true);
+  expect(app.shows("id:launcher-page-title >> text:管理游戏")).toBe(false);
+  expect(app.texts()).toContain("Windows · 国服官服");
+
+  const launch = requiredLayout(app, "id:home-launch-bar");
+  const playtime = requiredLayout(app, "id:home-playtime-card");
+  const signin = requiredLayout(app, "id:home-signin-card");
+  const space = requiredLayout(app, "id:home-current-space-card");
+  const preset = requiredLayout(app, "id:home-preset-card");
+  expect(launch.y + launch.height).toBeLessThanOrEqual(playtime.y + 0.5);
+  expect(Math.abs(playtime.y - signin.y)).toBeLessThanOrEqual(1.5);
+  expect(signin.x).toBeGreaterThanOrEqual(playtime.x + playtime.width - 0.5);
+  expect(space.y).toBeGreaterThanOrEqual(playtime.y + playtime.height - 0.5);
+  expect(Math.abs(space.y - preset.y)).toBeLessThanOrEqual(1.5);
+  expect(preset.x).toBeGreaterThanOrEqual(space.x + space.width - 0.5);
+
+  // Directory state lives in the launch bar metadata row (H-06).
+  await confirmDirectory(app);
+  expect(app.shows("id:home-launch-status >> text:已就绪")).toBe(true);
+  expect(app.texts().some(line => line.includes("D:/原神"))).toBe(true);
+  expect(app.shows("id:home-directory-change >> text:更改")).toBe(true);
+  expect(app.shows("id:home-manage-game >> text:管理游戏")).toBe(true);
+  expect(app.shows("id:home-preset-auto-wear")).toBe(true);
+
+  // H-08 playtime quadrants show three tabular metrics and route to history.
+  expect(app.shows("id:home-playtime-total >> text:累计")).toBe(true);
+  expect(app.shows("id:home-playtime-today >> text:今日")).toBe(true);
+  expect(app.shows("id:home-playtime-week >> text:近 7 日")).toBe(true);
+
+  await app.press("id:home-playtime-summary");
+  await app.waitFor("id:launcher-page-title >> text:游戏管理");
+  await app.press("id:nav-home");
+  await app.press("id:home-library");
+  await app.waitFor("id:launcher-page-title >> text:游戏资料库");
+});
+
+test("collapses the 2x2 quadrant grid into one column in the minimum width", async () => {
+  const app = await open(".", { width: 760, height: 1600 });
+  const playtime = requiredLayout(app, "id:home-playtime-card");
+  const signin = requiredLayout(app, "id:home-signin-card");
+  const space = requiredLayout(app, "id:home-current-space-card");
+  const preset = requiredLayout(app, "id:home-preset-card");
+  expect(signin.y).toBeGreaterThanOrEqual(playtime.y + playtime.height - 0.5);
+  expect(space.y).toBeGreaterThanOrEqual(signin.y + signin.height - 0.5);
+  expect(preset.y).toBeGreaterThanOrEqual(space.y + space.height - 0.5);
+  expect(Math.abs(signin.x - playtime.x)).toBeLessThanOrEqual(0.5);
+});
+
+test("shows deterministic task progress, home sign-in quick action and empty states", async () => {
+  const app = await open(".", { width: 1440, height: 1000 });
+  // Empty home keeps clear reasons and one next action per card.
+  expect(app.shows("id:home-signin-unbound >> text:尚未绑定米哈游账号")).toBe(true);
+  expect(app.shows("id:home-signin-bind >> text:前往扫码绑定")).toBe(true);
+  expect(app.shows("id:home-current-space-empty >> text:尚未选择游戏 UID")).toBe(true);
+  expect(app.shows("id:home-space-select-uid >> text:创建或选择 UID")).toBe(true);
+  await app.press("id:home-signin-bind");
+  await app.waitFor("id:launcher-page-title >> text:账号管理");
+  await app.press("id:nav-home");
+
+  await confirmDirectory(app);
+  await app.press("id:nav-game");
+  await app.waitFor("id:game-install-task-card");
+  await app.press("选择安装位置");
+  await app.waitFor("开始下载");
+  await app.press("开始下载");
+  await app.press("id:nav-home");
+  await app.waitFor("id:home-task-summary");
+  await app.waitFor("已写入 1%（1 B / 100 B）");
+  expect(app.accessibility("id:home-task-summary-progress-bar")?.role).toBe("progressbar");
+  expect(app.shows("id:home-task-summary-progress-bar-fill")).toBe(true);
+  expect(app.texts()).toContain("已写入 1%（1 B / 100 B）");
+  expect(app.shows("id:launcher-home >> text:暂停下载")).toBe(false);
+
+  // Bind an account, disable automatic game sign-in and cross a day so Home
+  // offers the one-click manual sign-in action in place.
+  await app.press("id:nav-account");
+  await app.press("扫码添加米哈游账号");
+  await app.press("模拟扫码确认");
+  await app.waitFor("今日已签到");
+  await app.press("id:game-sign-in-auto-switch");
+  await app.press("模拟签到跨日");
+  await app.waitFor("社区签到：已签到");
+  await app.press("id:nav-home");
+  await app.waitFor("id:home-signin-game-quick");
+  expect(app.shows("id:home-signin-game-quick >> text:立即游戏签到")).toBe(true);
+  await app.press("id:home-signin-game-quick");
+  await app.waitUntil(() => app.texts().includes("游戏签到请求次数：2"));
+  await app.waitFor("id:home-signin-badge >> text:双项已签到");
+  // A signed game row keeps the community failure retry available on Home.
+  await app.press("id:nav-account");
+  await app.press("模拟签到网络失败");
+  await app.press("模拟签到跨日");
+  await app.waitFor("社区签到：失败，无法连接米游社");
+  await app.press("首页");
+  await app.waitFor("id:home-signin-badge >> text:签到异常");
+  await app.waitFor("id:home-signin-community-quick >> text:重试社区签到");
+  await app.press("模拟签到状态已确认领取");
+  await app.press("id:home-signin-community-quick");
+  await app.waitFor("id:home-signin-badge >> text:部分已签到");
+  await app.press("id:home-signin-game-quick");
+  await app.waitFor("id:home-signin-badge >> text:双项已签到");
+});
+
+windowsTest("projects live UID counts into the data space quadrant and routes four quick tiles", async () => {
+  const app = await open(".", { width: 1440, height: 1000 });
+  await confirmDirectory(app);
+  await app.press("内置抓包模");
+  await app.press("模拟内置抓包完整登录");
+  await app.press("id:launcher-ordinary-launch");
+  await openNotificationCenter(app);
+  await app.waitUntil(() => app.texts().some(line => line.includes("四类已收齐，本次同步已结束")));
+  await closeNotificationCenter(app);
+
+  await app.waitFor("id:home-current-space-title");
+  expect(app.accessibility("id:home-current-space-title")?.name).toBe("UID 800000001");
+  expect(app.shows("id:home-current-space-badge >> text:1 个本地空间")).toBe(true);
+  expect(app.shows("id:home-space-tile-profile >> text:3 名")).toBe(true);
+  expect(app.shows("id:home-space-tile-wishes >> text:0 抽")).toBe(true);
+  expect(app.shows("id:home-space-tile-inventory >> text:10 件")).toBe(true);
+  expect(app.shows("id:home-space-tile-achievements >> text:3 项")).toBe(true);
+
+  await app.press("id:home-space-tile-profile");
+  await app.waitFor("id:launcher-page-title >> text:已拥有角色");
+  await app.press("id:nav-home");
+  await app.press("id:home-space-tile-wishes");
+  await app.waitFor("id:launcher-page-title >> text:祈愿分析");
+  await app.press("id:nav-home");
+  await app.press("id:home-space-tile-inventory");
+  await app.waitFor("id:launcher-page-title >> text:背包仓库");
+  await app.press("id:nav-home");
+  await app.press("id:home-space-tile-achievements");
+  await app.waitFor("id:launcher-page-title >> text:成就管理");
+  await app.press("id:nav-home");
+});
+
+windowsTest("launch lights the topbar badge and toast without auto-opening the notification center", async () => {
+  const app = await open(".", { width: 1920, height: 1280, colorScheme: "light" });
+  await confirmDirectory(app);
+  await app.press("内置抓包模");
+  await app.press("模拟内置抓包在角色前暂停");
+  expect(app.shows("id:launcher-notifications-badge")).toBe(false);
+  expect(app.shows("id:launcher-notification-center")).toBe(false);
+
+  await app.press("id:launcher-ordinary-launch");
+  await app.waitFor("id:home-launch-toast");
+  expect(app.shows("id:home-launch-toast-open >> text:展开查看")).toBe(true);
+  expect(app.shows("id:launcher-notification-center")).toBe(false);
+  expect(app.shows("id:launcher-notifications-toggle")).toBe(true);
+  expect(
+    app.accessibility("id:launcher-notifications-toggle")?.name,
+  ).toBe("通知中心");
+  await app.waitFor("id:launcher-notifications-badge");
+
+  // The toast action expands the center manually and dismisses the toast.
+  await app.press("id:home-launch-toast-open");
+  await app.waitFor("id:launcher-notification-center");
+  expect(app.shows("id:home-launch-toast")).toBe(false);
+  await app.waitUntil(() =>
+    app.shows("id:notification-center-live >> text:游戏已启动 · 内置抓包同步中"),
+  );
+  expect(app.shows("id:notification-sync-chip-uid >> text:UID 已识别")).toBe(true);
+  expect(app.shows("id:notification-sync-chip-inventory >> text:背包仓库")).toBe(true);
+  expect(app.shows("id:notification-sync-chip-roster >> text:已拥有角色")).toBe(true);
+  expect(app.shows("id:notification-sync-chip-achievements >> text:成就进度")).toBe(true);
+  expect(app.shows("id:notification-center-cancel-sync >> text:取消本次同步")).toBe(true);
+  expect(app.shows("id:launcher-notifications-badge")).toBe(true);
+
+  // Switch pages: the shell subscription keeps the live badge and panel usable.
+  await closeNotificationCenter(app);
+  await app.press("id:nav-account");
+  await app.waitFor("id:launcher-page-title >> text:账号管理");
+  expect(app.shows("id:launcher-notifications-badge")).toBe(true);
+  await app.press("id:launcher-notifications-toggle");
+  await app.waitFor("id:launcher-notification-center");
+  expect(app.shows("id:notification-center-live")).toBe(true);
+  expect(app.shows("id:notification-center-cancel-sync")).toBe(true);
+
+  await app.press("id:notification-center-cancel-sync");
+  await app.waitUntil(() => app.texts().some(line => line.includes("已取消本次同步")));
+  expect(app.shows("id:notification-center-live")).toBe(false);
+  await app.press("id:notification-center-mark-read");
+  expect(app.shows("id:launcher-notifications-badge")).toBe(false);
+  await app.press("id:notification-center-clear");
+  expect(app.shows("id:notification-center-empty >> text:暂无新通知")).toBe(true);
+
+  // Escape closes the panel and returns focus to the bell trigger.
+  await app.keyboard.press("escape");
+  await app.waitFor("id:launcher-notification-center", { state: "gone" });
+  await app.keyboard.press("enter");
+  await app.waitFor("id:launcher-notification-center");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:launcher-notification-center", { state: "gone" });
+});
+
+windowsTest("collects launch and capture failures as danger notifications without inline banners", async () => {
+  const app = await open(".", { width: 1440, height: 1000 });
+  await confirmDirectory(app);
+  await app.press("内置抓包模");
+  await app.press("模拟内置抓包取消提权");
+  await app.press("id:launcher-ordinary-launch");
+  expect(app.shows("id:launcher-home >> text:已改为直接启动游戏")).toBe(false);
+  await openNotificationCenter(app);
+  await app.waitUntil(() =>
+    app.texts().some(line => line.includes("内置抓包监听未启动：已取消内置抓包管理员权限请求")),
+  );
+  await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
+  expect(app.shows("id:notification-center-live >> text:上次启动与同步异常")).toBe(true);
+  expect(app.shows("id:launcher-notifications-badge")).toBe(true);
+  await closeNotificationCenter(app);
+});

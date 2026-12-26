@@ -78,7 +78,7 @@ windowsTest("navigates the ten workbench pages from the sidebar", async () => {
   expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
   expect(findAccessibilityNode(app, "link", "账号管理")).toBeDefined();
   const pages = ["首页", "游戏管理", "已拥有角色", "祈愿分析", "背包仓库", "成就管理", "游戏资料库", "插件管理", "系统设置"];
-  expect(app.texts().filter(text => pages.includes(text))).toEqual([...pages, "首页"]);
+  expect(app.texts().filter(text => pages.includes(text))).toEqual([...pages, "首页", "游戏资料库"]);
   for (const page of pages) {
     await app.press(`id:launcher-sidebar >> text:${page}`);
     expect(app.shows(`id:launcher-page-title >> text:${page}`)).toBe(true);
@@ -1197,7 +1197,7 @@ windowsTest("opens material details from a growth plan and returns with edits in
 windowsTest("shows artifact tier details, triage suggestions, settings persistence and merged farm rules", async () => {
   const app = await open(".", { width: 1280, height: 1000 });
   await createUidSpace(app, "123450902");
-  await app.press("背包仓库");
+  await app.press("id:nav-inventory");
   expect(app.shows("id:inventory-export-snapshot")).toBe(true);
   expect(app.enabled("id:inventory-export-snapshot")).toBe(false);
   await app.press("id:inventory-import-toggle");
@@ -1307,7 +1307,7 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
 windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry points", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await createUidSpace(app, "123450120");
-  await app.press("背包仓库");
+  await app.press("id:nav-inventory");
   expect(app.texts()).toContain("导入背包快照");
   expect(app.texts()).toContain("材料同步");
   expect(app.texts()).not.toContain("同步养成材料");
@@ -1328,7 +1328,7 @@ windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry poin
 windowsTest("browses imported inventory snapshots, links details and returns to the same category", async () => {
   const app = await open(".", { width: 1040, height: 900 });
   await createUidSpace(app, "123450901");
-  await app.press("背包仓库");
+  await app.press("id:nav-inventory");
   expect(app.texts()).toContain("暂无背包快照");
   await app.press("id:inventory-import-toggle");
   expect(app.shows("id:inventory-file-label >> text:快照文件路径")).toBe(true);
@@ -1417,8 +1417,11 @@ test("opens the launcher home and reaches installation controls", async () => {
 
 windowsTest("renders Home and Game Management with the TSX design system and validates a manual directory", async () => {
   const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
-  expect(app.shows("id:launcher-home-hero")).toBe(true);
-  expect(app.shows("id:launcher-home-copy")).toBe(true);
+  expect(app.shows("id:home-launch-bar")).toBe(true);
+  expect(app.shows("id:home-launch-info")).toBe(true);
+  expect(app.shows("id:launcher-home-hero")).toBe(false);
+  expect(app.shows("id:launcher-home-landscape")).toBe(false);
+  expect(app.shows("id:home-playtime-card")).toBe(true);
   expect(app.shows("id:home-signin-card")).toBe(true);
   expect(app.shows("id:home-current-space-card")).toBe(true);
   expect(app.shows("id:home-preset-card")).toBe(true);
@@ -1495,7 +1498,7 @@ windowsTest("keeps visible field labels and bounded inputs aligned at the 760px 
 windowsTest("opens a separate achievement tab from the launcher sidebar", async () => {
   const app = await open(".");
   await createUidSpace(app, "123450001");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   expect(app.texts()).toContain("导入 UIAF");
   expect(app.texts()).not.toContain("读取 UIAF 文件");
   expect(app.texts()).not.toContain("读取 UIGF 文件");
@@ -1508,7 +1511,7 @@ windowsTest("opens a separate achievement tab from the launcher sidebar", async 
 windowsTest("opens achievement details from the achievement page and returns to its search state", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   await createUidSpace(app, "123450921");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   await app.type("achievement-search", "寒冬的冒险家·其二");
   expect(app.shows("id:achievement-row-86102")).toBe(true);
   await app.press("id:achievement-row-link-86102");
@@ -1524,7 +1527,7 @@ windowsTest("opens achievement details from the achievement page and returns to 
 windowsTest("saves and clears manual achievement progress by UID without authorization", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   await createUidSpace(app, "123450017");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   expect(app.texts().some(line => /^成就目录 · 原神 \d+\.\d+$/.test(line))).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
@@ -1545,13 +1548,13 @@ windowsTest("saves and clears manual achievement progress by UID without authori
 
   await createUidSpace(app, "123450117");
   const reopened = await open(".");
-  await reopened.press("成就管理");
+  await reopened.press("id:nav-achievements");
   expect(reopened.texts()).toContain("UID 123450117 的成就合辑");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
   await reopened.press("标记完成：风与异乡人");
   await switchUidSpace(reopened, "123450017");
-  await reopened.press("成就管理");
+  await reopened.press("id:nav-achievements");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(reopened.shows("id:achievement-row-80001 >> text:已完成")).toBe(true);
   expect(reopened.texts().some(line => line.includes("进度未记录"))).toBe(true);
@@ -1564,11 +1567,11 @@ windowsTest("saves and clears manual achievement progress by UID without authori
 
   await deleteUidHistoryOnAccount(reopened);
   await reopened.waitFor("已清除 UID 123450017 的本机历史记录");
-  await reopened.press("成就管理");
+  await reopened.press("id:nav-achievements");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
   await switchUidSpace(reopened, "123450117");
-  await reopened.press("成就管理");
+  await reopened.press("id:nav-achievements");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(reopened.shows("id:achievement-row-80001 >> text:已完成")).toBe(true);
   expect(reopened.texts().some(line => line.includes("进度未记录"))).toBe(true);
@@ -1577,7 +1580,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
 windowsTest("browses the achievement catalog by name, description, ID, version and completion", async () => {
   const app = await open(".");
   await createUidSpace(app, "123450217");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   await app.press("下一页");
   const pageTwoLine = app.texts().find(line =>
     /^已完成 0 项 · 共 \d+ 项 · 第 2\/\d+ 页$/.test(line),
@@ -1631,7 +1634,7 @@ windowsTest("browses the achievement catalog by name, description, ID, version a
 windowsTest("combines collection, status, hidden, search and version achievement filters", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   await createUidSpace(app, "123450617");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
 
   await app.press("id:achievement-collection-17");
   expect(app.texts()).toContain("心跳的记忆");
@@ -1673,7 +1676,7 @@ windowsTest("combines collection, status, hidden, search and version achievement
 windowsTest("progressive achievement stages inline, cascade and persist across restarts", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   await createUidSpace(app, "123450717");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   await app.type("achievement-search", "寒冬的冒险家·其二");
   // The sidebar mounts one page of collections; the owning collection is on the
   // last page.
@@ -1737,7 +1740,7 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
   expect(app.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
 
   const reopened = await open(".", { width: 1040, height: 720 });
-  await reopened.press("成就管理");
+  await reopened.press("id:nav-achievements");
   await reopened.type("achievement-search", "寒冬的冒险家·其二");
   expect(reopened.texts()).toContain("寒冬的冒险家·其二 · 共 35 原石 · 已完成 3/3 阶段");
   expect(reopened.shows("id:achievement-row-86104 >> text:已完成")).toBe(true);
@@ -1747,7 +1750,7 @@ windowsTest("progressive achievement stages inline, cascade and persist across r
 windowsTest("confirms achievement collection batch toggles with keyboard, filters and restart", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   await createUidSpace(app, "123450318");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   await app.press("id:achievement-collection-17");
   expect(app.texts()).toContain("心跳的记忆");
   expect(app.texts()).toContain("已完成 0/57 · 原石 0/570");
@@ -1848,7 +1851,7 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
 
   // 重启后取消全选状态保持。
   const cancelled = await open(".", { width: 1040, height: 720 });
-  await cancelled.press("成就管理");
+  await cancelled.press("id:nav-achievements");
   await cancelled.press("id:achievement-collection-17");
   expect(cancelled.texts()).toContain("心跳的记忆");
   expect(cancelled.texts()).toContain("已完成 0/57 · 原石 0/570");
@@ -1864,7 +1867,7 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
 
   // 重启后全选状态保持。
   const completed = await open(".", { width: 1040, height: 720 });
-  await completed.press("成就管理");
+  await completed.press("id:nav-achievements");
   await completed.press("id:achievement-collection-17");
   expect(completed.texts()).toContain("心跳的记忆");
   expect(completed.texts()).toContain("已完成 57/57 · 原石 570/570");
@@ -1891,7 +1894,7 @@ windowsTest("confirms achievement collection batch toggles with keyboard, filter
 windowsTest("switches achievement collections from the narrow selector bar", async () => {
   const app = await open(".", { width: 480, height: 640 });
   await createUidSpace(app, "123450418");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   expect(app.shows("id:achievement-collection-switch")).toBe(true);
   expect(app.shows("id:achievement-collection-sidebar")).toBe(false);
   expect(app.viewStyle("id:achievement-collection-switch")?.backgroundColor?.toLowerCase()).toBe(
@@ -1912,7 +1915,7 @@ windowsTest("switches achievement collections from the narrow selector bar", asy
 windowsTest("guides a UIAF whose declared UID space is absent", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   await createUidSpace(app, "123450519");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1-unknown-uid.json");
   await app.press("id:achievement-uiaf-import");
   expect(app.texts()).toContain("文件声明的 UID 为 999999999，请先在账号管理中创建该数据空间");
@@ -1920,7 +1923,7 @@ windowsTest("guides a UIAF whose declared UID space is absent", async () => {
   await app.press("id:uiaf-import-cancel");
   expect(app.texts().join("\n")).not.toContain("导入前备份：");
   await createUidSpace(app, "999999999");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
 }, 60000);
@@ -1930,7 +1933,7 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   await createUidSpace(app, "123450018");
   await app.type("game-uid", "123450019");
   await app.press("创建 UID 数据空间");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1.json");
   await app.press("id:achievement-uiaf-import");
   expect(app.texts()).toContain("文件未声明 UID，请选择导入目标");
@@ -1949,7 +1952,7 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   expect(app.texts().join("\n")).not.toContain("预览导入");
 
   await switchUidSpace(app, "123450018");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:已领取")).toBe(true);
   expect(app.texts().some(line => line.includes("进度 1"))).toBe(true);
@@ -1985,7 +1988,7 @@ windowsTest("backups then imports UIAF directly and selects a UID only when need
   expect(app.texts().some(line => line.includes("进度 30"))).toBe(true);
 
   const reopened = await open(".", { width: 1040, height: 720 });
-  await reopened.press("成就管理");
+  await reopened.press("id:nav-achievements");
   expect(reopened.texts()).toContain("完成时间：2020-09-24 00:00:00 (UTC+8) · 来源：UIAF 导入");
   await reopened.press("id:achievement-collection-outside");
   expect(reopened.shows("id:achievement-row-999999 >> text:未识别的成就")).toBe(true);
@@ -2243,11 +2246,11 @@ windowsTest("edits and persists dynamic plugin configuration values", async () =
 windowsTest("clears only the chosen UID history through the confirmation dialog while preserving other UIDs and export files", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await createUidSpace(app, "123450582");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   await app.press("标记完成：风与异乡人");
 
   await createUidSpace(app, "123450581");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   await app.press("标记完成：风与异乡人");
   await app.press("导出 UIAF");
   const exportLine = app.texts().find(line => line.startsWith("UID 123450581 的 UIAF 已导出："));
@@ -2281,12 +2284,12 @@ windowsTest("clears only the chosen UID history through the confirmation dialog 
   expect(app.texts()).toContain("当前游戏 UID：123450581");
 
   // Target UID records are cleared, while the exported UIAF file remains readable.
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
 
   // The exported UIAF file remains readable and imports directly without a preview.
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   await app.type("uiaf-file", exportPath);
   await app.press("id:achievement-uiaf-import");
   expect(app.texts().join("\n")).toContain("已导入 UID 123450581 的成就进度。导入前备份：");
@@ -2294,7 +2297,7 @@ windowsTest("clears only the chosen UID history through the confirmation dialog 
 
   // Other UID's records remain intact.
   await switchUidSpace(app, "123450582");
-  await app.press("成就管理");
+  await app.press("id:nav-achievements");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(app.shows("id:achievement-row-80001 >> text:已完成")).toBe(true);
   expect(app.texts().some(line => line.includes("进度未记录"))).toBe(true);
@@ -2308,7 +2311,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   await app.press("创建 UID 数据空间");
 
   // Empty UID: one guided empty state instead of four fake zero-draw cards.
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   expect(app.texts()).toContain("当前游戏 UID：123450541");
   expect(app.texts()).toContain("UID 123450541 暂无祈愿记录");
   expect(app.texts()).toContain("UIGF 规范");
@@ -2570,7 +2573,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   await app.press("id:wish-filter-pool-character");
   expect(app.texts()).toContain("共 6 条 · 第 1/1 页 · 时间 UTC+8");
   await switchUidSpace(app, "123450542");
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
   await app.press("id:wish-detail-toggle");
   expect(app.texts()).toContain("UID 123450542 的抽卡明细");
@@ -2583,7 +2586,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
 
   // Reopen, verify persisted records, and round-trip UIGF export.
   const reopened = await open(".", { width: 1024, height: 1000 });
-  await reopened.press("祈愿分析");
+  await reopened.press("id:nav-wishes");
   expect(reopened.texts()).toContain("当前游戏 UID：123450542");
   expect(reopened.texts()).toContain("祈愿统计 · 共 2 抽");
   expect(reopened.shows("id:wish-export-menu")).toBe(false);
@@ -2615,7 +2618,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   await reopened.press("取消");
 
   await switchUidSpace(reopened, "123450541");
-  await reopened.press("祈愿分析");
+  await reopened.press("id:nav-wishes");
   expect(reopened.texts()).toContain("祈愿统计 · 共 13 抽");
 }, 60000);
 
@@ -2623,7 +2626,7 @@ windowsTest("shows every wish pity record without nested scrolling", async () =>
   const app = await open(".", { width: 1024, height: 1000 });
 
   await createUidSpace(app, "123450543");
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   await app.press("导入 UIGF 记录");
   await app.type("uigf-file", "tests/data/uigf-v4.2-pity-history.json");
   await app.press("开始导入");
@@ -2715,7 +2718,7 @@ windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times
   const app = await open(".", { width: 1024, height: 1000 });
 
   await createUidSpace(app, "123450544");
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   await app.press("导入 UIGF 记录");
   await app.type("uigf-file", "tests/data/uigf-v4.2-detail-page.json");
   await app.press("开始导入");
@@ -2818,7 +2821,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
 windowsTest("syncs wish records from the local game cache with progress, cancel, UID isolation and dedupe", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await createUidSpace(app, "123450889");
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   await app.waitFor("UID 123450889 暂无祈愿记录");
   expect(app.shows("id:wish-sync")).toBe(true);
 
@@ -2831,7 +2834,7 @@ windowsTest("syncs wish records from the local game cache with progress, cancel,
   expect(app.shows("id:wish-overview")).toBe(false);
 
   await createUidSpace(app, "123450888");
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   await app.waitFor("UID 123450888 暂无祈愿记录");
 
   // Cancellation during the first pool discards the run without writing.

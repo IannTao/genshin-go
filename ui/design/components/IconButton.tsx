@@ -1,3 +1,4 @@
+import type { ViewRef } from "nsh";
 import { Text, reduceMotion } from "nsh";
 import { Button as BaseButton, Tooltip } from "nsh/base";
 import { Icon, ICON_MEDIUM, ICON_SMALL } from "./Icon";
@@ -21,6 +22,7 @@ export function IconButton(props: {
   pressed?: boolean;
   expanded?: boolean;
   disabled?: boolean;
+  controlRef?: (node: ViewRef | null) => void;
   onPress?: () => void;
 }) {
   const hint = props.tooltip ?? props.label;
@@ -47,6 +49,7 @@ export function IconButton(props: {
   };
   return (
     <BaseButton
+      ref={props.controlRef}
       testID={props.testID}
       disabled={props.disabled}
       expanded={props.expanded}

@@ -34,6 +34,19 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the four capture categories are independent progress flags projected to four TSX chips"
+)]
+/// Built-in capture categories already received in the current login session.
+pub(crate) struct CaptureProgress {
+    pub uid: bool,
+    pub roster: bool,
+    pub inventory: bool,
+    pub achievements: bool,
+}
+
 #[derive(Clone, PartialEq)]
 enum SavedDirectory {
     Valid(PathBuf),
@@ -1019,6 +1032,7 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         #[cfg(target_os = "windows")]
         image_cache.clone(),
     );
+    let home_overview = account_overview.clone();
     let account_bridge = crate::accounts::AccountBridge::new(
         account_controls,
         local_db.clone(),
@@ -1034,6 +1048,7 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         desktop_ui.as_ref().map(|ui| ui.directory.clone()),
         desktop_ui.as_ref().map(|ui| Rc::clone(&ui.install)),
         profile,
+        home_overview,
         community_sign_in.clone(),
         game_sign_in.clone(),
         game_proxy.clone(),
@@ -1045,6 +1060,7 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         desktop_ui.as_ref().map(|ui| ui.directory.clone()),
         desktop_ui.as_ref().map(|ui| Rc::clone(&ui.install)),
         profile,
+        home_overview,
         game_proxy.clone(),
     );
     #[cfg(target_os = "windows")]

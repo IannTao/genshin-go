@@ -16,10 +16,11 @@ test("empty Home keeps one primary picker and Game Management owns fresh install
   await app.waitFor("id:home-empty-pick");
   expect(app.texts()).toContain("未找到游戏。可选择已有游戏目录，或在游戏管理下载国服官服。");
   expect(app.shows("id:home-empty-pick")).toBe(true);
-  expect(app.shows("id:home-empty-install")).toBe(false);
+  expect(app.shows("id:home-empty-install")).toBe(true);
   expect(app.shows("id:launcher-home >> text:下载安装")).toBe(false);
   expect(app.shows("id:launcher-home >> text:管理游戏")).toBe(false);
-  expect(app.shows("id:launcher-page-title >> text:管理游戏")).toBe(true);
+  expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(false);
+  expect(app.shows("id:launcher-page-title >> text:首页")).toBe(true);
   expect(app.viewStyle("id:home-empty-pick")?.backgroundColor?.toLowerCase()).toBe(
     `${LIGHT.primaryBg}ff`,
   );
@@ -27,7 +28,7 @@ test("empty Home keeps one primary picker and Game Management owns fresh install
   expect(app.shows("id:launcher-sidebar-bottom >> id:nav-account")).toBe(true);
   expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
 
-  await app.press("管理游戏");
+  await app.press("id:home-empty-install");
   await app.waitFor("id:game-install-task-card");
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
   expect(app.shows("id:game-install-task-card >> text:下载国服官服")).toBe(true);
@@ -46,7 +47,7 @@ test("routes installation task actions from Home's read-only summary to Game Man
   });
   await app.press("模拟安装已移除");
   await app.press("重新打开启动器");
-  await app.press("管理游戏");
+  await app.press("id:home-empty-install");
   await app.waitFor("id:game-install-task-card");
   await app.press("选择安装位置");
   await app.waitFor("开始下载");
@@ -68,7 +69,7 @@ test("routes installation task actions from Home's read-only summary to Game Man
 
   await app.press("模拟下载完成");
   await app.press("id:nav-home");
-  await app.waitFor("游戏下载并安装完成");
+  await app.waitFor("id:home-task-summary");
   expect(app.shows("id:home-task-summary-title")).toBe(true);
   expect(app.texts()).toContain("下载国服官服");
   await app.press("id:nav-account");

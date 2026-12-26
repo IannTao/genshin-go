@@ -280,9 +280,10 @@ ui/ (全部 TSX/TS 界面源码)
   │                                 ModalDialog / EmptyState /
   │                                 ConfirmDialog / ContentDialog / FilterChip / SelectableButton / QuietLink /
   │                                 PageHeader / PageToolbar / PageTabs / SelectControl / Hairline / StepIndicator /
-  │                                 Checkbox / StatusChip / DataTable / SubtleCell 与共享私有辅助 internal.ts
+  │                                 Checkbox / StatusChip / CountBadge / DataTable / SubtleCell 与共享私有辅助 internal.ts
   ├── home / game / account / plugins / wishes / profile / encyclopedia / achievements / inventory
-  └── shell/notifications.tsx       全局通知栏
+  └── shell/notifications.tsx       全局通知栏与顶栏通知中心 API
+      shell/notification-center.tsx 顶栏铃铛、会话通知记录与 Popover 面板
         │
         ▼  业务页只组合 ui/design 语义原语与桥接快照
 crates/core (领域、存储、抓包、资料计算；不依赖任何 nsh-* crate)
@@ -328,7 +329,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 | 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠；标题条为 `CARD` 面 + 悬停描边提亮，左箭头 `90°` 旋转（守卫 `reduceMotion()`），`summary` 以右对齐等宽计数徽标呈现 |
 | 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`，首行 `32px` 对齐并支持尾部紧凑操作钮（`actionLabel` / `onAction`），正向提示（`accent`）保持 `CARD` 中性底 + `1px BORDER` + 仅绿色图标；桥接 `{ tone, message }` 通知统一经 `NoticeBanner` 映射，业务页不再复制 tone 适配器；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，支持前置图标、清空按钮与 `invalid` 错误描边态，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
 | 表格与数据列表 | `DataTable` | 统一 `6px` 圆角 `1px BORDER` 表框、`36px` `TABLE_HEADER` 可排序表头、`38px` 紧凑行、数值右对齐 `tabular-nums`；行选中仅用 `navActiveBg` / `navActiveInk` 表面（严禁前缘竖条）；排序由 `sort` / `onSortChange` 受控；超长虚拟长表保留现有 `List` 底层实现 |
-| 浮层、提示与轻提示栈 | `Popover` / `ToastStack` | `Popover` 基于 NSH `Overlay` 锚定，`scale(0.95) + opacity` `150ms` 进 / `120ms` 出（守卫 `reduceMotion()`），纯平 `1px BORDER` 零投影，`Esc` 与点击外部关闭并归还焦点；`ToastStack` 固定右下角非阻塞、最多 3 条、逐条可手动关闭，`danger` 不自动消失 |
+| 浮层、提示与轻提示栈 | `Popover` / `ToastStack` | `Popover` 基于 NSH `Overlay` 锚定，`scale(0.95) + opacity` 默认 `150ms` 进 / `120ms` 出（可按表面传 `enterMs`/`exitMs`，通知中心为 `200ms` / `150ms`，守卫 `reduceMotion()`），纯平 `1px BORDER` 零投影，`Esc` 与点击外部关闭并归还焦点；`ToastStack` 固定右下角非阻塞、最多 3 条、逐条可手动关闭，支持尾部紧凑操作钮（如「展开查看」），`danger` 不自动消失 |
 | 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
 | 页内状态条与键值行 | `StatusStrip` / `PropertyRow` | 展示当前 UID、来源、采集时间与数量；`PropertyRow` 统一 `regular`（13px 标签 + 14px 值）与 `compact`（12px 标签 + 13px 值）变体及 96px `LABEL_SPINE`（仅窄卡片网格可用 `layout="stacked"`），数值默认等宽对齐；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；翻页条统一置于列表底部（列表顶部最多保留只读计数/状态文本）；页码按钮用 `pageWindow` 显示首页、尾页与当前页邻页，`<=7` 页全列、长页以省略号折叠，当前页以 `navActiveBg` / `navActiveInk` 表面和 `aria-current="page"` 标识；760 窄窗自动换行且按钮不压缩，保持既有 `testId` 契约与新增 `{testID}-page-{n}` 页码 `testId` |

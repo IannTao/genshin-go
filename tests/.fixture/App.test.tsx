@@ -19,6 +19,30 @@ function findAccessibilityNode(
   );
 }
 
+async function openNotificationCenter(app: TestApp) {
+  if (!app.shows("id:launcher-notification-center")) {
+    await app.press("id:launcher-notifications-toggle");
+  }
+  await app.waitFor("id:launcher-notification-center");
+}
+
+async function closeNotificationCenter(app: TestApp) {
+  if (app.shows("id:launcher-notification-center")) {
+    await app.keyboard.press("escape");
+    await app.waitFor("id:launcher-notification-center", { state: "gone" });
+  }
+}
+
+async function dismissLaunchToast(app: TestApp) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (app.shows("id:home-launch-toast-dismiss")) {
+      await app.press("id:home-launch-toast-dismiss");
+      return;
+    }
+    await app.wait(20);
+  }
+}
+
 function expectCalendar(
   app: Awaited<ReturnType<typeof open>>,
   date: string,
@@ -79,14 +103,9 @@ async function switchUidSpace(
 
 test("navigates launcher pages and launches from a reopened home without authorization", async () => {
   const app = await open(".", { width: 1040, height: 720 });
-  expect(app.shows("id:home-preset-info")).toBe(true);
-  expect(
-    findAccessibilityNode(
-      app,
-      "button",
-      "预设状态：插件注入总开关关闭，游戏内代理不会加载。",
-    ),
-  ).toBeDefined();
+  expect(app.shows("id:home-preset-badge")).toBe(true);
+  expect(app.shows("id:home-preset-badge >> text:注入未开启")).toBe(true);
+  expect(app.shows("id:home-preset-auto-wear-state")).toBe(true);
   expect(app.texts()).not.toContain("原神启动器");
   expect(app.texts()).not.toContain("启动游戏");
   expect(app.texts()).toContain("选择：C:/原神");
@@ -110,7 +129,8 @@ test("navigates launcher pages and launches from a reopened home without authori
   await app.setViewport(480, 640);
   expect(app.texts()).not.toContain("默认目录已载入");
   await app.press("启动游戏");
-  expect(app.texts()).toContain("已请求启动游戏");
+  await app.waitFor("id:home-launch-toast");
+  expect(app.texts()).toContain("进度已收纳至通知中心");
   expect(app.texts()).toContain("请求启动：D:/原神");
 });
 
@@ -395,15 +415,13 @@ test("keeps the home sign-in card in step with the MiYouShe page and its game sw
   await openGameSignInHistory(app);
   await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
 
-  // The home card mirrors both rows from the MiYouShe page and keeps the
-  // MiYouShe account id and the game UID on separate labeled rows.
+  // The home card mirrors both rows from the MiYouShe page without echoing the
+  // account id or UID already shown in the sidebar account card.
   await app.press("首页");
   expect(app.shows("id:home-signin-badge >> text:双项已签到")).toBe(true);
-  expect(app.shows("id:home-signin-account-value")).toBe(true);
-  expect(app.shows("id:home-signin-role-value")).toBe(true);
-  expect(app.texts()).toContain("10001");
-  expect(app.texts()).toContain("UID 123456789");
-  expect(app.texts()).not.toContain("UID 123456789（账号 10001）");
+  expect(app.shows("id:home-signin-account-value")).toBe(false);
+  expect(app.shows("id:home-signin-role-value")).toBe(false);
+  expect(app.shows("id:home-signin-bound-details")).toBe(true);
   expect(app.shows("text:已领取 · 30 米游币")).toBe(true);
   expect(app.shows("text:已签到 · 原石 × 20（本月 12 天）")).toBe(true);
 
@@ -1087,8 +1105,11 @@ test("chooses a discovered installation and keeps the default after reopening", 
   expect(app.texts()).toContain("尚未保存米哈游账号");
   await app.press("首页");
   await app.press("启动游戏");
+  await openNotificationCenter(app);
+  await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
+  await closeNotificationCenter(app);
 });
 
 test("starts the game independently of saved MiYouShe authorization", async () => {
@@ -1106,8 +1127,11 @@ test("starts the game independently of saved MiYouShe authorization", async () =
   expect(app.texts()).toContain("账号 10001 授权已失效，请重新扫码");
   await app.press("首页");
   await app.press("启动游戏");
+  await openNotificationCenter(app);
+  await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
+  await closeNotificationCenter(app);
   await app.press("id:nav-account");
   expect(app.texts()).toContain("账号 10001 授权已失效，请重新扫码");
 });
@@ -1195,8 +1219,10 @@ test("reports a system launch failure without reporting success", async () => {
   await app.press("确认保存目录");
   await app.press("模拟系统启动失败");
   await app.press("启动游戏");
-  expect(app.texts()).toContain("启动失败：系统拒绝启动");
+  await openNotificationCenter(app);
+  await app.waitUntil(() => app.texts().some(line => line.includes("启动失败：系统拒绝启动")));
   expect(app.texts()).not.toContain("已请求启动游戏");
+  await closeNotificationCenter(app);
 });
 
 test("keeps an empty home focused on picking an existing game and routes installation through Game Management", async () => {
@@ -1206,16 +1232,19 @@ test("keeps an empty home focused on picking an existing game and routes install
   expect(app.texts()).toContain("未找到游戏。可选择已有游戏目录，或在游戏管理下载国服官服。");
   expect(app.texts()).not.toContain("启动游戏");
   expect(app.shows("id:home-empty-pick")).toBe(true);
-  expect(app.shows("id:home-empty-install")).toBe(false);
+  expect(app.shows("id:home-empty-install")).toBe(true);
+  expect(app.shows("id:home-empty-install >> text:前往下载安装")).toBe(true);
   expect(app.shows("id:launcher-home >> text:下载安装")).toBe(false);
   expect(app.shows("id:launcher-home >> text:管理游戏")).toBe(false);
-  expect(app.shows("id:launcher-page-title >> text:管理游戏")).toBe(true);
+  expect(app.shows("id:launcher-page-title >> text:管理游戏")).toBe(false);
+  expect(app.shows("id:launcher-page-title >> text:首页")).toBe(true);
+  expect(app.shows("id:home-library >> text:游戏资料库")).toBe(true);
   expect(app.viewStyle("id:home-empty-pick")?.backgroundColor?.toLowerCase()).toBe(
     `${LIGHT.primaryBg}ff`,
   );
   expect(app.shows("id:launcher-sidebar-bottom >> id:nav-account")).toBe(true);
   expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
-  await app.press("管理游戏");
+  await app.press("id:home-empty-install");
   await app.waitFor("id:game-install-task-card");
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
   expect(app.shows("id:game-install-task-card >> text:下载国服官服")).toBe(true);
@@ -1231,7 +1260,7 @@ test("opens the installation location picker from Game Management after an empty
   const app = await open(".");
   await app.press("模拟安装已移除");
   await app.press("重新打开启动器");
-  await app.press("管理游戏");
+  await app.press("id:home-empty-install");
   await app.press("选择安装位置");
   await app.waitFor("开始下载");
   expect(app.shows("id:game-fresh-progress")).toBe(false);
@@ -1744,10 +1773,14 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
   await app.press("确认保存目录");
   expect(app.texts()).toContain("启动游戏");
   await app.press("启动游戏");
+  await openNotificationCenter(app);
+  await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain(`请求启动：${longPath}`);
   // 内置抓包在登录后异步落库；等本次同步收尾再切换页面，避免与重排竞争。
   await app.waitUntil(() => app.texts().some(line => line.includes("本次同步已结束")));
+  await closeNotificationCenter(app);
+  await dismissLaunchToast(app);
 
   await app.press("id:launcher-theme-toggle");
   await app.press("id:launcher-sidebar-toggle");
@@ -1962,7 +1995,7 @@ test("classifies character banner five stars from the game pack schedule", async
   await app.press("模拟祈愿记录");
   await app.waitFor("已写入祈愿样本");
   await app.press("重新打开启动器");
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   await app.waitFor("id:wish-overview-grid");
   await app.waitFor("id:wish-pool-character-progress");
   if (app.shows("id:wish-pool-character-progress-toggle")) {
@@ -2141,7 +2174,7 @@ test("does not prompt when the launcher is already elevated", async () => {
 test("syncs wish records from the cache with progress, cancel and dedupe refresh", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await createUidSpace(app, "123450888");
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   await app.waitFor("UID 123450888 暂无祈愿记录");
   expect(app.shows("id:wish-sync")).toBe(true);
 
@@ -2183,12 +2216,12 @@ test("syncs wish records from the cache with progress, cancel and dedupe refresh
 
 test("hides wish sync without a UID and surfaces concise sync error states", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   await app.waitFor("尚未选择游戏 UID");
   expect(app.shows("id:wish-sync")).toBe(false);
   expect(app.shows("id:wish-open-account")).toBe(true);
   await createUidSpace(app, "123450888");
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   await app.waitFor("UID 123450888 暂无祈愿记录");
   expect(app.shows("id:wish-sync")).toBe(true);
   await app.press("id:wish-sync");
@@ -2245,7 +2278,7 @@ test("hides wish sync without a UID and surfaces concise sync error states", asy
 test("keeps wish sync progress across page switches and releases subscriptions", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await createUidSpace(app, "123450888");
-  await app.press("祈愿分析");
+  await app.press("id:nav-wishes");
   await app.press("id:wish-sync");
   await app.waitFor("id:wish-sync-progress");
   await app.press("id:nav-home");

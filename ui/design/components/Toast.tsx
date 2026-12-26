@@ -33,6 +33,8 @@ export interface ToastItem {
   title: string;
   message: string;
   testID?: string;
+  actionLabel?: string;
+  actionTestID?: string;
 }
 
 export interface ToastOptions {
@@ -41,10 +43,16 @@ export interface ToastOptions {
   message: string;
   timeoutMs?: number | null;
   testID?: string;
+  /** Optional trailing action button label (for example 展开查看). */
+  actionLabel?: string;
+  /** Optional action callback; the toast dismisses after it runs. */
+  onAction?: () => void;
+  actionTestID?: string;
 }
 
 const toastItems = signal<readonly ToastItem[]>([]);
 const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const toastActions = new Map<number, () => void>();
 let nextToastId = 1;
 
 function clearToastTimer(id: number) {
@@ -64,13 +72,34 @@ export function pushToast(options: ToastOptions): number {
     title: options.title,
     message: options.message,
     testID: options.testID,
+    actionLabel: options.actionLabel,
+    actionTestID: options.actionTestID,
   };
-  const next = [...toastItems(), item];
-  while (next.length > MAX_TOASTS) {
-    const dropped = next.shift();
-    if (dropped) clearToastTimer(dropped.id);
+  if (options.actionLabel && options.onAction) {
+    toastActions.set(id, options.onAction);
   }
-  toastItems.set(next);
+  const next = [...toastItems(), item];
+  if (options.testID) {
+    for (const existing of next) {
+      if (existing.id !== id && existing.testID === options.testID) {
+        clearToastTimer(existing.id);
+        toastActions.delete(existing.id);
+      }
+    }
+  }
+  const filtered = options.testID
+    ? next.filter(
+        (existing) => existing.id === id || existing.testID !== options.testID,
+      )
+    : next;
+  while (filtered.length > MAX_TOASTS) {
+    const dropped = filtered.shift();
+    if (dropped) {
+      clearToastTimer(dropped.id);
+      toastActions.delete(dropped.id);
+    }
+  }
+  toastItems.set(filtered);
   const timeout =
     options.timeoutMs === undefined
       ? options.tone === "danger"
@@ -90,6 +119,7 @@ export function pushToast(options: ToastOptions): number {
 /** Dismisses one toast by id and clears its timer. */
 export function dismissToast(id: number) {
   clearToastTimer(id);
+  toastActions.delete(id);
   toastItems.update((list) => list.filter((item) => item.id !== id));
 }
 
@@ -97,6 +127,7 @@ export function dismissToast(id: number) {
 export function clearToasts() {
   for (const timer of toastTimers.values()) clearTimeout(timer);
   toastTimers.clear();
+  toastActions.clear();
   toastItems.set([]);
 }
 
@@ -135,7 +166,11 @@ function toastLook(tone: Tone) {
   }
 }
 
-function ToastCard(props: { item: ToastItem; onDismiss: () => void }) {
+function ToastCard(props: {
+  item: ToastItem;
+  onDismiss: () => void;
+  onAction?: () => void;
+}) {
   const motion = createMotion(
     reduceMotion()
       ? {}
@@ -205,6 +240,50 @@ function ToastCard(props: { item: ToastItem; onDismiss: () => void }) {
           {props.item.message}
         </Text>
       </View>
+      {props.item.actionLabel && props.onAction ? (
+        <BaseButton
+          testID={props.item.actionTestID ?? `${toastTestID}-action`}
+          role="button"
+          accessibilityLabel={props.item.actionLabel}
+          onPress={props.onAction}
+          style={{
+            minHeight: 28,
+            flexShrink: 0,
+            paddingHorizontal: SPACE_2,
+            paddingVertical: SPACE_1,
+            borderRadius: RADIUS_CONTROL,
+            borderWidth: 1,
+            borderColor: p().border,
+            backgroundColor: p().card,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            transitionProperty: "background-color, border-color",
+            transitionDuration: reduceMotion() ? 0 : 120,
+          }}
+          hoverStyle={{
+            backgroundColor: p().buttonHoverBg,
+            borderColor: p().mutedInk,
+          }}
+          activeStyle={{
+            backgroundColor: p().buttonPressBg,
+            borderColor: p().mutedInk,
+            transform: reduceMotion() ? undefined : "scale(0.97)",
+          }}
+          focusVisibleStyle={focusRing()}
+        >
+          <Text
+            style={{
+              fontSize: BODY,
+              fontWeight: "500",
+              color: p().ink,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {props.item.actionLabel}
+          </Text>
+        </BaseButton>
+      ) : null}
       <BaseButton
         testID={`${toastTestID}-dismiss`}
         role="button"
@@ -288,6 +367,11 @@ export function ToastStack(props: {
             <ToastCard
               item={item()}
               onDismiss={() => dismiss(item().id)}
+              onAction={() => {
+                const action = toastActions.get(item().id);
+                dismiss(item().id);
+                action?.();
+              }}
             />
           )}
         </Each>

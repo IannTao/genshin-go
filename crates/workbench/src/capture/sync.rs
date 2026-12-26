@@ -25,7 +25,7 @@ use tokio::sync::oneshot;
 use crate::error_text::{Notice, danger};
 use crate::{
     capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline, source},
-    launcher::{CaptureSession, CapturedFrame, DesktopHost, GameProcess},
+    launcher::{CaptureProgress, CaptureSession, CapturedFrame, DesktopHost, GameProcess},
     local_db::LocalDb,
     profile::Profile,
     role_data::{RoleDataChanges, RoleDataRevisions},
@@ -75,6 +75,7 @@ pub(crate) struct Sync {
     phase: Signal<Phase>,
     interrupt: RefCell<Option<oneshot::Sender<()>>>,
     message: Signal<Option<Notice>>,
+    progress: Signal<CaptureProgress>,
 }
 
 impl Sync {
@@ -93,6 +94,7 @@ impl Sync {
             phase: signal(Phase::Idle),
             interrupt: RefCell::new(None),
             message: signal(None),
+            progress: signal(CaptureProgress::default()),
         })
     }
 
@@ -123,6 +125,11 @@ impl Sync {
         self.message.get()
     }
 
+    /// Returns the current received-category progress for the TSX bridge.
+    pub(crate) fn progress_snapshot(&self) -> CaptureProgress {
+        self.progress.get()
+    }
+
     /// Skips the preparation window and launches the game immediately.
     pub(crate) fn interrupt_preparing(&self) {
         self.interrupt(Phase::Preparing);
@@ -136,6 +143,9 @@ impl Sync {
     fn begin(&self, phase: Phase) -> oneshot::Receiver<()> {
         let (sender, receiver) = oneshot::channel();
         self.interrupt.replace(Some(sender));
+        if matches!(phase, Phase::Preparing | Phase::Synchronizing) {
+            self.progress.set(CaptureProgress::default());
+        }
         self.phase.set(phase);
         receiver
     }
@@ -143,8 +153,8 @@ impl Sync {
     /// Ends the current phase and reports its outcome on the home page.
     pub(crate) fn finish(&self, notice: Notice) {
         self.interrupt.take();
-        self.phase.set(Phase::Idle);
         self.message.set(Some(notice));
+        self.phase.set(Phase::Idle);
     }
 
     /// Marks the launch step between preparation and synchronization.
@@ -215,9 +225,16 @@ impl Sync {
             self.finish(Notice::danger("内置抓包同步失败：本机数据不可用"));
             return;
         };
-        let mut runner = Runner::new(db, prepared, self.profile, self.revisions, self.message);
-        let cancel = self.begin(Phase::Synchronizing);
+        let mut runner = Runner::new(
+            db,
+            prepared,
+            self.profile,
+            self.revisions,
+            self.message,
+            self.progress,
+        );
         runner.waiting();
+        let cancel = self.begin(Phase::Synchronizing);
         let stop = tokio::select! {
             biased;
             _ = cancel => Stop::Cancelled,
@@ -241,6 +258,7 @@ struct Runner {
     profile: Signal<Profile>,
     revisions: RoleDataRevisions,
     message: Signal<Option<Notice>>,
+    progress: Signal<CaptureProgress>,
     last_generation: u64,
     uid: Option<u32>,
     transport_error: Option<String>,
@@ -253,6 +271,7 @@ impl Runner {
         profile: Signal<Profile>,
         revisions: RoleDataRevisions,
         message: Signal<Option<Notice>>,
+        progress: Signal<CaptureProgress>,
     ) -> Self {
         let pipeline = Pipeline::new(prepared.data, &prepared.keys);
         Self {
@@ -262,10 +281,16 @@ impl Runner {
             profile,
             revisions,
             message,
+            progress,
             last_generation: 0,
             uid: None,
             transport_error: None,
         }
+    }
+
+    fn update_progress(&self) {
+        self.progress
+            .set(progress_for(self.pipeline.uid(), self.pipeline.received()));
     }
 
     fn diagnosis(&self) -> Diagnosis {
@@ -280,6 +305,7 @@ impl Runner {
     }
 
     fn waiting(&self) {
+        self.update_progress();
         self.message
             .set(Some(Notice::info(self.diagnosis().waiting())));
     }
@@ -380,6 +406,7 @@ impl Runner {
     }
 
     fn apply(&mut self, saved: Saved, uid: u32) {
+        self.update_progress();
         if let Some(profile) = saved.profile {
             self.profile.set(profile);
         }
@@ -414,6 +441,15 @@ impl Runner {
             summary.push_str("（本地时间）");
         }
         summary
+    }
+}
+
+fn progress_for(uid: Option<u32>, received: crate::capture::pipeline::Received) -> CaptureProgress {
+    CaptureProgress {
+        uid: uid.is_some(),
+        roster: received.characters,
+        inventory: received.items,
+        achievements: received.achievements,
     }
 }
 

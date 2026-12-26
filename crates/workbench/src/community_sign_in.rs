@@ -316,6 +316,15 @@ impl CommunitySignIn {
         self.calendar.with(Calendar::reward_label)
     }
 
+    /// Returns the one-click retry or reward-check label offered on Home.
+    pub(crate) fn action_label(&self) -> Option<String> {
+        if !self.visible() {
+            return None;
+        }
+        self.calendar
+            .with(|calendar| calendar.retry_label().map(str::to_owned))
+    }
+
     /// Exposes the authorization-renewal flag for the community page header.
     pub(crate) fn needs_renewal(&self) -> Memo<bool> {
         self.needs_renewal

@@ -1,43 +1,52 @@
-//! TSX Home page over the native Home/Game bridge.
+//! TSX Home page: pure-text launch bar, background task summary, 2x2 quadrant
+//! status panels and topbar notification center linkage.
 
-import { Image, Scroll, Text, View, reduceMotion, windowSize } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { Scroll, Text, View, windowSize } from "nsh";
+import { Tooltip } from "nsh/base";
 import { NativeHomeGame, type HomeGameSnapshot } from "genshin-go/native";
 import {
   Button,
   Card,
   CardHeading,
   ConfirmDialog,
-  IconButton,
+  Icon,
+  ICON_SMALL,
   NoticeBanner,
   PageHeader,
   PillBadge,
+  ProgressBar,
   PropertyRow,
   QuietLink,
   SelectableButton,
+  StatusChip,
   StatusDot,
+  SubtleCell,
   ToggleSwitch,
-  focusRing,
+  pushToast,
   type BadgeTone,
 } from "../design/components";
-import { ICON_INFO } from "../design/icons";
+import {
+  ICON_CHEVRON_RIGHT,
+  ICON_FOLDER,
+  ICON_PLAY,
+} from "../design/icons";
 import {
   CONTENT_MAX_WIDTH,
-  HERO_MAX_HEIGHT,
   NARROW_CONTENT_WIDTH,
-  RADIUS_CONTROL,
+  OVERVIEW_TWO_COLUMN_WIDTH,
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_EXPANDED_WIDTH,
   SPACE_1,
   SPACE_2,
   SPACE_3,
   SPACE_4,
+  SPACE_5,
   SPACE_7,
-  TIGHT_CONTENT_WIDTH,
 } from "../design/spacing";
 import { p } from "../design/tokens";
-import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../design/typography";
+import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
+import { openNotificationCenter } from "../shell/notifications";
 import { createHomeGameController } from "../home-game/store";
 
 export interface HomePageProps {
@@ -55,93 +64,42 @@ function toBadgeTone(tone: string): BadgeTone {
     case "warning":
       return "warning";
     case "danger":
+    case "negative":
       return "danger";
     default:
       return "neutral";
   }
 }
 
-function CardHeader(props: {
-  title: string;
-  titleID: string;
-  badge: string;
-  badgeID: string;
-  badgeTextID: string;
-  tone: BadgeTone;
-}) {
+function savedPathText(savedText: string): string {
+  const validPrefix = "默认目录：";
+  const invalidPrefix = "已失效的默认目录：";
+  if (savedText.startsWith(validPrefix)) {
+    return savedText.slice(validPrefix.length);
+  }
+  if (savedText.startsWith(invalidPrefix)) {
+    return savedText.slice(invalidPrefix.length);
+  }
+  return "";
+}
+
+function isPendingSignInValue(value: string): boolean {
   return (
-    <View
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_2,
-      }}
-    >
-      <CardHeading testID={props.titleID}>{props.title}</CardHeading>
-      <View style={{ flex: 1, minWidth: 0 }} />
-      <PillBadge
-        testID={props.badgeID}
-        textTestID={props.badgeTextID}
-        label={props.badge}
-        tone={props.tone}
-      />
-    </View>
+    value.includes("待处理") ||
+    value.includes("待签到") ||
+    value.includes("待确认") ||
+    value.includes("未领取")
   );
 }
 
-function PlaytimeSummary(props: {
-  snap: () => HomeGameSnapshot;
-  onNavigate: (page: PageKey) => void;
-}) {
-  const play = () => props.snap().playtime;
-  const running = () => play().running;
-  const textColor = () => (running() ? p().accent : p().mutedInk);
-  return (
-    <BaseButton
-      testID="home-playtime-summary"
-      accessibilityLabel="游玩时间"
-      onPress={() => props.onNavigate("game")}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE_2,
-        paddingHorizontal: SPACE_3,
-        paddingVertical: SPACE_1,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: running() ? p().accent : p().border,
-        backgroundColor: running() ? p().navActiveBg : p().surface,
-        transitionProperty: "background-color",
-        transitionDuration: reduceMotion() ? 0 : 120,
-      }}
-      hoverStyle={{ backgroundColor: running() ? p().navActiveBg : p().cardHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      {running() ? (
-        <StatusDot testID="home-playtime-dot" tone="accent" size={8} />
-      ) : null}
-      <View testID="home-playtime-text" style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          style={{
-            fontSize: META,
-            color: textColor(),
-            fontWeight: running() ? "600" : "400",
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {play().summarySecond
-            ? `${play().summaryFirst}\u00A0· ${play().summarySecond}`
-            : play().summaryFirst}
-        </Text>
-      </View>
-    </BaseButton>
-  );
+function signInRowColor(
+  failed: boolean,
+  value: string,
+  action: string | null | undefined,
+): string {
+  if (failed) return p().dangerInk;
+  if (action != null || isPendingSignInValue(value)) return p().navActiveInk;
+  return p().ink;
 }
 
 interface HomeTaskSummary {
@@ -149,12 +107,14 @@ interface HomeTaskSummary {
   badge: string;
   message: string;
   progress: string;
+  progressRatio: number;
   danger: boolean;
 }
 
 function homeTaskSummary(snap: HomeGameSnapshot): HomeTaskSummary | null {
   const install = snap.install;
   if (!install.available) return null;
+  const ratio = Number.isFinite(install.progressRatio) ? install.progressRatio : 0;
   const fresh = install.fresh;
   if (fresh.homeVisible) {
     return {
@@ -162,7 +122,8 @@ function homeTaskSummary(snap: HomeGameSnapshot): HomeTaskSummary | null {
       badge: fresh.phaseLabel,
       message: fresh.phaseMessageHome,
       progress: fresh.showProgress ? fresh.progressLabel : "",
-      danger: fresh.phaseInterrupted,
+      progressRatio: ratio,
+      danger: fresh.phaseInterrupted || fresh.notice?.tone === "danger",
     };
   }
   const update = install.update;
@@ -175,6 +136,7 @@ function homeTaskSummary(snap: HomeGameSnapshot): HomeTaskSummary | null {
           ? update.progressLabel
           : (update.notice?.message ?? ""),
       progress: "",
+      progressRatio: ratio,
       danger: update.needsElevation || update.notice?.tone === "danger",
     };
   }
@@ -189,6 +151,7 @@ function homeTaskSummary(snap: HomeGameSnapshot): HomeTaskSummary | null {
           ? verify.repairProgressLabel
           : (verify.notice?.message ?? ""),
       progress: "",
+      progressRatio: ratio,
       danger: verify.needsElevation || verify.notice?.tone === "danger",
     };
   }
@@ -202,6 +165,7 @@ function homeTaskSummary(snap: HomeGameSnapshot): HomeTaskSummary | null {
           ? preload.progressLabel
           : (preload.notice?.message ?? ""),
       progress: "",
+      progressRatio: ratio,
       danger: preload.needsElevation || preload.notice?.tone === "danger",
     };
   }
@@ -218,7 +182,14 @@ function HomeTaskSummaryCard(props: {
       {(task) => (
         <Card
           testID="home-task-summary"
-          style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}
+          style={{
+            width: "100%",
+            minWidth: 0,
+            paddingHorizontal: SPACE_4,
+            paddingVertical: SPACE_3,
+            gap: SPACE_2,
+            alignItems: "stretch",
+          }}
         >
           <View
             style={{
@@ -230,215 +201,694 @@ function HomeTaskSummaryCard(props: {
               gap: SPACE_2,
             }}
           >
+            <StatusDot
+              testID="home-task-summary-dot"
+              tone={task().danger ? "danger" : "accent"}
+              size={8}
+            />
             <CardHeading testID="home-task-summary-title">{task().title}</CardHeading>
-            <View style={{ flex: 1, minWidth: 0 }} />
             <If when={task().badge !== ""}>
               <PillBadge
                 testID="home-task-summary-badge"
                 textTestID="home-task-summary-badge-text"
                 label={task().badge}
-                tone={task().danger ? "danger" : "neutral"}
+                tone={task().danger ? "danger" : "accent"}
               />
             </If>
+            <If when={task().message !== ""}>
+              <Text
+                testID="home-task-summary-message"
+                style={{
+                  flex: 1,
+                  minWidth: 180,
+                  fontSize: BODY,
+                  color: task().danger ? p().dangerInk : p().bodyInk,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {task().message}
+              </Text>
+            </If>
+            <QuietLink
+              testID="home-task-summary-game"
+              label="前往游戏管理"
+              onPress={() => props.onNavigate("game")}
+            />
           </View>
-          <If when={task().message !== ""}>
-            <Text
-              testID="home-task-summary-message"
-              style={{
-                width: "100%",
-                minWidth: 0,
-                fontSize: CONTROL,
-                color: task().danger ? p().dangerInk : p().ink,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {task().message}
-            </Text>
-          </If>
-          <If when={task().progress !== ""}>
-            <Text
-              testID="home-task-summary-progress"
-              style={{
-                width: "100%",
-                minWidth: 0,
-                fontSize: BODY,
-                color: p().mutedInk,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {task().progress}
-            </Text>
-          </If>
-          <QuietLink
-            testID="home-task-summary-game"
-            label="前往游戏管理"
-            onPress={() => props.onNavigate("game")}
-          />
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE_3,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <ProgressBar
+                testID="home-task-summary-progress-bar"
+                value={task().progressRatio}
+                tone={task().danger ? "danger" : "accent"}
+                thin
+                label={`${task().title}进度`}
+              />
+            </View>
+            <If when={task().progress !== ""}>
+              <Text
+                testID="home-task-summary-progress"
+                style={{
+                  flexShrink: 1,
+                  minWidth: 0,
+                  fontSize: META,
+                  color: p().mutedInk,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {task().progress}
+              </Text>
+            </If>
+          </View>
         </Card>
       )}
     </If>
   );
 }
 
-function HomeActions(props: {
+function LaunchBar(props: {
   snap: () => HomeGameSnapshot;
   apply: (action: Promise<HomeGameSnapshot>) => void;
+  onNavigate: (page: PageKey) => void;
+  narrow: boolean;
 }) {
   const ins = () => props.snap().installation;
   const launch = () => props.snap().launch;
   const capture = () => props.snap().capture;
-  const task = () => homeTaskSummary(props.snap());
+  const play = () => props.snap().playtime;
+  const path = () => savedPathText(ins().savedText);
+  const hasPath = () => path() !== "";
+  const directoryReady = () => launch().ready;
+  const emptyHome = () => ins().emptyHome;
+  const liveCapture = () => {
+    const phase = capture().phase;
+    return phase === "preparing" || phase === "launching" || phase === "synchronizing";
+  };
+  const launchLabel = () => {
+    if (launch().launching && capture().phase === "synchronizing") {
+      return "运行中 · 同步中";
+    }
+    if (launch().launching) return "准备启动中…";
+    if (capture().phase === "preparing") return "准备启动中…";
+    if (capture().phase === "synchronizing") return "运行中 · 同步中";
+    return launch().label;
+  };
+  const captureChipLabel = () =>
+    capture().phase === "synchronizing" ? "同步进行中 · 查看通知" : "内置抓包准备中 · 查看";
+  const hasCandidates = () => !directoryReady() && ins().directories.length > 0;
+  const showRecovery = () =>
+    !directoryReady() && (hasCandidates() || ins().message != null);
+  const requestLaunch = () => {
+    if (!directoryReady() || launch().launching) return;
+    props.apply(NativeHomeGame.requestLaunch());
+    pushToast({
+      tone: "accent",
+      title: "已开始启动与内置抓包",
+      message: "进度已收纳至通知中心",
+      timeoutMs: 4200,
+      testID: "home-launch-toast",
+      actionLabel: "展开查看",
+      actionTestID: "home-launch-toast-open",
+      onAction: openNotificationCenter,
+    });
+  };
   return (
-    <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}>
-      <If when={launch().ready}>
-        <Button
-          testID="launcher-ordinary-launch"
-          label={launch().label}
-          variant="primary"
-          disabled={launch().launching}
-          onPress={() => props.apply(NativeHomeGame.requestLaunch())}
-          style={{ maxWidth: "100%" }}
-        />
-      </If>
-      <If when={capture().message}>
-        <NoticeBanner notice={capture().message} />
-      </If>
-      <If when={capture().phase === "preparing"}>
-        <Button
-          label="直接启动游戏"
-          variant="secondary"
-          onPress={() => props.apply(NativeHomeGame.skipCapture())}
-        />
-      </If>
-      <If when={capture().phase === "synchronizing"}>
-        <Button
-          label="取消本次同步"
-          variant="secondary"
-          onPress={() => props.apply(NativeHomeGame.cancelSync())}
-        />
-      </If>
-      <If when={!launch().ready && ins().directories.length > 0}>
-        <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}>
-          <If when={ins().directories.length === 1}>
+    <Card
+      testID="home-launch-bar"
+      style={{
+        width: "100%",
+        minWidth: 0,
+        paddingHorizontal: props.narrow ? SPACE_4 : SPACE_5,
+        paddingVertical: props.narrow ? SPACE_4 : SPACE_5,
+        gap: SPACE_3,
+        alignItems: "stretch",
+      }}
+    >
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: SPACE_4,
+        }}
+      >
+        <View
+          testID="home-launch-info"
+          style={{ flex: 1, minWidth: 260, minHeight: 0, gap: SPACE_2 }}
+        >
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: SPACE_2,
+            }}
+          >
             <Text
-              testID="launcher-home-candidate-path"
-              style={{ width: "100%", minWidth: 0, fontSize: CONTROL, color: p().ink }}
+              style={{
+                fontSize: CARD_HEADING,
+                fontWeight: "600",
+                color: p().ink,
+              }}
             >
-              {ins().directories[0]}
+              Windows · 国服官服
             </Text>
+            <If when={play().running}>
+              <PillBadge
+                testID="home-launch-status"
+                textTestID="home-launch-status-text"
+                label="游戏运行中"
+                tone="accent"
+              />
+            </If>
+            <If when={!play().running && directoryReady()}>
+              <StatusChip
+                testID="home-launch-status"
+                textTestID="home-launch-status-text"
+                label="已就绪"
+                status="done"
+              />
+            </If>
+            <If when={!play().running && !directoryReady()}>
+              <StatusChip
+                testID="home-launch-status"
+                textTestID="home-launch-status-text"
+                label={emptyHome() || !hasPath() ? "未配置目录" : "目录已失效"}
+                status="danger"
+              />
+            </If>
+          </View>
+          <View
+            testID="home-launch-directory"
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE_1,
+            }}
+          >
+            <Icon markup={ICON_FOLDER} color={p().mutedInk} size={ICON_SMALL} />
+            <Text
+              testID="home-launch-directory-value"
+              tooltip={
+                <Tooltip
+                  delay={150}
+                  placement="bottom"
+                  style={{
+                    maxWidth: 560,
+                    paddingHorizontal: SPACE_2,
+                    paddingVertical: SPACE_1,
+                    borderRadius: 6,
+                    borderWidth: 1,
+                    borderColor: p().border,
+                    backgroundColor: p().tooltipBg,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: META,
+                      color: p().tooltipInk,
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
+                    {hasPath() ? path() : ins().savedText}
+                  </Text>
+                </Tooltip>
+              }
+              style={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: META,
+                color:
+                  hasPath() && !directoryReady() ? p().dangerInk : p().mutedInk,
+                fontVariant: ["tabular-nums"],
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+              }}
+            >
+              {hasPath() ? path() : "尚未选择默认目录"}
+            </Text>
+            <If when={hasPath()}>
+              <QuietLink
+                testID="home-directory-change"
+                label="更改"
+                onPress={() => props.onNavigate("game")}
+              />
+            </If>
+          </View>
+        </View>
+        <View
+          testID="home-launch-actions"
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: SPACE_2,
+            flexShrink: 0,
+          }}
+        >
+          <If when={liveCapture()}>
+            <Button
+              testID="home-capture-status-chip"
+              variant="secondary"
+              accessibilityLabel={captureChipLabel()}
+              onPress={openNotificationCenter}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: SPACE_2,
+                }}
+              >
+                <StatusDot tone="accent" size={8} />
+                <Text
+                  style={{
+                    fontSize: BODY,
+                    fontWeight: "500",
+                    color: p().ink,
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {captureChipLabel()}
+                </Text>
+              </View>
+            </Button>
           </If>
-          <If when={ins().directories.length > 1}>
-            <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}>
-              <Each of={ins().directories} key={(path) => path}>
-                {(path) => (
-                  <SelectableButton
-                    label={`选择：${path()}`}
-                    selected={ins().candidate === path()}
-                    fullWidth
-                    align="start"
-                    onPress={() => props.apply(NativeHomeGame.selectCandidate(path()))}
-                  />
-                )}
-              </Each>
-            </View>
+          <If when={directoryReady()}>
+            <Button
+              testID="launcher-ordinary-launch"
+              label={launchLabel()}
+              icon={ICON_PLAY}
+              variant="primary"
+              disabled={launch().launching}
+              onPress={requestLaunch}
+            />
+            <Button
+              testID="home-manage-game"
+              label="管理游戏"
+              variant="secondary"
+              onPress={() => props.onNavigate("game")}
+            />
           </If>
-          <Button
-            label="确认保存目录"
-            variant="primary"
-            disabled={!ins().canConfirmCandidate}
-            onPress={() => props.apply(NativeHomeGame.confirmCandidate())}
+          <If when={!directoryReady() && emptyHome()}>
+            <Button
+              testID="home-empty-pick"
+              label="选择已有游戏"
+              variant="primary"
+              disabled={ins().picking}
+              onPress={() => props.apply(NativeHomeGame.pickGameDirectory())}
+            />
+            <Button
+              testID="home-empty-install"
+              label="前往下载安装"
+              variant="secondary"
+              onPress={() => props.onNavigate("game")}
+            />
+          </If>
+          <If when={!directoryReady() && !emptyHome()}>
+            <Button
+              testID="home-manage-game"
+              label="管理游戏"
+              variant="secondary"
+              onPress={() => props.onNavigate("game")}
+            />
+          </If>
+        </View>
+      </View>
+      <If when={showRecovery()}>
+        <>
+          <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+            <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />
+            <If when={ins().message != null}>
+              <NoticeBanner notice={ins().message} testID="home-directory-notice" />
+            </If>
+            <If when={hasCandidates()}>
+              <View
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  alignItems: "flex-start",
+                  gap: SPACE_2,
+                }}
+              >
+                <If when={ins().directories.length === 1}>
+                  <Text
+                    testID="launcher-home-candidate-path"
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      fontSize: CONTROL,
+                      color: p().ink,
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
+                    {ins().directories[0]}
+                  </Text>
+                </If>
+                <If when={ins().directories.length > 1}>
+                  <View
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      alignItems: "flex-start",
+                      gap: SPACE_2,
+                    }}
+                  >
+                    <Each of={ins().directories} key={(value) => value}>
+                      {(candidate) => (
+                        <SelectableButton
+                          label={`选择：${candidate()}`}
+                          selected={ins().candidate === candidate()}
+                          fullWidth
+                          align="start"
+                          onPress={() =>
+                            props.apply(
+                              NativeHomeGame.selectCandidate(candidate()),
+                            )
+                          }
+                        />
+                      )}
+                    </Each>
+                  </View>
+                </If>
+                <Button
+                  label="确认保存目录"
+                  variant="primary"
+                  disabled={!ins().canConfirmCandidate}
+                  onPress={() => props.apply(NativeHomeGame.confirmCandidate())}
+                />
+              </View>
+            </If>
+          </View>
+        </>
+      </If>
+    </Card>
+  );
+}
+
+function PlaytimeCard(props: { snap: () => HomeGameSnapshot; onNavigate: (page: PageKey) => void }) {
+  const play = () => props.snap().playtime;
+  return (
+    <Card
+      testID="home-playtime-card"
+      style={{
+        width: "100%",
+        minWidth: 0,
+        height: "100%",
+        gap: SPACE_3,
+        alignItems: "stretch",
+        justifyContent: "space-between",
+      }}
+    >
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: SPACE_2,
+          }}
+        >
+          <CardHeading testID="home-playtime-title">游玩时间</CardHeading>
+          <View style={{ flex: 1, minWidth: 0 }} />
+          <If when={play().running}>
+            <StatusDot testID="home-playtime-dot" tone="accent" size={8} />
+          </If>
+          <PillBadge
+            testID="home-playtime-badge"
+            textTestID="home-playtime-badge-text"
+            label={play().running ? "运行中" : "未运行"}
+            tone={play().running ? "accent" : "neutral"}
           />
         </View>
-      </If>
-      <If when={ins().emptyHome && !task()}>
-        <Button
-          testID="home-empty-pick"
-          label="选择已有游戏"
-          variant="primary"
-          disabled={ins().picking}
-          onPress={() => props.apply(NativeHomeGame.pickGameDirectory())}
-        />
-      </If>
-    </View>
+        <If when={play().error != null}>
+          <NoticeBanner notice={play().error} testID="home-playtime-error" />
+        </If>
+        <View
+          testID="home-playtime-metrics"
+          style={{
+            width: "100%",
+            minWidth: 0,
+            display: "grid",
+            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+            gap: SPACE_2,
+          }}
+        >
+          <SubtleCell
+            testID="home-playtime-total"
+            label="累计"
+            labelTestID="home-playtime-total-label"
+            value={play().totalLabel || "—"}
+            valueTestID="home-playtime-total-value"
+            style={{ width: "100%", minWidth: 0 }}
+          />
+          <SubtleCell
+            testID="home-playtime-today"
+            label="今日"
+            labelTestID="home-playtime-today-label"
+            value={play().todayLabel || "—"}
+            valueTestID="home-playtime-today-value"
+            style={{ width: "100%", minWidth: 0 }}
+          />
+          <SubtleCell
+            testID="home-playtime-week"
+            label="近 7 日"
+            labelTestID="home-playtime-week-label"
+            value={play().weekLabel || "—"}
+            valueTestID="home-playtime-week-value"
+            style={{ width: "100%", minWidth: 0 }}
+          />
+        </View>
+      </View>
+      <QuietLink
+        testID="home-playtime-summary"
+        label="查看游玩历史"
+        onPress={() => props.onNavigate("game")}
+      />
+    </Card>
   );
 }
 
 function SignInCard(props: {
   snap: () => HomeGameSnapshot;
+  apply: (action: Promise<HomeGameSnapshot>) => void;
   onNavigate: (page: PageKey) => void;
 }) {
   const signIn = () => props.snap().signIn;
+  const communityAction = () =>
+    signIn().accountBound ? (signIn().communityActionLabel ?? null) : null;
+  const gameAction = () =>
+    signIn().accountBound ? (signIn().gameActionLabel ?? null) : null;
   return (
     <Card
       testID="home-signin-card"
-      style={{ flex: 1, minWidth: 220, gap: SPACE_2, alignItems: "stretch" }}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        height: "100%",
+        gap: SPACE_3,
+        alignItems: "stretch",
+        justifyContent: "space-between",
+      }}
     >
-      <CardHeader
-        title="每日签到"
-        titleID="home-signin-title"
-        badge={signIn().badgeLabel}
-        badgeID="home-signin-badge"
-        badgeTextID="home-signin-badge-text"
-        tone={toBadgeTone(signIn().badgeTone)}
-      />
-      <If when={signIn().accountBound}>
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
         <View
-          testID="home-signin-bound-details"
           style={{
             width: "100%",
             minWidth: 0,
-            display: "grid",
-            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
             gap: SPACE_2,
           }}
         >
-          <PropertyRow
-            variant="compact"
-            layout="stacked"
-            testID="home-signin-account"
-            label="米哈游账号"
-            valueTestID="home-signin-account-value"
-            value={signIn().accountId}
-            color={p().bodyInk}
-          />
-          <PropertyRow
-            variant="compact"
-            layout="stacked"
-            testID="home-signin-role"
-            label="游戏角色"
-            valueTestID="home-signin-role-value"
-            value={signIn().roleLabel}
-            color={p().bodyInk}
-          />
-          <PropertyRow
-            variant="compact"
-            layout="stacked"
-            testID="home-signin-community"
-            label="社区签到"
-            valueTestID="home-signin-community-value"
-            value={signIn().communityValue}
-            color={signIn().communityFailed ? p().dangerInk : p().bodyInk}
-          />
-          <PropertyRow
-            variant="compact"
-            layout="stacked"
-            testID="home-signin-game"
-            label="游戏签到"
-            valueTestID="home-signin-game-value"
-            value={signIn().gameValue}
-            color={signIn().gameFailed ? p().dangerInk : p().bodyInk}
+          <CardHeading testID="home-signin-title">每日签到</CardHeading>
+          <View style={{ flex: 1, minWidth: 0 }} />
+          <PillBadge
+            testID="home-signin-badge"
+            textTestID="home-signin-badge-text"
+            label={signIn().badgeLabel}
+            tone={toBadgeTone(signIn().badgeTone)}
           />
         </View>
-      </If>
-      <View style={{ flex: 1, minHeight: SPACE_1 }} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
-        <QuietLink
-          testID="home-signin-open"
-          label="前往账号管理"
-          onPress={() => props.onNavigate("account")}
-        />
+        <If
+          when={signIn().accountBound}
+          else={
+            <SubtleCell
+              testID="home-signin-unbound"
+              style={{
+                width: "100%",
+                minWidth: 0,
+                alignItems: "stretch",
+                padding: SPACE_3,
+                gap: SPACE_2,
+              }}
+            >
+              <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}>
+                <Text style={{ fontSize: BODY, color: p().bodyInk }}>
+                  尚未绑定米哈游账号
+                </Text>
+                <Button
+                  testID="home-signin-bind"
+                  label="前往扫码绑定"
+                  variant="outline"
+                  onPress={() => props.onNavigate("account")}
+                />
+              </View>
+            </SubtleCell>
+          }
+        >
+          <SubtleCell
+            testID="home-signin-bound-details"
+            style={{
+              width: "100%",
+              minWidth: 0,
+              alignItems: "stretch",
+              padding: SPACE_3,
+              gap: SPACE_2,
+            }}
+          >
+            <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+              <PropertyRow
+                variant="compact"
+                testID="home-signin-community"
+                label="社区签到"
+                valueTestID="home-signin-community-value"
+                value={signIn().communityValue}
+                color={signInRowColor(
+                  signIn().communityFailed,
+                  signIn().communityValue,
+                  signIn().communityActionLabel,
+                )}
+              />
+              <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />
+              <PropertyRow
+                variant="compact"
+                testID="home-signin-game"
+                label="游戏签到"
+                valueTestID="home-signin-game-value"
+                value={signIn().gameValue}
+                color={signInRowColor(
+                  signIn().gameFailed,
+                  signIn().gameValue,
+                  signIn().gameActionLabel,
+                )}
+              />
+            </View>
+          </SubtleCell>
+        </If>
+      </View>
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: SPACE_2,
+        }}
+      >
+        <If when={signIn().accountBound}>
+          <QuietLink
+            testID="home-signin-open"
+            label="前往账号管理"
+            onPress={() => props.onNavigate("account")}
+          />
+        </If>
+        <View style={{ flex: 1, minWidth: 0 }} />
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: SPACE_2,
+          }}
+        >
+          <If when={communityAction()}>
+            {(label) => (
+              <Button
+                testID="home-signin-community-quick"
+                label={label()}
+                variant="secondary"
+                onPress={() => props.apply(NativeHomeGame.retryCommunitySignIn())}
+              />
+            )}
+          </If>
+          <If when={gameAction()}>
+            {(label) => (
+              <Button
+                testID="home-signin-game-quick"
+                label={label()}
+                variant="secondary"
+                onPress={() => props.apply(NativeHomeGame.requestManualGameSignIn())}
+              />
+            )}
+          </If>
+        </View>
       </View>
     </Card>
+  );
+}
+
+function SpaceTile(props: {
+  testID: string;
+  countTestID: string;
+  label: string;
+  value: string;
+  onPress: () => void;
+}) {
+  return (
+    <SubtleCell
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      style={{ width: "100%", minWidth: 0, alignItems: "stretch" }}
+    >
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: SPACE_2,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
+          <Text style={{ fontSize: META, color: p().mutedInk }}>{props.label}</Text>
+          <Text
+            testID={props.countTestID}
+            style={{
+              fontSize: CONTROL,
+              fontWeight: "600",
+              color: p().ink,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {props.value}
+          </Text>
+        </View>
+        <Icon markup={ICON_CHEVRON_RIGHT} color={p().mutedInk} size={ICON_SMALL} />
+      </View>
+    </SubtleCell>
   );
 }
 
@@ -450,38 +900,110 @@ function CurrentSpaceCard(props: {
   return (
     <Card
       testID="home-current-space-card"
-      style={{ flex: 1, minWidth: 220, gap: SPACE_2, alignItems: "stretch" }}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        height: "100%",
+        gap: SPACE_3,
+        alignItems: "stretch",
+        justifyContent: "space-between",
+      }}
     >
-      <CardHeader
-        title="当前数据空间"
-        titleID="home-current-space-title"
-        badge={space().spacesLabel}
-        badgeID="home-current-space-badge"
-        badgeTextID="home-current-space-badge-text"
-        tone="neutral"
-      />
-      <PropertyRow
-        variant="compact"
-        layout="stacked"
-        testID="home-current-uid"
-        label="当前游戏 UID"
-        valueTestID="home-current-uid-value"
-        value={space().uidLabel}
-        color={p().bodyInk}
-      />
-      <View style={{ flex: 1, minHeight: SPACE_1 }} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
-        <QuietLink
-          testID="home-current-profile"
-          label="管理游戏 UID"
-          onPress={() => props.onNavigate("account")}
-        />
-        <QuietLink
-          testID="home-current-library"
-          label="打开游戏资料库"
-          onPress={() => props.onNavigate("encyclopedia")}
-        />
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: SPACE_2,
+          }}
+        >
+          <CardHeading testID="home-current-space-title">
+            {space().hasUid ? space().uidLabel : "当前数据空间"}
+          </CardHeading>
+          <View style={{ flex: 1, minWidth: 0 }} />
+          <PillBadge
+            testID="home-current-space-badge"
+            textTestID="home-current-space-badge-text"
+            label={space().spacesLabel}
+            tone="neutral"
+          />
+        </View>
+        <If
+          when={space().hasUid}
+          else={
+            <SubtleCell
+              testID="home-current-space-empty"
+              style={{
+                width: "100%",
+                minWidth: 0,
+                alignItems: "stretch",
+                padding: SPACE_3,
+                gap: SPACE_2,
+              }}
+            >
+              <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: SPACE_2 }}>
+                <Text style={{ fontSize: BODY, color: p().bodyInk }}>
+                  尚未选择游戏 UID
+                </Text>
+                <Button
+                  testID="home-space-select-uid"
+                  label="创建或选择 UID"
+                  variant="outline"
+                  onPress={() => props.onNavigate("account")}
+                />
+              </View>
+            </SubtleCell>
+          }
+        >
+          <View
+            testID="home-space-grid"
+            style={{
+              width: "100%",
+              minWidth: 0,
+              display: "grid",
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              gap: SPACE_2,
+            }}
+          >
+            <SpaceTile
+              testID="home-space-tile-profile"
+              countTestID="home-space-profile-count"
+              label="已拥有角色"
+              value={space().characterCount}
+              onPress={() => props.onNavigate("profile")}
+            />
+            <SpaceTile
+              testID="home-space-tile-wishes"
+              countTestID="home-space-wishes-count"
+              label="祈愿分析"
+              value={space().wishCount}
+              onPress={() => props.onNavigate("wishes")}
+            />
+            <SpaceTile
+              testID="home-space-tile-inventory"
+              countTestID="home-space-inventory-count"
+              label="背包仓库"
+              value={space().inventoryCount}
+              onPress={() => props.onNavigate("inventory")}
+            />
+            <SpaceTile
+              testID="home-space-tile-achievements"
+              countTestID="home-space-achievements-count"
+              label="成就管理"
+              value={space().achievementCount}
+              onPress={() => props.onNavigate("achievements")}
+            />
+          </View>
+        </If>
       </View>
+      <QuietLink
+        testID="home-current-profile"
+        label="切换或管理 UID"
+        onPress={() => props.onNavigate("account")}
+      />
     </Card>
   );
 }
@@ -492,8 +1014,156 @@ function PresetCard(props: {
   onNavigate: (page: PageKey) => void;
 }) {
   const preset = () => props.snap().preset;
+  const reason = () => {
+    if (preset().autoWearError) return preset().autoWearError;
+    if (!preset().writable && preset().readOnlyHint) return preset().readOnlyHint;
+    return null;
+  };
   return (
-    <Card testID="home-preset-card" style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+    <Card
+      testID="home-preset-card"
+      style={{
+        width: "100%",
+        minWidth: 0,
+        height: "100%",
+        gap: SPACE_3,
+        alignItems: "stretch",
+        justifyContent: "space-between",
+      }}
+    >
+      <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: SPACE_2,
+          }}
+        >
+          <CardHeading testID="home-preset-title">圣遗物预设与代理</CardHeading>
+          <View style={{ flex: 1, minWidth: 0 }} />
+          <View
+            tooltip={
+              <Tooltip
+                delay={150}
+                placement="bottom"
+                style={{
+                  maxWidth: 360,
+                  paddingHorizontal: SPACE_2,
+                  paddingVertical: SPACE_1,
+                  borderRadius: 6,
+                  borderWidth: 1,
+                  borderColor: p().border,
+                  backgroundColor: p().tooltipBg,
+                }}
+              >
+                <Text style={{ fontSize: META, color: p().tooltipInk }}>
+                  {preset().detail}
+                </Text>
+              </Tooltip>
+            }
+          >
+            <PillBadge
+              testID="home-preset-badge"
+              textTestID="home-preset-badge-text"
+              label={preset().label}
+              tone={toBadgeTone(preset().tone)}
+            />
+          </View>
+        </View>
+        <SubtleCell
+          testID="home-preset-details"
+          style={{
+            width: "100%",
+            minWidth: 0,
+            alignItems: "stretch",
+            padding: SPACE_3,
+            gap: SPACE_2,
+          }}
+        >
+          <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+            <If when={preset().autoWearSupported}>
+              <View
+                testID="home-preset-auto-wear-row"
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: SPACE_3,
+                }}
+              >
+                <Text
+                  style={{
+                    flex: 1,
+                    minWidth: 120,
+                    fontSize: CONTROL,
+                    color: preset().writable ? p().ink : p().mutedInk,
+                  }}
+                >
+                  全局自动穿戴
+                </Text>
+                <Text
+                  testID="home-preset-auto-wear-state"
+                  style={{
+                    fontSize: META,
+                    color: p().mutedInk,
+                    flexShrink: 0,
+                  }}
+                >
+                  {preset().autoWearState}
+                </Text>
+                <ToggleSwitch
+                  testID="home-preset-auto-wear"
+                  label="全局自动穿戴"
+                  checked={preset().autoWearEnabled}
+                  disabled={!preset().autoWearSwitchEnabled}
+                  onChange={() => props.apply(NativeHomeGame.toggleAutoWear())}
+                />
+              </View>
+            </If>
+            <If when={preset().autoWearResult}>
+              {(result) => (
+                <Text
+                  testID="home-preset-auto-result"
+                  style={{
+                    width: "100%",
+                    minWidth: 0,
+                    fontSize: META,
+                    color: p().bodyInk,
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  最近：{result()}
+                </Text>
+              )}
+            </If>
+            <If when={reason() != null}>
+              <>
+                <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />
+                <Text
+                  testID={
+                    preset().autoWearError
+                      ? "home-preset-auto-error"
+                      : "home-preset-readonly"
+                  }
+                  style={{
+                    width: "100%",
+                    minWidth: 0,
+                    fontSize: META,
+                    color: preset().autoWearError ? p().dangerInk : p().mutedInk,
+                  }}
+                >
+                  {reason() ?? ""}
+                </Text>
+              </>
+            </If>
+          </View>
+        </SubtleCell>
+      </View>
       <View
         style={{
           width: "100%",
@@ -501,113 +1171,18 @@ function PresetCard(props: {
           flexDirection: "row",
           flexWrap: "wrap",
           alignItems: "center",
-          gap: SPACE_2,
+          gap: SPACE_3,
         }}
       >
-        <CardHeading testID="home-preset-title">圣遗物预设与游戏内代理</CardHeading>
-        <View style={{ flex: 1, minWidth: 0 }} />
-        <PillBadge
-          testID="home-preset-badge"
-          textTestID="home-preset-badge-text"
-          label={preset().label}
-          tone={toBadgeTone(preset().tone)}
-        />
-        <IconButton
-          testID="home-preset-info"
-          icon={ICON_INFO}
-          label={`预设状态：${preset().detail}`}
-          tooltip={preset().detail}
-        />
-      </View>
-      <If when={preset().autoWearSupported}>
-        <View
-          testID="home-preset-auto-wear-row"
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_3,
-          }}
-        >
-          <Text
-            style={{
-              flex: 1,
-              minWidth: 120,
-              fontSize: BODY,
-              color: preset().writable ? p().ink : p().mutedInk,
-            }}
-          >
-            全局自动穿戴
-          </Text>
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: SPACE_2,
-              flexShrink: 0,
-            }}
-          >
-            <ToggleSwitch
-              testID="home-preset-auto-wear"
-              label="全局自动穿戴"
-              checked={preset().autoWearEnabled}
-              disabled={!preset().autoWearSwitchEnabled}
-              onChange={() => props.apply(NativeHomeGame.toggleAutoWear())}
-            />
-            <Text
-              testID="home-preset-auto-wear-state"
-              style={{ fontSize: META, color: p().mutedInk, flexShrink: 0 }}
-            >
-              {preset().autoWearState}
-            </Text>
-          </View>
-        </View>
-      </If>
-      <If when={preset().autoWearResult}>
-        {(result) => (
-          <PropertyRow
-            variant="compact"
-            layout="stacked"
-            testID="home-preset-auto-result"
-            label="最近自动穿戴"
-            valueTestID="home-preset-auto-result-value"
-            value={result()}
-            color={p().bodyInk}
-          />
-        )}
-      </If>
-      <If when={preset().autoWearError}>
-        {(error) => (
-          <View
-            testID="home-preset-auto-error"
-            style={{ width: "100%", minWidth: 0 }}
-          >
-            <Text style={{ width: "100%", minWidth: 0, fontSize: META, color: p().dangerInk }}>
-              {error()}
-            </Text>
-          </View>
-        )}
-      </If>
-      <If when={!preset().writable && preset().readOnlyHint}>
-        {(hint) => (
-          <View testID="home-preset-readonly">
-            <Text style={{ fontSize: META, color: p().mutedInk }}>{hint()}</Text>
-          </View>
-        )}
-      </If>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
         <QuietLink
           testID="home-preset-open"
-          label="打开已拥有角色"
+          label="管理角色预设"
           onPress={() => props.onNavigate("profile")}
         />
         <If when={!preset().writable}>
           <QuietLink
             testID="home-preset-open-plugins"
-            label="打开插件管理"
+            label="前往插件管理"
             onPress={() => props.onNavigate("plugins")}
           />
         </If>
@@ -621,7 +1196,6 @@ function HomeBody(props: {
   collapsed: boolean;
   apply: (action: Promise<HomeGameSnapshot>) => void;
   onNavigate: (page: PageKey) => void;
-  landscape: string;
 }) {
   const snap = props.snap;
   const contentWidth = () =>
@@ -632,99 +1206,42 @@ function HomeBody(props: {
       CONTENT_MAX_WIDTH,
     );
   const narrow = () => contentWidth() < NARROW_CONTENT_WIDTH;
-  const tight = () => contentWidth() < TIGHT_CONTENT_WIDTH;
-  const copyWidth = () => Math.min(360, Math.max(236, contentWidth() * 0.42));
-  const copyPadding = () => (tight() ? SPACE_2 : narrow() ? SPACE_4 : 32);
-  const ins = () => snap().installation;
+  const twoColumn = () => contentWidth() >= OVERVIEW_TWO_COLUMN_WIDTH;
   return (
     <View testID="launcher-home" style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-      <Card
-        testID="launcher-home-hero"
+      <LaunchBar
+        snap={snap}
+        apply={props.apply}
+        onNavigate={props.onNavigate}
+        narrow={narrow()}
+      />
+      <HomeTaskSummaryCard snap={snap} onNavigate={props.onNavigate} />
+      <View
+        testID="launcher-home-quadrants"
         style={{
           width: "100%",
-          maxHeight: narrow() ? undefined : HERO_MAX_HEIGHT,
           minWidth: 0,
-          flexDirection: narrow() ? "column" : "row",
-          overflow: "hidden",
-          padding: 0,
-          gap: 0,
+          display: "grid",
+          gridTemplateColumns: twoColumn()
+            ? "repeat(2, minmax(0, 1fr))"
+            : "minmax(0, 1fr)",
+          gap: SPACE_3,
           alignItems: "stretch",
         }}
       >
-        <View
-          testID="launcher-home-copy"
-          style={{
-            width: narrow() ? "100%" : copyWidth(),
-            maxWidth: "100%",
-            minWidth: 0,
-            flexShrink: 0,
-            minHeight: narrow() ? undefined : 180,
-            padding: copyPadding(),
-            gap: SPACE_3,
-            justifyContent: "center",
-            alignItems: "flex-start",
-            overflow: "hidden",
-          }}
-        >
-          <Text style={{ fontSize: BODY, color: p().mutedInk }}>Windows · 国服官服</Text>
-          <If when={!homeTaskSummary(snap())}>
-            <NoticeBanner notice={ins().message} />
-          </If>
-          <HomeActions snap={snap} apply={props.apply} />
-          <PlaytimeSummary snap={snap} onNavigate={props.onNavigate} />
-        </View>
-        <Image
-          testID="launcher-home-landscape"
-          src={props.landscape}
-          style={{
-            flex: narrow() ? undefined : 1,
-            width: narrow() ? "100%" : undefined,
-            height: narrow() ? 168 : undefined,
-            minWidth: 0,
-            flexShrink: 0,
-            objectFit: "cover",
-          }}
+        <PlaytimeCard snap={snap} onNavigate={props.onNavigate} />
+        <SignInCard
+          snap={snap}
+          apply={props.apply}
+          onNavigate={props.onNavigate}
         />
-      </Card>
-      <HomeTaskSummaryCard snap={snap} onNavigate={props.onNavigate} />
-      <View
-        testID="launcher-home-cards"
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          gap: SPACE_3,
-        }}
-      >
-        <SignInCard snap={snap} onNavigate={props.onNavigate} />
         <CurrentSpaceCard snap={snap} onNavigate={props.onNavigate} />
+        <PresetCard
+          snap={snap}
+          apply={props.apply}
+          onNavigate={props.onNavigate}
+        />
       </View>
-      <View
-        testID="home-install-row"
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
-        <Text
-          testID="home-install-directory-value"
-          style={{
-            flex: 1,
-            minWidth: 160,
-            fontSize: META,
-            color: p().mutedInk,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {ins().savedText}
-        </Text>
-      </View>
-      <PresetCard snap={snap} apply={props.apply} onNavigate={props.onNavigate} />
       <ConfirmDialog
         testID="home-auto-wear-confirm-dialog"
         cancelTestID="home-auto-wear-confirm-cancel"
@@ -744,7 +1261,6 @@ function HomeBody(props: {
 /** TSX Home page. */
 export function HomePage(props: HomePageProps) {
   const controller = createHomeGameController(props.active);
-  const landscape = NativeHomeGame.landscape() as string;
   const contentWidth = () =>
     Math.min(
       windowSize().width -
@@ -773,9 +1289,10 @@ export function HomePage(props: HomePageProps) {
           title="首页"
           actions={
             <Button
-              label="管理游戏"
+              testID="home-library"
+              label="游戏资料库"
               variant="secondary"
-              onPress={() => props.onNavigate("game")}
+              onPress={() => props.onNavigate("encyclopedia")}
             />
           }
         />
@@ -784,7 +1301,6 @@ export function HomePage(props: HomePageProps) {
           collapsed={props.collapsed}
           apply={controller.apply}
           onNavigate={props.onNavigate}
-          landscape={landscape}
         />
       </View>
     </Scroll>

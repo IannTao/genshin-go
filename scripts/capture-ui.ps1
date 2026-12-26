@@ -171,16 +171,28 @@ test("capture ui wide dual-theme screenshots", async () => {
       throw new Error(target.key + ": page shell overflows the window: " + JSON.stringify(shell));
     }
     if (seeded && target.key === "home") {
-      const copy = app.layout("id:launcher-home-copy");
-      const image = app.layout("id:launcher-home-landscape");
-      if (!copy || !image) {
-        throw new Error("home: wide hero copy or landscape layout missing");
+      const launch = app.layout("id:home-launch-bar");
+      const playtime = app.layout("id:home-playtime-card");
+      const signin = app.layout("id:home-signin-card");
+      const space = app.layout("id:home-current-space-card");
+      const preset = app.layout("id:home-preset-card");
+      if (!launch || !playtime || !signin || !space || !preset) {
+        throw new Error("home: launch bar or 2x2 quadrant card layout missing");
       }
-      if (image.x < copy.x + copy.width - 0.5) {
-        throw new Error("home: wide desktop hero should place copy and landscape side by side, got copy=" + JSON.stringify(copy) + ", image=" + JSON.stringify(image));
+      if (app.shows("id:launcher-home-landscape") || app.shows("id:launcher-home-hero")) {
+        throw new Error("home: legacy banner image hero must be removed");
       }
-      if (copy.width > 361) {
-        throw new Error("home: wide hero copy width should stay bounded at 360px, got " + JSON.stringify(copy));
+      if (launch.y + launch.height > playtime.y + 0.5) {
+        throw new Error("home: launch bar must sit above the quadrant grid: launch=" + JSON.stringify(launch) + ", playtime=" + JSON.stringify(playtime));
+      }
+      if (Math.abs(playtime.y - signin.y) > 1.5 || signin.x < playtime.x + playtime.width - 0.5) {
+        throw new Error("home: top-left playtime and top-right sign-in must share the first quadrant row: " + JSON.stringify([playtime, signin]));
+      }
+      if (Math.abs(space.y - preset.y) > 1.5 || preset.x < space.x + space.width - 0.5) {
+        throw new Error("home: bottom-left current space and bottom-right preset must share the second quadrant row: " + JSON.stringify([space, preset]));
+      }
+      if (space.y < playtime.y + playtime.height - 0.5 || preset.y < signin.y + signin.height - 0.5) {
+        throw new Error("home: bottom quadrant row must follow the top row: " + JSON.stringify([playtime, space]));
       }
     }
     if (seeded && target.key === "wishes") {

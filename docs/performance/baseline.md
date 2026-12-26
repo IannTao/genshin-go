@@ -50,11 +50,9 @@ nightly zip 只包含三个条目：`Genshin-Go/Genshin-Go.exe`（56 138 752）�
 | --- | ---: | --- | --- |
 | `assets/encyclopedia.json` | 5 515 767 | `include_str!`（`crates/core/src/encyclopedia.rs:29`） | 12 类资料包，单行 JSON，含 `checksum` 字段 |
 | `assets/game-data.json` | 623 946 | `include_str!`（`crates/core/src/capture/game_data.rs:21`） | 抓包翻译表 |
-| `assets/home-landscape.jpg` | 574 105 | `include_bytes!` 后 base64（`crates/workbench/src/launcher/home.rs:29`） | 首页插图，运行时编码成约 765 KB 的 `data:` URI |
 | `assets/growth-material-good-keys.json` | 17 830 | `include_str!`（`crates/workbench/src/inventory/mihoyo.rs:94`） | GOOD 材料键 |
 
-合计约 6.73 MB 资源进入 `.rdata`（首页插图以 base64 形式约占 0.77 MB），占启动器
-`.rdata` 的约 30%。`assets/achievement-catalog-zh-cn.json`（355 713 字节）与
+合计约 6.16 MB 资源进入 `.rdata`，占启动器 `.rdata` 的约 28%。`assets/achievement-catalog-zh-cn.json`（355 713 字节）与
 `assets/weapon-growth-zh-cn.json`（100 364 字节）只被生成/测试脚本读取，不进二进制。
 
 工具说明：本机未安装 `cargo bloat`（`cargo bloat --version` 报 `no such command`），

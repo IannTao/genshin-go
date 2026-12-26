@@ -5,8 +5,11 @@ import { Scroll, Text, View, colorScheme, effect, reduceMotion, setColorScheme, 
 import { TitleBar, Tooltip, Button as BaseButton } from "nsh/base";
 import {
   NativeAccount,
+  NativeHomeGame,
   NativeSettings,
   type AccountSnapshot,
+  type HomeGameSnapshot,
+  type HomeGameSubscription,
   type SettingsSnapshot,
 } from "genshin-go/native";
 import {
@@ -42,6 +45,10 @@ import { BODY, CONTROL, META } from "../design/typography";
 import { AccountPage } from "../account/AccountPage";
 import { MAIN_PAGES, PAGES, type PageKey } from "./navigation";
 import { GlobalNotificationBar } from "./notifications";
+import {
+  NotificationCenter,
+  observeHomeGameSnapshot,
+} from "./notification-center";
 import { PluginsPage } from "../plugins/PluginsPage";
 import { SettingsPage } from "./SettingsPage";
 import { UidContext } from "./uid";
@@ -94,6 +101,8 @@ function asTone(tone: string): Tone {
 function TopBar(props: {
   collapsed: boolean;
   theme: ThemeKey;
+  home: () => HomeGameSnapshot;
+  applyHome: (action: Promise<HomeGameSnapshot>) => void;
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
 }) {
@@ -149,13 +158,24 @@ function TopBar(props: {
           </Text>
         </View>
         <View style={{ flex: 1, minWidth: 0 }} />
-        <IconButton
-          testID="launcher-theme-toggle"
-          icon={dark() ? ICON_SUN : ICON_MOON}
-          label={dark() ? "切换浅色模式" : "切换深色模式"}
-          tooltip={dark() ? "切换浅色模式" : "切换深色模式"}
-          onPress={props.onToggleTheme}
-        />
+        <View
+          testID="launcher-topbar-actions"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE_1,
+            flexShrink: 0,
+          }}
+        >
+          <NotificationCenter snapshot={props.home} apply={props.applyHome} />
+          <IconButton
+            testID="launcher-theme-toggle"
+            icon={dark() ? ICON_SUN : ICON_MOON}
+            label={dark() ? "切换浅色模式" : "切换深色模式"}
+            tooltip={dark() ? "切换浅色模式" : "切换深色模式"}
+            onPress={props.onToggleTheme}
+          />
+        </View>
       </View>
     </TitleBar>
   );
@@ -449,6 +469,10 @@ export function AppShell() {
   const encyclopediaStack = signal<EncyclopediaRouteEntry[]>([]);
   const encyclopediaOrigin = signal<PageKey | null>(null);
   const runtimeReady = signal(true);
+  const homeSnapshot = signal<HomeGameSnapshot>(
+    NativeHomeGame.emptySnapshot() as HomeGameSnapshot,
+  );
+  let previousHomeSnapshot: HomeGameSnapshot | null = null;
 
   const navigate = (next: PageKey) => {
     if (page() !== next) {
@@ -548,6 +572,46 @@ export function AppShell() {
 
   effect(() => {
     let active = true;
+    let homeToken: number | null = null;
+    let homeDelivered = false;
+    const applyHomeSnapshot = (next: HomeGameSnapshot) => {
+      observeHomeGameSnapshot(previousHomeSnapshot, next);
+      previousHomeSnapshot = next;
+      homeSnapshot.set(next);
+    };
+    NativeHomeGame.subscribe((next: HomeGameSnapshot) => {
+      homeDelivered = true;
+      if (active) applyHomeSnapshot(next);
+    })
+      .then((subscription: HomeGameSubscription) => {
+        if (!active) {
+          NativeHomeGame.unsubscribe(subscription.token);
+          return;
+        }
+        homeToken = subscription.token;
+        if (!homeDelivered) applyHomeSnapshot(subscription.snapshot);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (homeToken !== null) {
+        const token = homeToken;
+        homeToken = null;
+        NativeHomeGame.unsubscribe(token);
+      }
+    };
+  });
+
+  const applyHomeGame = (action: Promise<HomeGameSnapshot>) => {
+    action
+      .then((next) => {
+        homeSnapshot.set(next);
+      })
+      .catch(() => {});
+  };
+
+  effect(() => {
+    let active = true;
     let settingsToken: number | null = null;
     let accountToken: number | null = null;
     let settingsDelivered = false;
@@ -635,6 +699,8 @@ export function AppShell() {
         <TopBar
           collapsed={collapsed()}
           theme={theme()}
+          home={homeSnapshot}
+          applyHome={applyHomeGame}
           onToggleSidebar={toggleSidebar}
           onToggleTheme={toggleTheme}
         />

@@ -107,16 +107,14 @@ impl GameProxyStatus {
     pub fn read_only_hint(&self) -> Option<&'static str> {
         match self {
             Self::InjectionDisabled(DisabledReason::MasterOff) => {
-                Some("只读模式：开启插件注入并启动游戏后，才能新建、编辑与穿戴预设。")
+                Some("开启插件注入并启动游戏后，可编辑与穿戴预设。")
             }
             Self::InjectionDisabled(DisabledReason::AgentStopped) => {
-                Some("只读模式：在插件管理中启用游戏内代理后，才能新建、编辑与穿戴预设。")
+                Some("在插件管理中启用游戏内代理后，可编辑与穿戴预设。")
             }
-            Self::GameNotRunning => {
-                Some("只读模式：启动游戏并等待代理连接后，才能新建、编辑与穿戴预设。")
-            }
-            Self::Disconnected => Some("只读模式：游戏已运行但代理尚未连接，预设暂时只能浏览。"),
-            Self::VersionMismatch(_) => Some("只读模式：代理版本不匹配，已禁用新建、编辑与穿戴。"),
+            Self::GameNotRunning => Some("启动游戏并等待代理连接后，可编辑与穿戴预设。"),
+            Self::Disconnected => Some("游戏已运行但代理尚未连接，预设暂时只能浏览。"),
+            Self::VersionMismatch(_) => Some("代理版本不匹配，已禁用新建、编辑与穿戴。"),
             Self::Connected(_) => None,
         }
     }

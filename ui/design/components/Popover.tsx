@@ -26,6 +26,10 @@ export function Popover(props: {
   offset?: number;
   width?: number;
   padding?: number;
+  /** Optional enter animation duration in ms; defaults to 150ms. */
+  enterMs?: number;
+  /** Optional exit animation duration in ms; defaults to 120ms. */
+  exitMs?: number;
   testID?: string;
   restoreFocus?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -44,6 +48,8 @@ export function Popover(props: {
   let generation = 0;
   const placement = () => props.placement ?? "bottom";
   const align = () => props.align ?? "start";
+  const enterMs = () => props.enterMs ?? ENTER_MS;
+  const exitMs = () => props.exitMs ?? EXIT_MS;
   const transformOrigin = () => {
     const horizontal =
       align() === "end" ? "right" : align() === "start" ? "left" : "center";
@@ -80,7 +86,7 @@ export function Popover(props: {
           { opacity: 0, scale: ENTER_SCALE },
           { opacity: 1, scale: 1 },
         ],
-        duration: ENTER_MS,
+        duration: enterMs(),
         easing: EASE_OUT,
       });
     }
@@ -98,7 +104,7 @@ export function Popover(props: {
             { opacity: 1, scale: 1 },
             { opacity: 0, scale: ENTER_SCALE },
           ],
-          duration: EXIT_MS,
+          duration: exitMs(),
           easing: EASE_OUT,
         })
         .then(() => {

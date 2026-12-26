@@ -86,3 +86,22 @@ export function NotificationCount() {
     </Text>
   );
 }
+
+// Reusable topbar notification center API for page receipts and panel reveal.
+export {
+  clearSessionNotifications,
+  closeNotificationCenter,
+  currentSessionNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  notificationCenterOpen,
+  openNotificationCenter,
+  pushNotification,
+  resetNotificationCenter,
+  toggleNotificationCenter,
+  unreadNotificationCount,
+} from "./notification-center";
+export type {
+  SessionNotification,
+  SessionNotificationInput,
+} from "./notification-center";

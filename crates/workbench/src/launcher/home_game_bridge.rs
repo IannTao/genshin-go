@@ -9,6 +9,7 @@
 
 use super::{DirectoryControls, SignInOutcome, sign_in_badge};
 use super::{DirectoryPurpose, SavedDirectory, find_installations, select};
+use crate::accounts::{AccountOverviewSession, overview};
 use crate::error_text::{Notice, NoticeSnapshot, danger, tone_key};
 #[cfg(not(target_os = "windows"))]
 use crate::game_install::GameInstallSnapshot;
@@ -22,16 +23,9 @@ use crate::presets::auto_wear::AutoWearSession;
 use crate::profile::Profile;
 #[cfg(target_os = "windows")]
 use crate::{community_sign_in::CommunitySignIn, game_sign_in::GameSignIn};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
+use genshin_go_core::model::UidOverviewMetrics;
 use nsh_core::prelude::*;
-use std::{cell::Cell, path::Path, rc::Rc, sync::LazyLock};
-
-static HOME_LANDSCAPE: LazyLock<String> = LazyLock::new(|| {
-    format!(
-        "data:image/jpeg;base64,{}",
-        STANDARD.encode(include_bytes!("../../../../assets/home-landscape.jpg"))
-    )
-});
+use std::{cell::Cell, path::Path, rc::Rc};
 
 /// Current directory discovery and default-installation projection.
 #[expect(
@@ -77,6 +71,34 @@ pub(crate) struct LaunchSnapshot {
     pub launching: bool,
 }
 
+/// Built-in capture received-category progress.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX sync chips consume the four independent category flags together"
+)]
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct CaptureProgressSnapshot {
+    /// Whether the login UID has been recognized.
+    pub uid: bool,
+    /// Whether the owned-roster category arrived.
+    pub roster: bool,
+    /// Whether inventory items arrived.
+    pub inventory: bool,
+    /// Whether achievement progress arrived.
+    pub achievements: bool,
+}
+
+impl From<super::CaptureProgress> for CaptureProgressSnapshot {
+    fn from(progress: super::CaptureProgress) -> Self {
+        Self {
+            uid: progress.uid,
+            roster: progress.roster,
+            inventory: progress.inventory,
+            achievements: progress.achievements,
+        }
+    }
+}
+
 /// Built-in capture preparation and synchronization status.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub(crate) struct CaptureSnapshot {
@@ -84,6 +106,8 @@ pub(crate) struct CaptureSnapshot {
     pub message: Option<NoticeSnapshot>,
     /// Phase key: `idle`, `preparing`, `launching` or `synchronizing`.
     pub phase: String,
+    /// Received category progress for the four live sync chips.
+    pub progress: CaptureProgressSnapshot,
 }
 
 /// Home daily sign-in card projection.
@@ -107,6 +131,10 @@ pub(crate) struct HomeSignInSnapshot {
     pub game_value: String,
     /// Whether game sign-in is failed or blocked.
     pub game_failed: bool,
+    /// One-click community retry or reward-check label when available.
+    pub community_action_label: Option<String>,
+    /// One-click game manual sign-in or retry label when available.
+    pub game_action_label: Option<String>,
 }
 
 /// Home current data space card projection.
@@ -116,6 +144,16 @@ pub(crate) struct CurrentSpaceSnapshot {
     pub spaces_label: String,
     /// Active UID or the not-selected fallback label.
     pub uid_label: String,
+    /// Whether a game UID is currently selected.
+    pub has_uid: bool,
+    /// Owned character count label.
+    pub character_count: String,
+    /// Saved wish draw count label.
+    pub wish_count: String,
+    /// Inventory weapon and artifact count label.
+    pub inventory_count: String,
+    /// Completed local achievement count label.
+    pub achievement_count: String,
 }
 
 /// Home artifact preset and in-game agent card projection.
@@ -237,6 +275,57 @@ pub(crate) struct HomeGameSnapshot {
     pub playtime: PlaytimeSnapshot,
 }
 
+struct HomeSpaceCounts {
+    characters: String,
+    wishes: String,
+    inventory: String,
+    achievements: String,
+}
+
+fn home_space_counts(
+    has_uid: bool,
+    metrics: &UidOverviewMetrics,
+    cached_avatar_number: Option<u32>,
+) -> HomeSpaceCounts {
+    if !has_uid {
+        return HomeSpaceCounts {
+            characters: "—".into(),
+            wishes: "—".into(),
+            inventory: "—".into(),
+            achievements: "—".into(),
+        };
+    }
+    let characters = metrics
+        .local_character_count
+        .filter(|&count| count > 0)
+        .or_else(|| cached_avatar_number.and_then(|count| usize::try_from(count).ok()))
+        .or(metrics.local_character_count)
+        .map_or_else(
+            || "—".into(),
+            |count| format!("{} 名", overview::format_grouped_usize(count)),
+        );
+    let wishes = format!("{} 抽", overview::format_grouped_usize(metrics.wish_count));
+    let inventory = match (metrics.weapon_count, metrics.artifact_total) {
+        (None, None) => "—".into(),
+        (weapons, artifacts) => format!(
+            "{} 件",
+            overview::format_grouped_usize(
+                weapons.unwrap_or(0).saturating_add(artifacts.unwrap_or(0))
+            )
+        ),
+    };
+    let achievements = format!(
+        "{} 项",
+        overview::format_grouped_usize(metrics.local_achievement_count)
+    );
+    HomeSpaceCounts {
+        characters,
+        wishes,
+        inventory,
+        achievements,
+    }
+}
+
 /// Result of subscribing a page listener; the token releases only this listener.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub(crate) struct HomeGameSubscription {
@@ -251,6 +340,7 @@ pub(crate) struct HomeGameBridge {
     owner: Owner,
     directory: Option<DirectoryControls>,
     profile: Signal<Profile>,
+    overview: AccountOverviewSession,
     #[cfg(target_os = "windows")]
     community_sign_in: CommunitySignIn,
     #[cfg(target_os = "windows")]
@@ -267,10 +357,7 @@ pub(crate) struct HomeGameBridge {
 struct BridgeSlot(Option<HomeGameBridge>);
 
 #[derive(Clone, Default)]
-struct ListenerSlot {
-    token: u32,
-    listener: Option<Callback<HomeGameSnapshot>>,
-}
+struct ListenerSlot(Vec<(u32, Callback<HomeGameSnapshot>)>);
 
 thread_local! {
     static NEXT_TOKEN: Cell<u32> = const { Cell::new(1) };
@@ -286,6 +373,7 @@ impl HomeGameBridge {
         directory: Option<DirectoryControls>,
         install: Option<Rc<crate::game_install::InstallSession>>,
         profile: Signal<Profile>,
+        overview: AccountOverviewSession,
         #[cfg(target_os = "windows")] community_sign_in: CommunitySignIn,
         #[cfg(target_os = "windows")] game_sign_in: GameSignIn,
         game_proxy: GameProxyAccess,
@@ -296,6 +384,7 @@ impl HomeGameBridge {
             owner: Owner::current(),
             directory,
             profile,
+            overview,
             #[cfg(target_os = "windows")]
             community_sign_in,
             #[cfg(target_os = "windows")]
@@ -403,10 +492,12 @@ impl HomeGameBridge {
             label: directory.launcher.label().to_owned(),
             launching: directory.launcher.launching().get(),
         };
-        let (capture_message, capture_phase) = directory.launcher.capture_snapshot();
+        let (capture_message, capture_phase, capture_progress) =
+            directory.launcher.capture_snapshot();
         let capture = CaptureSnapshot {
             message: capture_message.as_ref().map(Notice::snapshot),
             phase: capture_phase.to_owned(),
+            progress: capture_progress.into(),
         };
         (installation, launch, capture)
     }
@@ -440,6 +531,8 @@ impl HomeGameBridge {
             community_failed,
             game_value: self.game_sign_in.card_value(),
             game_failed,
+            community_action_label: self.community_sign_in.action_label(),
+            game_action_label: self.game_sign_in.action_label(),
         }
     }
 
@@ -454,12 +547,24 @@ impl HomeGameBridge {
 
     fn current_space_snapshot(&self) -> CurrentSpaceSnapshot {
         let profile = self.profile.get();
+        let has_uid = profile.active_uid.is_some();
+        let metrics = self.overview.metrics_value();
+        let cached_avatar_number = self
+            .overview
+            .cached_profile_value()
+            .and_then(|cache| cache.avatar_number);
+        let counts = home_space_counts(has_uid, &metrics, cached_avatar_number);
         CurrentSpaceSnapshot {
             spaces_label: format!("{} 个本地空间", profile.uids.len()),
             uid_label: profile
                 .active_uid
                 .as_ref()
                 .map_or_else(|| "尚未选择游戏 UID".into(), |uid| format!("UID {uid}")),
+            has_uid,
+            character_count: counts.characters,
+            wish_count: counts.wishes,
+            inventory_count: counts.inventory,
+            achievement_count: counts.achievements,
         }
     }
 
@@ -506,9 +611,10 @@ impl HomeGameBridge {
 pub(crate) fn mount_notifications() {
     let last = stored(Option::<HomeGameSnapshot>::None);
     effect(move || {
-        let Some(listener) = global::<ListenerSlot>().get().listener else {
+        let listeners = global::<ListenerSlot>().get().0;
+        if listeners.is_empty() {
             return;
-        };
+        }
         let Some(bridge) = global::<BridgeSlot>().get().0 else {
             return;
         };
@@ -522,7 +628,9 @@ pub(crate) fn mount_notifications() {
             }
         });
         if changed {
-            listener.post(snapshot);
+            for (_, listener) in &listeners {
+                listener.post(snapshot.clone());
+            }
         }
     });
 }
@@ -600,10 +708,9 @@ impl NativeHomeGame {
             next.set(token.wrapping_add(1).max(1));
             token
         });
-        global::<ListenerSlot>().set(ListenerSlot {
-            token,
-            listener: Some(listener),
-        });
+        let mut slot = global::<ListenerSlot>().get_untracked();
+        slot.0.push((token, listener));
+        global::<ListenerSlot>().set(slot);
         HomeGameSubscription {
             token,
             snapshot: current_snapshot(),
@@ -612,16 +719,25 @@ impl NativeHomeGame {
 
     /// Releases the listener registered under `token`.
     pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
-        let slot = global::<ListenerSlot>();
-        if slot.get_untracked().token == token {
-            slot.set(ListenerSlot::default());
-        }
+        let mut slot = global::<ListenerSlot>().get_untracked();
+        slot.0.retain(|(id, _)| *id != token);
+        global::<ListenerSlot>().set(slot);
     }
 
-    /// Returns the embedded Home hero landscape image data URI.
-    #[must_use]
-    pub(crate) fn landscape() -> String {
-        HOME_LANDSCAPE.clone()
+    /// Requests one community sign-in retry or reward-delivery check from Home.
+    pub(crate) fn retry_community_sign_in(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            #[cfg(target_os = "windows")]
+            bridge.community_sign_in.retry();
+        })
+    }
+
+    /// Requests one manual game sign-in or retry from Home.
+    pub(crate) fn request_manual_game_sign_in(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            #[cfg(target_os = "windows")]
+            bridge.game_sign_in.request_manual();
+        })
     }
 
     /// Selects one discovered directory candidate.
@@ -955,5 +1071,59 @@ impl NativeHomeGame {
                 playtime.bridge_clear();
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_space_counts_project_metrics_without_fake_zeroes() {
+        let empty = home_space_counts(false, &UidOverviewMetrics::default(), Some(70));
+        assert_eq!(empty.characters, "—");
+        assert_eq!(empty.wishes, "—");
+        assert_eq!(empty.inventory, "—");
+        assert_eq!(empty.achievements, "—");
+
+        let metrics = UidOverviewMetrics {
+            wish_count: 1_286,
+            local_character_count: None,
+            weapon_count: Some(12),
+            artifact_total: Some(400),
+            local_achievement_count: 1_380,
+            ..UidOverviewMetrics::default()
+        };
+        let cached = home_space_counts(true, &metrics, Some(70));
+        assert_eq!(cached.characters, "70 名");
+        assert_eq!(cached.wishes, "1,286 抽");
+        assert_eq!(cached.inventory, "412 件");
+        assert_eq!(cached.achievements, "1,380 项");
+
+        let local = UidOverviewMetrics {
+            local_character_count: Some(3),
+            ..metrics
+        };
+        assert_eq!(home_space_counts(true, &local, Some(70)).characters, "3 名");
+        let missing = home_space_counts(true, &UidOverviewMetrics::default(), None);
+        assert_eq!(missing.characters, "—");
+        assert_eq!(missing.wishes, "0 抽");
+        assert_eq!(missing.inventory, "—");
+        assert_eq!(missing.achievements, "0 项");
+    }
+
+    #[test]
+    fn capture_progress_snapshot_maps_all_four_live_categories() {
+        let snapshot: CaptureProgressSnapshot = super::super::CaptureProgress {
+            uid: true,
+            roster: true,
+            inventory: false,
+            achievements: true,
+        }
+        .into();
+        assert!(snapshot.uid);
+        assert!(snapshot.roster);
+        assert!(!snapshot.inventory);
+        assert!(snapshot.achievements);
     }
 }

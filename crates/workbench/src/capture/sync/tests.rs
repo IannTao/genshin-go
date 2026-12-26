@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::diagnosis::Diagnosis;
 use super::store::{Counts, Saved, Saver};
-use super::{SYNC_LIMIT, Stop, describe_stop};
+use super::{SYNC_LIMIT, Stop, describe_stop, progress_for};
 use crate::achievements;
 use crate::capture::{
     game_data::GameData,
@@ -57,6 +57,31 @@ fn replay(pipeline: &mut Pipeline, saver: &mut Saver) -> Result<Saved, Box<dyn s
 #[test]
 fn sync_timeout_is_five_minutes() {
     assert_eq!(SYNC_LIMIT, std::time::Duration::from_secs(300));
+}
+
+#[test]
+fn maps_received_categories_to_the_home_sync_progress_projection() {
+    let progress = progress_for(
+        Some(800_000_001),
+        Received {
+            items: true,
+            characters: false,
+            achievements: true,
+        },
+    );
+    assert!(progress.uid);
+    assert!(!progress.roster);
+    assert!(progress.inventory);
+    assert!(progress.achievements);
+    let empty = progress_for(
+        None,
+        Received {
+            items: false,
+            characters: false,
+            achievements: false,
+        },
+    );
+    assert!(!empty.uid && !empty.roster && !empty.inventory && !empty.achievements);
 }
 
 #[test]
