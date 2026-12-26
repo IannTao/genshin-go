@@ -3,8 +3,11 @@
 import type { EncyclopediaCategoryKey } from "../encyclopedia/types";
 
 export type InventoryCategoryKey = "weapons" | "artifacts" | "materials";
+export type InventoryTabKey = InventoryCategoryKey | "compare";
 export type InventoryOrderKey = "rarity" | "name" | "level" | "quantity";
 export type InventoryArtifactViewKey = "all" | "triage" | "filters" | "enhance";
+export type InventoryItemViewKey = "grid" | "table";
+export type InventoryChoiceFilter = "all" | string;
 
 export interface InventoryNotice {
   tone: "neutral" | "accent" | "warning" | "danger";
@@ -56,11 +59,93 @@ export interface InventoryRow {
   link: InventoryLinkRef | null;
   missingText: string | null;
   artifact: InventoryArtifactDetail | null;
+  slotKey?: string | null;
+  slotLabel?: string | null;
+  setKey?: string | null;
+  mainStatText?: string | null;
+  locked?: boolean;
+  equipped?: boolean;
+  ownerKey?: string | null;
+  ownerName?: string | null;
+  ownerIcon?: InventoryIconRequest | null;
   titleTestId: string;
   subtitleTestId: string;
   detailTestId: string;
   cardTestId: string;
   iconTestId: string;
+}
+
+export interface InventorySetOption {
+  key: string;
+  label: string;
+  count: number;
+  rarity: number;
+  icon: InventoryIconRequest | null;
+  testId: string;
+  position: number;
+}
+
+export interface InventoryExportSummary {
+  uid: string;
+  weapons: number;
+  artifacts: number;
+  materials: number;
+  coverage: number;
+  coverageLabel: string;
+  capturedDisplay: string;
+}
+
+export interface InventorySnapshotSummary {
+  id: number;
+  capturedDisplay: string;
+  sourceLabel: string;
+  coverage: number;
+  coverageLabel: string;
+}
+
+export interface InventoryDiffComparable {
+  materials: boolean;
+  weapons: boolean;
+  artifacts: boolean;
+}
+
+export interface InventoryDiffMaterial extends InventoryRow {
+  base: number;
+  target: number;
+  delta: number;
+  testId: string;
+}
+
+export interface InventoryDiffArtifact extends InventoryRow {
+  transitionKind: "upgrade" | "new";
+  oldLevel: number | null;
+  newLevel: number;
+  oldSubstats: number | null;
+  newSubstats: number;
+  testId: string;
+}
+
+export interface InventoryDiffWeapon extends InventoryRow {
+  testId: string;
+}
+
+export interface InventoryDiffResponse {
+  available: boolean;
+  error?: string | null;
+  uid?: string | null;
+  enough?: boolean;
+  total?: number;
+  history?: InventoryHistoryItem[];
+  baseId?: number;
+  targetId?: number;
+  base?: InventorySnapshotSummary | null;
+  target?: InventorySnapshotSummary | null;
+  comparable?: InventoryDiffComparable;
+  mora?: InventoryDiffMaterial | null;
+  materials?: InventoryDiffMaterial[];
+  newWeapons?: InventoryDiffWeapon[];
+  upgradedArtifacts?: InventoryDiffArtifact[];
+  newArtifacts?: InventoryDiffArtifact[];
 }
 
 export interface InventoryOrderOption {
@@ -132,6 +217,8 @@ export interface InventoryBrowseResponse {
   pageCount?: number;
   pageSize?: number;
   rows?: InventoryRow[];
+  setOptions?: InventorySetOption[];
+  exportSummary?: InventoryExportSummary | null;
   emptyKind?: "no-records" | "no-match" | null;
   emptyTitle?: string | null;
   emptyMessage?: string | null;
@@ -234,6 +321,33 @@ export interface InventoryTriageRule {
   text: string;
 }
 
+export interface InventoryTriageConclusion {
+  label: string;
+  tone: string;
+  targetLabel: string | null;
+  scoreText: string | null;
+  rules: InventoryTriageRule[];
+}
+
+export interface InventoryInspectorItem {
+  key: string;
+  kind: string;
+  name: string;
+  subtitle: string;
+  detail: string | null;
+  rarity: number;
+  icon: InventoryIconRequest | null;
+  link: InventoryLinkRef | null;
+  missingText: string | null;
+  slotLabel: string | null;
+  mainStatText: string | null;
+  artifact: InventoryArtifactDetail | null;
+  equipped: boolean;
+  ownerName: string | null;
+  ownerIcon: InventoryIconRequest | null;
+  conclusion: InventoryTriageConclusion | null;
+}
+
 export interface InventoryTriageRow {
   position: number;
   index: number;
@@ -243,6 +357,16 @@ export interface InventoryTriageRow {
   subtitle: string;
   rarity: number;
   level: number;
+  slotKey?: string | null;
+  slotLabel?: string | null;
+  setKey?: string | null;
+  mainStatText?: string | null;
+  locked?: boolean;
+  equipped?: boolean;
+  ownerKey?: string | null;
+  ownerName?: string | null;
+  ownerIcon?: InventoryIconRequest | null;
+  artifact?: InventoryArtifactDetail | null;
   categoryKey: InventoryTriageCategoryKey;
   categoryLabel: string;
   categoryTone: InventoryTriageTone;
@@ -272,11 +396,17 @@ export interface InventoryFilterTarget {
   targetId: string;
   label: string;
   priority: number;
+  characterKey?: string | null;
+  characterName?: string | null;
+  purpose?: string | null;
+  purposeLabel?: string | null;
+  icon?: InventoryIconRequest | null;
 }
 
 export interface InventoryFilterSlot {
   slotKey: string;
   slotLabel: string;
+  slotIcon?: InventoryIconRequest | null;
   mainStats: string[];
   keySubstats: string[];
   mainText: string;
@@ -287,8 +417,12 @@ export interface InventoryFilterSlot {
 }
 
 export interface InventoryFilterSet {
+  setKey?: string | null;
   setLabel: string;
+  setRarity?: number;
+  setIcon?: InventoryIconRequest | null;
   slots: InventoryFilterSlot[];
+  targets?: InventoryFilterTarget[];
   targetsText: string;
   cardTestId: string;
 }
@@ -320,6 +454,8 @@ export interface InventoryEnhanceTarget {
   targetId: string;
   label: string;
   characterKey: string;
+  characterName?: string | null;
+  icon?: InventoryIconRequest | null;
   purpose: string;
   priority: number;
   baselineAvailable: boolean;
@@ -337,8 +473,17 @@ export interface InventoryEnhanceRow {
   subtitle: string;
   rarity: number;
   level: number;
+  slotKey?: string | null;
   slotLabel: string;
   mainStatText: string;
+  locked?: boolean;
+  equipped?: boolean;
+  ownerKey?: string | null;
+  ownerName?: string | null;
+  ownerIcon?: InventoryIconRequest | null;
+  targetCharacterKey?: string | null;
+  targetCharacterName?: string | null;
+  targetIcon?: InventoryIconRequest | null;
   nextCheckpoint: number;
   maxLevel: number;
   exactRolls: boolean;

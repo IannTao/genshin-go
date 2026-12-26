@@ -1232,6 +1232,7 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
   expect(app.shows("id:inventory-export-snapshot")).toBe(true);
   expect(app.enabled("id:inventory-export-snapshot")).toBe(false);
   await app.press("id:inventory-import-toggle");
+  await app.waitFor("id:inventory-import-panel");
   await app.type("inventory-file", "tests/data/good-v3-artifact-triage.json");
   await app.press("id:inventory-import-read");
   await app.press("id:inventory-import-preview-123450902");
@@ -1240,25 +1241,56 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
     app.shows("id:inventory-status-strip >> text:导入的背包快照文件"),
   );
   expect(app.enabled("id:inventory-export-snapshot")).toBe(true);
+  await waitReceipt(app, "已导入 UID 123450902 的背包快照");
 
   await app.press("id:inventory-category-artifacts");
-  await app.waitUntil(() => app.texts().includes("初始 4 词条"));
-  expect(app.texts()).toContain("初始 3 词条");
-  expect(app.texts().some((text) => text.includes("成长 3 次"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("成长 1 次"))).toBe(true);
-  expect(app.texts()).toContain("待激活 元素精通 16.32");
+  await app.waitUntil(() => app.shows("id:inventory-list"));
+  expect(app.shows("id:inventory-inspector")).toBe(true);
+  expect(app.shows("id:inventory-inspector-icon")).toBe(true);
+
+  await app.press("id:inventory-view-table");
+  await app.waitFor("id:inventory-table");
+  expect(app.shows("id:inventory-table")).toBe(true);
+  await app.press("id:inventory-view-grid");
+  await app.waitFor("id:inventory-list");
 
   await app.type("inventory-search", "绝缘");
   await app.waitUntil(() => app.texts().some((text) => text.includes("绝缘之旗印")));
-  expect(app.texts().join("\n")).not.toContain("初始 4 词条");
-  expect(app.texts().join("\n")).not.toContain("成长 1 次");
-  expect(app.shows("id:inventory-artifact-card-0 >> text:暴击率 6.6%")).toBe(true);
+  expect(app.shows("id:inventory-artifact-card-0 >> text:绝缘之旗印")).toBe(true);
+  expect(app.shows("id:inventory-inspector-substats >> text:暴击率")).toBe(true);
+  expect(app.shows("id:inventory-inspector-substats >> text:6.6%")).toBe(true);
   await app.clear("inventory-search");
+
+  expect(app.shows("id:inventory-filter-rarity-5")).toBe(true);
+  expect(app.shows("id:inventory-filter-slot-flower")).toBe(true);
+  expect(app.shows("id:inventory-filter-locked-locked")).toBe(true);
+  expect(app.shows("id:inventory-filter-equipped-equipped")).toBe(true);
+  expect(app.texts()).not.toContain("元素类型");
+  await app.press("id:inventory-set-filter");
+  await app.waitFor("id:inventory-set-popover");
+  expect(app.shows("id:inventory-set-option-all >> text:全部套装")).toBe(true);
+  expect(app.shows("id:inventory-set-option-CrimsonWitchOfFlames")).toBe(true);
+  expect(app.shows("id:inventory-set-option-CrimsonWitchOfFlames-icon")).toBe(true);
+  expect(
+    app.shows("id:inventory-set-option-CrimsonWitchOfFlames >> text:2 件"),
+  ).toBe(true);
+  await app.press("id:inventory-set-option-CrimsonWitchOfFlames");
+  expect(app.shows("id:inventory-set-popover")).toBe(false);
+  expect(app.shows("id:inventory-set-filter-icon")).toBe(true);
+  expect(app.shows("id:inventory-set-filter >> text:炽烈的炎之魔女")).toBe(true);
+  await app.press("id:inventory-filter-reset");
+  await app.waitFor("id:inventory-list");
 
   await app.press("id:inventory-artifact-view-triage");
   await app.waitUntil(() =>
     app.texts().some((text) => text.includes("整理清单 · 共 8 件")),
   );
+  expect(app.texts()).toContain("初始 4 词条");
+  expect(app.texts()).toContain("初始 3 词条");
+  expect(app.texts().some((text) => text.includes("成长 3 次"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("成长 1 次"))).toBe(true);
+  expect(app.texts()).toContain("待激活 元素精通 16.32");
+  expect(app.shows("id:inventory-inspector-conclusion")).toBe(true);
   expect(app.texts()).toContain("保护区 (3)");
   expect(app.texts()).toContain("建议解锁 (1)");
   expect(app.texts()).toContain("可作素材 (1)");
@@ -1286,6 +1318,20 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
   await app.press("id:inventory-triage-level-20");
   await app.waitFor("id:inventory-triage-filter-protected >> text:保护区 (1)");
 
+  await app.press("id:inventory-triage-reset");
+  await app.waitFor("id:inventory-triage-reset-dialog");
+  expect(app.texts()).toContain("恢复 UID 123450902 的默认整理保护规则？");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:inventory-triage-reset-dialog")).toBe(false);
+  await app.press("id:inventory-triage-reset");
+  await app.waitFor("id:inventory-triage-reset-dialog");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() =>
+    app.shows("id:inventory-triage-filter-protected >> text:保护区 (3)"),
+  );
+  expect(app.shows("id:inventory-triage-reset-dialog")).toBe(false);
+
   await app.press("id:inventory-artifact-view-filters");
   await app.waitUntil(() =>
     app.texts().some((text) => text.includes("已合并 13 个配装目标")),
@@ -1302,6 +1348,7 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
   );
   expect(app.shows("id:inventory-enhance-toolbar")).toBe(true);
   expect(app.shows("id:inventory-enhance-card-0")).toBe(true);
+  expect(app.shows("id:inventory-enhance-card-0-probability")).toBe(true);
   expect(app.texts()).toContain("下一检查点");
   await app.press("id:inventory-enhance-remove-0");
   await app.waitUntil(() =>
@@ -1328,14 +1375,14 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
   await reopened.waitUntil(() =>
     reopened.texts().some((text) => text.includes("整理清单 · 共 8 件")),
   );
-  await reopened.waitFor("id:inventory-triage-filter-protected >> text:保护区 (1)");
-  expect(reopened.shows("id:inventory-triage-level >> text:+20")).toBe(true);
+  await reopened.waitFor("id:inventory-triage-filter-protected >> text:保护区 (3)");
+  expect(reopened.shows("id:inventory-triage-level >> text:+16")).toBe(true);
   expect(reopened.texts().join("\n")).not.toContain("GOOD");
   expect(reopened.texts().join("\n")).not.toContain("GUID");
   expect(reopened.texts().join("\n")).not.toContain("SQLite");
 }, 90000);
 
-windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry points", async () => {
+windowsTest("shows inventory snapshot, secure modal dialogs, export confirm and sync entry points", async () => {
   const app = await open(".", { width: 1024, height: 1000 });
   await createUidSpace(app, "123450120");
   await app.press("id:nav-inventory");
@@ -1345,14 +1392,20 @@ windowsTest("shows inventory snapshot, file import, and MiYouShe sync entry poin
   expect(app.texts()).toContain("暂无背包快照");
   expect(app.texts().join("\n")).not.toContain("下一步：");
   await app.press("id:inventory-import-toggle");
+  await app.waitFor("id:inventory-import-panel");
   expect(app.texts()).toContain("读取文件");
   expect(app.texts().join("\n")).not.toContain("核对 UID");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:inventory-import-panel", { state: "gone" });
+  expect(app.shows("id:inventory-import-panel")).toBe(false);
   await app.press("id:inventory-sync-toggle");
+  await app.waitFor("id:inventory-sync-panel");
   expect(app.texts()).toContain("米游社材料同步");
   expect(app.texts()).toContain("当前游戏 UID 与授权账号不一致，无法同步材料。");
   expect(app.texts()).not.toContain("同步养成材料");
   expect(app.shows("id:inventory-sync-close")).toBe(true);
   await app.press("id:inventory-sync-close");
+  await app.waitFor("id:inventory-sync-panel", { state: "gone" });
   expect(app.shows("id:inventory-sync-panel")).toBe(false);
 }, 60000);
 
@@ -1362,6 +1415,7 @@ windowsTest("browses imported inventory snapshots, links details and returns to 
   await app.press("id:nav-inventory");
   expect(app.texts()).toContain("暂无背包快照");
   await app.press("id:inventory-import-toggle");
+  await app.waitFor("id:inventory-import-panel");
   expect(app.shows("id:inventory-file-label >> text:快照文件路径")).toBe(true);
   expect(app.shows("id:inventory-file-field >> label:快照文件路径")).toBe(true);
   await app.type("inventory-file", "tests/data/good-v3-inventory.json");
@@ -1377,9 +1431,28 @@ windowsTest("browses imported inventory snapshots, links details and returns to 
   ).toBe(true);
   expect(app.texts()).toContain("待导入采集时间：2026-10-09 08:00（UTC+8）");
   await app.press("id:inventory-import-confirm");
-  expect(
-    app.texts().some(t => t.startsWith("已导入 UID 123450901 的背包快照。导入前备份：")),
-  ).toBe(true);
+  await app.waitUntil(() =>
+    app.shows("id:inventory-status-strip >> text:导入的背包快照文件"),
+  );
+  await waitReceipt(app, "已导入 UID 123450901 的背包快照");
+
+  await app.press("id:inventory-export-snapshot");
+  await app.waitFor("id:inventory-export-dialog");
+  expect(app.texts()).toContain("导出 UID 123450901 的背包快照？");
+  expect(app.shows("id:inventory-export-summary")).toBe(true);
+  expect(app.texts()).toContain("游戏 UID");
+  expect(app.texts()).toContain("4 件");
+  expect(app.texts()).toContain("2 件");
+  expect(app.texts()).toContain("2 种");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:inventory-export-dialog", { state: "gone" });
+  expect(app.shows("id:inventory-export-dialog")).toBe(false);
+  await app.keyboard.press("enter");
+  await app.waitFor("id:inventory-export-dialog");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:inventory-export-dialog", { state: "gone" });
+  expect(app.shows("id:inventory-export-dialog")).toBe(false);
+
   expect(app.shows("id:inventory-status-strip >> text:导入的背包快照文件")).toBe(true);
   expect(app.shows("id:inventory-search-label >> text:查找背包物品")).toBe(true);
   expect(app.shows("id:inventory-search-field >> label:查找背包物品")).toBe(true);
@@ -1413,12 +1486,15 @@ windowsTest("browses imported inventory snapshots, links details and returns to 
   expect(app.texts()).toContain("材料 · 共 2 项 · 第 1/1 页 · 名称");
   expect(app.texts()).toContain("摩拉");
   expect(app.texts()).toContain("数量 100");
+  await app.press("id:inventory-import-toggle");
+  await app.waitFor("id:inventory-import-panel");
   await app.clear("inventory-file");
   await app.type("inventory-file", "tests/data/good-v3-inventory-later.json");
   await app.press("id:inventory-import-read");
   expect(app.texts()).toContain("覆盖类别：材料");
   await app.press("id:inventory-import-preview-123450901");
   await app.press("id:inventory-import-confirm");
+  await waitReceipt(app, "已导入 UID 123450901 的背包快照");
   expect(app.texts()).toContain("材料 · 共 1 项 · 第 1/1 页 · 名称");
   expect(app.texts()).toContain("数量 500");
   expect(app.shows("id:inventory-history-toggle")).toBe(true);
@@ -1429,7 +1505,17 @@ windowsTest("browses imported inventory snapshots, links details and returns to 
   expect(app.texts()).toContain("2026-10-09 08:00（UTC+8）");
   await app.press("id:inventory-history-0");
   expect(app.texts()).toContain("数量 500");
-}, 60000);
+
+  await app.press("id:inventory-category-compare");
+  await app.waitFor("id:inventory-compare-materials");
+  expect(app.shows("id:inventory-compare-base")).toBe(true);
+  expect(app.shows("id:inventory-compare-target")).toBe(true);
+  expect(app.texts()).toContain("摩拉");
+  expect(app.shows("id:inventory-compare-mora >> text:+400")).toBe(true);
+  expect(
+    app.shows("id:inventory-compare-weapons >> text:所选快照未同时包含武器记录"),
+  ).toBe(true);
+}, 90000);
 
 test("opens the launcher home and reaches installation controls", async () => {
   const app = await open(".");

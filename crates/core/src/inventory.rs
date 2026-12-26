@@ -110,6 +110,80 @@ pub fn export_latest_snapshot(
     store::write_latest_export(db, uid, destination)
 }
 
+/// Net quantity change for one material between two snapshots.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MaterialDelta {
+    /// GOOD material key.
+    pub key: String,
+    /// Quantity in the base snapshot.
+    pub base: u32,
+    /// Quantity in the target snapshot.
+    pub target: u32,
+}
+
+impl MaterialDelta {
+    /// Signed target minus base quantity.
+    #[must_use]
+    pub fn delta(&self) -> i64 {
+        i64::from(self.target) - i64::from(self.base)
+    }
+}
+
+/// One artifact upgraded or otherwise changed between two snapshots.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArtifactTransition {
+    /// Artifact level in the base snapshot.
+    pub old_level: u8,
+    /// Artifact level in the target snapshot.
+    pub new_level: u8,
+    /// Active substat count in the base snapshot.
+    pub old_substats: usize,
+    /// Active substat count in the target snapshot.
+    pub new_substats: usize,
+    /// Target snapshot artifact record.
+    pub artifact: archive::Artifact,
+}
+
+/// Structured read-only difference between two inventory snapshots of one UID.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapshotDiff {
+    /// Base snapshot row id.
+    pub base_id: i64,
+    /// Target snapshot row id.
+    pub target_id: i64,
+    /// Base snapshot capture timestamp.
+    pub base_captured_at: String,
+    /// Target snapshot capture timestamp.
+    pub target_captured_at: String,
+    /// Base snapshot data source.
+    pub base_source: String,
+    /// Target snapshot data source.
+    pub target_source: String,
+    /// Base snapshot category coverage bits.
+    pub base_coverage: u8,
+    /// Target snapshot category coverage bits.
+    pub target_coverage: u8,
+    /// Material quantity changes, including changed keys only.
+    pub materials: Vec<MaterialDelta>,
+    /// Weapon instances present in target but not base (by weapon key count).
+    pub new_weapons: Vec<archive::Weapon>,
+    /// Artifact instances present in target but not base and not matched as upgrades.
+    pub new_artifacts: Vec<archive::Artifact>,
+    /// Target artifacts that upgraded or changed substats from a base artifact.
+    pub upgraded_artifacts: Vec<ArtifactTransition>,
+}
+
+/// Compares two saved snapshot ids without writing anything.
+pub fn diff_snapshots(
+    db: &LocalDb,
+    uid: &str,
+    base_id: i64,
+    target_id: i64,
+) -> Result<SnapshotDiff, String> {
+    validate_uid(uid)?;
+    store::diff_snapshots(db, uid, base_id, target_id)
+}
+
 /// Loads the latest material quantities for one UID.
 pub fn latest_materials(db: &LocalDb, uid: &str) -> Result<Option<MaterialSnapshot>, String> {
     store::latest_materials(db, uid)
@@ -273,6 +347,86 @@ mod tests {
             }],
             materials: BTreeMap::from([("Mora".to_owned(), 100), ("HerosWit".to_owned(), 20)]),
         }
+    }
+
+    #[test]
+    fn snapshot_diff_reports_material_deltas_new_weapons_and_artifact_upgrades()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = TempDb::with_uids("genshin-go-inventory-diff", &[UID_A])?;
+        let mut base = sample_inventory();
+        base.artifacts[0].level = 0;
+        base.artifacts[0].substats = vec![rolled_substat("critRate_", 3.9, &[3.9])];
+        base.materials = BTreeMap::from([("Mora".to_owned(), 100), ("HerosWit".to_owned(), 20)]);
+        save_captured_inventory(&temp, UID_A, &base, 1_759_900_000_000)?;
+
+        let mut target = sample_inventory();
+        target.weapons.push(Weapon {
+            key: "StaffOfHoma".to_owned(),
+            level: 90,
+            ascension: 6,
+            refinement: 1,
+            location: Some("HuTao".to_owned()),
+            lock: Some(true),
+            extra: BTreeMap::new(),
+        });
+        target.materials = BTreeMap::from([
+            ("Mora".to_owned(), 500),
+            ("HerosWit".to_owned(), 15),
+            ("Primogem".to_owned(), 10),
+        ]);
+        target.artifacts.push(Artifact {
+            set_key: "GladiatorsFinale".to_owned(),
+            slot_key: "plume".to_owned(),
+            rarity: 5,
+            main_stat_key: "atk".to_owned(),
+            level: 0,
+            substats: Vec::new(),
+            unactivated_substats: Vec::new(),
+            location: None,
+            lock: Some(false),
+            extra: BTreeMap::new(),
+        });
+        save_captured_inventory(&temp, UID_A, &target, 1_760_000_000_000)?;
+        let history = list_snapshots(&temp, UID_A)?;
+        let target_id = history.first().ok_or("target header")?.id;
+        let base_id = history.get(1).ok_or("base header")?.id;
+
+        let diff = diff_snapshots(&temp, UID_A, base_id, target_id)?;
+        assert_eq!(diff.base_id, base_id);
+        assert_eq!(diff.target_id, target_id);
+        let deltas: BTreeMap<_, _> = diff
+            .materials
+            .iter()
+            .map(|delta| {
+                (
+                    delta.key.as_str(),
+                    (delta.base, delta.target, delta.delta()),
+                )
+            })
+            .collect();
+        assert_eq!(deltas.get("Mora"), Some(&(100, 500, 400)));
+        assert_eq!(deltas.get("HerosWit"), Some(&(20, 15, -5)));
+        assert_eq!(deltas.get("Primogem"), Some(&(0, 10, 10)));
+        assert_eq!(diff.new_weapons.len(), 1);
+        assert!(
+            diff.new_weapons
+                .iter()
+                .any(|weapon| weapon.key == "StaffOfHoma")
+        );
+        assert_eq!(diff.upgraded_artifacts.len(), 1);
+        assert_eq!(diff.upgraded_artifacts[0].old_level, 0);
+        assert_eq!(diff.upgraded_artifacts[0].new_level, 20);
+        assert_eq!(diff.new_artifacts.len(), 1);
+        assert_eq!(diff.new_artifacts[0].slot_key, "plume");
+
+        let same = diff_snapshots(&temp, UID_A, target_id, target_id)?;
+        assert_eq!(same.materials, Vec::new());
+        assert_eq!(same.new_weapons, Vec::new());
+        assert_eq!(same.new_artifacts, Vec::new());
+        assert_eq!(same.upgraded_artifacts, Vec::new());
+        assert!(diff_snapshots(&temp, UID_A, base_id, 999_999).is_err());
+        assert!(diff_snapshots(&temp, "invalid", base_id, target_id).is_err());
+        Ok(())
     }
 
     #[test]

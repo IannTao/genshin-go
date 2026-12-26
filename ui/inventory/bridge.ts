@@ -4,6 +4,7 @@ import { InventoryBridge } from "genshin-go/native";
 import type {
   InventoryArtifactAnalysisResponse,
   InventoryBrowseResponse,
+  InventoryDiffResponse,
   InventoryEnhanceResponse,
   InventoryExportResponse,
   InventoryIconRequest,
@@ -24,6 +25,11 @@ export interface InventoryBrowseRequest {
   pageSize?: number;
   selectedIndex: number;
   historyPage: number;
+  rarity?: number | null;
+  slot?: string;
+  set?: string;
+  locked?: string;
+  equipped?: string;
 }
 
 export function browseInventory(request: InventoryBrowseRequest): InventoryBrowseResponse {
@@ -101,6 +107,16 @@ export function saveInventoryTriageSettings(
   request: Partial<InventoryTriageSettings>,
 ): InventoryTriageSettingsResponse {
   return InventoryBridge.saveTriageSettings(request) as InventoryTriageSettingsResponse;
+}
+
+export function diffInventorySnapshots(
+  request: { baseId?: number; targetId?: number },
+): InventoryDiffResponse {
+  return InventoryBridge.diffSnapshots(request) as InventoryDiffResponse;
+}
+
+export function resetInventoryTriageSettings(): InventoryTriageSettingsResponse {
+  return InventoryBridge.resetTriageSettings() as InventoryTriageSettingsResponse;
 }
 
 export function exportInventorySnapshot(): Promise<InventoryExportResponse> {

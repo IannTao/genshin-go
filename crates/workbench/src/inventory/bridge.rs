@@ -5,7 +5,7 @@
 //! lightweight status/history projection cross into `QuickJS`.
 
 use super::{
-    ALL, ARTIFACTS, MATERIALS, WEAPONS,
+    ALL, ARTIFACTS, MATERIALS, SnapshotDiff, WEAPONS,
     analysis::{self, CachedAnalysis, CachedEnhancement, EnhanceCache, TriageCache},
     archive::{Archive, Artifact, CaptureTime, Inventory, Weapon},
     slot_label, stat_label,
@@ -145,6 +145,22 @@ fn notice_json(notice: &Notice) -> Value {
 fn danger_json(message: impl AsRef<str>) -> Value {
     let notice = danger(message);
     notice_json(&notice)
+}
+
+fn parse_icon_category(value: &str) -> Option<EncyclopediaCategory> {
+    match value {
+        "weapons" => Some(EncyclopediaCategory::Weapons),
+        "artifact-sets" => Some(EncyclopediaCategory::ArtifactSets),
+        "materials" => Some(EncyclopediaCategory::Materials),
+        "characters" => Some(EncyclopediaCategory::Characters),
+        _ => None,
+    }
+}
+
+fn reset_triage_settings_for(db: &LocalDb, uid: &str) -> Result<TriageSettings, String> {
+    genshin_go_core::artifact::delete_triage_settings(db, uid)
+        .map_err(|error| format!("无法重置整理设置：{}", local_db(&error)))?;
+    Ok(TriageSettings::default())
 }
 
 fn parse_category(value: &str) -> DisplayCategory {
@@ -311,6 +327,91 @@ struct Row {
     link: Option<Value>,
     missing_text: Option<&'static str>,
     artifact: Option<Value>,
+    slot_key: Option<String>,
+    slot_label: Option<String>,
+    set_key: Option<String>,
+    main_stat_text: Option<String>,
+    locked: bool,
+    equipped: bool,
+    owner_key: Option<String>,
+    owner_name: Option<String>,
+    owner_icon: Option<Value>,
+}
+
+#[derive(Default)]
+struct BrowseFilters {
+    rarity: Option<u8>,
+    slot: Option<String>,
+    set: Option<String>,
+    locked: Option<bool>,
+    equipped: Option<bool>,
+}
+
+impl BrowseFilters {
+    fn from_request(request: &Value) -> Self {
+        let text = |key: &str| {
+            request
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty() && *value != "all")
+                .map(str::to_owned)
+        };
+        let rarity = request.get("rarity").and_then(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|text| text.parse::<u64>().ok()))
+                .and_then(|value| u8::try_from(value).ok())
+                .filter(|value| (1..=5).contains(value))
+        });
+        let state = |key: &str, yes: &str, no: &str| match request.get(key) {
+            Some(Value::Bool(value)) => Some(*value),
+            Some(Value::String(value)) if value == yes => Some(true),
+            Some(Value::String(value)) if value == no => Some(false),
+            _ => None,
+        };
+        Self {
+            rarity,
+            slot: text("slot"),
+            set: text("set"),
+            locked: state("locked", "locked", "unlocked"),
+            equipped: state("equipped", "equipped", "unequipped"),
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.rarity.is_some()
+            || self.slot.is_some()
+            || self.set.is_some()
+            || self.locked.is_some()
+            || self.equipped.is_some()
+    }
+
+    fn matches(&self, row: &Row) -> bool {
+        if self.rarity.is_some_and(|rarity| row.rarity != rarity) {
+            return false;
+        }
+        if self
+            .slot
+            .as_deref()
+            .is_some_and(|slot| row.slot_key.as_deref() != Some(slot))
+        {
+            return false;
+        }
+        if self.set.as_deref().is_some_and(|set| row.key != set) {
+            return false;
+        }
+        if self.locked.is_some_and(|locked| row.locked != locked) {
+            return false;
+        }
+        if self
+            .equipped
+            .is_some_and(|equipped| row.equipped != equipped)
+        {
+            return false;
+        }
+        true
+    }
 }
 
 fn row_json(row: &Row, position: usize) -> Value {
@@ -331,6 +432,15 @@ fn row_json(row: &Row, position: usize) -> Value {
         "link": row.link,
         "missingText": row.missing_text,
         "artifact": row.artifact,
+        "slotKey": row.slot_key,
+        "slotLabel": row.slot_label,
+        "setKey": row.set_key,
+        "mainStatText": row.main_stat_text,
+        "locked": row.locked,
+        "equipped": row.equipped,
+        "ownerKey": row.owner_key,
+        "ownerName": row.owner_name,
+        "ownerIcon": row.owner_icon,
         "titleTestId": format!("inventory-{}-title-{position}", row.kind),
         "subtitleTestId": format!("inventory-{}-subtitle-{position}", row.kind),
         "detailTestId": format!("inventory-{}-detail-{position}", row.kind),
@@ -449,13 +559,37 @@ fn link_projection(
     }))
 }
 
-fn equipped_owner_name(data: Option<&Data>, owner: &str) -> String {
-    let owner = owner.trim();
-    data.and_then(|data| {
-        item_icon::resolve_item_entry(data, EncyclopediaCategory::Characters, owner)
-            .map(|entry| data.name(entry).to_owned())
-    })
-    .unwrap_or_else(|| "已装备角色".to_owned())
+fn character_projection(
+    data: Option<&Data>,
+    owner: Option<&str>,
+) -> (Option<String>, Option<String>, Option<Value>) {
+    let Some(owner) = owner.map(str::trim).filter(|value| !value.is_empty()) else {
+        return (None, None, None);
+    };
+    let Some(data) = data else {
+        return (Some(owner.to_owned()), Some("已装备角色".to_owned()), None);
+    };
+    let Some(entry) = item_icon::resolve_item_entry(data, EncyclopediaCategory::Characters, owner)
+    else {
+        return (Some(owner.to_owned()), Some("已装备角色".to_owned()), None);
+    };
+    let key = data.character(entry).map_or_else(
+        || owner.to_owned(),
+        |character| character.key.as_str().to_owned(),
+    );
+    let name = data.name(entry).to_owned();
+    let icon = item_icon::character_icon_url(data, entry, None).map(|_| {
+        json!({
+            "category": "characters",
+            "key": key,
+            "slot": Value::Null,
+        })
+    });
+    (Some(key), Some(name), icon)
+}
+
+fn character_icon_for_key(data: Option<&Data>, key: &str) -> Option<Value> {
+    character_projection(data, Some(key)).2
 }
 
 fn collect_rows(inventory: &Inventory, category: DisplayCategory, data: Option<&Data>) -> Vec<Row> {
@@ -494,20 +628,18 @@ fn weapon_row(weapon: &Weapon, index: usize, data: Option<&Data>) -> Row {
         "等级 {} · 突破 {} · 精炼 {}",
         weapon.level, weapon.ascension, weapon.refinement
     );
-    let detail = weapon
-        .location
-        .as_deref()
-        .filter(|owner| !owner.is_empty())
-        .map_or_else(
-            || {
-                if weapon.lock == Some(true) {
-                    "未装备 · 已锁定".to_owned()
-                } else {
-                    "未装备".to_owned()
-                }
-            },
-            |owner| format!("装备于 {}", equipped_owner_name(data, owner)),
-        );
+    let owner = weapon.location.as_deref().filter(|owner| !owner.is_empty());
+    let (owner_key, owner_name, owner_icon) = character_projection(data, owner);
+    let detail = owner_name.as_ref().map_or_else(
+        || {
+            if weapon.lock == Some(true) {
+                "未装备 · 已锁定".to_owned()
+            } else {
+                "未装备".to_owned()
+            }
+        },
+        |owner| format!("装备于 {owner}"),
+    );
     let icon = icon_projection(data, target, "weapon", &weapon.key, None);
     let link = link_projection(data, target, "weapon", index);
     Row {
@@ -526,6 +658,15 @@ fn weapon_row(weapon: &Weapon, index: usize, data: Option<&Data>) -> Row {
         link,
         missing_text: target.map_or(Some("暂无对应资料"), |_| None),
         artifact: None,
+        slot_key: None,
+        slot_label: None,
+        set_key: None,
+        main_stat_text: None,
+        locked: weapon.lock == Some(true),
+        equipped: owner_key.is_some(),
+        owner_key,
+        owner_name,
+        owner_icon,
     }
 }
 
@@ -608,25 +749,16 @@ fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
         artifact.rarity,
         artifact.level
     );
-    let main_stat_text = if artifact.main_stat_key.ends_with('_') {
-        let raw = &artifact.main_stat_key;
-        let label = stat_label(raw);
-        if label.ends_with("百分比") || label.ends_with("加成") || label.ends_with("效率") {
-            label.to_owned()
-        } else {
-            format!("{label}%")
-        }
-    } else {
-        stat_label(&artifact.main_stat_key).to_owned()
-    };
-    let mut detail = format!("主词条 {main_stat_text}");
-    if let Some(owner) = artifact
+    let main_stat = enhance_main_stat_text(&artifact.main_stat_key);
+    let mut detail = format!("主词条 {main_stat}");
+    let owner = artifact
         .location
         .as_deref()
-        .filter(|owner| !owner.is_empty())
-    {
+        .filter(|owner| !owner.is_empty());
+    let (owner_key, owner_name, owner_icon) = character_projection(data, owner);
+    if let Some(owner) = &owner_name {
         detail.push_str(" · 装备于 ");
-        detail.push_str(&equipped_owner_name(data, owner));
+        detail.push_str(owner);
     }
     if artifact.lock == Some(true) {
         detail.push_str(" · 已锁定");
@@ -655,6 +787,15 @@ fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
         link,
         missing_text: target.map_or(Some("暂无对应资料"), |_| None),
         artifact: Some(artifact_detail_json(artifact)),
+        slot_key: Some(artifact.slot_key.clone()),
+        slot_label: Some(slot_label(&artifact.slot_key).to_owned()),
+        set_key: Some(artifact.set_key.clone()),
+        main_stat_text: Some(main_stat),
+        locked: artifact.lock == Some(true),
+        equipped: owner_key.is_some(),
+        owner_key,
+        owner_name,
+        owner_icon,
     }
 }
 
@@ -685,7 +826,204 @@ fn material_row(key: &str, amount: u32, index: usize, data: Option<&Data>) -> Ro
         link,
         missing_text: target.map_or(Some("暂无对应资料"), |_| None),
         artifact: None,
+        slot_key: None,
+        slot_label: None,
+        set_key: None,
+        main_stat_text: None,
+        locked: false,
+        equipped: false,
+        owner_key: None,
+        owner_name: None,
+        owner_icon: None,
     }
+}
+
+fn export_summary_json(db: &LocalDb, uid: &str) -> Value {
+    match store::latest_export_inventory(db, uid) {
+        Ok(Some((captured_at, inventory, coverage))) => json!({
+            "uid": uid,
+            "weapons": inventory.weapons.len(),
+            "artifacts": inventory.artifacts.len(),
+            "materials": inventory.materials.len(),
+            "coverage": coverage,
+            "coverageLabel": categories_label(coverage),
+            "capturedDisplay": capture_display(&captured_at),
+        }),
+        Ok(None) | Err(_) => Value::Null,
+    }
+}
+
+fn artifact_set_options(rows: &[Row], data: Option<&Data>) -> Vec<Value> {
+    let mut options: Vec<(String, String, usize, u8)> = Vec::new();
+    for row in rows {
+        if row.kind != "artifact" {
+            continue;
+        }
+        if let Some(existing) = options.iter_mut().find(|entry| entry.0 == row.key) {
+            existing.2 += 1;
+            existing.3 = existing.3.max(row.rarity);
+        } else {
+            options.push((row.key.clone(), row.name.clone(), 1, row.rarity));
+        }
+    }
+    options.sort_by(|left, right| right.2.cmp(&left.2).then_with(|| left.1.cmp(&right.1)));
+    options
+        .into_iter()
+        .enumerate()
+        .map(|(position, (key, label, count, rarity))| {
+            let target = resolve_entry(data, &key, DisplayCategory::Artifacts);
+            let icon = icon_projection(data, target, "artifact", &key, Some("flower"));
+            json!({
+                "key": key,
+                "label": label,
+                "count": count,
+                "rarity": rarity,
+                "icon": icon,
+                "testId": format!("inventory-set-option-{key}"),
+                "position": position,
+            })
+        })
+        .collect()
+}
+
+fn material_delta_json(
+    delta: &super::MaterialDelta,
+    position: usize,
+    data: Option<&Data>,
+) -> Value {
+    let row = material_row(&delta.key, delta.target, position, data);
+    let mut value = row_json(&row, position);
+    if let Value::Object(map) = &mut value {
+        map.insert("base".into(), json!(delta.base));
+        map.insert("target".into(), json!(delta.target));
+        map.insert("delta".into(), json!(delta.delta()));
+        map.insert(
+            "testId".into(),
+            json!(format!("inventory-compare-material-{position}")),
+        );
+    }
+    value
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one diff projection keeps comparable flags, material rows, weapons and artifact transitions together"
+)]
+fn diff_projection(diff: &SnapshotDiff, data: Option<&Data>) -> Value {
+    let materials_comparable =
+        diff.base_coverage & MATERIALS != 0 && diff.target_coverage & MATERIALS != 0;
+    let weapons_comparable =
+        diff.base_coverage & WEAPONS != 0 && diff.target_coverage & WEAPONS != 0;
+    let artifacts_comparable =
+        diff.base_coverage & ARTIFACTS != 0 && diff.target_coverage & ARTIFACTS != 0;
+
+    let mora = materials_comparable
+        .then(|| {
+            diff.materials
+                .iter()
+                .find(|delta| delta.key == "Mora")
+                .map(|delta| material_delta_json(delta, 0, data))
+        })
+        .flatten();
+    let materials = if materials_comparable {
+        diff.materials
+            .iter()
+            .filter(|delta| delta.key != "Mora")
+            .enumerate()
+            .map(|(position, delta)| material_delta_json(delta, position, data))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+
+    let new_weapons = if weapons_comparable {
+        diff.new_weapons
+            .iter()
+            .enumerate()
+            .map(|(position, weapon)| {
+                let row = weapon_row(weapon, position, data);
+                let mut value = row_json(&row, position);
+                if let Value::Object(map) = &mut value {
+                    map.insert(
+                        "testId".into(),
+                        json!(format!("inventory-compare-weapon-{position}")),
+                    );
+                }
+                value
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+
+    let mut artifact_index = 0_usize;
+    let mut upgraded_artifacts = Vec::new();
+    if artifacts_comparable {
+        for transition in &diff.upgraded_artifacts {
+            let row = artifact_row(&transition.artifact, artifact_index, data);
+            let mut value = row_json(&row, artifact_index);
+            if let Value::Object(map) = &mut value {
+                map.insert("transitionKind".into(), json!("upgrade"));
+                map.insert("oldLevel".into(), json!(transition.old_level));
+                map.insert("newLevel".into(), json!(transition.new_level));
+                map.insert("oldSubstats".into(), json!(transition.old_substats));
+                map.insert("newSubstats".into(), json!(transition.new_substats));
+                map.insert(
+                    "testId".into(),
+                    json!(format!("inventory-compare-artifact-{artifact_index}")),
+                );
+            }
+            upgraded_artifacts.push(value);
+            artifact_index += 1;
+        }
+    }
+    let mut new_artifacts = Vec::new();
+    if artifacts_comparable {
+        for artifact in &diff.new_artifacts {
+            let row = artifact_row(artifact, artifact_index, data);
+            let mut value = row_json(&row, artifact_index);
+            if let Value::Object(map) = &mut value {
+                map.insert("transitionKind".into(), json!("new"));
+                map.insert("oldLevel".into(), Value::Null);
+                map.insert("newLevel".into(), json!(artifact.level));
+                map.insert("oldSubstats".into(), Value::Null);
+                map.insert("newSubstats".into(), json!(artifact.substats.len()));
+                map.insert(
+                    "testId".into(),
+                    json!(format!("inventory-compare-artifact-{artifact_index}")),
+                );
+            }
+            new_artifacts.push(value);
+            artifact_index += 1;
+        }
+    }
+
+    json!({
+        "base": {
+            "id": diff.base_id,
+            "capturedDisplay": capture_display(&diff.base_captured_at),
+            "sourceLabel": source_label(&diff.base_source),
+            "coverage": diff.base_coverage,
+            "coverageLabel": categories_label(diff.base_coverage),
+        },
+        "target": {
+            "id": diff.target_id,
+            "capturedDisplay": capture_display(&diff.target_captured_at),
+            "sourceLabel": source_label(&diff.target_source),
+            "coverage": diff.target_coverage,
+            "coverageLabel": categories_label(diff.target_coverage),
+        },
+        "comparable": {
+            "materials": materials_comparable,
+            "weapons": weapons_comparable,
+            "artifacts": artifacts_comparable,
+        },
+        "mora": mora,
+        "materials": materials,
+        "newWeapons": new_weapons,
+        "upgradedArtifacts": upgraded_artifacts,
+        "newArtifacts": new_artifacts,
+    })
 }
 
 fn status_json(uid: &str, header: &Header, index: usize) -> Value {
@@ -973,6 +1311,11 @@ fn triage_row_json(
     } else {
         "未锁定"
     };
+    let owner = artifact
+        .location
+        .as_ref()
+        .map(artifact_engine::CharacterKey::as_str);
+    let (owner_key, owner_name, owner_icon) = character_projection(data, owner);
     json!({
         "position": position,
         "index": index,
@@ -987,6 +1330,15 @@ fn triage_row_json(
         ),
         "rarity": artifact.rarity,
         "level": artifact.level,
+        "slotKey": slot_key,
+        "slotLabel": engine_slot_label(artifact.slot),
+        "mainStatText": enhance_main_stat_text(artifact.main_stat.as_key()),
+        "locked": artifact.locked,
+        "equipped": owner_key.is_some(),
+        "ownerKey": owner_key,
+        "ownerName": owner_name,
+        "ownerIcon": owner_icon,
+        "artifact": enhance_artifact_detail_json(artifact),
         "categoryKey": result.category.key(),
         "categoryLabel": result.category.label(),
         "categoryTone": category_tone(result.category),
@@ -1007,46 +1359,84 @@ fn triage_row_json(
 fn filter_targets_json(
     targets: &[artifact_engine::builds::filters::FilterTarget],
     labels: &TriageLabels,
+    data: Option<&Data>,
 ) -> Value {
+    let label_for = |target: &artifact_engine::builds::filters::FilterTarget| {
+        let fallback = labels.character_name(&target.character_key);
+        let character_name = data
+            .and_then(|data| {
+                item_icon::resolve_item_entry(
+                    data,
+                    EncyclopediaCategory::Characters,
+                    target.character_key.as_str(),
+                )
+                .map(|entry| data.name(entry).to_owned())
+            })
+            .unwrap_or(fallback);
+        (character_name, purpose_label(&target.purpose))
+    };
     let items = targets
         .iter()
         .map(|target| {
-            let label = format!(
-                "{}·{}",
-                labels.character_name(&target.character_key),
-                purpose_label(&target.purpose)
-            );
+            let (character_name, role) = label_for(target);
+            let label = format!("{character_name}·{role}");
+            let icon = character_icon_for_key(data, target.character_key.as_str());
             json!({
                 "targetId": target.target_id,
                 "label": label,
                 "priority": target.priority,
+                "characterKey": target.character_key.as_str(),
+                "characterName": character_name,
+                "purpose": target.purpose,
+                "purposeLabel": role,
+                "icon": icon,
             })
         })
         .collect::<Vec<_>>();
-    let text = targets
+    let text = items
         .iter()
-        .map(|target| {
-            format!(
-                "{}·{}",
-                labels.character_name(&target.character_key),
-                purpose_label(&target.purpose)
-            )
-        })
+        .filter_map(|item| item["label"].as_str())
         .collect::<Vec<_>>()
         .join("、");
     json!({ "items": items, "text": text })
 }
 
-fn filters_json(plan: &FilterPlan, labels: &TriageLabels) -> Value {
+fn filters_json(plan: &FilterPlan, labels: &TriageLabels, data: Option<&Data>) -> Value {
     let sets = plan
         .sets
         .iter()
         .enumerate()
         .map(|(set_position, set)| {
+            let set_key = set
+                .set_key
+                .as_ref()
+                .map(|key| key.as_str().to_owned());
             let set_label = set
                 .set_key
                 .as_ref()
                 .map_or_else(|| "不限套装".to_owned(), |key| labels.set_name(key));
+            let set_target = set_key
+                .as_deref()
+                .and_then(|key| resolve_entry(data, key, DisplayCategory::Artifacts));
+            let set_icon = set_key.as_deref().and_then(|key| {
+                icon_projection(data, set_target, "artifact", key, Some("flower"))
+            });
+            let set_rarity = data
+                .zip(set_target)
+                .and_then(|(data, entry)| data.artifact_set(entry))
+                .and_then(|set| set.rarities.iter().map(|rarity| rarity.value()).max())
+                .unwrap_or(5);
+            let slot_icon = |slot_key: &str| {
+                set_key.as_deref().and_then(|key| {
+                    icon_projection(
+                        data,
+                        set_target,
+                        "artifact",
+                        key,
+                        Some(slot_key),
+                    )
+                })
+            };
             let slots = set
                 .slots
                 .iter()
@@ -1062,15 +1452,17 @@ fn filters_json(plan: &FilterPlan, labels: &TriageLabels) -> Value {
                         .iter()
                         .map(|stat| engine_stat_label(*stat))
                         .collect::<Vec<_>>();
-                    let target_projection = filter_targets_json(&slot.targets, labels);
+                    let target_projection = filter_targets_json(&slot.targets, labels, data);
                     let substat_text = if key_substats.is_empty() {
                         "关键副词条：无".to_owned()
                     } else {
                         format!("关键副词条：{}", key_substats.join("、"))
                     };
+                    let slot_key = slot.slot.as_key();
                     json!({
-                        "slotKey": slot.slot.as_key(),
+                        "slotKey": slot_key,
                         "slotLabel": engine_slot_label(slot.slot),
+                        "slotIcon": slot_icon(slot_key),
                         "mainStats": main_stats,
                         "keySubstats": key_substats,
                         "mainText": format!("主词条：{}", main_stats.join(" / ")),
@@ -1081,10 +1473,15 @@ fn filters_json(plan: &FilterPlan, labels: &TriageLabels) -> Value {
                     })
                 })
                 .collect::<Vec<_>>();
+            let set_targets = filter_targets_json(&set.targets, labels, data);
             json!({
+                "setKey": set_key,
                 "setLabel": set_label,
+                "setRarity": set_rarity,
+                "setIcon": set_icon,
                 "slots": slots,
-                "targetsText": format!("适用角色：{}", filter_targets_json(&set.targets, labels)["text"].as_str().unwrap_or_default()),
+                "targets": set_targets["items"],
+                "targetsText": format!("适用角色：{}", set_targets["text"].as_str().unwrap_or_default()),
                 "cardTestId": format!("inventory-filter-set-{set_position}"),
             })
         })
@@ -1172,7 +1569,7 @@ fn build_analysis_projection(
         })
     };
     let filters = if view == "filters" {
-        filters_json(&entry.filters, labels)
+        filters_json(&entry.filters, labels, data)
     } else {
         Value::Null
     };
@@ -1267,8 +1664,12 @@ fn enhance_artifact_detail_json(artifact: &artifact_engine::Artifact) -> Value {
             })
         })
         .collect::<Vec<_>>();
+    let state = artifact.upgrade_state();
+    let initial_label = state
+        .exact_rolls
+        .then(|| format!("初始 {} 词条", state.initial_substat_count));
     json!({
-        "initialLabel": Value::Null,
+        "initialLabel": initial_label,
         "substats": substats,
         "unactivated": unactivated,
     })
@@ -1346,10 +1747,13 @@ fn build_enhance_projection(
                         .any(|prediction| prediction.target_id == summary.target_id)
                 })
                 .count();
+            let character_name = labels.character_name(&summary.character_key);
             json!({
                 "targetId": summary.target_id,
                 "label": target_display_label(labels, summary),
                 "characterKey": summary.character_key.as_str(),
+                "characterName": character_name,
+                "icon": character_icon_for_key(data, summary.character_key.as_str()),
                 "purpose": summary.purpose,
                 "priority": summary.priority,
                 "baselineAvailable": summary.baseline_available,
@@ -1381,6 +1785,15 @@ fn build_enhance_projection(
                 })
                 .or_else(|| candidate.predictions.first());
             let source_artifact = source.map(|(_, artifact)| artifact);
+            let owner = source_artifact
+                .and_then(|artifact| artifact.location.as_ref())
+                .map(artifact_engine::CharacterKey::as_str);
+            let (owner_key, owner_name, owner_icon) = character_projection(data, owner);
+            let target_character_key = prediction.map(|item| item.character_key.as_str().to_owned());
+            let target_character_name =
+                prediction.map(|item| labels.character_name(&item.character_key));
+            let target_icon = prediction
+                .and_then(|item| character_icon_for_key(data, item.character_key.as_str()));
             let (name, target_entry) = resolved(data, candidate.set_key.as_str(), DisplayCategory::Artifacts);
             let icon = icon_projection(
                 data,
@@ -1412,7 +1825,7 @@ fn build_enhance_projection(
                     others
                 },
             );
-            json!({
+            let mut value = json!({
                 "position": position,
                 "index": source_index,
                 "artifactId": candidate.artifact_id.as_str(),
@@ -1455,7 +1868,19 @@ fn build_enhance_projection(
                 "targetsTestId": format!("inventory-enhance-targets-{position}"),
                 "removeTestId": format!("inventory-enhance-remove-{position}"),
                 "iconTestId": format!("inventory-enhance-icon-{position}"),
-            })
+            });
+            if let Value::Object(map) = &mut value {
+                map.insert("slotKey".into(), json!(candidate.slot.as_key()));
+                map.insert("locked".into(), json!(source_artifact.is_some_and(|artifact| artifact.locked)));
+                map.insert("equipped".into(), json!(owner_key.is_some()));
+                map.insert("ownerKey".into(), json!(owner_key));
+                map.insert("ownerName".into(), json!(owner_name));
+                map.insert("ownerIcon".into(), json!(owner_icon));
+                map.insert("targetCharacterKey".into(), json!(target_character_key));
+                map.insert("targetCharacterName".into(), json!(target_character_name));
+                map.insert("targetIcon".into(), json!(target_icon));
+            }
+            value
         })
         .collect::<Vec<_>>();
     json!({
@@ -1604,6 +2029,7 @@ impl InventoryBridge {
                 "category": category.key(),
                 "orders": category.orders_json(),
                 "order": order.key(),
+                "exportSummary": Value::Null,
                 "sync": sync_json(&bridge, &profile),
             });
         }
@@ -1631,6 +2057,7 @@ impl InventoryBridge {
                 "selectedIndex": selected_index,
                 "categoryRecordsMissing": true,
                 "missingText": format!("{}记录尚未采集", category.label()),
+                "exportSummary": export_summary_json(&db, &uid),
                 "sync": sync_json(&bridge, &profile),
             });
         };
@@ -1648,6 +2075,7 @@ impl InventoryBridge {
                 "selectedIndex": resolved_index,
                 "status": status,
                 "missingText": format!("此旧快照未包含{}记录", category.label()),
+                "exportSummary": export_summary_json(&db, &uid),
                 "sync": sync_json(&bridge, &profile),
             });
         }
@@ -1666,6 +2094,7 @@ impl InventoryBridge {
                     "selectedIndex": resolved_index,
                     "status": status,
                     "error": format!("无法读取背包快照：{}", local_db(&error)),
+                    "exportSummary": export_summary_json(&db, &uid),
                     "sync": sync_json(&bridge, &profile),
                 });
             }
@@ -1675,16 +2104,22 @@ impl InventoryBridge {
             .as_ref()
             .and_then(|encyclopedia| encyclopedia.data().ok());
         let rows = collect_rows(&inventory, category, data.as_deref());
+        let set_options = if category == DisplayCategory::Artifacts {
+            artifact_set_options(&rows, data.as_deref())
+        } else {
+            Vec::new()
+        };
         let query = request
             .get("query")
             .and_then(Value::as_str)
             .unwrap_or_default()
             .trim()
             .to_owned();
+        let filters = BrowseFilters::from_request(&request);
         let mut indices = rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| matches(row, category, &query))
+            .filter(|(_, row)| matches(row, category, &query) && filters.matches(row))
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         sort_rows(&mut indices, &rows, order);
@@ -1711,21 +2146,17 @@ impl InventoryBridge {
             .enumerate()
             .map(|(offset, &index)| row_json(&rows[index], start + offset))
             .collect::<Vec<_>>();
-        let query_empty = query.is_empty();
+        let no_match = !query.is_empty() || filters.is_active();
         let empty_kind = if total == 0 {
-            Some(if query_empty {
-                "no-records"
-            } else {
-                "no-match"
-            })
+            Some(if no_match { "no-match" } else { "no-records" })
         } else {
             None
         };
         let empty_title = if total == 0 {
-            Some(if query_empty {
-                format!("此快照无{}记录", category.label())
+            Some(if no_match {
+                format!("没有符合条件的{}", category.label())
             } else {
-                format!("没有匹配的{}", category.label())
+                format!("此快照无{}记录", category.label())
             })
         } else {
             None
@@ -1760,9 +2191,11 @@ impl InventoryBridge {
             "pageCount": page_count,
             "pageSize": page_size,
             "rows": page_rows,
+            "setOptions": set_options,
             "emptyKind": empty_kind,
             "emptyTitle": empty_title,
             "emptyMessage": Value::Null,
+            "exportSummary": export_summary_json(&db, &uid),
             "sync": sync_json(&bridge, &profile),
         })
     }
@@ -2022,6 +2455,139 @@ impl InventoryBridge {
         json!({ "ok": true, "settings": triage_settings_json(next) })
     }
 
+    /// Restores default triage protection settings for the active UID.
+    #[must_use]
+    pub fn reset_triage_settings() -> Value {
+        let bridge = bridge();
+        if let Some(error) = snapshot_error(&bridge) {
+            return json!({ "ok": false, "message": danger_json(error) });
+        }
+        let Ok(db) = bridge.db.clone() else {
+            return json!({ "ok": false, "message": danger_json("背包数据服务尚未就绪") });
+        };
+        let uid = match db.load_profile() {
+            Ok(profile) => profile.active_uid,
+            Err(error) => {
+                return json!({
+                    "ok": false,
+                    "message": danger_json(format!("无法读取本机数据：{}", local_db(&error))),
+                });
+            }
+        };
+        let Some(uid) = uid else {
+            return json!({ "ok": false, "message": danger_json("请先选择游戏 UID") });
+        };
+        let settings = match reset_triage_settings_for(&db, &uid) {
+            Ok(settings) => settings,
+            Err(error) => {
+                return json!({ "ok": false, "message": danger_json(error) });
+            }
+        };
+        bridge.changes.set(bridge.changes.get().saturating_add(1));
+        json!({ "ok": true, "settings": triage_settings_json(settings) })
+    }
+
+    /// Compares two saved inventory snapshots without writing anything.
+    #[must_use]
+    pub fn diff_snapshots(request: Value) -> Value {
+        let bridge = bridge();
+        if let Some(error) = snapshot_error(&bridge) {
+            return json!({ "available": false, "error": error });
+        }
+        let Ok(db) = bridge.db.clone() else {
+            return json!({ "available": false, "error": "背包数据服务尚未就绪" });
+        };
+        let profile = match db.load_profile() {
+            Ok(profile) => profile,
+            Err(error) => {
+                return json!({
+                    "available": false,
+                    "error": format!("无法读取本机数据：{}", local_db(&error)),
+                });
+            }
+        };
+        let Some(uid) = profile.active_uid.clone() else {
+            return json!({
+                "available": true,
+                "uid": Value::Null,
+                "enough": false,
+                "total": 0,
+                "history": [],
+                "sync": sync_json(&bridge, &profile),
+            });
+        };
+        let history = match store::list(&db, &uid) {
+            Ok(history) => history,
+            Err(error) => {
+                return json!({
+                    "available": false,
+                    "error": format!("无法读取背包快照：{}", local_db(&error)),
+                });
+            }
+        };
+        let total = history.len();
+        let history_items = history
+            .iter()
+            .enumerate()
+            .map(|(index, header)| history_json(header, index))
+            .collect::<Vec<_>>();
+        if total < 2 {
+            return json!({
+                "available": true,
+                "uid": uid,
+                "enough": false,
+                "total": total,
+                "history": history_items,
+                "error": Value::Null,
+                "sync": sync_json(&bridge, &profile),
+            });
+        }
+        let parse_id = |key: &str| {
+            request.get(key).and_then(|value| {
+                value
+                    .as_i64()
+                    .or_else(|| value.as_u64().and_then(|id| i64::try_from(id).ok()))
+                    .or_else(|| value.as_str().and_then(|text| text.parse::<i64>().ok()))
+            })
+        };
+        let target_id = parse_id("targetId").unwrap_or(history[0].id);
+        let base_id = parse_id("baseId").unwrap_or_else(|| history[1].id);
+        let diff = match super::diff_snapshots(&db, &uid, base_id, target_id) {
+            Ok(diff) => diff,
+            Err(error) => {
+                return json!({
+                    "available": true,
+                    "uid": uid,
+                    "enough": true,
+                    "total": total,
+                    "history": history_items,
+                    "error": error,
+                    "sync": sync_json(&bridge, &profile),
+                });
+            }
+        };
+        let data = bridge
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok());
+        let projection = diff_projection(&diff, data.as_deref());
+        let mut value = json!({
+            "available": true,
+            "uid": uid,
+            "enough": true,
+            "total": total,
+            "history": history_items,
+            "baseId": diff.base_id,
+            "targetId": diff.target_id,
+            "error": Value::Null,
+            "sync": sync_json(&bridge, &profile),
+        });
+        if let (Value::Object(target), Value::Object(projection)) = (&mut value, projection) {
+            target.extend(projection);
+        }
+        value
+    }
+
     /// Writes the latest combined inventory snapshot through the system save
     /// dialog using the standard export encoding.
     #[must_use]
@@ -2147,19 +2713,16 @@ impl InventoryBridge {
     pub async fn icon(request: Value) -> Option<String> {
         let bridge = bridge();
         let data = bridge.encyclopedia.as_ref()?.data().ok()?;
-        let category = match request.get("category").and_then(Value::as_str)? {
-            "weapons" => EncyclopediaCategory::Weapons,
-            "artifact-sets" => EncyclopediaCategory::ArtifactSets,
-            "materials" => EncyclopediaCategory::Materials,
-            _ => return None,
-        };
+        let category = parse_icon_category(request.get("category").and_then(Value::as_str)?)?;
         let key = request.get("key").and_then(Value::as_str)?;
         let entry = item_icon::resolve_item_entry(&data, category, key)?;
         let slot = request.get("slot").and_then(Value::as_str);
-        let url = if category == EncyclopediaCategory::ArtifactSets {
-            item_icon::entry_icon_url_for_slot(&data, entry, slot)
-        } else {
-            item_icon::entry_icon_url(&data, entry)
+        let url = match category {
+            EncyclopediaCategory::ArtifactSets => {
+                item_icon::entry_icon_url_for_slot(&data, entry, slot)
+            }
+            EncyclopediaCategory::Characters => item_icon::character_icon_url(&data, entry, None),
+            _ => item_icon::entry_icon_url(&data, entry),
         }?;
         let placeholder = item_icon::placeholder_for_entry(&data, entry);
         let cache = bridge.image_cache?;
@@ -2225,8 +2788,8 @@ impl InventoryBridge {
             Some(uid) if uids.iter().any(|candidate| candidate == uid) => {
                 format!("文件声明游戏 UID：{uid}")
             }
-            Some(uid) => format!("请先创建文件声明的 UID {uid} 数据空间"),
-            None if uids.is_empty() => "请先创建导入目标的 UID 数据空间".to_owned(),
+            Some(uid) => format!("请先创建文件声明的游戏 UID {uid}"),
+            None if uids.is_empty() => "请先创建导入目标的游戏 UID".to_owned(),
             None => "文件未声明 UID，请明确选择导入目标".to_owned(),
         };
         let captured = archive.captured_at.as_deref().map(|raw| {
@@ -3121,6 +3684,295 @@ mod tests {
         assert_eq!(archive.inventory.artifacts[0].unactivated_substats.len(), 1);
         inventory.materials.clear();
         assert_ne!(archive.inventory.weapons.len(), inventory.materials.len());
+        Ok(())
+    }
+
+    fn data_pack() -> Data {
+        Data::parse(include_bytes!("../../../../assets/encyclopedia-v3.json"))
+            .expect("encyclopedia data")
+    }
+
+    fn sample_inventory() -> Inventory {
+        Inventory {
+            weapons: vec![Weapon {
+                key: "StaffOfHoma".into(),
+                level: 90,
+                ascension: 6,
+                refinement: 1,
+                location: Some("HuTao".into()),
+                lock: Some(true),
+                extra: BTreeMap::new(),
+            }],
+            artifacts: vec![Artifact {
+                set_key: "CrimsonWitchOfFlames".into(),
+                slot_key: "flower".into(),
+                rarity: 5,
+                main_stat_key: "hp".into(),
+                level: 8,
+                substats: vec![super::super::archive::Substat {
+                    key: "critRate_".into(),
+                    value: 11.7,
+                    initial_value: Some(3.9),
+                    rolls: vec![3.9, 3.9, 3.9],
+                    extra: BTreeMap::new(),
+                }],
+                unactivated_substats: Vec::new(),
+                location: Some("HuTao".into()),
+                lock: Some(false),
+                extra: BTreeMap::new(),
+            }],
+            materials: BTreeMap::from([("Mora".into(), 100), ("HerosWit".into(), 20)]),
+        }
+    }
+
+    #[test]
+    fn browse_rows_project_owners_structured_columns_and_multidimensional_filters() {
+        let data = data_pack();
+        let inventory = sample_inventory();
+        let rows = collect_rows(&inventory, DisplayCategory::Artifacts, Some(&data));
+        assert_eq!(rows.len(), 1);
+        let row = rows.first().expect("artifact row");
+        let value = row_json(row, 0);
+        assert_eq!(value["setKey"], "CrimsonWitchOfFlames");
+        assert_eq!(value["ownerKey"], "HuTao");
+        assert_eq!(value["ownerName"], "胡桃");
+        assert_eq!(value["equipped"], true);
+        assert_eq!(value["slotKey"], "flower");
+        assert_eq!(value["slotLabel"], "生之花");
+        assert_eq!(value["mainStatText"], "生命值");
+        assert_eq!(value["locked"], false);
+        assert_eq!(value["ownerIcon"]["category"], "characters");
+        assert_eq!(value["ownerIcon"]["key"], "HuTao");
+
+        let filters = BrowseFilters::from_request(&json!({
+            "rarity": 5,
+            "slot": "flower",
+            "set": "CrimsonWitchOfFlames",
+            "locked": "unlocked",
+            "equipped": "equipped",
+        }));
+        assert!(filters.matches(row));
+        let excluded = BrowseFilters::from_request(&json!({
+            "rarity": 5,
+            "slot": "flower",
+            "set": "CrimsonWitchOfFlames",
+            "locked": "locked",
+            "equipped": "equipped",
+        }));
+        assert!(!excluded.matches(row));
+        let wrong_slot = BrowseFilters::from_request(&json!({ "slot": "plume" }));
+        assert!(!wrong_slot.matches(row));
+        let wrong_rarity = BrowseFilters::from_request(&json!({ "rarity": "4" }));
+        assert!(!wrong_rarity.matches(row));
+
+        let options = artifact_set_options(&rows, Some(&data));
+        assert_eq!(options.len(), 1);
+        assert_eq!(options[0]["key"], "CrimsonWitchOfFlames");
+        assert_eq!(options[0]["count"], 1);
+        assert_eq!(options[0]["icon"]["category"], "artifact-sets");
+        assert_eq!(options[0]["icon"]["slot"], "flower");
+        assert_eq!(options[0]["label"], "炽烈的炎之魔女");
+
+        let weapon_rows = collect_rows(&inventory, DisplayCategory::Weapons, Some(&data));
+        let weapon = row_json(&weapon_rows[0], 0);
+        assert_eq!(weapon["ownerKey"], "HuTao");
+        assert_eq!(weapon["equipped"], true);
+        assert_eq!(weapon["locked"], true);
+        let weapon_filter = BrowseFilters::from_request(&json!({ "locked": "locked" }));
+        assert!(weapon_filter.matches(&weapon_rows[0]));
+        assert!(matches!(
+            parse_icon_category("characters"),
+            Some(EncyclopediaCategory::Characters)
+        ));
+        assert!(matches!(
+            parse_icon_category("artifact-sets"),
+            Some(EncyclopediaCategory::ArtifactSets)
+        ));
+        assert!(parse_icon_category("unknown").is_none());
+        let character =
+            item_icon::resolve_item_entry(&data, EncyclopediaCategory::Characters, "HuTao")
+                .expect("character entry");
+        assert!(item_icon::character_icon_url(&data, character, None).is_some());
+    }
+
+    #[test]
+    fn diff_projection_lists_mora_materials_weapons_and_artifact_upgrades()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let data = data_pack();
+        let temp = TempDb::with_uids("genshin-go-bridge-diff", &["123456789"])?;
+        let mut base = sample_inventory();
+        base.artifacts[0].level = 0;
+        base.artifacts[0].substats = vec![super::super::archive::Substat {
+            key: "critRate_".into(),
+            value: 3.9,
+            initial_value: Some(3.9),
+            rolls: vec![3.9],
+            extra: BTreeMap::new(),
+        }];
+        super::super::save_captured_inventory(&temp, "123456789", &base, 1_759_900_000_000)?;
+        let mut target = sample_inventory();
+        target.weapons.push(Weapon {
+            key: "AmosBow".into(),
+            level: 70,
+            ascension: 4,
+            refinement: 1,
+            location: Some("HuTao".into()),
+            lock: Some(false),
+            extra: BTreeMap::new(),
+        });
+        target.materials = BTreeMap::from([
+            ("Mora".into(), 650),
+            ("HerosWit".into(), 20),
+            ("Primogem".into(), 40),
+        ]);
+        super::super::save_captured_inventory(&temp, "123456789", &target, 1_760_000_000_000)?;
+        let history = super::super::store::list(&temp, "123456789")?;
+        let target_id = history.first().ok_or("target header")?.id;
+        let base_id = history.get(1).ok_or("base header")?.id;
+        let diff = super::super::diff_snapshots(&temp, "123456789", base_id, target_id)?;
+        let value = diff_projection(&diff, Some(&data));
+        assert_eq!(value["comparable"]["materials"], true);
+        assert_eq!(value["comparable"]["weapons"], true);
+        assert_eq!(value["comparable"]["artifacts"], true);
+        assert_eq!(value["mora"]["name"], "摩拉");
+        assert_eq!(value["mora"]["base"], 100);
+        assert_eq!(value["mora"]["target"], 650);
+        assert_eq!(value["mora"]["delta"], 550);
+        let materials = value["materials"].as_array().expect("materials");
+        assert_eq!(materials.len(), 1);
+        assert_eq!(materials[0]["name"], "原石");
+        assert_eq!(materials[0]["delta"], 40);
+        let weapons = value["newWeapons"].as_array().expect("weapons");
+        assert!(weapons.iter().any(|weapon| weapon["name"] == "阿莫斯之弓"));
+        assert!(weapons.iter().any(|weapon| weapon["ownerName"] == "胡桃"));
+        let upgrades = value["upgradedArtifacts"].as_array().expect("upgrades");
+        assert_eq!(upgrades.len(), 1);
+        assert_eq!(upgrades[0]["transitionKind"], "upgrade");
+        assert_eq!(upgrades[0]["oldLevel"], 0);
+        assert_eq!(upgrades[0]["newLevel"], 8);
+        assert_eq!(upgrades[0]["ownerName"], "胡桃");
+        assert_eq!(
+            upgrades[0]["artifact"]["substats"]
+                .as_array()
+                .expect("substats")
+                .len(),
+            1
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn triage_row_exposes_artifact_substats_owner_and_filter_icons()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let data = data_pack();
+        let labels = triage_labels(Some(&data));
+        let result = TriageResult {
+            artifact_id: ArtifactId::new("artifact-0").expect("id"),
+            category: TriageCategory::Keep,
+            target_id: Some("default:HuTao:main-dps".into()),
+            character_key: Some(CharacterKey::from_key("HuTao").expect("character")),
+            purpose: Some("main-dps".into()),
+            score: Some(artifact_engine::TriageScore {
+                normalized_score: 70.0,
+                weighted_rolls: 4.5,
+                main_stat_match: 1.0,
+            }),
+            rules: vec![TriageRule {
+                kind: TriageRuleKind::LockState,
+                text: "加锁状态：当前已锁定".into(),
+            }],
+        };
+        let mut artifact = engine_artifact(0);
+        artifact.level = 8;
+        artifact.location = Some(CharacterKey::from_key("HuTao").expect("character"));
+        artifact.substats = vec![
+            artifact_engine::ArtifactSubstat {
+                key: StatKey::CritRate,
+                value: 11.7,
+                initial_value: Some(3.9),
+                rolls: vec![3.9, 3.9, 3.9],
+            },
+            artifact_engine::ArtifactSubstat {
+                key: StatKey::CritDamage,
+                value: 7.0,
+                initial_value: Some(7.0),
+                rolls: vec![7.0],
+            },
+        ];
+        let row = triage_row_json(0, 0, &artifact, &result, Some(&data), &labels);
+        assert_eq!(row["ownerKey"], "HuTao");
+        assert_eq!(row["ownerName"], "胡桃");
+        assert_eq!(row["equipped"], true);
+        assert_eq!(row["slotKey"], "flower");
+        assert_eq!(row["locked"], false);
+        assert_eq!(
+            row["artifact"]["substats"]
+                .as_array()
+                .expect("substats")
+                .len(),
+            2
+        );
+        assert_eq!(
+            row["artifact"]["substats"][0]["text"],
+            "暴击率 11.7% · 成长 3 次"
+        );
+        assert_eq!(row["ownerIcon"]["category"], "characters");
+
+        let plan = FilterPlan {
+            sets: vec![SetFilter {
+                set_key: Some(ArtifactSetKey::from_key("CrimsonWitchOfFlames").expect("set")),
+                slots: vec![SlotFilter {
+                    slot: SlotKey::Flower,
+                    main_stats: vec![StatKey::Hp],
+                    key_substats: vec![StatKey::CritRate],
+                    targets: vec![artifact_engine::builds::filters::FilterTarget {
+                        target_id: "default:HuTao:main-dps".into(),
+                        character_key: CharacterKey::from_key("HuTao").expect("character"),
+                        purpose: "main-dps".into(),
+                        priority: 10,
+                    }],
+                }],
+                targets: vec![],
+            }],
+            target_count: 1,
+            clause_count: 1,
+        };
+        let filter_json = filters_json(&plan, &labels, Some(&data));
+        assert_eq!(
+            filter_json["sets"][0]["setIcon"]["category"],
+            "artifact-sets"
+        );
+        assert_eq!(filter_json["sets"][0]["setIcon"]["slot"], "flower");
+        assert_eq!(
+            filter_json["sets"][0]["slots"][0]["slotIcon"]["slot"],
+            "flower"
+        );
+        assert_eq!(
+            filter_json["sets"][0]["slots"][0]["targets"][0]["characterName"],
+            "胡桃"
+        );
+        assert_eq!(
+            filter_json["sets"][0]["slots"][0]["targets"][0]["icon"]["category"],
+            "characters"
+        );
+
+        let temp = TempDb::with_uids("genshin-go-bridge-reset-triage", &["123456789"])?;
+        let custom = TriageSettings {
+            protect_four_star: false,
+            protect_high_level: true,
+            high_level_min: 20,
+            protect_equipped: false,
+        };
+        genshin_go_core::artifact::save_triage_settings(&temp, "123456789", &custom)?;
+        assert_eq!(
+            reset_triage_settings_for(&temp, "123456789")?,
+            TriageSettings::default()
+        );
+        assert_eq!(
+            genshin_go_core::artifact::load_triage_settings(&temp, "123456789")?,
+            TriageSettings::default()
+        );
         Ok(())
     }
 }

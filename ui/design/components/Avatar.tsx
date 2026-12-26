@@ -5,12 +5,12 @@ import { RADIUS_CAPSULE } from "../spacing";
 import { p } from "../tokens";
 
 /** Circular shared avatar primitive (the only place besides pills a capsule radius is allowed). */
-export function Avatar(props: { size?: number; src?: string | null; testID?: string }) {
+export function Avatar(props: { size?: number; src?: string | null; testID?: string; accessibilityLabel?: string }) {
   const size = props.size ?? 32;
   return (
     <View
       testID={props.testID}
-      accessibilityLabel="账号头像"
+      accessibilityLabel={props.accessibilityLabel ?? "账号头像"}
       style={{
         width: size,
         height: size,

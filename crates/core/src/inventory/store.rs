@@ -5,7 +5,7 @@ use super::{
 use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx};
 use rusqlite::params;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt::Write as _,
     path::PathBuf,
 };
@@ -76,6 +76,187 @@ pub fn headers(tx: &ReadTx<'_>, uid: &str) -> Result<Vec<Header>, DbError> {
 
 pub fn read(db: &LocalDb, uid: &str, id: i64) -> Result<Inventory, String> {
     db.read(|tx| inventory(tx, uid, id))
+}
+
+/// Compares two saved snapshots of one UID using the stored headers and rows.
+pub fn diff_snapshots(
+    db: &LocalDb,
+    uid: &str,
+    base_id: i64,
+    target_id: i64,
+) -> Result<super::SnapshotDiff, String> {
+    let history = list(db, uid)?;
+    let base = history
+        .iter()
+        .find(|header| header.id == base_id)
+        .ok_or_else(|| "未找到基准背包快照".to_owned())?;
+    let target = history
+        .iter()
+        .find(|header| header.id == target_id)
+        .ok_or_else(|| "未找到对比背包快照".to_owned())?;
+    let base_inventory = read(db, uid, base_id)?;
+    let target_inventory = read(db, uid, target_id)?;
+    let mut diff = diff_inventories(
+        &base_inventory,
+        &target_inventory,
+        base.coverage,
+        target.coverage,
+    );
+    diff.base_id = base_id;
+    diff.target_id = target_id;
+    diff.base_captured_at.clone_from(&base.captured_at);
+    diff.target_captured_at.clone_from(&target.captured_at);
+    diff.base_source.clone_from(&base.source);
+    diff.target_source.clone_from(&target.source);
+    Ok(diff)
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one inventory diff pass keeps material, weapon and artifact transition matching together"
+)]
+fn diff_inventories(
+    base: &Inventory,
+    target: &Inventory,
+    base_coverage: u8,
+    target_coverage: u8,
+) -> super::SnapshotDiff {
+    let material_keys = base
+        .materials
+        .keys()
+        .chain(target.materials.keys())
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let materials = material_keys
+        .into_iter()
+        .filter_map(|key| {
+            let base_quantity = base.materials.get(&key).copied().unwrap_or(0);
+            let target_quantity = target.materials.get(&key).copied().unwrap_or(0);
+            (base_quantity != target_quantity).then_some(super::MaterialDelta {
+                key,
+                base: base_quantity,
+                target: target_quantity,
+            })
+        })
+        .collect();
+
+    let mut base_weapon_counts: HashMap<&str, usize> = HashMap::new();
+    for weapon in &base.weapons {
+        *base_weapon_counts.entry(weapon.key.as_str()).or_insert(0) += 1;
+    }
+    let new_weapons = target
+        .weapons
+        .iter()
+        .filter(
+            |weapon| match base_weapon_counts.get_mut(weapon.key.as_str()) {
+                Some(remaining) if *remaining > 0 => {
+                    *remaining -= 1;
+                    false
+                }
+                _ => true,
+            },
+        )
+        .cloned()
+        .collect();
+
+    let base_identities = artifact_identities(&base.artifacts);
+    let target_identities = artifact_identities(&target.artifacts);
+    let target_identity_set: HashSet<&str> = target_identities.iter().map(String::as_str).collect();
+    let mut base_used = vec![false; base.artifacts.len()];
+    for (index, identity) in base_identities.iter().enumerate() {
+        if target_identity_set.contains(identity.as_str()) {
+            base_used[index] = true;
+        }
+    }
+    let base_identity_set: HashSet<&str> = base_identities.iter().map(String::as_str).collect();
+    let mut new_artifacts = Vec::new();
+    let mut upgraded_artifacts = Vec::new();
+    for (target_index, identity) in target_identities.iter().enumerate() {
+        if base_identity_set.contains(identity.as_str()) {
+            continue;
+        }
+        let Some(target_artifact) = target.artifacts.get(target_index) else {
+            continue;
+        };
+        let mut best: Option<usize> = None;
+        for (base_index, base_artifact) in base.artifacts.iter().enumerate() {
+            if base_used[base_index] || !artifact_lineage_matches(base_artifact, target_artifact) {
+                continue;
+            }
+            if base_artifact.level > target_artifact.level {
+                continue;
+            }
+            if !artifact_is_upgrade_of(base_artifact, target_artifact) {
+                continue;
+            }
+            let replace = best.is_none_or(|current| {
+                base.artifacts
+                    .get(current)
+                    .is_none_or(|artifact| artifact.level < base_artifact.level)
+            });
+            if replace {
+                best = Some(base_index);
+            }
+        }
+        if let Some(base_index) = best {
+            base_used[base_index] = true;
+            if let Some(base_artifact) = base.artifacts.get(base_index) {
+                upgraded_artifacts.push(super::ArtifactTransition {
+                    old_level: base_artifact.level,
+                    new_level: target_artifact.level,
+                    old_substats: base_artifact.substats.len(),
+                    new_substats: target_artifact.substats.len(),
+                    artifact: target_artifact.clone(),
+                });
+            }
+        } else {
+            new_artifacts.push(target_artifact.clone());
+        }
+    }
+
+    super::SnapshotDiff {
+        base_id: 0,
+        target_id: 0,
+        base_captured_at: String::new(),
+        target_captured_at: String::new(),
+        base_source: String::new(),
+        target_source: String::new(),
+        base_coverage,
+        target_coverage,
+        materials,
+        new_weapons,
+        new_artifacts,
+        upgraded_artifacts,
+    }
+}
+
+fn artifact_lineage_matches(base: &Artifact, target: &Artifact) -> bool {
+    base.set_key == target.set_key
+        && base.slot_key == target.slot_key
+        && base.rarity == target.rarity
+        && base.main_stat_key == target.main_stat_key
+}
+
+fn artifact_is_upgrade_of(base: &Artifact, target: &Artifact) -> bool {
+    let target_keys: HashSet<&str> = target
+        .substats
+        .iter()
+        .chain(&target.unactivated_substats)
+        .map(|stat| stat.key.as_str())
+        .collect();
+    let base_keys_kept = base
+        .substats
+        .iter()
+        .chain(&base.unactivated_substats)
+        .all(|stat| target_keys.contains(stat.key.as_str()));
+    if !base_keys_kept {
+        return false;
+    }
+    target.level > base.level
+        || target.substats.len() > base.substats.len()
+        || target.unactivated_substats.len() > base.unactivated_substats.len()
+        || target.substats != base.substats
+        || target.unactivated_substats != base.unactivated_substats
 }
 
 pub fn latest_materials(db: &LocalDb, uid: &str) -> Result<Option<MaterialSnapshot>, String> {
@@ -333,10 +514,10 @@ fn plan(
         .as_deref()
         .is_some_and(|declared| declared != uid)
     {
-        return Err("请使用文件所声明的 UID 数据空间".into());
+        return Err("请使用文件声明的游戏 UID".into());
     }
     if !tx.uid_exists(uid)? {
-        return Err("请先创建导入目标的 UID 数据空间".into());
+        return Err("请先创建导入目标的游戏 UID".into());
     }
     let history = headers(tx, uid)?;
     let last_inserted = history.iter().map(|header| header.id).max();

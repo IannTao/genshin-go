@@ -19,11 +19,13 @@ export function Card(props: {
   children?: JSX.Element;
   style?: StyleProp<ViewStyle>;
   nested?: boolean;
+  selected?: boolean;
   onPress?: () => void;
   accessibilityLabel?: string;
 }) {
+  const selected = () => props.selected === true;
   const baseStyle = (): ViewStyle => ({
-    backgroundColor: p().card,
+    backgroundColor: selected() ? p().navActiveBg : p().card,
     borderWidth: 1,
     borderColor: p().border,
     borderRadius: RADIUS_CONTROL,
@@ -51,7 +53,11 @@ export function Card(props: {
       <BaseButton
         testID={props.testID}
         role="button"
+        selected={props.selected}
         accessibilityLabel={props.accessibilityLabel}
+        accessibilityState={
+          props.selected === undefined ? undefined : { selected: props.selected }
+        }
         onPress={props.onPress}
         style={[
           {
@@ -62,9 +68,11 @@ export function Card(props: {
           props.style,
         ]}
         hoverStyle={{
-          backgroundColor: p().cardHoverBg,
+          backgroundColor: selected() ? p().navActiveBg : p().cardHoverBg,
         }}
-        activeStyle={{ backgroundColor: p().buttonPressBg }}
+        activeStyle={{
+          backgroundColor: selected() ? p().navActiveBg : p().buttonPressBg,
+        }}
         focusVisibleStyle={focusRing()}
       >
         {props.children}
