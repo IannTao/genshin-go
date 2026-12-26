@@ -635,6 +635,12 @@ impl NativeSettings {
         })
     }
 
+    /// Returns what a main window close press should do in this run: `"quit"`,
+    /// `"tray"`, or `"close"` when this host keeps its own window lifecycle.
+    pub(crate) fn close_action() -> String {
+        super::super::close_action()
+    }
+
     /// Native settings service action returning the resulting snapshot.
     pub(crate) fn select_window_size_preset(
         width: u32,

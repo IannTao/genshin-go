@@ -493,6 +493,12 @@ NSH's drawn Windows minimize/maximize/close caption buttons at `760×600`,
 `1040×720` and the `1920×1280` default window in both color schemes, with both
 controls remaining
 independently clickable.
+Run `nsh test .windows/window-close.test.tsx --target windows` from the
+repository root with an isolated `GENSHIN_GO_DATA_DIR` and `APPDATA` plus
+`NSH_APP_DIR` pointing at the repository root (so the app installs the same
+standalone close lifecycle as `nsh run` and packaged builds) to verify the real
+Windows close caption button hides the main window in close-to-tray mode and
+exits the process in the default quit mode.
 Run the [live account validation](docs/validation/t02.md#重跑验证) separately.
 
 Windows storage tests create their own temporary databases and use DPAPI under

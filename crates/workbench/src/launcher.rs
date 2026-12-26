@@ -18,7 +18,7 @@ use crate::role_data::RoleDataRevisions;
 use crate::settings::Settings;
 use genshin_go_core::settings::OnCloseBehavior;
 use launch::GameLauncher;
-use nsh_core::desktop::{QuitMode, WindowAttributes};
+use nsh_core::desktop::QuitMode;
 use nsh_core::element::desktop::{
     MenuItem, WindowRef, current_window, on_reopen, quit, set_quit_mode, set_tray, tray,
 };
@@ -26,6 +26,7 @@ use nsh_core::prelude::*;
 use settings::SettingsBridge;
 use settings::{SettingsRuntime, SettingsStore};
 use std::{
+    cell::{Cell, RefCell},
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
@@ -769,20 +770,37 @@ fn startup_behaviour_supported() -> bool {
             .unwrap_or(false)
 }
 
+thread_local! {
+    /// The chosen close behavior for the main window in the app's lifecycle.
+    static CLOSE_BEHAVIOR: RefCell<Option<Rc<Cell<OnCloseBehavior>>>> = const { RefCell::new(None) };
+}
+
+/// Returns what a main-window close press should do in this run: `"quit"`,
+/// `"tray"`, or `"close"` for hosts that keep their own window lifecycle
+/// (headless test hosts and plain `cargo run`).
+///
+/// NSH 0.10.1 gives Rust components inside a JS `<Window>` a `WindowRef` whose
+/// `on_close_press` reads the hidden host's main-window close signal rather
+/// than the app window's, so the TSX `<Window onClosePress>` asks here and
+/// carries out the action with JS desktop calls instead.
+pub(crate) fn close_action() -> String {
+    match CLOSE_BEHAVIOR
+        .with(|slot| slot.borrow().clone())
+        .map(|behavior| behavior.get())
+    {
+        Some(OnCloseBehavior::Quit) => "quit".to_owned(),
+        Some(OnCloseBehavior::Tray) => "tray".to_owned(),
+        None => "close".to_owned(),
+    }
+}
+
 /// Applies the window lifecycle the player chose: close-to-tray, tray menu and
 /// second-launch wake-up. The tray only exists while the player chose it, and
 /// quitting is explicit so hiding the window never ends the process.
 fn install_startup_behaviour(store: SettingsStore, window: WindowRef) {
-    let mut attributes = WindowAttributes::default();
-    attributes.close_on_press = Some(false);
-    window.set(attributes);
     set_quit_mode(QuitMode::Explicit);
-
-    let close_window = window.clone();
-    window.on_close_press(move |_reason| match store.settings().startup.on_close {
-        OnCloseBehavior::Quit => quit(),
-        OnCloseBehavior::Tray => close_window.hide(),
-    });
+    let close_behavior = Rc::new(Cell::new(store.settings().startup.on_close));
+    CLOSE_BEHAVIOR.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&close_behavior)));
 
     let reopen_window = window.clone();
     on_reopen(move || {
@@ -792,7 +810,9 @@ fn install_startup_behaviour(store: SettingsStore, window: WindowRef) {
 
     effect(move || {
         let window = window.clone();
-        if store.settings().startup.on_close != OnCloseBehavior::Tray {
+        let behavior = store.settings().startup.on_close;
+        close_behavior.set(behavior);
+        if behavior != OnCloseBehavior::Tray {
             set_tray(None);
             return;
         }
