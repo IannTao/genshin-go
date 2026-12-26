@@ -960,5 +960,27 @@ fn seed_playtime(db: &LocalDb) -> Result<(), String> {
         let id = db.playtime_begin(started_at, started_at)?;
         db.playtime_finish(id, ended_at, duration, ended_at)?;
     }
+    // One cross-midnight session and one older-than-seven-days session exercise
+    // the session filter chips and the lightweight cross-day badge.
+    let offset = {
+        use chrono::Offset;
+        i64::from(chrono::Local::now().offset().fix().local_minus_utc())
+    };
+    let today = (i64::try_from(now_secs).unwrap_or(i64::MAX) + offset).div_euclid(86_400);
+    let local_midnight =
+        u64::try_from(today.saturating_mul(86_400).saturating_sub(offset)).unwrap_or(0);
+    let midnight_end = if now_secs < local_midnight.saturating_add(3_600) {
+        local_midnight.saturating_sub(86_400)
+    } else {
+        local_midnight
+    };
+    let cross_start = midnight_end.saturating_sub(1_800);
+    let cross_end = midnight_end.saturating_add(1_800);
+    let cross_id = db.playtime_begin(cross_start, cross_start)?;
+    db.playtime_finish(cross_id, cross_end, 3_600, cross_end)?;
+    let old_end = now_secs.saturating_sub(12 * 86_400);
+    let old_start = old_end.saturating_sub(2_700);
+    let old_id = db.playtime_begin(old_start, old_start)?;
+    db.playtime_finish(old_id, old_end, 2_700, old_end)?;
     Ok(())
 }

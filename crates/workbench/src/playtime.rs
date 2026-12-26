@@ -118,6 +118,14 @@ impl PlaytimeBoard {
         format!("{} 次", self.summary.count)
     }
 
+    fn total_seconds(&self) -> u64 {
+        self.summary.total
+    }
+
+    fn session_count(&self) -> u64 {
+        self.summary.count
+    }
+
     #[expect(
         clippy::cast_precision_loss,
         reason = "bar widths are display-only fractions of the largest day"
@@ -146,22 +154,41 @@ impl PlaytimeBoard {
 
     fn sessions(&self) -> Vec<SessionRow> {
         let mut rows = Vec::with_capacity(RECENT_SESSIONS);
-        if let Some(live) = self.live {
+        let today = local_day(self.now, self.offset);
+        let week_start = today - i64::try_from(DAYS).unwrap_or(7) + 1;
+        let mut push = |row: SessionRow| {
+            let ended = row.ended_at.unwrap_or(row.started_at);
+            let cross_day = local_day(row.started_at, row.offset)
+                != local_day(ended.saturating_sub(1), row.offset);
+            let started_day = local_day(row.started_at, row.offset);
             rows.push(SessionRow {
+                cross_day,
+                recent: started_day >= week_start && started_day <= today,
+                ..row
+            });
+        };
+        if let Some(live) = self.live {
+            push(SessionRow {
                 started_at: live.started_at,
                 ended_at: Some(self.now),
                 active_seconds: live.active.as_secs(),
                 running: true,
                 offset: self.offset,
+                cross_day: false,
+                recent: false,
             });
         }
-        rows.extend(self.sessions.iter().map(|record| SessionRow {
-            started_at: record.started_at,
-            ended_at: Some(record.ended_at),
-            active_seconds: record.active_seconds,
-            running: false,
-            offset: self.offset,
-        }));
+        for record in &self.sessions {
+            push(SessionRow {
+                started_at: record.started_at,
+                ended_at: Some(record.ended_at),
+                active_seconds: record.active_seconds,
+                running: false,
+                offset: self.offset,
+                cross_day: false,
+                recent: false,
+            });
+        }
         rows.truncate(RECENT_SESSIONS);
         rows
     }
@@ -373,6 +400,8 @@ struct SessionRow {
     active_seconds: u64,
     running: bool,
     offset: i32,
+    cross_day: bool,
+    recent: bool,
 }
 
 impl SessionRow {
@@ -391,15 +420,7 @@ impl SessionRow {
     }
 
     fn duration_label(self) -> String {
-        let duration = format_duration(self.active_seconds);
-        let ended = self.ended_at.unwrap_or(self.started_at);
-        let crosses_midnight = local_day(self.started_at, self.offset)
-            != local_day(ended.saturating_sub(1), self.offset);
-        if crosses_midnight {
-            format!("{duration}（跨日拆分统计）")
-        } else {
-            duration
-        }
+        format_duration(self.active_seconds)
     }
 }
 
@@ -672,6 +693,8 @@ impl PlaytimeSession {
                 end_label: row.end_label(),
                 duration_label: row.duration_label(),
                 running: row.running,
+                cross_day: row.cross_day,
+                recent: row.recent,
             })
             .collect();
         PlaytimeSnapshot {
@@ -687,6 +710,8 @@ impl PlaytimeSession {
             week_label: board.week_label(),
             month_label: board.month_label(),
             count_label: board.count_label(),
+            total_seconds: board.total_seconds(),
+            session_count: board.session_count(),
             days,
             sessions,
         }
@@ -811,6 +836,45 @@ mod tests {
         assert_eq!(tracker.board().error, None);
         assert_eq!(temp.playtime_sessions()?.len(), 0);
         assert_eq!(temp.playtime_open_sessions()?.len(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn session_rows_expose_cross_day_and_recent_flags() -> Result<(), String> {
+        let offset = 8 * 3_600;
+        let now = local_timestamp(2026, 12, 10, 12, 0, offset)?;
+        let cross_start = local_timestamp(2026, 12, 9, 23, 30, offset)?;
+        let cross_end = local_timestamp(2026, 12, 10, 0, 30, offset)?;
+        let old_start = local_timestamp(2026, 12, 1, 10, 0, offset)?;
+        let old_end = old_start + 600;
+        let sessions = vec![
+            PlaytimeRecord {
+                started_at: cross_start,
+                ended_at: cross_end,
+                active_seconds: cross_end - cross_start,
+            },
+            PlaytimeRecord {
+                started_at: old_start,
+                ended_at: old_end,
+                active_seconds: old_end - old_start,
+            },
+        ];
+        let board = PlaytimeBoard {
+            summary: summarize(&sessions, None, now, offset),
+            sessions,
+            live: None,
+            now,
+            offset,
+            error: None,
+        };
+        let rows = board.sessions();
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].cross_day);
+        assert!(rows[0].recent);
+        assert_eq!(rows[0].duration_label(), "1 小时 0 分");
+        assert!(!rows[1].cross_day);
+        assert!(!rows[1].recent);
+        assert_eq!(rows[1].duration_label(), "10 分");
         Ok(())
     }
 

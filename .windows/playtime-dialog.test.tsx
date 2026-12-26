@@ -37,8 +37,15 @@ test("TSX playtime clear dialog keeps the five Windows keyboard focus contracts"
       "playtime clear contract requires an isolated data directory seeded by seed_ui_fixture",
     );
   }
-  await app.waitFor("id:playtime-details-toggle");
-  await app.press("id:playtime-details-toggle");
+  await app.waitFor("id:playtime-clear");
+  expect(app.shows("id:playtime-metric-average")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-all")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-week")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-cross")).toBe(true);
+  expect(app.texts()).toContain("跨日");
+  await app.press("id:playtime-session-filter-cross");
+  expect(app.shows("id:playtime-sessions-table")).toBe(true);
+  await app.press("id:playtime-session-filter-all");
   const playtimeTable = findAccessibilityNode(app, "table", "近期游玩会话");
   expect(playtimeTable?.role).toBe("table");
   const playtimeNodes = accessibilityNodes(playtimeTable ?? null);

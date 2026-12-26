@@ -124,6 +124,8 @@ test("Game Management switches playtime columns by content width, not window wid
     height: 1000,
     colorScheme: "light",
   });
+  await app.press("选择：C:/原神");
+  await app.press("确认保存目录");
   if (app.shows("id:launcher-topbar >> label:展开侧栏")) {
     await app.press("id:launcher-sidebar-toggle");
   }
@@ -137,7 +139,6 @@ test("Game Management switches playtime columns by content width, not window wid
   await app.press("fixture-playtime-stop");
   await app.waitFor("未运行");
   await app.waitFor("1 分");
-  await app.press("id:playtime-details-toggle");
   await app.waitFor("id:playtime-sessions-table");
 
   const expectStackedWithoutTableScroll = () => {

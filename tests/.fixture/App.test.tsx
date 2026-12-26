@@ -805,6 +805,7 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.press("模拟安装已移除");
   await app.press("重新打开启动器");
   await app.press("游戏管理");
+  await app.press("id:game-first-use-download");
   await app.press("选择安装位置");
   expect(texts()).toContain(`安装目录：${target}`);
   await app.press("开始下载");
@@ -828,6 +829,11 @@ test("follows one download across pages and waits for manual resume after reopen
   await openAccountSpaces(app);
   await app.press("id:nav-game");
   await app.waitFor("已写入 1%（1 B / 100 B）");
+  expect(app.accessibility("id:game-focus-progress")?.role).toBe("progressbar");
+  expect(app.shows("id:game-focus-progress-track")).toBe(true);
+  expect(app.shows("id:game-focus-steps")).toBe(true);
+  expect(app.shows("id:game-focus-readout")).toBe(true);
+  expect(app.texts()).toContain("已写入 1%（1 B / 100 B）");
   await app.press("模拟下载进度更新");
   await app.waitFor("已写入 40%（40 B / 100 B）");
   expect(app.texts()).toContain("下载中");
@@ -875,7 +881,7 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.waitUntil(() => texts().some((line) => line.includes(`请求启动：${target}`)));
   await app.press("重新打开启动器");
   await app.press("游戏管理");
-  expect(texts()).toContain(`默认目录：${target}`);
+  expect(texts()).toContain(target);
   expect(texts()).not.toContain("继续下载");
 });
 
@@ -1432,22 +1438,34 @@ test("chooses a discovered installation and keeps the default after reopening", 
   const app = await open(".");
   await app.press("游戏管理");
   expect(app.texts()).not.toContain("重新查找");
-  await app.press("更换目录");
-  await app.press("选择：D:/原神");
-  await app.press("确认保存目录");
-  expect(app.texts()).toContain("默认目录：D:/原神");
+  expect(app.shows("id:game-first-use")).toBe(true);
+  expect(app.shows("id:game-maintenance")).toBe(false);
+  expect(app.shows("id:playtime-section")).toBe(false);
+  await app.press("id:game-first-use-locate");
+  expect(app.texts()).toContain("重新查找");
+  expect(app.texts()).toContain("本机探测到的安装目录");
+  expect(app.texts()).toContain("浏览或手动指定");
+  expect(app.texts()).toContain("客户端版本 5.2.0");
+  await app.press("id:game-directory-candidate-1");
+  await app.press("确认使用选中目录");
+  expect(app.texts()).toContain("D:/原神");
   expect(app.texts()).not.toContain("重新查找");
+  expect(app.shows("id:game-maintenance")).toBe(true);
+  expect(app.shows("id:game-open-directory")).toBe(true);
+  await app.press("id:game-open-directory");
+  expect(app.texts()).toContain("已请求打开游戏目录：D:/原神");
   await app.press("重新打开启动器");
   await app.press("游戏管理");
-  expect(app.texts()).toContain("默认目录：D:/原神");
+  expect(app.texts()).toContain("D:/原神");
+  expect(app.shows("id:game-directory-status >> text:已就绪")).toBe(true);
   await app.press("id:nav-account");
   expect(app.texts()).toContain("尚未保存米哈游账号");
   await app.press("首页");
   await app.press("启动游戏");
+  await app.waitUntil(() => app.texts().includes("请求启动：D:/原神"));
   await openNotificationCenter(app);
   await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
   expect(app.texts()).toContain("已请求启动游戏");
-  expect(app.texts()).toContain("请求启动：D:/原神");
   await closeNotificationCenter(app);
 });
 
@@ -1487,15 +1505,15 @@ test("starts the game independently of saved MiYouShe authorization", async () =
 test("chooses a directory from the picker and can also enter a valid path", async () => {
   const app = await open(".");
   await app.press("游戏管理");
-  await app.press("更换目录");
-  await app.press("选择游戏目录");
-  expect(app.texts()).toContain("默认目录：E:/手动目录");
-  await app.press("更换目录");
+  await app.press("id:game-first-use-locate");
+  await app.press("id:game-directory-browse");
+  expect(app.texts()).toContain("E:/手动目录");
+  await app.press("id:game-directory-toggle");
   await app.type("game-directory", "D:/原神");
   await app.press("使用此目录");
   await app.press("重新打开启动器");
   await app.press("游戏管理");
-  expect(app.texts()).toContain("默认目录：D:/原神");
+  expect(app.texts()).toContain("D:/原神");
 });
 
 test("rediscovers a moved installation and restores launch after reopening", async () => {
@@ -1509,12 +1527,23 @@ test("rediscovers a moved installation and restores launch after reopening", asy
   await app.press("重新打开启动器");
   await app.press("游戏管理");
   expect(app.texts()).toContain("默认目录已失效：不是国服官服游戏目录。请重新选择游戏目录。");
-  expect(app.texts()).toContain("已失效的默认目录：D:/原神");
-  await app.press("更换目录");
-  await app.press("重新查找");
+  expect(app.texts()).toContain("D:/原神");
+  expect(app.shows("id:game-directory-status >> text:目录已失效")).toBe(true);
+  // Collapsed invalid state: one danger banner and one page primary button.
+  expect(app.shows("id:game-directory-invalid-focus")).toBe(true);
+  expect(app.shows("id:game-directory-relocate")).toBe(true);
+  expect(app.shows("id:game-maintenance")).toBe(false);
+  expect(app.shows("id:game-directory-toggle")).toBe(false);
+  await app.press("id:game-directory-relocate");
+  // Expanded recovery panel: warning moves inside the directory card above the panel.
+  expect(app.shows("id:game-directory-invalid-banner")).toBe(true);
+  expect(app.shows("id:game-directory-invalid-focus")).toBe(false);
+  expect(app.shows("id:game-directory-confirm-primary")).toBe(false);
+  await app.press("id:game-directory-rediscover");
   expect(app.texts()).toContain("F:/已移动/原神");
-  await app.press("确认保存目录");
-  expect(app.texts()).toContain("默认目录：F:/已移动/原神");
+  await app.press("确认使用选中目录");
+  expect(app.texts()).toContain("F:/已移动/原神");
+  expect(app.shows("id:game-directory-invalid-banner")).toBe(false);
   await app.press("重新打开启动器");
   await app.press("启动游戏");
   await app.waitUntil(() =>
@@ -1527,15 +1556,15 @@ test("does not claim to save a new default when settings cannot be written", asy
   await app.press("选择：C:/原神");
   await app.press("确认保存目录");
   await app.press("游戏管理");
-  await app.press("更换目录");
+  await app.press("id:game-directory-toggle");
   await app.press("模拟配置写入失败");
-  await app.press("选择：D:/原神");
-  await app.press("确认保存目录");
+  await app.press("id:game-directory-candidate-1");
+  await app.press("确认使用选中目录");
   expect(app.texts()).toContain("无法保存默认目录：无法写入目标文件，请检查目录权限或磁盘空间后重试。");
-  expect(app.texts()).toContain("默认目录：C:/原神");
+  expect(app.texts()).toContain("C:/原神");
   await app.press("重新打开启动器");
   await app.press("游戏管理");
-  expect(app.texts()).toContain("默认目录：C:/原神");
+  expect(app.texts()).toContain("C:/原神");
   await app.press("首页");
   await app.press("启动游戏");
   await app.waitUntil(() =>
@@ -1546,10 +1575,10 @@ test("does not claim to save a new default when settings cannot be written", asy
 test("keeps the saved game directory after changing appearance", async () => {
   const app = await open(".");
   await app.press("id:nav-game");
-  await app.press("更换目录");
-  await app.press("选择：D:/原神");
-  await app.press("确认保存目录");
-  expect(app.texts()).toContain("默认目录：D:/原神");
+  await app.press("id:game-first-use-locate");
+  await app.press("id:game-directory-candidate-1");
+  await app.press("确认使用选中目录");
+  expect(app.texts()).toContain("D:/原神");
 
   await app.press("id:nav-settings");
   expect(app.shows("id:launcher-page-title >> text:系统设置")).toBe(true);
@@ -1559,10 +1588,10 @@ test("keeps the saved game directory after changing appearance", async () => {
   await app.press("id:sidebar-option-collapsed");
 
   await app.press("id:nav-game");
-  expect(app.texts()).toContain("默认目录：D:/原神");
+  expect(app.texts()).toContain("D:/原神");
   await app.press("重新打开启动器");
   await app.press("id:nav-game");
-  expect(app.texts()).toContain("默认目录：D:/原神");
+  expect(app.texts()).toContain("D:/原神");
 });
 
 test("reports a system launch failure without reporting success", async () => {
@@ -1597,12 +1626,20 @@ test("keeps an empty home focused on picking an existing game and routes install
   expect(app.shows("id:launcher-sidebar-bottom >> id:nav-account")).toBe(true);
   expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
   await app.press("id:home-empty-install");
-  await app.waitFor("id:game-install-task-card");
+  await app.waitFor("id:game-first-use");
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
-  expect(app.shows("id:game-install-task-card >> text:下载国服官服")).toBe(true);
-  expect(app.shows("id:game-install-task-card >> text:选择安装位置")).toBe(true);
+  expect(app.shows("id:game-first-use >> text:尚未定位游戏目录")).toBe(true);
+  expect(app.shows("id:game-first-use-locate >> text:定位已有游戏目录")).toBe(true);
+  expect(app.shows("id:game-first-use-download >> text:全新下载国服官服")).toBe(true);
+  expect(app.shows("id:playtime-section")).toBe(false);
+  expect(app.shows("id:game-maintenance")).toBe(false);
+  await app.press("id:game-first-use-download");
+  await app.waitFor("id:game-install-fresh-content");
+  expect(app.shows("id:game-install-fresh-content >> text:下载国服官服")).toBe(true);
+  expect(app.shows("id:game-install-fresh-content >> text:选择安装位置")).toBe(true);
   await app.press("id:nav-home");
   expect(app.shows("id:home-task-summary")).toBe(false);
+  expect(app.shows("id:home-empty-pick")).toBe(true);
   await app.press("选择已有游戏");
   await app.press("启动游戏");
   await app.waitUntil(() =>
@@ -1615,6 +1652,7 @@ test("opens the installation location picker from Game Management after an empty
   await app.press("模拟安装已移除");
   await app.press("重新打开启动器");
   await app.press("id:home-empty-install");
+  await app.press("id:game-first-use-download");
   await app.press("选择安装位置");
   await app.waitFor("开始下载");
   expect(app.shows("id:game-fresh-progress")).toBe(false);
@@ -1644,11 +1682,13 @@ test("rejects an invalid manual directory without replacing the saved default", 
   await app.press("选择：C:/原神");
   await app.press("确认保存目录");
   await app.press("游戏管理");
-  await app.press("更换目录");
+  await app.press("id:game-directory-toggle");
   await app.type("game-directory", "E:/not-a-game");
   await app.press("使用此目录");
   expect(app.texts()).toContain("无法选择目录：不是国服官服游戏目录");
-  expect(app.texts()).toContain("默认目录：C:/原神");
+  expect(app.texts()).toContain("C:/原神");
+  expect(app.shows("id:game-directory-invalid-banner")).toBe(false);
+  expect(app.shows("id:game-directory-shell")).toBe(true);
 });
 
 test("confirms plugin injection, opens folder, discovers plugins, persists toggles, and deletes plugins", async () => {
@@ -2004,6 +2044,8 @@ test("opens removal and history dialogs and keeps cancel safe", async () => {
 test("clears playtime only after the cancel-first confirmation and restarts running or idle sessions", async () => {
   const app = await open(".", { width: 1040, height: 900 });
   await app.press("fixture-playtime-controls");
+  await app.press("选择：C:/原神");
+  await app.press("确认保存目录");
   await app.press("游戏管理");
   expect(app.shows("id:playtime-empty")).toBe(true);
   expect(app.shows("id:playtime-clear-dialog")).toBe(false);
@@ -2018,10 +2060,12 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
   expect(app.texts()).toContain("1 次");
   expect(app.shows("id:playtime-empty")).toBe(false);
 
-  // Clearing lives inside the expanded history details.
-  expect(app.shows("id:playtime-clear")).toBe(false);
-  await app.press("id:playtime-details-toggle");
+  // Playtime analysis is expanded by default, so the low-weight clear action is visible.
   await app.waitFor("id:playtime-clear");
+  expect(app.shows("id:playtime-session-filter-all")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-week")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-cross")).toBe(true);
+  expect(app.shows("id:playtime-metric-average")).toBe(true);
 
   // The first press only opens the confirmation; its default answer cancels it.
   await app.press("id:playtime-clear");
@@ -2062,7 +2106,6 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
   expect(app.texts()).toContain("1 次");
 
   // Clearing while idle leaves an empty state that also survives a restart.
-  await app.press("id:playtime-details-toggle");
   await app.press("id:playtime-clear");
   await app.press("id:playtime-clear-confirm");
   await app.waitFor("暂无游玩记录");
@@ -2088,7 +2131,6 @@ test("keeps playtime after removing the account and deleting a UID's history", a
   await app.waitFor("未运行");
   await app.waitFor("1 分");
   expect(app.texts()).toContain("1 次");
-  await app.press("id:playtime-details-toggle");
   await app.waitFor("id:playtime-sessions-table");
   const playtimeTable = findAccessibilityNode(app, "table", "近期游玩会话");
   expect(playtimeTable?.role).toBe("table");
@@ -2208,16 +2250,19 @@ test("verifies game files, lists each issue, and repairs only the problem files"
   await app.press("模拟修复成功");
   await app.press("开始校验");
   await app.waitFor("共检查 4 个文件：缺失 1，大小不符 0，内容不一致 1");
-  expect(app.shows("id:game-verify-issues-content")).toBe(false);
-  await app.press("id:game-verify-issues-toggle");
-  expect(app.texts()).toContain("缺失：missing.bin");
-  expect(app.texts()).toContain("内容不一致：data.bin");
+  expect(app.shows("id:game-verify-issues-content")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:缺失")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:missing.bin")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:内容不一致")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:data.bin")).toBe(true);
   expect(app.texts()).toContain("发现 2 个问题文件，可以修复");
 
   await app.press("修复 2 个问题文件");
   await app.waitFor("修复完成：已修复 2 个文件，重新校验全部通过");
   expect(app.texts()).toContain("共检查 4 个文件：缺失 0，大小不符 0，内容不一致 0，全部完整，无需修复");
   expect(app.texts()).not.toContain("修复 2 个问题文件");
+  expect(app.shows("id:game-verify-issues-content")).toBe(false);
 
   // A clean scan says so explicitly and offers no repair.
   await app.press("模拟校验无问题");
@@ -2227,6 +2272,33 @@ test("verifies game files, lists each issue, and repairs only the problem files"
   await app.waitFor("校验通过，全部文件完整，无需修复");
   expect(app.texts()).toContain("共检查 4 个文件：缺失 0，大小不符 0，内容不一致 0，全部完整，无需修复");
   expect(app.texts()).not.toContain("修复 2 个问题文件");
+});
+
+test("filters verification issues by missing, size mismatch and content mismatch", async () => {
+  const app = await open(".", { clock: {}, width: 1440, height: 1000 });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.press("模拟校验三类问题");
+  await app.press("开始校验");
+  await app.waitFor("共检查 5 个文件：缺失 1，大小不符 1，内容不一致 1");
+  expect(app.shows("id:game-verify-issues-table")).toBe(true);
+  await app.press("id:game-verify-issue-filter-size");
+  expect(app.shows("id:game-verify-issues-table >> text:sized.bin")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:missing.bin")).toBe(false);
+  expect(app.shows("id:game-verify-issues-table >> text:data.bin")).toBe(false);
+  await app.press("id:game-verify-issue-filter-missing");
+  expect(app.shows("id:game-verify-issues-table >> text:missing.bin")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:sized.bin")).toBe(false);
+  await app.press("id:game-verify-issue-filter-hash");
+  expect(app.shows("id:game-verify-issues-table >> text:data.bin")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:missing.bin")).toBe(false);
+  await app.press("id:game-verify-issue-filter-all");
+  expect(app.shows("id:game-verify-issues-table >> text:missing.bin")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:sized.bin")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:data.bin")).toBe(true);
 });
 
 test("preloads without installing, then installs staged resources after release", async () => {
@@ -2292,6 +2364,11 @@ test("restores a paused preload after restart and cleans up expired staging", as
   await app.press("id:game-preload-clear-confirm");
   await app.waitFor("预下载暂存已清理");
   expect(app.texts()).not.toContain("预下载版本 7.3.0");
+  await app.press("id:launcher-notifications-toggle");
+  await app.waitFor("id:launcher-notification-center");
+  await app.waitFor("id:game-receipt-preload-clear");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:launcher-notification-center", { state: "gone" });
 });
 
 test("shares the elevation restart prompt and recovery with incremental updates", async () => {
@@ -2306,7 +2383,7 @@ test("shares the elevation restart prompt and recovery with incremental updates"
   await app.press("模拟修复需要管理员权限");
   await app.press("检查并更新");
   await app.waitUntil(() =>
-    app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能更新")),
+    app.texts().some(text => text.includes("当前目录需要管理员权限才能更新")),
   );
   expect(app.texts()).toContain("以管理员身份重启启动器");
   expect(app.texts()).not.toContain("检查并更新");
@@ -2319,7 +2396,7 @@ test("shares the elevation restart prompt and recovery with incremental updates"
 
   await app.press("检查并更新");
   await app.waitUntil(() =>
-    app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能更新")),
+    app.texts().some(text => text.includes("当前目录需要管理员权限才能更新")),
   );
   await app.press("以管理员身份重启启动器");
   await app.waitFor("正在以管理员身份重启启动器…");
@@ -2347,7 +2424,7 @@ test("shares the elevation restart prompt and recovery with preload", async () =
   await app.waitFor("可预下载 7.3.0，下载完成后不会立即安装");
   await app.press("开始预下载");
   await app.waitUntil(() =>
-    app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能预下载")),
+    app.texts().some(text => text.includes("当前目录需要管理员权限才能预下载")),
   );
   expect(app.texts()).toContain("以管理员身份重启启动器");
   expect(app.texts()).not.toContain("开始预下载");
@@ -2372,7 +2449,7 @@ test("shares the elevation restart prompt and recovery with preload", async () =
   await app.press("模拟修复需要管理员权限");
   await app.press("开始预下载");
   await app.waitUntil(() =>
-    app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能预下载")),
+    app.texts().some(text => text.includes("当前目录需要管理员权限才能预下载")),
   );
   await app.press("取消");
   await app.waitFor("已取消管理员权限预下载，未修改任何游戏文件，可重新检查预下载");
@@ -2453,7 +2530,7 @@ test("prompts for an administrator restart when the game directory needs elevati
   await app.press("开始校验");
   await app.waitFor("发现 2 个问题文件，可以修复");
   await app.press("修复 2 个问题文件");
-  await app.waitUntil(() => app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能修复")));
+  await app.waitUntil(() => app.texts().some(text => text.includes("当前目录需要管理员权限才能修复 2 个问题文件")));
   expect(app.texts()).toContain("以管理员身份重启启动器");
   expect(app.texts()).not.toContain("修复 2 个问题文件");
   expect(app.texts()).not.toContain("开始校验");
@@ -2479,7 +2556,7 @@ test("restores a repair waiting for elevation after the elevated restart", async
   await app.press("开始校验");
   await app.waitFor("发现 2 个问题文件，可以修复");
   await app.press("修复 2 个问题文件");
-  await app.waitUntil(() => app.texts().some(text => text.includes("当前游戏目录需要管理员权限才能修复")));
+  await app.waitUntil(() => app.texts().some(text => text.includes("当前目录需要管理员权限才能修复 2 个问题文件")));
   await app.press("以管理员身份重启启动器");
   await app.waitFor("正在以管理员身份重启启动器…");
 

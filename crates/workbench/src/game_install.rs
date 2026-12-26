@@ -5,7 +5,14 @@ use crate::launcher::{DesktopHost, DirectoryPurpose};
 use crate::settings::Settings;
 
 use nsh_core::prelude::*;
-use std::{cell::RefCell, future::Future, path::PathBuf, pin::Pin, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    future::Future,
+    path::{Path, PathBuf},
+    pin::Pin,
+    rc::Rc,
+    time::Duration,
+};
 
 #[cfg(target_os = "windows")]
 pub(crate) mod windows;
@@ -121,6 +128,10 @@ pub(crate) struct UpdateTaskSnapshot {
     pub show_progress: bool,
     /// Progress detail line.
     pub progress_label: String,
+    /// Read-only 0..1 progress ratio of this update task.
+    pub progress_ratio: f32,
+    /// Zero-based stage index within the update step list.
+    pub stage_index: u32,
     /// Whether the full-download fallback hint is shown.
     pub offer_full: bool,
 }
@@ -130,6 +141,12 @@ pub(crate) struct UpdateTaskSnapshot {
 pub(crate) struct VerifyIssueSnapshot {
     /// Player-facing `kind：path` line.
     pub text: String,
+    /// Stable kind key: `missing`, `size_mismatch` or `hash_mismatch`.
+    pub kind: String,
+    /// Player-facing kind label.
+    pub kind_label: String,
+    /// Manifest path of the problem file.
+    pub path: String,
 }
 
 /// Completed verification scan report projection.
@@ -143,6 +160,12 @@ pub(crate) struct VerifyReportSnapshot {
     pub remainder: u32,
     /// Total issue count.
     pub count: u32,
+    /// Missing-file issue count.
+    pub missing_count: u32,
+    /// Size-mismatch issue count.
+    pub size_mismatch_count: u32,
+    /// Content-mismatch issue count.
+    pub hash_mismatch_count: u32,
     /// Whether no issue was found.
     pub clean: bool,
 }
@@ -196,6 +219,10 @@ pub(crate) struct VerifyTaskSnapshot {
     pub show_repair_controls: bool,
     /// Whether Pause Repair is shown.
     pub show_pause_repair: bool,
+    /// Read-only 0..1 progress ratio of this verify or repair task.
+    pub progress_ratio: f32,
+    /// Zero-based stage index within the verify/repair step list.
+    pub stage_index: u32,
 }
 
 /// Preload section of the Game Management task card.
@@ -237,6 +264,10 @@ pub(crate) struct PreloadTaskSnapshot {
     pub show_pause: bool,
     /// Whether Clear Preload is offered.
     pub can_clear: bool,
+    /// Read-only 0..1 progress ratio of this preload task.
+    pub progress_ratio: f32,
+    /// Zero-based stage index within the preload step list.
+    pub stage_index: u32,
 }
 
 /// Directory-task card projection shared by Home and Game Management.
@@ -721,12 +752,34 @@ impl InstallView {
     }
 
     fn update_progress_ratio(&self) -> f32 {
+        if self.update.phase == update::UpdatePhase::Complete {
+            return 1.0;
+        }
         self.update
             .progress
             .map_or(0.0, DirectoryTaskProgress::ratio)
     }
 
+    /// Zero-based update stage index for the multi-stage step dot strip.
+    fn update_stage_index(&self) -> u32 {
+        match self.update.phase {
+            update::UpdatePhase::Idle
+            | update::UpdatePhase::Checking
+            | update::UpdatePhase::NeedsElevation => 0,
+            update::UpdatePhase::Downloading
+            | update::UpdatePhase::Pausing
+            | update::UpdatePhase::Paused
+            | update::UpdatePhase::Failed => 1,
+            update::UpdatePhase::WaitingForExit | update::UpdatePhase::Applying => 2,
+            update::UpdatePhase::Verifying => 3,
+            update::UpdatePhase::Complete => 4,
+        }
+    }
+
     fn verify_progress_ratio(&self) -> f32 {
+        if self.verify.phase == verify::VerifyPhase::Complete {
+            return 1.0;
+        }
         if self.verify.resumable
             || matches!(
                 self.verify.phase,
@@ -748,6 +801,13 @@ impl InstallView {
     fn preload_progress_ratio(&self) -> f32 {
         if matches!(
             self.preload.phase,
+            preload::PreloadPhase::Downloaded | preload::PreloadPhase::ReadyToInstall
+        ) && self.preload.progress.is_none()
+        {
+            return 1.0;
+        }
+        if matches!(
+            self.preload.phase,
             preload::PreloadPhase::Downloading
                 | preload::PreloadPhase::Installing
                 | preload::PreloadPhase::Paused
@@ -759,6 +819,51 @@ impl InstallView {
                 .map_or(0.0, DirectoryTaskProgress::ratio)
         } else {
             0.0
+        }
+    }
+
+    /// Zero-based verify/repair stage index for the multi-stage step dot strip.
+    fn verify_stage_index(&self) -> u32 {
+        match self.verify.phase {
+            verify::VerifyPhase::Idle
+            | verify::VerifyPhase::Scanning
+            | verify::VerifyPhase::Pausing => 0,
+            verify::VerifyPhase::Paused | verify::VerifyPhase::Cancelled => {
+                u32::from(self.verify.resumable)
+            }
+            verify::VerifyPhase::Downloading => 1,
+            verify::VerifyPhase::WaitingForExit | verify::VerifyPhase::Applying => 2,
+            verify::VerifyPhase::Verifying => 3,
+            verify::VerifyPhase::Complete => 4,
+            verify::VerifyPhase::Failed => {
+                if self.verify.resumable {
+                    2
+                } else {
+                    0
+                }
+            }
+            verify::VerifyPhase::NeedsElevation => {
+                u32::from(self.verify.resumable || self.verify.report.is_some())
+            }
+        }
+    }
+
+    /// Zero-based preload stage index for the multi-stage step dot strip.
+    fn preload_stage_index(&self) -> u32 {
+        match self.preload.phase {
+            preload::PreloadPhase::Idle
+            | preload::PreloadPhase::Checking
+            | preload::PreloadPhase::NeedsElevation => 0,
+            preload::PreloadPhase::Downloading
+            | preload::PreloadPhase::Pausing
+            | preload::PreloadPhase::Paused
+            | preload::PreloadPhase::Expired
+            | preload::PreloadPhase::Failed => 1,
+            preload::PreloadPhase::Downloaded
+            | preload::PreloadPhase::ReadyToInstall
+            | preload::PreloadPhase::Installing
+            | preload::PreloadPhase::WaitingForExit => 2,
+            preload::PreloadPhase::Applied => 4,
         }
     }
 
@@ -995,7 +1100,12 @@ impl InstallView {
             Ok(verify::RepairReport::NeedsElevation { .. }) => {
                 self.verify.phase = verify::VerifyPhase::NeedsElevation;
                 self.verify.resumable = false;
-                self.verify.notice = Some(elevation_notice("修复"));
+                let count = self
+                    .verify
+                    .report
+                    .as_ref()
+                    .map_or(0, verify::ScanReport::issue_count);
+                self.verify.notice = Some(elevation_notice("修复", Some(count)));
             }
             Ok(verify::RepairReport::Failed { error, rollback }) => {
                 self.verify.phase = verify::VerifyPhase::Failed;
@@ -1058,7 +1168,7 @@ impl InstallView {
             }
             Ok(update::UpdateReport::NeedsElevation { .. }) => {
                 self.update.phase = update::UpdatePhase::NeedsElevation;
-                self.update.notice = Some(elevation_notice("更新"));
+                self.update.notice = Some(elevation_notice("更新", None));
             }
             Ok(update::UpdateReport::Failed { error, rollback }) => {
                 self.update.phase = update::UpdatePhase::Failed;
@@ -1389,7 +1499,7 @@ impl InstallView {
             }
             Ok(preload::PreloadReport::NeedsElevation { .. }) => {
                 self.preload.phase = preload::PreloadPhase::NeedsElevation;
-                self.preload.notice = Some(elevation_notice("预下载"));
+                self.preload.notice = Some(elevation_notice("预下载", None));
             }
             Err(error) => {
                 self.preload.phase = preload::PreloadPhase::Failed;
@@ -1435,10 +1545,28 @@ impl InstallView {
     }
 }
 
-fn elevation_notice(action: &str) -> Notice {
-    Notice::warning(format!(
-        "当前游戏目录需要管理员权限才能{action}：请以管理员身份重启启动器，重启后继续{action}即可；取消不会修改任何游戏文件"
-    ))
+fn elevation_notice(action: &str, issue_count: Option<usize>) -> Notice {
+    let message = match (action, issue_count) {
+        ("修复", Some(count)) if count > 0 => {
+            format!("当前目录需要管理员权限才能修复 {count} 个问题文件；取消不会修改游戏文件。")
+        }
+        _ => format!("当前目录需要管理员权限才能{action}；取消不会修改游戏文件。"),
+    };
+    Notice::warning(message)
+}
+
+/// Reads the installed client version from `config.ini`.
+pub(crate) fn client_version(directory: &Path) -> Option<String> {
+    let config = std::fs::read_to_string(directory.join("config.ini")).ok()?;
+    crate::native_environment::ini_value(&config, "General", "game_version")
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+/// Reads the free space of the volume holding `directory` on Windows.
+#[cfg(target_os = "windows")]
+pub(crate) fn available_bytes(directory: &Path) -> Result<u64, String> {
+    windows::available_bytes(directory)
 }
 
 fn verify_phase_from_stage(stage: DirectoryTaskStage) -> Option<verify::VerifyPhase> {
@@ -1622,6 +1750,8 @@ impl InstallSession {
                         | update::UpdatePhase::WaitingForExit
                 ),
             progress_label: view.update_progress_label(),
+            progress_ratio: view.update_progress_ratio(),
+            stage_index: view.update_stage_index(),
             offer_full: view.update.offer_full,
         };
         let report = view.verify.report.as_ref().map(|report| {
@@ -1631,14 +1761,44 @@ impl InstallSession {
                 .take(50)
                 .map(|issue| VerifyIssueSnapshot {
                     text: format!("{}：{}", issue.kind.label(), issue.file.path),
+                    kind: issue.kind.key().to_owned(),
+                    kind_label: issue.kind.label().to_owned(),
+                    path: issue.file.path.clone(),
                 })
                 .collect();
+            let missing_count = u32::try_from(
+                report
+                    .issues
+                    .iter()
+                    .filter(|issue| matches!(issue.kind, verify::IssueKind::Missing))
+                    .count(),
+            )
+            .unwrap_or(u32::MAX);
+            let size_mismatch_count = u32::try_from(
+                report
+                    .issues
+                    .iter()
+                    .filter(|issue| matches!(issue.kind, verify::IssueKind::SizeMismatch { .. }))
+                    .count(),
+            )
+            .unwrap_or(u32::MAX);
+            let hash_mismatch_count = u32::try_from(
+                report
+                    .issues
+                    .iter()
+                    .filter(|issue| matches!(issue.kind, verify::IssueKind::HashMismatch { .. }))
+                    .count(),
+            )
+            .unwrap_or(u32::MAX);
             VerifyReportSnapshot {
                 summary: report.summary(),
                 issues,
                 remainder: u32::try_from(report.issue_count().saturating_sub(50))
                     .unwrap_or(u32::MAX),
                 count: u32::try_from(report.issue_count()).unwrap_or(u32::MAX),
+                missing_count,
+                size_mismatch_count,
+                hash_mismatch_count,
                 clean: report.is_clean(),
             }
         });
@@ -1692,6 +1852,8 @@ impl InstallSession {
                 verify::VerifyPhase::Downloading | verify::VerifyPhase::WaitingForExit
             ),
             show_pause_repair: view.verify.phase == verify::VerifyPhase::Downloading,
+            progress_ratio: view.verify_progress_ratio(),
+            stage_index: view.verify_stage_index(),
         };
         let preload = PreloadTaskSnapshot {
             show: view.preload.directory.is_some(),
@@ -1721,6 +1883,8 @@ impl InstallSession {
                 preload::PreloadPhase::Checking | preload::PreloadPhase::Downloading
             ),
             can_clear: view.can_clear_preload(),
+            progress_ratio: view.preload_progress_ratio(),
+            stage_index: view.preload_stage_index(),
         };
         GameInstallSnapshot {
             available: true,
@@ -2354,7 +2518,7 @@ impl InstallSession {
 }
 
 /// Formats a byte count with the largest readable unit for player-facing labels.
-fn format_bytes(bytes: u64) -> String {
+pub(crate) fn format_bytes(bytes: u64) -> String {
     const KILOBYTE: u64 = 1024;
     const MEGABYTE: u64 = 1024 * 1024;
     const GIGABYTE: u64 = 1024 * 1024 * 1024;
@@ -2377,7 +2541,10 @@ fn format_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::{
+        cell::Cell,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     fn progress(written: u64, total: u64) -> Progress {
         Progress { written, total }
@@ -2539,6 +2706,73 @@ mod tests {
         assert!(preload.preload_home_visible());
         assert!((preload.home_progress_ratio() - 0.6).abs() < f32::EPSILON);
         assert_eq!(InstallView::default().home_progress_ratio(), 0.0);
+        assert_eq!(InstallView::default().update_stage_index(), 0);
+    }
+
+    #[test]
+    fn task_stage_indices_track_update_verify_and_preload_phases() {
+        let mut view = update_view();
+        view.update.phase = update::UpdatePhase::Checking;
+        assert_eq!(view.update_stage_index(), 0);
+        view.update.phase = update::UpdatePhase::Downloading;
+        assert_eq!(view.update_stage_index(), 1);
+        view.update.phase = update::UpdatePhase::WaitingForExit;
+        assert_eq!(view.update_stage_index(), 2);
+        view.update.phase = update::UpdatePhase::Applying;
+        assert_eq!(view.update_stage_index(), 2);
+        view.update.phase = update::UpdatePhase::Verifying;
+        assert_eq!(view.update_stage_index(), 3);
+        view.update.phase = update::UpdatePhase::Complete;
+        assert_eq!(view.update_stage_index(), 4);
+
+        let mut view = verify_view();
+        view.verify.phase = verify::VerifyPhase::Scanning;
+        assert_eq!(view.verify_stage_index(), 0);
+        view.verify.phase = verify::VerifyPhase::Downloading;
+        assert_eq!(view.verify_stage_index(), 1);
+        view.verify.phase = verify::VerifyPhase::WaitingForExit;
+        assert_eq!(view.verify_stage_index(), 2);
+        view.verify.phase = verify::VerifyPhase::Verifying;
+        assert_eq!(view.verify_stage_index(), 3);
+        view.verify.phase = verify::VerifyPhase::Complete;
+        assert_eq!(view.verify_stage_index(), 4);
+
+        let mut view = preload_view();
+        view.preload.phase = preload::PreloadPhase::Checking;
+        assert_eq!(view.preload_stage_index(), 0);
+        view.preload.phase = preload::PreloadPhase::Downloading;
+        assert_eq!(view.preload_stage_index(), 1);
+        view.preload.phase = preload::PreloadPhase::Downloaded;
+        assert_eq!(view.preload_stage_index(), 2);
+        view.preload.phase = preload::PreloadPhase::Installing;
+        assert_eq!(view.preload_stage_index(), 2);
+        view.preload.phase = preload::PreloadPhase::Applied;
+        assert_eq!(view.preload_stage_index(), 4);
+    }
+
+    #[test]
+    fn client_version_reads_config_ini_and_ignores_missing_value() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!(
+            "genshin-go-client-version-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|error| error.to_string())?
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::write(
+            root.join("config.ini"),
+            "\u{feff}[General]\r\nchannel=1\r\ngame_version=5.2.0\r\n",
+        )
+        .map_err(|error| error.to_string())?;
+        assert_eq!(client_version(&root).as_deref(), Some("5.2.0"));
+        std::fs::write(root.join("config.ini"), "[General]\r\ngame_version=\r\n")
+            .map_err(|error| error.to_string())?;
+        assert_eq!(client_version(&root), None);
+        std::fs::remove_dir_all(&root).map_err(|error| error.to_string())?;
+        assert_eq!(client_version(&root), None);
+        Ok(())
     }
 
     fn update_view() -> InstallView {
@@ -2939,6 +3173,12 @@ mod tests {
             &Ok(verify::VerifyReport::Scanned(scanned_report(false))),
             None,
         );
+        assert!((view.verify_progress_ratio() - 1.0).abs() < f32::EPSILON);
+        let mut view = verify_view();
+        view.verify_settle(
+            &Ok(verify::VerifyReport::Scanned(scanned_report(false))),
+            None,
+        );
         view.repair_settle(
             &Ok(verify::RepairReport::NeedsElevation {
                 directory: PathBuf::from(r"C:\Program Files\Genshin Impact\Genshin Impact Game"),
@@ -2954,9 +3194,9 @@ mod tests {
         assert!(!view.can_resume_repair());
         assert_eq!(view.verify_phase_label(), "需要管理员权限");
         assert_eq!(view.sidebar_label(), "修复需要管理员权限 · 查看原因");
-        assert!(
-            view.verify_notice_or_default()
-                .contains("当前游戏目录需要管理员权限才能修复")
+        assert_eq!(
+            view.verify_notice_or_default(),
+            "当前目录需要管理员权限才能修复 2 个问题文件；取消不会修改游戏文件。"
         );
     }
 

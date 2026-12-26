@@ -70,6 +70,16 @@ impl IssueKind {
             Self::HashMismatch { .. } => "内容不一致",
         }
     }
+
+    /// Stable machine key used by the TSX issue table filters.
+    #[must_use]
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::SizeMismatch { .. } => "size_mismatch",
+            Self::HashMismatch { .. } => "hash_mismatch",
+        }
+    }
 }
 
 /// One manifest file that needs repair.

@@ -29,10 +29,16 @@ test("empty Home keeps one primary picker and Game Management owns fresh install
   expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
 
   await app.press("id:home-empty-install");
-  await app.waitFor("id:game-install-task-card");
+  await app.waitFor("id:game-first-use");
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
-  expect(app.shows("id:game-install-task-card >> text:下载国服官服")).toBe(true);
-  expect(app.shows("id:game-install-task-card >> text:选择安装位置")).toBe(true);
+  expect(app.shows("id:game-first-use-locate >> text:定位已有游戏目录")).toBe(true);
+  expect(app.shows("id:game-first-use-download >> text:全新下载国服官服")).toBe(true);
+  expect(app.shows("id:playtime-section")).toBe(false);
+  expect(app.shows("id:game-maintenance")).toBe(false);
+  await app.press("id:game-first-use-download");
+  await app.waitFor("id:game-install-fresh-content");
+  expect(app.shows("id:game-install-fresh-content >> text:下载国服官服")).toBe(true);
+  expect(app.shows("id:game-install-fresh-content >> text:选择安装位置")).toBe(true);
 
   await app.press("id:nav-home");
   expect(app.shows("id:home-task-summary")).toBe(false);
@@ -48,7 +54,8 @@ test("routes installation task actions from Home's read-only summary to Game Man
   await app.press("模拟安装已移除");
   await app.press("重新打开启动器");
   await app.press("id:home-empty-install");
-  await app.waitFor("id:game-install-task-card");
+  await app.press("id:game-first-use-download");
+  await app.waitFor("id:game-install-fresh-content");
   await app.press("选择安装位置");
   await app.waitFor("开始下载");
   await app.press("开始下载");
@@ -64,8 +71,8 @@ test("routes installation task actions from Home's read-only summary to Game Man
 
   await app.press("id:home-task-summary-game");
   await app.waitFor("id:launcher-page-title >> text:游戏管理");
-  await app.waitFor("id:game-install-task-card >> text:暂停下载");
-  expect(app.shows("id:game-install-task-card >> text:暂停下载")).toBe(true);
+  await app.waitFor("id:game-install-fresh-content >> text:暂停下载");
+  expect(app.shows("id:game-install-fresh-content >> text:暂停下载")).toBe(true);
 
   await app.press("模拟下载完成");
   await app.press("id:nav-home");
@@ -91,7 +98,7 @@ test("shows an update summary on Home without update controls when elevation is 
   await app.press("模拟修复需要管理员权限");
   await app.press("检查并更新");
   await app.waitUntil(() =>
-    app.texts().some((text) => text.includes("当前游戏目录需要管理员权限才能更新")),
+    app.texts().some((text) => text.includes("当前目录需要管理员权限才能更新")),
   );
   await app.press("id:nav-home");
   await app.waitFor("id:home-task-summary");
@@ -100,7 +107,6 @@ test("shows an update summary on Home without update controls when elevation is 
   expect(app.shows("id:launcher-home >> text:以管理员身份重启启动器")).toBe(false);
   await app.press("id:home-task-summary-game");
   await app.waitFor("id:launcher-page-title >> text:游戏管理");
-  expect(
-    app.shows("id:game-update-task-card >> text:以管理员身份重启启动器"),
-  ).toBe(true);
+  expect(app.shows("id:game-elevation-restart")).toBe(true);
+  expect(app.shows("id:game-elevation-restart >> text:以管理员身份重启启动器")).toBe(true);
 }, 60000);

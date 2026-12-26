@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     local_db::{AppDataDir, atomic_write},
-    native_environment::{ini_value, validate_installation},
+    native_environment::validate_installation,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -150,10 +150,7 @@ pub(crate) fn launch_guard(
 }
 
 pub(super) fn local_tag(directory: &Path) -> Result<String, String> {
-    let config = fs::read_to_string(directory.join(CONFIG)).map_err(io_error)?;
-    ini_value(&config, "General", "game_version")
-        .map(ToOwned::to_owned)
-        .ok_or_else(|| "游戏目录的 config.ini 缺少版本号".into())
+    super::client_version(directory).ok_or_else(|| "游戏目录的 config.ini 缺少版本号".into())
 }
 
 pub(super) fn open_transfer<'a>(

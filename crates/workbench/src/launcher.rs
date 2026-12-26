@@ -59,6 +59,10 @@ struct InstallationState {
     candidate: Option<PathBuf>,
     saved: Option<SavedDirectory>,
     message: Option<Notice>,
+    saved_error: Option<Notice>,
+    manual_error: Option<Notice>,
+    receipt: Option<Notice>,
+    receipt_seq: u32,
     editing: bool,
 }
 
@@ -456,6 +460,24 @@ pub trait DesktopHost {
         Err("当前环境不支持打开系统文件夹".into())
     }
 
+    /// Reads the installed client version from `config.ini`.
+    fn client_version(&self, directory: &Path) -> Option<String> {
+        crate::game_install::client_version(directory)
+    }
+
+    /// Reads the free space of the volume holding an installation directory.
+    fn available_space(&self, directory: &Path) -> Option<u64> {
+        #[cfg(target_os = "windows")]
+        {
+            crate::game_install::available_bytes(directory).ok()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = directory;
+            None
+        }
+    }
+
     /// Opens an HTTPS page in the user's default browser.
     fn open_url(&self, _url: &str) -> Result<(), String> {
         Err("当前环境不支持打开浏览器".into())
@@ -665,6 +687,10 @@ fn find_installations(desktop: &dyn DesktopHost, settings: &Settings) -> Install
         candidate: None,
         saved: None,
         message: None,
+        saved_error: None,
+        manual_error: None,
+        receipt: None,
+        receipt_seq: 0,
         editing: false,
     };
     match desktop.discover() {
@@ -680,17 +706,17 @@ fn find_installations(desktop: &dyn DesktopHost, settings: &Settings) -> Install
             Err(error) => {
                 log::warn!("默认游戏目录已失效：{error}");
                 state.saved = Some(SavedDirectory::Invalid(directory));
-                state.message = Some(danger(format!(
-                    "默认目录已失效：{error}。请重新选择游戏目录。"
-                )));
+                let notice = danger(format!("默认目录已失效：{error}。请重新选择游戏目录。"));
+                state.message = Some(notice.clone());
+                state.saved_error = Some(notice);
             }
         },
         Ok(None) => {}
         Err(error) => {
             log::warn!("读取默认游戏目录失败：{error}");
-            state.message = Some(danger(format!(
-                "读取默认目录失败：{error}。请重新选择游戏目录。"
-            )));
+            let notice = danger(format!("读取默认目录失败：{error}。请重新选择游戏目录。"));
+            state.message = Some(notice.clone());
+            state.saved_error = Some(notice);
         }
     }
     if state.message.is_none() && state.launch_directory().is_none() {
@@ -707,6 +733,11 @@ fn find_installations(desktop: &dyn DesktopHost, settings: &Settings) -> Install
     state
 }
 
+fn bump_receipt(state: &mut InstallationState, notice: Notice) {
+    state.receipt = Some(notice);
+    state.receipt_seq = state.receipt_seq.wrapping_add(1);
+}
+
 fn select(
     desktop: &dyn DesktopHost,
     settings: &Settings,
@@ -717,7 +748,11 @@ fn select(
         Ok(directory) => directory,
         Err(error) => {
             log::warn!("校验游戏目录失败：{error}");
-            state.update(|s| s.message = Some(danger(format!("无法选择目录：{error}"))));
+            state.update(|s| {
+                let notice = danger(format!("无法选择目录：{error}"));
+                s.manual_error = Some(notice.clone());
+                bump_receipt(s, notice);
+            });
             return;
         }
     };
@@ -725,7 +760,11 @@ fn select(
         Ok(_) => set_default(state, directory),
         Err(error) => {
             log::warn!("保存默认游戏目录失败：{error}");
-            state.update(|s| s.message = Some(danger(format!("无法保存默认目录：{error}"))));
+            state.update(|s| {
+                let notice = danger(format!("无法保存默认目录：{error}"));
+                s.manual_error = Some(notice.clone());
+                bump_receipt(s, notice);
+            });
         }
     }
 }
@@ -736,7 +775,11 @@ fn set_default(state: Signal<InstallationState>, directory: PathBuf) {
     };
     next.saved = Some(SavedDirectory::Valid(directory));
     next.candidate = None;
-    next.message = Some(Notice::success("默认目录已保存"));
+    next.saved_error = None;
+    next.manual_error = None;
+    let notice = Notice::success("默认目录已保存");
+    next.message = Some(notice.clone());
+    bump_receipt(&mut next, notice);
     next.editing = false;
     let _ = state.try_set(next);
 }
@@ -1123,5 +1166,41 @@ fn load_profile(
                 crate::error_text::local_db(&error)
             )),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct DirectoryHost;
+
+    impl DesktopHost for DirectoryHost {
+        fn discover(&self) -> Result<Vec<PathBuf>, String> {
+            Ok(vec![PathBuf::from("D:/原神")])
+        }
+
+        fn validate(&self, directory: &Path) -> Result<PathBuf, String> {
+            if directory == Path::new("D:/原神") {
+                Ok(directory.to_path_buf())
+            } else {
+                Err("不是国服官服游戏目录".into())
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_saved_default_uses_a_dedicated_saved_error() -> Result<(), String> {
+        let settings = Settings::memory();
+        settings
+            .set_default_directory(Some(Path::new("D:/已失效")))
+            .map_err(|error| error.clone())?;
+        let state = find_installations(&DirectoryHost, &settings);
+        assert!(matches!(state.saved, Some(SavedDirectory::Invalid(_))));
+        assert!(state.saved_error.is_some());
+        assert!(state.manual_error.is_none());
+        assert_eq!(state.receipt_seq, 0);
+        assert_eq!(state.message, state.saved_error);
+        Ok(())
     }
 }

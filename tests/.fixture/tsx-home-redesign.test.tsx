@@ -103,7 +103,9 @@ test("shows deterministic task progress, home sign-in quick action and empty sta
 
   await confirmDirectory(app);
   await app.press("id:nav-game");
-  await app.waitFor("id:game-install-task-card");
+  await app.waitFor("id:game-maintenance");
+  await app.press("id:game-install-fresh-toggle");
+  await app.waitFor("id:game-install-fresh-content");
   await app.press("选择安装位置");
   await app.waitFor("开始下载");
   await app.press("开始下载");

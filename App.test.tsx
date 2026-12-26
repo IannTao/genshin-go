@@ -1440,8 +1440,9 @@ test("opens the launcher home and reaches installation controls", async () => {
   expect(app.shows("id:launcher-sidebar-bottom >> id:nav-account")).toBe(true);
   expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
   await app.press("管理游戏");
+  expect(app.shows("id:game-first-use")).toBe(true);
   expect(app.texts()).not.toContain("选择游戏目录");
-  await app.press("更换目录");
+  await app.press("id:game-first-use-locate");
   expect(app.texts()).toContain("选择游戏目录");
   expect(app.texts()).not.toContain("普通启动");
 });
@@ -1463,22 +1464,23 @@ windowsTest("renders Home and Game Management with the TSX design system and val
   expect(app.texts()).toContain("Windows · 国服官服");
 
   await app.press("管理游戏");
-  await app.waitFor("id:playtime-section");
+  await app.waitFor("id:game-first-use");
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
   expect(app.shows("id:launcher-game")).toBe(true);
-  expect(
-    app.shows("id:playtime-empty") ||
-      app.texts().some(text => text.startsWith("游戏中 · 本次已玩")),
-  ).toBe(true);
+  expect(app.shows("id:game-first-use-locate >> text:定位已有游戏目录")).toBe(true);
+  expect(app.shows("id:game-first-use-download >> text:全新下载国服官服")).toBe(true);
+  expect(app.shows("id:playtime-section")).toBe(false);
+  expect(app.shows("id:game-maintenance")).toBe(false);
   expect(app.shows("id:game-directory-card")).toBe(true);
-  await app.press("更换目录");
+  expect(app.shows("id:game-directory-card >> text:未配置目录")).toBe(true);
+  await app.press("id:game-first-use-locate");
   expect(app.texts()).toContain("收起目录设置");
   expect(app.texts()).toContain("选择游戏目录");
   expect(app.shows("id:game-directory-cancel")).toBe(true);
   await app.press("id:game-directory-cancel");
   expect(app.texts()).not.toContain("选择游戏目录");
-  expect(app.texts()).toContain("更换目录");
-  await app.press("更换目录");
+  expect(app.shows("id:game-first-use")).toBe(true);
+  await app.press("id:game-first-use-locate");
   expect(app.texts()).toContain("选择游戏目录");
   expect(app.texts()).toContain("目录路径");
   expect(app.shows("id:game-directory-label >> text:目录路径")).toBe(true);
@@ -1486,12 +1488,13 @@ windowsTest("renders Home and Game Management with the TSX design system and val
   await app.type("game-directory", "Z:/not-a-game");
   await app.press("使用此目录");
   await app.waitUntil(() => app.texts().some(text => text.includes("无法选择目录")));
+  expect(app.shows("id:game-directory-invalid-banner")).toBe(false);
 
   await app.press("id:nav-home");
   expect(app.shows("id:launcher-page-title >> text:首页")).toBe(true);
   expect(app.shows("id:home-task-summary")).toBe(false);
   await app.press("id:home-playtime-summary");
-  expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
+  await app.waitFor("id:launcher-page-title >> text:游戏管理");
 });
 
 windowsTest("keeps visible field labels and bounded inputs aligned at the 760px narrow viewport", async () => {

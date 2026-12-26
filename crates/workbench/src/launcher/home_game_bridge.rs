@@ -7,7 +7,7 @@
 //! active page listener; page switches or component teardown unsubscribe with
 //! a matching token so stale callbacks never leak or overwrite newer state.
 
-use super::{DirectoryControls, SignInOutcome, sign_in_badge};
+use super::{DirectoryControls, SignInOutcome, bump_receipt, sign_in_badge};
 use super::{DirectoryPurpose, SavedDirectory, find_installations, select};
 use crate::accounts::{AccountOverviewSession, overview};
 use crate::error_text::{Notice, NoticeSnapshot, danger, tone_key};
@@ -27,6 +27,15 @@ use genshin_go_core::model::UidOverviewMetrics;
 use nsh_core::prelude::*;
 use std::{cell::Cell, path::Path, rc::Rc};
 
+/// One discovered official installation candidate and its config version.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct InstallationCandidateSnapshot {
+    /// Discovered installation directory path.
+    pub path: String,
+    /// `config.ini` client version, or empty when unavailable.
+    pub version: String,
+}
+
 /// Current directory discovery and default-installation projection.
 #[expect(
     clippy::struct_excessive_bools,
@@ -36,6 +45,8 @@ use std::{cell::Cell, path::Path, rc::Rc};
 pub(crate) struct InstallationSnapshot {
     /// Every discovered official installation path.
     pub directories: Vec<String>,
+    /// Discovered candidates with their client versions.
+    pub candidates: Vec<InstallationCandidateSnapshot>,
     /// The explicitly chosen candidate among multiple discoveries.
     pub candidate: Option<String>,
     /// The candidate the confirm action would save right now.
@@ -44,6 +55,14 @@ pub(crate) struct InstallationSnapshot {
     pub can_confirm_candidate: bool,
     /// Player-facing default directory text shared by Home and Game Management.
     pub saved_text: String,
+    /// Saved default state key: `none`, `valid` or `invalid`.
+    pub saved_state: String,
+    /// Raw saved default directory path, or empty when none is saved.
+    pub saved_path: String,
+    /// Installed client version read from `config.ini`.
+    pub client_version: String,
+    /// Formatted free space of the saved directory volume.
+    pub free_space_label: String,
     /// Whether a valid default directory is ready for launch.
     pub ready: bool,
     /// Whether the Game Management directory form is open.
@@ -52,6 +71,14 @@ pub(crate) struct InstallationSnapshot {
     pub picking: bool,
     /// Current directory notice banner.
     pub message: Option<NoticeSnapshot>,
+    /// Dedicated warning for an invalid saved default directory.
+    pub saved_error: Option<NoticeSnapshot>,
+    /// Dedicated validation error for a manually entered directory.
+    pub manual_error: Option<NoticeSnapshot>,
+    /// Latest one-shot directory operation receipt.
+    pub receipt: Option<NoticeSnapshot>,
+    /// Monotonic receipt sequence for notification center delivery.
+    pub receipt_seq: u32,
     /// Whether Home should offer the empty-state existing-directory picker.
     pub empty_home: bool,
     /// Whether the desktop host can install the game.
@@ -219,6 +246,10 @@ pub(crate) struct PlaytimeSessionSnapshot {
     pub duration_label: String,
     /// Whether this session is still running.
     pub running: bool,
+    /// Whether this session crossed local midnight.
+    pub cross_day: bool,
+    /// Whether this session started within the recent seven-day window.
+    pub recent: bool,
 }
 
 /// Playtime summary, metrics, seven-day history and recent sessions.
@@ -248,6 +279,10 @@ pub(crate) struct PlaytimeSnapshot {
     pub month_label: String,
     /// Total effective session count.
     pub count_label: String,
+    /// Total effective duration in seconds for front-end averages.
+    pub total_seconds: u64,
+    /// Effective session count as a number for front-end averages.
+    pub session_count: u64,
     /// Seven daily rows, today first.
     pub days: Vec<PlaytimeDaySnapshot>,
     /// Recent sessions, newest first.
@@ -436,6 +471,10 @@ impl HomeGameBridge {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one snapshot collects discovery, saved state, versions, free space and receipts for the directory overview"
+    )]
     fn directory_snapshot(&self) -> (InstallationSnapshot, LaunchSnapshot, CaptureSnapshot) {
         let Some(directory) = self.directory.as_ref() else {
             return (
@@ -456,6 +495,28 @@ impl HomeGameBridge {
             }
             None => "尚未选择默认目录".into(),
         };
+        let (saved_state, saved_path) = match &state.saved {
+            Some(SavedDirectory::Valid(path)) => ("valid", path.display().to_string()),
+            Some(SavedDirectory::Invalid(path)) => ("invalid", path.display().to_string()),
+            None => ("none", String::new()),
+        };
+        let saved_path_ref = std::path::Path::new(&saved_path);
+        let client_version = if saved_path.is_empty() {
+            String::new()
+        } else {
+            directory
+                .desktop
+                .client_version(saved_path_ref)
+                .unwrap_or_default()
+        };
+        let free_space_label = if saved_path.is_empty() {
+            String::new()
+        } else {
+            directory
+                .desktop
+                .available_space(saved_path_ref)
+                .map_or_else(String::new, crate::game_install::format_bytes)
+        };
         let selected_candidate = state
             .chosen_candidate()
             .map(|path| path.display().to_string());
@@ -463,6 +524,19 @@ impl HomeGameBridge {
             .candidate
             .as_ref()
             .map(|path| path.display().to_string());
+        let directories: Vec<String> = state
+            .directories
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        let candidates = state
+            .directories
+            .iter()
+            .map(|path| InstallationCandidateSnapshot {
+                path: path.display().to_string(),
+                version: directory.desktop.client_version(path).unwrap_or_default(),
+            })
+            .collect();
         let supports_install = directory.desktop.installer().is_some();
         let can_offer_install = self
             .install
@@ -470,19 +544,24 @@ impl HomeGameBridge {
             .is_some_and(|install| install.can_offer_install());
         let picking = directory.picking.get();
         let installation = InstallationSnapshot {
-            directories: state
-                .directories
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect(),
+            directories,
+            candidates,
             candidate,
             selected_candidate,
             can_confirm_candidate: state.chosen_candidate().is_some(),
             saved_text,
+            saved_state: saved_state.to_owned(),
+            saved_path,
+            client_version,
+            free_space_label,
             ready,
             editing: state.editing,
             picking,
             message: state.message.as_ref().map(Notice::snapshot),
+            saved_error: state.saved_error.as_ref().map(Notice::snapshot),
+            manual_error: state.manual_error.as_ref().map(Notice::snapshot),
+            receipt: state.receipt.as_ref().map(Notice::snapshot),
+            receipt_seq: state.receipt_seq,
             empty_home: !ready && state.directories.is_empty(),
             supports_install,
             can_offer_install,
@@ -673,7 +752,10 @@ fn pick_directory_flow(directory: &DirectoryControls, owner: Owner) {
                 Err(error) => {
                     log::warn!("选择游戏目录失败：{error}");
                     state.update(|state| {
-                        state.message = Some(danger("目录选择失败。可在游戏管理页手动输入路径。"));
+                        let notice = danger("目录选择失败。可在游戏管理页手动输入路径。");
+                        state.message = Some(notice.clone());
+                        state.manual_error = Some(notice.clone());
+                        bump_receipt(state, notice);
                     });
                 }
             }
@@ -779,9 +861,10 @@ impl NativeHomeGame {
     pub(crate) fn toggle_directory_editing(_cx: &mut ModuleCx) -> HomeGameSnapshot {
         with_bridge(|bridge| {
             if let Some(directory) = bridge.directory.as_ref() {
-                directory
-                    .state
-                    .update(|state| state.editing = !state.editing);
+                directory.state.update(|state| {
+                    state.editing = !state.editing;
+                    state.manual_error = None;
+                });
             }
         })
     }
@@ -792,8 +875,14 @@ impl NativeHomeGame {
             let Some(directory) = bridge.directory.as_ref() else {
                 return;
             };
+            let previous_seq = directory.state.with_untracked(|state| state.receipt_seq);
             let mut refreshed = find_installations(directory.desktop.as_ref(), &directory.settings);
             refreshed.editing = true;
+            refreshed.receipt_seq = previous_seq;
+            refreshed.manual_error = None;
+            let notice = Notice::success("已重新查找本机游戏目录");
+            refreshed.message = Some(notice.clone());
+            bump_receipt(&mut refreshed, notice);
             directory.state.set(refreshed);
         })
     }
@@ -803,6 +892,41 @@ impl NativeHomeGame {
         with_bridge(|bridge| {
             if let Some(directory) = bridge.directory.as_ref() {
                 pick_directory_flow(directory, bridge.owner);
+            }
+        })
+    }
+
+    /// Opens the saved valid game directory in the system file manager.
+    pub(crate) fn open_directory(_cx: &mut ModuleCx) -> HomeGameSnapshot {
+        with_bridge(|bridge| {
+            let Some(directory) = bridge.directory.as_ref() else {
+                return;
+            };
+            let path = directory
+                .state
+                .with_untracked(|state| state.launch_directory().map(Path::to_path_buf));
+            let Some(path) = path else {
+                directory.state.update(|state| {
+                    let notice = danger("没有可打开的有效游戏目录");
+                    state.message = Some(notice.clone());
+                    bump_receipt(state, notice);
+                });
+                return;
+            };
+            match directory.desktop.open_directory(&path) {
+                Ok(()) => directory.state.update(|state| {
+                    let notice = Notice::success("已打开游戏目录");
+                    state.message = Some(notice.clone());
+                    bump_receipt(state, notice);
+                }),
+                Err(error) => {
+                    log::warn!("打开游戏目录失败：{error}");
+                    directory.state.update(|state| {
+                        let notice = danger(format!("打开目录失败：{error}"));
+                        state.message = Some(notice.clone());
+                        bump_receipt(state, notice);
+                    });
+                }
             }
         })
     }

@@ -5,8 +5,9 @@ use crate::accounts::{
 use crate::community_sign_in::{Operation, Reward, SignInRequest, SignInResult};
 use crate::game_install::{
     DirectoryTaskControl, DirectoryTaskKind, DirectoryTaskOperation, DirectoryTaskReport,
-    DirectoryTaskRequest, ExpectedFile, Issue, IssueKind, PendingDirectoryTask, PendingPreload,
-    PreloadReport, RepairReport, RollbackReport, ScanReport, UpdateReport, VerifyReport,
+    DirectoryTaskRequest, DirectoryTaskStage, ExpectedFile, Issue, IssueKind, PendingDirectoryTask,
+    PendingPreload, PreloadReport, RepairReport, RollbackReport, ScanReport, UpdateReport,
+    VerifyReport,
 };
 use crate::game_proxy::NoopGameProxyPort;
 use crate::game_sign_in::{GameSignInRequest, GameSignInResult, Operation as GameSignInOperation};
@@ -128,6 +129,7 @@ struct Environment {
     preload_complete: Rc<Cell<bool>>,
     preload_progress: Rc<Cell<u64>>,
     previous_preload: RefCell<Option<DirectoryTaskControl>>,
+    slow_tasks: Signal<bool>,
     wish_sync_mode: Signal<u32>,
     wish_sync_uid: Signal<String>,
 }
@@ -393,9 +395,35 @@ impl DesktopHost for Environment {
         if self.fail_open_directory.get_untracked() {
             return Err("模拟打开插件目录失败".into());
         }
-        self.opened_directory
-            .set(format!("已请求打开插件目录：{}", directory.display()));
+        let is_plugins = directory
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("plugins"));
+        self.opened_directory.set(if is_plugins {
+            format!("已请求打开插件目录：{}", directory.display())
+        } else {
+            format!("已请求打开游戏目录：{}", directory.display())
+        });
         Ok(())
+    }
+
+    fn client_version(&self, directory: &Path) -> Option<String> {
+        let path = directory.to_string_lossy().replace('\\', "/");
+        let version = if path.contains("GenshinImpactInstallationWithALongFolderName") {
+            "6.0.0"
+        } else if path.starts_with("D:/") {
+            "5.2.0"
+        } else if path.starts_with("C:/") {
+            "5.2.0"
+        } else if path.starts_with("F:/") {
+            "6.1.0"
+        } else {
+            "5.2.0"
+        };
+        Some(version.to_owned())
+    }
+
+    fn available_space(&self, _directory: &Path) -> Option<u64> {
+        Some(137_438_953_472)
     }
 
     #[cfg(target_os = "windows")]
@@ -524,6 +552,8 @@ impl GameInstaller for Environment {
                 let pending = self.update_target.clone();
                 let installed = self.installed.clone();
                 Box::pin(async move {
+                    control.set_stage(DirectoryTaskStage::Checking);
+                    control.report(40, 100);
                     nsh_core::element::timer(Duration::from_millis(200)).await;
                     if outcome == 2 {
                         pending.replace(Some(directory.clone()));
@@ -538,6 +568,8 @@ impl GameInstaller for Environment {
                             rollback: RollbackReport::RolledBack,
                         }));
                     }
+                    control.set_stage(DirectoryTaskStage::Downloading);
+                    control.report(100, 100);
                     pending.replace(None);
                     installed.replace(Some(directory));
                     Ok(DirectoryTaskReport::Update(UpdateReport::Applied {
@@ -547,9 +579,12 @@ impl GameInstaller for Environment {
             }
             DirectoryTaskRequest::Verify { .. } => {
                 let outcome = self.verify_outcome.get_untracked();
+                let slow = self.slow_tasks.get_untracked();
                 Box::pin(async move {
+                    control.set_stage(DirectoryTaskStage::Scanning);
                     control.report_scan(1, 4);
-                    nsh_core::element::timer(Duration::from_millis(200)).await;
+                    nsh_core::element::timer(Duration::from_millis(if slow { 2500 } else { 600 }))
+                        .await;
                     if control.is_cancelled() {
                         return Ok(DirectoryTaskReport::Verify(VerifyReport::Cancelled));
                     }
@@ -559,6 +594,8 @@ impl GameInstaller for Environment {
                     Ok(DirectoryTaskReport::Verify(VerifyReport::Scanned(
                         if outcome == 1 {
                             verify_issues_report()
+                        } else if outcome == 2 {
+                            verify_all_issues_report()
                         } else {
                             verify_clean_report()
                         },
@@ -569,8 +606,11 @@ impl GameInstaller for Environment {
                 let outcome = self.repair_outcome.get_untracked();
                 let pending = self.repair_target.clone();
                 let pending_files = self.repair_pending_files.clone();
+                let slow = self.slow_tasks.get_untracked();
                 Box::pin(async move {
-                    nsh_core::element::timer(Duration::from_millis(200)).await;
+                    control.set_stage(DirectoryTaskStage::Applying);
+                    nsh_core::element::timer(Duration::from_millis(if slow { 2500 } else { 600 }))
+                        .await;
                     if control.is_cancelled() {
                         return Ok(DirectoryTaskReport::Repair(RepairReport::Cancelled));
                     }
@@ -684,6 +724,7 @@ impl GameInstaller for Environment {
                         if control.is_paused() {
                             return Ok(DirectoryTaskReport::Preload(PreloadReport::Paused));
                         }
+                        control.set_stage(DirectoryTaskStage::Downloading);
                         if complete.get() {
                             downloaded.set(true);
                             if let Some(saved) = stored.borrow_mut().as_mut() {
@@ -802,6 +843,33 @@ fn verify_issues_report() -> ScanReport {
             Issue {
                 file: verify_expected("missing.bin"),
                 kind: IssueKind::Missing,
+            },
+            Issue {
+                file: verify_expected("data.bin"),
+                kind: IssueKind::HashMismatch {
+                    expected: "0".repeat(32),
+                    actual: "1".repeat(32),
+                },
+            },
+        ],
+    }
+}
+
+fn verify_all_issues_report() -> ScanReport {
+    ScanReport {
+        target: "7.2.0".into(),
+        total: 5,
+        issues: vec![
+            Issue {
+                file: verify_expected("missing.bin"),
+                kind: IssueKind::Missing,
+            },
+            Issue {
+                file: verify_expected("sized.bin"),
+                kind: IssueKind::SizeMismatch {
+                    expected: 10,
+                    actual: 4,
+                },
             },
             Issue {
                 file: verify_expected("data.bin"),
@@ -939,6 +1007,7 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
         preload_complete: Rc::default(),
         preload_progress: Rc::default(),
         previous_preload: RefCell::new(None),
+        slow_tasks: signal(false),
         wish_sync_mode: signal(wishes::SUCCESS),
         wish_sync_uid: signal("123450888".to_owned()),
     });
@@ -1073,6 +1142,7 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
     let preload_released = environment.preload_released;
     let preload_expired = environment.preload_expired;
     let preload_complete = environment.preload_complete.clone();
+    let slow_tasks = environment.slow_tasks;
     view()
         .flex_shrink(0.0)
         .child(capture_controls)
@@ -1353,6 +1423,11 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
                 )
                 .child(
                     view()
+                        .on_press(move || verify_issues.set(2))
+                        .child(text("模拟校验三类问题")),
+                )
+                .child(
+                    view()
                         .on_press(move || verify_clean.set(0))
                         .child(text("模拟校验无问题")),
                 )
@@ -1416,6 +1491,11 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
                     view()
                         .on_press(move || preload_expired.set(true))
                         .child(text("模拟预下载过期")),
+                )
+                .child(
+                    view()
+                        .on_press(move || slow_tasks.update(|flag| *flag = !*flag))
+                        .child(text("模拟慢速任务")),
                 ),
         )
         .child(
