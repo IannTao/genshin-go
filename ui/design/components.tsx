@@ -18,6 +18,8 @@ export { PillBadge } from "./components/PillBadge";
 export type { BadgeTone } from "./components/PillBadge";
 export { StatusChip } from "./components/StatusChip";
 export type { StatusChipStatus } from "./components/StatusChip";
+export { SignInStatusCell } from "./components/SignInStatusCell";
+export type { SignInStatusCellState } from "./components/SignInStatusCell";
 export { StepIndicator } from "./components/StepIndicator";
 export type { StepIndicatorStep, StepIndicatorVariant } from "./components/StepIndicator";
 export { Checkbox } from "./components/Checkbox";

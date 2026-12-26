@@ -19,7 +19,7 @@ cargo run -p genshin-go-workbench --example generate_login_fixture
 
 ## 库存与成就聚合
 
-`recorded_inventory.json` 是在同一登录握手之后继续重放五条 KCP 数据帧的合成包序列：登录响应、两批物品（先武器后圣遗物，各带材料以越过条目阈值）、角色列表与成就列表。各数据帧使用互不相同的 command id 与任意外层字段号，用来验证识别器只依据结构特征；合成 `GUID` 以游戏 UID `800000001` 为高位，物品批次按 `GUID` 合并。`recorded_inventory_expected.json` 是人工核对过的 GOOD v3 期望导出，覆盖正式角色过滤、等级/突破/命座/天赋、武器精炼、圣遗物主词条与副词条聚合（主词条来自 `game-data-v2` 的 `mainProps`）、材料 GOOD 键聚合（来自 `materials`）、未激活词条、半进位取整及仅带有效完成时间戳的成就。
+`recorded_inventory.json` 是在同一登录握手之后继续重放六条 KCP 数据帧的合成包序列：登录响应、两批物品（先武器后圣遗物，各带材料以越过条目阈值）、角色列表、成就列表与脱敏 `PlayerDataNotify`（仅含合成昵称与数值属性，`PROP_PLAYER_HCOIN=10015` 映射出 19,200 原石）。各数据帧使用互不相同的 command id 与任意外层字段号，用来验证识别器只依据结构特征；合成 `GUID` 以游戏 UID `800000001` 为高位，物品批次按 `GUID` 合并。`recorded_inventory_expected.json` 是人工核对过的 GOOD v3 期望导出，覆盖正式角色过滤、等级/突破/命座/天赋、武器精炼、圣遗物主词条与副词条聚合（主词条来自 `game-data-v2` 的 `mainProps`）、材料 GOOD 键聚合（来自 `materials`，并并入 `PlayerDataNotify` 的原石）、未激活词条、半进位取整及仅带有效完成时间戳的成就。
 
 重新生成：
 
@@ -38,7 +38,7 @@ cargo run -p genshin-go-workbench --example generate_capture_fixture
 `golden/` 保存从上述两份夹具解出的原始命令字节，作为 protobuf 运行时的跨实现参照：
 
 - `login_header.bin`、`login_token_rsp.bin`：登录握手里的命令头（`PacketHead`）与登录响应包体。
-- `recorded_item_weapons.bin`、`recorded_item_artifacts.bin`、`recorded_roster.bin`、`recorded_achievements.bin`：库存夹具中两批物品、角色列表与成就列表的包体。
+- `recorded_item_weapons.bin`、`recorded_item_artifacts.bin`、`recorded_roster.bin`、`recorded_achievements.bin`、`recorded_player_data.bin`：库存夹具中两批物品、角色列表、成就列表与脱敏 `PlayerDataNotify` 的包体。
 
 这些 `.bin` 由 rust-protobuf 运行时生成，测试用当前运行时解码并逐字段断言，因此能在更换运行时后证明线格式未变；同运行时再把同一对象编码回字节的 round-trip 不算验证。夹具变化后用以下命令重新生成：
 

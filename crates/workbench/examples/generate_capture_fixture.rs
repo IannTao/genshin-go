@@ -231,6 +231,31 @@ fn avatar_packet(entries: &[AvatarInfo]) -> Vec<u8> {
     )
 }
 
+fn prop_value(value: i64) -> Vec<u8> {
+    message([
+        varint_field(1, 1),
+        varint_field(4, u64::try_from(value).unwrap_or_default()),
+    ])
+}
+
+fn player_prop_entry(key: u32, value: i64) -> Vec<u8> {
+    message([
+        varint_field(1, u64::from(key)),
+        bytes_field(2, &prop_value(value)),
+    ])
+}
+
+/// Builds a redacted `PlayerDataNotify` carrying only synthetic numeric properties.
+fn player_data_packet(props: &[(u32, i64)]) -> Vec<u8> {
+    let mut fields = vec![bytes_field(1, b"SyntheticTraveler")];
+    fields.extend(
+        props
+            .iter()
+            .map(|(key, value)| bytes_field(6, &player_prop_entry(*key, *value))),
+    );
+    message(fields)
+}
+
 fn achievement_packet(records: &[(u32, Option<u64>)]) -> Vec<u8> {
     message(records.iter().enumerate().map(|(index, &(id, timestamp))| {
         let mut record = vec![
@@ -349,6 +374,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         command(20_001, &header, &token_body(UID, 0, 4, 123_456_789)?),
         &key,
     );
+    let mut props = vec![
+        (10_013, 60),
+        (10_014, 123_456),
+        (10_015, 19_200),
+        (10_016, 7_000_000),
+        (10_020, 160),
+    ];
+    props.sort_by_key(|(key, _)| *key);
+    let player_data = encrypted(command(42_424, &[], &player_data_packet(&props)), &key);
     let item_a = encrypted(command(54_321, &[], &packet(37, &weapons)), &key);
     let item_b = encrypted(command(12_345, &[], &packet(37, &artifacts)), &key);
     let roster = encrypted(command(65_500, &[], &avatar_packet(&avatars)), &key);
@@ -365,13 +399,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         kcp_frame(2, &item_b),
         kcp_frame(3, &roster),
         kcp_frame(4, &achievements),
+        kcp_frame(5, &player_data),
     ]
     .into_iter()
     .map(|frame| BASE64_STANDARD.encode(frame))
     .collect::<Vec<_>>();
 
     let document = json!({
-        "description": "Synthetic built-in capture: login handshake, split item batches, roster, and achievements.",
+        "description": "Synthetic built-in capture: login handshake, split item batches, roster, achievements, and a redacted PlayerDataNotify with PROP_PLAYER_HCOIN.",
         "version": version,
         "expected_uid": UID,
         "frames": frames,

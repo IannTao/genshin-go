@@ -871,6 +871,7 @@ fn sample_inventory() -> Inventory {
         ],
         materials: BTreeMap::from([
             ("Mora".to_owned(), 7_000_000),
+            ("Primogem".to_owned(), 12_800),
             ("HerosWit".to_owned(), 240),
             ("SanctifyingElixir".to_owned(), 12),
             ("DustOfEnlightenment".to_owned(), 8),
@@ -939,7 +940,11 @@ fn earlier_sample_inventory() -> Inventory {
                 extra: BTreeMap::default(),
             },
         ],
-        materials: BTreeMap::from([("Mora".to_owned(), 8_690_000), ("HerosWit".to_owned(), 210)]),
+        materials: BTreeMap::from([
+            ("Mora".to_owned(), 8_690_000),
+            ("Primogem".to_owned(), 12_000),
+            ("HerosWit".to_owned(), 210),
+        ]),
     }
 }
 

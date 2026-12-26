@@ -14,11 +14,17 @@ function mustLayout(app: TestApp, id: string) {
 
 async function createUidSpace(app: TestApp, uid: string) {
   await app.press("id:nav-account");
-  if (!app.shows("id:account-spaces-panel")) {
-    await app.press("id:account-uid-switcher-toggle");
+  if (!app.shows("id:game-uid")) {
+    if (app.shows("id:account-overview-empty")) {
+      await app.press("id:account-empty-create");
+    } else if (!app.shows("id:account-spaces-panel")) {
+      await app.press("id:account-uid-switcher-toggle");
+      await app.waitFor("id:account-spaces-panel");
+    }
   }
   await app.type("game-uid", uid);
-  await app.press("创建 UID 数据空间");
+  await app.press("id:account-create-uid");
+  await app.waitUntil(() => app.shows(`id:account-active-uid >> text:UID ${uid}`));
 }
 
 function expectLongNameWithinRow(app: TestApp, poolKey: string, index: number) {

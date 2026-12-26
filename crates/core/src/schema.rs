@@ -118,6 +118,13 @@ CREATE TABLE IF NOT EXISTS game_sign_in_records (
 );
 ";
 
+/// Adds the persisted automatic community sign-in switch, defaulting to on.
+pub const COMMUNITY_SIGN_IN_SETTINGS: &str = "
+ALTER TABLE game_sign_in_settings
+    ADD COLUMN community_sign_in_enabled INTEGER NOT NULL DEFAULT 1
+        CHECK (community_sign_in_enabled IN (0, 1));
+";
+
 /// Machine-wide playtime sessions.
 pub const PLAYTIME: &str = "
 CREATE TABLE IF NOT EXISTS playtime_sessions (

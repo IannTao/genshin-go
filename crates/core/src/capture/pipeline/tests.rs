@@ -43,6 +43,79 @@ fn replay(fixture: &Fixture) -> Result<Pipeline, Box<dyn std::error::Error>> {
     Ok(pipeline)
 }
 
+fn player_data_packet(outer_tag: u32, props: &[(u32, i64)]) -> Vec<u8> {
+    message(props.iter().map(|&(key, value)| {
+        let value_message = message([
+            varint_field(1, 1),
+            varint_field(4, u64::try_from(value).unwrap_or_default()),
+        ]);
+        let entry = message([
+            varint_field(1, u64::from(key)),
+            bytes_field(2, &value_message),
+        ]);
+        bytes_field(outer_tag, &entry)
+    }))
+}
+
+#[test]
+fn player_data_notify_extracts_primogem_and_stays_field_number_agnostic() {
+    let props = [
+        (10_013, 60),
+        (10_015, 19_200),
+        (10_016, 7_000_000),
+        (10_020, 160),
+    ];
+    let packet = message([
+        bytes_field(1, b"SyntheticTraveler"),
+        player_data_packet(9, &props),
+    ]);
+    match matcher::classify(&packet) {
+        Some(matcher::Batch::PlayerProps(parsed)) => {
+            assert_eq!(parsed.primogem, Some(19_200));
+        }
+        _ => panic!("PlayerDataNotify was not classified"),
+    }
+
+    let alternate = player_data_packet(42, &props);
+    assert!(matches!(
+        matcher::classify(&alternate),
+        Some(matcher::Batch::PlayerProps(parsed)) if parsed.primogem == Some(19_200)
+    ));
+
+    let missing_hcoin = player_data_packet(6, &[(10_013, 60), (10_016, 7_000_000), (10_020, 160)]);
+    assert!(matcher::classify(&missing_hcoin).is_none());
+    let too_few = player_data_packet(6, &[(10_015, 19_200), (10_016, 7_000_000)]);
+    assert!(matcher::classify(&too_few).is_none());
+}
+
+#[test]
+fn player_data_notify_feeds_primogem_into_the_export_without_items()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut pipeline = pipeline()?;
+    let packet = message([
+        bytes_field(1, b"SyntheticTraveler"),
+        player_data_packet(
+            6,
+            &[
+                (10_013, 60),
+                (10_015, 19_200),
+                (10_016, 7_000_000),
+                (10_020, 160),
+            ],
+        ),
+    ]);
+    let before = pipeline.generation();
+    pipeline.process(&packet);
+    let value = serde_json::to_value(pipeline.export())?;
+    assert_eq!(value["materials"]["Primogem"], 19_200);
+    assert!(pipeline.generation() > before);
+
+    pipeline.receive_frame(handshake_frame())?;
+    let cleared = serde_json::to_value(pipeline.export())?;
+    assert!(cleared.get("materials").is_none());
+    Ok(())
+}
+
 #[test]
 fn recorded_fixture_exports_known_good() -> Result<(), Box<dyn std::error::Error>> {
     let fixture: Fixture = serde_json::from_str(FIXTURE)?;

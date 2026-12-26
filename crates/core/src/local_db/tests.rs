@@ -394,6 +394,7 @@ fn persists_game_sign_in_preference_and_daily_records_per_account_and_uid()
     let profile = temp.save_authorization(grant("10001", "test-cookie"), "123456789", None)?;
     let account = profile.account.ok_or("no saved account")?;
     assert!(temp.game_sign_in_enabled()?);
+    assert!(temp.community_sign_in_enabled()?);
 
     let record = GameSignInRecord {
         day: 20,
@@ -421,8 +422,13 @@ fn persists_game_sign_in_preference_and_daily_records_per_account_and_uid()
 
     temp.set_game_sign_in_enabled(false)?;
     assert!(!temp.game_sign_in_enabled()?);
+    temp.set_community_sign_in_enabled(false)?;
+    assert!(!temp.community_sign_in_enabled()?);
     let reopened = LocalDb::open(temp.app_data().clone())?;
     assert!(!reopened.game_sign_in_enabled()?);
+    assert!(!reopened.community_sign_in_enabled()?);
+    reopened.set_community_sign_in_enabled(true)?;
+    assert!(LocalDb::open(temp.app_data().clone())?.community_sign_in_enabled()?);
     assert_eq!(
         reopened.game_sign_in_records(&account, 14, 20)?,
         vec![record]
@@ -1034,7 +1040,7 @@ fn migrates_v25_database_with_artifact_config_tables_and_preserves_history()
 
     let db = LocalDb::open(app_data.clone())?;
     let version: u32 = db.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
-    assert_eq!(version, 26);
+    assert_eq!(version, 27);
     assert_eq!(version, super::migrations::SCHEMA_VERSION);
     let new_tables: i64 = db.read(|tx| {
         tx.query_row(
@@ -1064,6 +1070,7 @@ fn migrates_v25_database_with_artifact_config_tables_and_preserves_history()
         ))
     })?;
     assert_eq!((wishes, snapshots, mora, presets), (1, 1, 1234, 1));
+    assert!(db.community_sign_in_enabled()?);
     let profile = db.load_profile()?;
     assert_eq!(profile.active_uid.as_deref(), Some("123456789"));
     assert_eq!(
@@ -1091,7 +1098,7 @@ fn migrates_v25_database_with_artifact_config_tables_and_preserves_history()
     let reopened = LocalDb::open(app_data)?;
     let version: u32 =
         reopened.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
-    assert_eq!(version, 26);
+    assert_eq!(version, 27);
     assert_eq!(
         crate::artifact::load_resource_state(&reopened, "123456789")?,
         state
@@ -1336,7 +1343,7 @@ fn seed_overview_follow_up(temp: &TempDb, uid: &str) -> Result<(), Box<dyn std::
             test_artifact("Instructor", 4),
             test_artifact("Adventurer", 3),
         ],
-        materials: BTreeMap::from([("Mora".into(), 7_000_000)]),
+        materials: BTreeMap::from([("Mora".into(), 7_000_000), ("Primogem".into(), 12_800)]),
     };
     crate::inventory::save_captured_inventory(temp, uid, &second, 1_760_000_100_000)?;
     crate::roster::save_captured(
@@ -1384,6 +1391,8 @@ fn overview_metrics_track_counts_snapshot_deltas_and_history_reset()
 
     let empty = temp.load_uid_overview_metrics(UID)?;
     assert_eq!(empty.snapshot_count, 0);
+    assert_eq!(empty.primogem, None);
+    assert_eq!(empty.primogem_delta, None);
     assert_eq!(empty.mora, None);
     assert_eq!(empty.mora_delta, None);
     assert_eq!(empty.wish_count, 0);
@@ -1398,12 +1407,14 @@ fn overview_metrics_track_counts_snapshot_deltas_and_history_reset()
             test_artifact("Instructor", 4),
             test_artifact("Adventurer", 3),
         ],
-        materials: BTreeMap::from([("Mora".into(), 8_690_000)]),
+        materials: BTreeMap::from([("Mora".into(), 8_690_000), ("Primogem".into(), 12_000)]),
     };
     crate::inventory::save_captured_inventory(&temp, UID, &first, 1_760_000_000_000)?;
 
     let single = temp.load_uid_overview_metrics(UID)?;
     assert_eq!(single.snapshot_count, 1);
+    assert_eq!(single.primogem, Some(12_000));
+    assert_eq!(single.primogem_delta, None);
     assert_eq!(single.mora, Some(8_690_000));
     assert_eq!(single.mora_delta, None);
     assert_eq!(single.weapon_count, Some(1));
@@ -1417,6 +1428,8 @@ fn overview_metrics_track_counts_snapshot_deltas_and_history_reset()
 
     let updated = temp.load_uid_overview_metrics(UID)?;
     assert_eq!(updated.snapshot_count, 2);
+    assert_eq!(updated.primogem, Some(12_800));
+    assert_eq!(updated.primogem_delta, Some(800));
     assert_eq!(updated.mora, Some(7_000_000));
     assert_eq!(updated.mora_delta, Some(-1_690_000));
     assert_eq!(updated.weapon_count, Some(2));
@@ -1434,6 +1447,8 @@ fn overview_metrics_track_counts_snapshot_deltas_and_history_reset()
     temp.delete_uid_history(UID)?;
     let cleared = temp.load_uid_overview_metrics(UID)?;
     assert_eq!(cleared.snapshot_count, 0);
+    assert_eq!(cleared.primogem, None);
+    assert_eq!(cleared.primogem_delta, None);
     assert_eq!(cleared.mora, None);
     assert_eq!(cleared.wish_count, 0);
     assert_eq!(cleared.local_character_count, None);

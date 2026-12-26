@@ -26,9 +26,10 @@ pub use genshin_go_core::model::{
 enum Scan {
     Idle,
     Creating,
+    Scanned(String),
     Ready(String),
     Verifying,
-    Retry,
+    Retry(Option<String>),
 }
 
 fn qr_image(url: &str) -> Result<String, String> {
@@ -169,6 +170,10 @@ impl AccountControls {
         self.removing.set(false);
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "keeps one scan state machine for QR status updates and auth commit outcomes in one async flow"
+    )]
     async fn authorize(
         self,
         db: Result<LocalDb, String>,
@@ -191,7 +196,7 @@ impl AccountControls {
         {
             Ok(grant) => grant.device_id,
             Err(error) => {
-                scan.set(Scan::Retry);
+                scan.set(Scan::Retry(None));
                 message.set(Some(danger(error)));
                 return;
             }
@@ -216,6 +221,7 @@ impl AccountControls {
                     match result {
                         Ok(QrStatus::Waiting) => continue,
                         Ok(QrStatus::Scanned) => {
+                            scan.set(Scan::Scanned(qr.url.clone()));
                             message.set(Some(Notice::info("等待确认：请在米游社确认授权")));
                             continue;
                         }
@@ -255,20 +261,23 @@ impl AccountControls {
                             break;
                         }
                         Ok(QrStatus::Expired) => {
+                            scan.set(Scan::Retry(Some(qr.url.clone())));
                             message.set(Some(Notice::warning("二维码已过期，请刷新二维码")));
                         }
                         Ok(QrStatus::Cancelled) => {
                             self.cancel_scan();
                             break;
                         }
-                        Err(error) => message.set(Some(danger(error))),
+                        Err(error) => {
+                            scan.set(Scan::Retry(Some(qr.url.clone())));
+                            message.set(Some(danger(error)));
+                        }
                     }
-                    scan.set(Scan::Retry);
                     break;
                 }
             }
             Err(error) => {
-                scan.set(Scan::Retry);
+                scan.set(Scan::Retry(None));
                 message.set(Some(danger(error)));
             }
         }

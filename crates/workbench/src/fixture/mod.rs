@@ -219,8 +219,9 @@ impl MiyoushePort for Environment {
     fn poll_qr(&self, _qr: QrSession) -> AccountOperation<QrStatus> {
         let status = self.qr_status.get_untracked();
         let account = self.next_account.get_untracked();
+        let qr_status = self.qr_status;
         Box::pin(async move {
-            match status {
+            let result = match status {
                 1 => Ok(QrStatus::Scanned),
                 2 | CONFIRMED_WITH_NEW_COOKIE => Ok(QrStatus::Confirmed(Authorization {
                     account_id: format!("1000{account}"),
@@ -237,12 +238,21 @@ impl MiyoushePort for Environment {
                 5 => Err("网络失败：无法连接米哈游服务，请重试".into()),
                 6 => Err("扫码服务拒绝请求：设备或网络环境存在风险（-3503）".into()),
                 _ => Ok(QrStatus::Waiting),
+            };
+            // Fixture scenarios set once before the scan modal opens: a scanned
+            // code advances to confirmation on the next poll, an expired code
+            // recovers to a confirmable code after refresh, and transient
+            // failures reset to a waiting code for a refreshed QR.
+            match status {
+                1 | 3 => qr_status.set(2),
+                4 | 5 | 6 => qr_status.set(0),
+                _ => {}
             }
+            result
         })
     }
 
     fn create_qr(&self, _device_id: String) -> AccountOperation<QrSession> {
-        self.qr_status.set(0);
         let slow = self.slow_qr_creation.get_untracked();
         Box::pin(async move {
             if slow {

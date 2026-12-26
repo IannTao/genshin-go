@@ -10,7 +10,8 @@ import { META } from "../typography";
 /**
  * Icon-only button with a required accessible label and tooltip. The default
  * ghost form is 36x36; `outline` adds a flat 1px BORDER card surface, and
- * `compact` is the 32x32 close/small affordance with a 16px icon.
+ * `compact` is the 32x32 close/small affordance with a 16px icon. `size` can
+ * request the explicit 28px dense affordance used beside inline identity text.
  */
 export function IconButton(props: {
   icon: string;
@@ -18,6 +19,7 @@ export function IconButton(props: {
   tooltip?: string;
   variant?: "ghost" | "outline";
   compact?: boolean;
+  size?: 28 | 32 | 36;
   testID?: string;
   pressed?: boolean;
   expanded?: boolean;
@@ -28,7 +30,7 @@ export function IconButton(props: {
   const hint = props.tooltip ?? props.label;
   const compact = () => props.compact === true;
   const outlined = () => props.variant === "outline";
-  const side = () => (compact() ? 32 : 36);
+  const side = () => props.size ?? (compact() ? 32 : 36);
   const colors = () => {
     const c = p();
     return outlined()
@@ -101,7 +103,7 @@ export function IconButton(props: {
       <Icon
         markup={props.icon}
         color={p().ink}
-        size={compact() ? ICON_SMALL : ICON_MEDIUM}
+        size={compact() || side() <= 28 ? ICON_SMALL : ICON_MEDIUM}
       />
     </BaseButton>
   );

@@ -54,10 +54,27 @@ pub(super) enum Batch {
     Items(Vec<Item>),
     Characters(Vec<AvatarInfo>),
     Achievements(AchievementBatch),
+    PlayerProps(PlayerProperties),
 }
+
+/// Currency properties extracted from `PlayerDataNotify.prop_map`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct PlayerProperties {
+    /// `PROP_PLAYER_HCOIN` (10015), displayed as 原石.
+    pub primogem: Option<i64>,
+}
+
+/// `PROP_PLAYER_HCOIN` carries the account's current Primogem balance.
+const PROP_PLAYER_HCOIN: u32 = 10_015;
+/// Player property keys observed in `PlayerDataNotify.prop_map`.
+const MIN_PLAYER_PROPS: usize = 3;
+const PLAYER_PROP_RANGE: std::ops::RangeInclusive<u32> = 10_000..=10_100;
 
 /// Classifies one decrypted command body, if it carries recognizable data.
 pub(super) fn classify(data: &[u8]) -> Option<Batch> {
+    if let Some(props) = player_properties(data) {
+        return Some(Batch::PlayerProps(props));
+    }
     if let Some(ids) = achievements(data) {
         return Some(Batch::Achievements(ids));
     }
@@ -68,6 +85,96 @@ pub(super) fn classify(data: &[u8]) -> Option<Batch> {
         return Some(Batch::Items(items));
     }
     characters.map(Batch::Characters)
+}
+
+/// Recognizes a `PlayerDataNotify` property map without relying on the outer
+/// field number. A real notification carries many player properties; only
+/// entries keyed inside the player-property range with a numeric `PropValue`
+/// payload are counted, and the map must contain `PROP_PLAYER_HCOIN`.
+fn player_properties(data: &[u8]) -> Option<PlayerProperties> {
+    let fields = wire::fields(data).ok()?;
+    let groups = length_delimited_fields(&fields);
+    let mut best: Option<(usize, PlayerProperties)> = None;
+    for blobs in groups.into_values() {
+        if blobs.len() < MIN_PLAYER_PROPS {
+            continue;
+        }
+        let mut count = 0_usize;
+        let mut primogem = None;
+        for blob in blobs {
+            let Some((key, value)) = parse_prop_entry(blob) else {
+                continue;
+            };
+            if !PLAYER_PROP_RANGE.contains(&key) {
+                continue;
+            }
+            count += 1;
+            if key == PROP_PLAYER_HCOIN {
+                primogem = Some(value);
+            }
+        }
+        if count < MIN_PLAYER_PROPS || primogem.is_none() {
+            continue;
+        }
+        let props = PlayerProperties { primogem };
+        if best.as_ref().is_none_or(|(current, _)| count > *current) {
+            best = Some((count, props));
+        }
+    }
+    best.map(|(_, props)| props)
+}
+
+fn parse_prop_entry(bytes: &[u8]) -> Option<(u32, i64)> {
+    let fields = wire::fields(bytes).ok()?;
+    let mut key = None;
+    let mut value_bytes = None;
+    for field in fields {
+        match field.value {
+            Value::Varint(raw) => {
+                let parsed = u32::try_from(raw).ok()?;
+                if key.is_some() {
+                    return None;
+                }
+                key = Some(parsed);
+            }
+            Value::LengthDelimited(payload) => {
+                if value_bytes.is_some() {
+                    return None;
+                }
+                value_bytes = Some(payload);
+            }
+            _ => return None,
+        }
+    }
+    let key = key?;
+    let value = parse_prop_value(value_bytes?)?;
+    Some((key, value))
+}
+
+fn parse_prop_value(bytes: &[u8]) -> Option<i64> {
+    let fields = wire::fields(bytes).ok()?;
+    if fields.is_empty() {
+        return None;
+    }
+    let mut value = None;
+    for field in fields {
+        match field.value {
+            Value::Varint(raw) => {
+                if field.number == 1 {
+                    if raw > u64::from(u32::MAX) {
+                        return None;
+                    }
+                    continue;
+                }
+                if value.is_none() {
+                    value = Some(raw.cast_signed());
+                }
+            }
+            Value::Fixed32(_) | Value::Fixed64(_) => {}
+            Value::LengthDelimited(_) => return None,
+        }
+    }
+    value
 }
 
 fn items(data: &[u8]) -> Option<Vec<Item>> {

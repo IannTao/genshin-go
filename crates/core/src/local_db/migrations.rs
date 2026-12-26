@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: u32 = 26;
+pub const SCHEMA_VERSION: u32 = 27;
 
 pub fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error {
@@ -259,10 +259,42 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
             .execute_batch(crate::schema::ARTIFACT_ENGINE_CONFIG)
             .map_err(|error| database_error(&error))?;
     }
+    if version < 27 {
+        ensure_community_sign_in_column(&migration)?;
+    }
     migration
         .pragma_update(None, "user_version", SCHEMA_VERSION)
         .map_err(|error| database_error(&error))?;
     migration.commit().map_err(|error| database_error(&error))
+}
+
+fn ensure_community_sign_in_column(db: &Connection) -> Result<(), String> {
+    let has_table = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'game_sign_in_settings')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|error| database_error(&error))?;
+    if !has_table {
+        db.execute_batch(crate::schema::GAME_SIGN_IN)
+            .map_err(|error| database_error(&error))?;
+    }
+    let has_column = db
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM pragma_table_info('game_sign_in_settings')
+                WHERE name = 'community_sign_in_enabled'
+            )",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|error| database_error(&error))?;
+    if !has_column {
+        db.execute_batch(crate::schema::COMMUNITY_SIGN_IN_SETTINGS)
+            .map_err(|error| database_error(&error))?;
+    }
+    Ok(())
 }
 
 fn ensure_authorization_revision(db: &Connection) -> rusqlite::Result<()> {

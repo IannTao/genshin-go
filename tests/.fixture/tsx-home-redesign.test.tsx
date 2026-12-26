@@ -17,6 +17,7 @@ async function openNotificationCenter(app: TestApp) {
 
 async function closeNotificationCenter(app: TestApp) {
   if (app.shows("id:launcher-notification-center")) {
+    await app.wait(500);
     await app.keyboard.press("escape");
     await app.waitFor("id:launcher-notification-center", { state: "gone" });
   }
@@ -117,11 +118,12 @@ test("shows deterministic task progress, home sign-in quick action and empty sta
   // Bind an account, disable automatic game sign-in and cross a day so Home
   // offers the one-click manual sign-in action in place.
   await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
+  await app.press("id:account-empty-scan");
   await app.waitFor("今日已签到");
   await app.press("id:game-sign-in-auto-switch");
   await app.press("模拟签到跨日");
+  await app.waitUntil(() => app.texts().includes("签到请求次数：2"));
   await app.waitFor("社区签到：已签到");
   await app.press("id:nav-home");
   await app.waitFor("id:home-signin-game-quick");

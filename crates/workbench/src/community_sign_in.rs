@@ -92,13 +92,27 @@ impl Status {
     }
 }
 
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Calendar {
     day: u64,
     entries: BTreeMap<u64, Status>,
     blocked: Option<Failure>,
     notice: Option<Notice>,
     retrying: bool,
+    auto_enabled: bool,
+}
+
+impl Default for Calendar {
+    fn default() -> Self {
+        Self {
+            day: 0,
+            entries: BTreeMap::new(),
+            blocked: None,
+            notice: None,
+            retrying: false,
+            auto_enabled: true,
+        }
+    }
 }
 
 impl Calendar {
@@ -128,13 +142,6 @@ impl Calendar {
         self.today().reward_label()
     }
 
-    fn retry_label(&self) -> Option<&'static str> {
-        if self.retrying {
-            return None;
-        }
-        self.retry_action_label()
-    }
-
     fn retry_action_label(&self) -> Option<&'static str> {
         match (&self.blocked, self.today()) {
             (Some(Failure::Authorization), _) => None,
@@ -142,8 +149,52 @@ impl Calendar {
             (_, Status::Complete(result)) if !result.reward_claimed || result.reward.is_none() => {
                 Some("检查奖励领取")
             }
+            (_, Status::Pending) if !self.auto_enabled => Some("立即社区签到"),
             _ => None,
         }
+    }
+
+    fn manual_action_label(&self) -> Option<&'static str> {
+        if self.retrying {
+            return None;
+        }
+        self.retry_action_label()
+    }
+
+    fn auto_label(&self) -> &'static str {
+        if self.blocked == Some(Failure::Authorization) {
+            "已暂停"
+        } else if self.auto_enabled {
+            "已开启"
+        } else {
+            "已关闭"
+        }
+    }
+
+    fn auto_switch_on(&self) -> bool {
+        self.auto_enabled && self.blocked != Some(Failure::Authorization)
+    }
+
+    fn auto_switch_enabled(&self) -> bool {
+        self.blocked != Some(Failure::Authorization)
+    }
+
+    fn card_value(&self) -> String {
+        if !self.auto_enabled && matches!(self.today(), Status::Pending) {
+            return "自动签到已关闭".into();
+        }
+        self.reward_label()
+    }
+
+    fn recent_signed_days(&self) -> Option<u32> {
+        let first = self.day.saturating_sub(6);
+        let mut count = 0_u32;
+        for (&day, status) in &self.entries {
+            if (first..=self.day).contains(&day) && matches!(status, Status::Complete(_)) {
+                count = count.saturating_add(1);
+            }
+        }
+        (count > 0).then_some(count)
     }
 
     fn record(&mut self, status: Status) {
@@ -182,19 +233,42 @@ impl Calendar {
         (0..7)
             .filter_map(|offset| {
                 let date = today.checked_sub_days(chrono::Days::new(offset))?;
-                let (status, reward) = self
-                    .day
-                    .checked_sub(offset)
+                let day_number = self.day.checked_sub(offset);
+                let (status, reward, state) = day_number
                     .and_then(|day| self.entries.get(&day))
                     .map_or_else(
-                        || ("未检查".to_owned(), "未知".to_owned()),
-                        |status| (status.status_text().to_owned(), status.reward_text()),
+                        || ("未检查".to_owned(), "未知".to_owned(), "unchecked"),
+                        |status| {
+                            (
+                                status.status_text().to_owned(),
+                                status.reward_text(),
+                                status.visual_state(),
+                            )
+                        },
                     );
+                let first = self.day.saturating_sub(6);
+                let cumulative = day_number.map_or(0, |row_day| {
+                    self.entries
+                        .iter()
+                        .filter(|(day, status)| {
+                            **day >= first
+                                && **day <= row_day
+                                && matches!(status, Status::Complete(_))
+                        })
+                        .count()
+                });
+                let month = if cumulative > 0 {
+                    format!("近 7 日 {cumulative} 天")
+                } else {
+                    "—".to_owned()
+                };
                 Some(CalendarDay {
                     date: date.to_string(),
                     status,
                     reward,
+                    month,
                     today: offset == 0,
+                    state,
                 })
             })
             .collect()
@@ -206,18 +280,40 @@ struct CalendarDay {
     date: String,
     status: String,
     reward: String,
+    month: String,
     today: bool,
+    state: &'static str,
+}
+
+impl Status {
+    fn visual_state(&self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Complete(_) => "complete",
+            Self::Failed(_) => "failed",
+        }
+    }
 }
 
 /// Plain read model for the community sign-in card and seven-day calendar.
 #[derive(Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors independent visibility, renewal and automatic-switch flags consumed together by the TSX card"
+)]
 pub(crate) struct CommunityCardState {
     pub(crate) visible: bool,
     pub(crate) status_label: String,
+    pub(crate) status_tone: &'static str,
     pub(crate) reward_label: String,
+    pub(crate) total_label: String,
     pub(crate) notice: Option<Notice>,
     pub(crate) needs_renewal: bool,
     pub(crate) retry_label: Option<String>,
+    pub(crate) action_label: Option<String>,
+    pub(crate) auto_switch_on: bool,
+    pub(crate) auto_switch_enabled: bool,
+    pub(crate) auto_label: String,
     pub(crate) days: Vec<CommunityDayState>,
 }
 
@@ -227,7 +323,9 @@ pub(crate) struct CommunityDayState {
     pub(crate) date: String,
     pub(crate) status: String,
     pub(crate) reward: String,
+    pub(crate) month: String,
     pub(crate) today: bool,
+    pub(crate) state: &'static str,
 }
 
 /// Owns the live community sign-in state shared by the community page and home summary.
@@ -237,6 +335,7 @@ pub(crate) struct CommunitySignIn {
     calendar: Signal<Calendar>,
     retry: Signal<Option<u64>>,
     needs_renewal: Memo<bool>,
+    db: Result<LocalDb, String>,
     supported: bool,
 }
 
@@ -256,6 +355,7 @@ impl CommunitySignIn {
         let watch_remote = Rc::clone(miyoushe);
         let sessions = Rc::new(Cell::new(0_u64));
         let watch_sessions = Rc::clone(&sessions);
+        let effect_db = db.clone();
         effect(move || {
             let session = watch_sessions.get().wrapping_add(1);
             watch_sessions.set(session);
@@ -266,10 +366,11 @@ impl CommunitySignIn {
             retry.set(None);
             calendar.set(Calendar {
                 day: clock.day,
+                auto_enabled: auto_enabled(&effect_db),
                 ..Calendar::default()
             });
             spawn(run(
-                db.clone(),
+                effect_db.clone(),
                 watch_remote.clone(),
                 account,
                 session,
@@ -283,6 +384,7 @@ impl CommunitySignIn {
             calendar,
             retry,
             needs_renewal,
+            db,
             supported,
         }
     }
@@ -313,7 +415,7 @@ impl CommunitySignIn {
         if self.account.get().is_none() {
             return "未绑定米哈游账号".into();
         }
-        self.calendar.with(Calendar::reward_label)
+        self.calendar.with(Calendar::card_value)
     }
 
     /// Returns the one-click retry or reward-check label offered on Home.
@@ -322,7 +424,7 @@ impl CommunitySignIn {
             return None;
         }
         self.calendar
-            .with(|calendar| calendar.retry_label().map(str::to_owned))
+            .with(|calendar| calendar.manual_action_label().map(str::to_owned))
     }
 
     /// Exposes the authorization-renewal flag for the community page header.
@@ -336,13 +438,36 @@ impl CommunitySignIn {
             return CommunityCardState::default();
         }
         let calendar = self.calendar;
+        let status_tone = calendar.with(|calendar| {
+            if calendar.blocked == Some(Failure::Authorization)
+                || matches!(calendar.today(), Status::Failed(_))
+            {
+                "danger"
+            } else if calendar.complete() {
+                "accent"
+            } else {
+                "neutral"
+            }
+        });
         CommunityCardState {
             visible: true,
             status_label: calendar.with(Calendar::status_label),
+            status_tone,
             reward_label: calendar.with(Calendar::reward_label),
+            total_label: calendar.with(|calendar| {
+                calendar
+                    .recent_signed_days()
+                    .map_or_else(|| "—".into(), |days| format!("近 7 日已签 {days} 天"))
+            }),
             notice: calendar.with(Calendar::notice),
             needs_renewal: self.needs_renewal.get(),
-            retry_label: calendar.with(|calendar| calendar.retry_label().map(str::to_owned)),
+            retry_label: calendar
+                .with(|calendar| calendar.manual_action_label().map(str::to_owned)),
+            action_label: calendar
+                .with(|calendar| calendar.manual_action_label().map(str::to_owned)),
+            auto_switch_on: calendar.with(Calendar::auto_switch_on),
+            auto_switch_enabled: calendar.with(Calendar::auto_switch_enabled),
+            auto_label: calendar.with(Calendar::auto_label).to_owned(),
             days: calendar
                 .with(Calendar::calendar_days)
                 .into_iter()
@@ -350,17 +475,46 @@ impl CommunitySignIn {
                     date: day.date,
                     status: day.status,
                     reward: day.reward,
+                    month: day.month,
                     today: day.today,
+                    state: day.state,
                 })
                 .collect(),
         }
     }
 
-    /// Requests one manual retry or reward-delivery check for today.
+    /// Toggles the persisted automatic community sign-in switch.
+    pub(crate) fn toggle_auto_enabled(&self) {
+        if !self.calendar.with_untracked(Calendar::auto_switch_enabled) {
+            return;
+        }
+        let previous = self
+            .calendar
+            .with_untracked(|calendar| calendar.auto_enabled);
+        let enabled = !previous;
+        self.calendar
+            .update(|calendar| calendar.auto_enabled = enabled);
+        let saved = self
+            .db
+            .as_ref()
+            .is_ok_and(|db| db.set_community_sign_in_enabled(enabled).is_ok());
+        if saved {
+            self.calendar.update(|calendar| calendar.notice = None);
+        } else {
+            self.calendar.update(|calendar| {
+                calendar.auto_enabled = previous;
+                calendar.notice = Some(Notice::danger(
+                    "自动社区签到开关未能保存到本机，请稍后重试。",
+                ));
+            });
+        }
+    }
+
+    /// Requests one manual community sign-in, retry or reward-delivery check for today.
     pub(crate) fn retry(&self) {
         let Some(day) = self
             .calendar
-            .with_untracked(|calendar| calendar.retry_label().map(|_| calendar.day))
+            .with_untracked(|calendar| calendar.retry_action_label().map(|_| calendar.day))
         else {
             return;
         };
@@ -369,6 +523,18 @@ impl CommunitySignIn {
         });
         self.retry.set(Some(day));
     }
+
+    /// Requests one manual community sign-in for today.
+    pub(crate) fn request_manual(&self) {
+        self.retry();
+    }
+}
+
+fn auto_enabled(db: &Result<LocalDb, String>) -> bool {
+    db.as_ref()
+        .ok()
+        .and_then(|db| db.community_sign_in_enabled().ok())
+        .unwrap_or(true)
 }
 
 fn build_sign_in_request(
@@ -458,11 +624,12 @@ impl SignInDriver for CommunitySignInDriver {
                 Some(Failure::Authorization) => false,
                 Some(Failure::Verification) => trigger.manual(),
                 _ => {
-                    trigger.startup()
-                        || trigger.new_day()
-                        || trigger.resumed()
-                        || trigger.manual()
-                        || matches!(calendar.today(), Status::Pending)
+                    trigger.manual()
+                        || (calendar.auto_enabled
+                            && (trigger.startup()
+                                || trigger.new_day()
+                                || trigger.resumed()
+                                || matches!(calendar.today(), Status::Pending)))
                 }
             });
         if !should_check {
@@ -744,7 +911,56 @@ mod tests {
         assert_eq!(today.reward_text(), "未领取");
         assert_eq!(today.reward_label(), "未领取");
         assert!(!calendar.complete());
-        assert_eq!(calendar.retry_label(), Some("重试社区签到"));
+        assert_eq!(calendar.retry_action_label(), Some("重试社区签到"));
+    }
+
+    #[test]
+    fn small_epoch_days_render_the_signed_today_row() {
+        let mut calendar = Calendar {
+            day: 1,
+            ..Calendar::default()
+        };
+        calendar.record(Status::Complete(claimed_result(Some(30))));
+        let rows = calendar.calendar_days();
+        assert_eq!(rows.len(), 7);
+        assert_eq!(rows[0].date, "1970-01-02");
+        assert_eq!(rows[0].status, "已领取");
+        assert_eq!(rows[0].reward, "30 米游币");
+        assert_eq!(rows[0].month, "近 7 日 1 天");
+        assert_eq!(rows[0].state, "complete");
+    }
+
+    #[test]
+    fn auto_switch_defaults_on_and_manual_label_appears_only_when_off_or_actionable() {
+        let day = beijing_epoch_day(2026, 12, 8);
+        let mut calendar = Calendar {
+            day,
+            ..Calendar::default()
+        };
+        assert!(calendar.auto_enabled);
+        assert_eq!(calendar.auto_label(), "已开启");
+        assert_eq!(calendar.manual_action_label(), None);
+        calendar.auto_enabled = false;
+        assert_eq!(calendar.auto_label(), "已关闭");
+        assert_eq!(calendar.manual_action_label(), Some("立即社区签到"));
+        assert_eq!(calendar.card_value(), "自动签到已关闭");
+        calendar.record(Status::Complete(claimed_result(Some(30))));
+        assert_eq!(calendar.manual_action_label(), None);
+        assert_eq!(calendar.recent_signed_days(), Some(1));
+        calendar.record(Status::Complete(unconfirmed_result(Completion::Signed)));
+        assert_eq!(calendar.manual_action_label(), Some("检查奖励领取"));
+        let mut blocked_calendar = Calendar {
+            day,
+            auto_enabled: true,
+            ..Calendar::default()
+        };
+        blocked_calendar.record(Status::Failed(Failure::Verification));
+        assert_eq!(blocked_calendar.manual_action_label(), Some("重试社区签到"));
+        assert!(blocked_calendar.auto_switch_enabled());
+        blocked_calendar.record(Status::Failed(Failure::Authorization));
+        assert!(!blocked_calendar.auto_switch_enabled());
+        assert_eq!(blocked_calendar.auto_label(), "已暂停");
+        assert_eq!(blocked_calendar.manual_action_label(), None);
     }
 
     #[test]

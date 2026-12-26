@@ -44,11 +44,15 @@ pub(crate) struct PrimaryActionSnapshot {
 /// Header state for the account page.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub(crate) struct HeaderSnapshot {
+    /// Whether the UID space dropdown trigger is visible.
+    pub show_uid_switcher: bool,
     /// Label of the UID space switcher button.
     pub uid_switcher_label: String,
     /// Tooltip of the UID space switcher button.
     pub uid_switcher_tooltip: String,
-    /// Optional single primary call to action.
+    /// Last battle chronicle cache timestamp, when synchronized before.
+    pub last_sync_label: Option<String>,
+    /// Optional single secondary refresh action.
     pub primary_action: Option<PrimaryActionSnapshot>,
 }
 
@@ -97,8 +101,8 @@ pub(crate) struct HeroSnapshot {
     pub display_name: String,
     /// Server region badge, when cached.
     pub region_name: Option<String>,
-    /// Relationship between the active UID and the `MiYouShe` account.
-    pub relation: String,
+    /// Whether the six battle chronicle stat cells should be shown.
+    pub show_stats: bool,
     /// Complete target UID, or `—`.
     pub uid_full: String,
     /// Masked target UID, or `—`.
@@ -143,10 +147,8 @@ pub(crate) struct DataMetricSnapshot {
 /// Data overview section state.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub(crate) struct DataOverviewSnapshot {
-    /// Source summary line.
-    pub source_text: String,
-    /// Tooltip of the source summary line.
-    pub source_tooltip: String,
+    /// Pure snapshot count label shown at the card's top right.
+    pub snapshot_label: String,
     /// Metric cards in display order.
     pub metrics: Vec<DataMetricSnapshot>,
 }
@@ -164,21 +166,31 @@ pub(crate) struct OverviewSnapshot {
     pub refresh_notice: Option<NoticeSnapshot>,
 }
 
-/// One UID space switch button.
+/// One UID space switch row.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub(crate) struct UidSpaceSnapshot {
     /// Game UID of the space.
     pub uid: String,
-    /// Button label.
+    /// Accessible switch label.
     pub label: String,
-    /// Switch button test id.
+    /// Switch row test id.
     pub test_id: String,
     /// Remove-space button test id.
     pub remove_test_id: String,
+    /// Clear-history button test id.
+    pub clear_history_test_id: String,
     /// Whether this is the active space.
     pub active: bool,
     /// Whether this UID is bound to the saved `MiYouShe` account.
     pub bound: bool,
+    /// Locally cached nickname for this UID, when available.
+    pub nickname: Option<String>,
+    /// Locally cached server region for this UID, when available.
+    pub region_name: Option<String>,
+    /// Saved inventory snapshot count for this UID.
+    pub snapshot_count: usize,
+    /// Compact summary of cached nickname, server and snapshot count.
+    pub summary: String,
 }
 
 /// UID space management panel state.
@@ -207,6 +219,10 @@ pub(crate) struct CommunityDaySnapshot {
     pub status: String,
     /// Reward text.
     pub reward: String,
+    /// Accumulated signed-days text for the observed window.
+    pub month: String,
+    /// Visual state key: `complete`, `pending`, `failed` or `unchecked`.
+    pub state: String,
     /// Whether this row is today.
     pub today: bool,
     /// Row test id.
@@ -214,22 +230,57 @@ pub(crate) struct CommunityDaySnapshot {
 }
 
 /// Community sign-in card and calendar state.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TSX community sign-in card consumes independent renewal and automatic switch flags together"
+)]
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub(crate) struct CommunitySnapshot {
     /// Whether the card is visible for the saved account.
     pub visible: bool,
     /// Status line text.
     pub status_label: String,
+    /// Status semantic tone key.
+    pub status_tone: String,
     /// Today's reward text.
     pub reward_label: String,
+    /// Accumulated signed days value.
+    pub total_label: String,
     /// Optional delivery-check notice.
     pub notice: Option<NoticeSnapshot>,
     /// Whether sign-in requires a fresh scan.
     pub needs_renewal: bool,
     /// Manual retry or reward-check button label.
     pub retry_label: Option<String>,
+    /// Manual sign-in, retry or reward-check label.
+    pub action_label: Option<String>,
+    /// Whether today's automatic community sign-in switch is on.
+    pub auto_switch_on: bool,
+    /// Whether the automatic community sign-in switch can change.
+    pub auto_switch_enabled: bool,
+    /// Automatic switch state label.
+    pub auto_label: String,
     /// Seven Beijing dates, newest first.
     pub days: Vec<CommunityDaySnapshot>,
+}
+
+/// One structured row of the game sign-in seven-day history.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct GameDaySnapshot {
+    /// Beijing date (`YYYY-MM-DD`).
+    pub date: String,
+    /// Sign-in status text.
+    pub status: String,
+    /// Reward text.
+    pub reward: String,
+    /// Month signed-days text.
+    pub month: String,
+    /// Visual state key: `complete`, `pending`, `failed` or `unchecked`.
+    pub state: String,
+    /// Whether this row is today.
+    pub today: bool,
+    /// Row test id.
+    pub test_id: String,
 }
 
 /// Game sign-in card and seven-day history state.
@@ -265,8 +316,8 @@ pub(crate) struct GameSignInSnapshot {
     pub needs_renewal: bool,
     /// Contextual hint for blocked or disabled automatic sign-in.
     pub hint: Option<String>,
-    /// Seven day history rows, newest first.
-    pub rows: Vec<String>,
+    /// Seven structured day rows, newest first.
+    pub days: Vec<GameDaySnapshot>,
 }
 
 /// Sidebar account card state derived from the shared account session.
@@ -379,6 +430,10 @@ impl AccountBridge {
         global::<BridgeSlot>().set(BridgeSlot(Some(self.clone())));
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "projects the full account snapshot from profile, scan, overview, spaces and both sign-in cards at one boundary"
+    )]
     fn snapshot(&self) -> AccountSnapshot {
         let state = self.profile.get();
         let community_renewal = self.community.needs_renewal().get();
@@ -387,7 +442,20 @@ impl AccountBridge {
         let scan = self.controls.scan.get();
         let idle = scan == Scan::Idle;
         let scan_snapshot = scan_snapshot(&scan, &self.controls);
-        let header = header_snapshot(&state, &scan, needs_renewal, self.overview.is_refreshing());
+        let cached_profile = self.overview.cached_profile_value();
+        let last_sync_label = cached_profile
+            .as_ref()
+            .filter(|cache| cache.updated_at > 0)
+            .map(|cache| format!("上次同步 {}", overview::format_sync_time(cache.updated_at)));
+        let show_uid_switcher = state.account.is_some() || !state.uids.is_empty();
+        let header = header_snapshot(
+            &state,
+            &scan,
+            needs_renewal,
+            self.overview.is_refreshing(),
+            last_sync_label,
+            show_uid_switcher,
+        );
         let authorization = AuthorizationSnapshot {
             account_id: state
                 .account
@@ -401,13 +469,12 @@ impl AccountBridge {
             managing: idle && self.controls.managing.get(),
             checking: self.controls.checking.get(),
         };
-        let overview = self.overview_snapshot(&state);
+        let overview = self.overview_snapshot_with_cache(&state, cached_profile.as_ref());
         let spaces = self.spaces_snapshot(&state);
         let community = self.community.card_state();
         let game = self.game.card_state();
         let (tone, status_title, status_subtitle) =
             overview::sidebar_auth_status(&state, &self.community, &self.game);
-        let cached_profile = self.overview.cached_profile_value();
         let sidebar = SidebarSnapshot {
             title: overview::account_display_name(
                 &state,
@@ -440,10 +507,16 @@ impl AccountBridge {
             community: CommunitySnapshot {
                 visible: community.visible,
                 status_label: community.status_label,
+                status_tone: community.status_tone.to_owned(),
                 reward_label: community.reward_label,
+                total_label: community.total_label,
                 notice: community.notice.as_ref().map(notice_snapshot),
                 needs_renewal: community.needs_renewal,
                 retry_label: community.retry_label,
+                action_label: community.action_label,
+                auto_switch_on: community.auto_switch_on,
+                auto_switch_enabled: community.auto_switch_enabled,
+                auto_label: community.auto_label,
                 days: community
                     .days
                     .into_iter()
@@ -452,6 +525,8 @@ impl AccountBridge {
                         date: day.date,
                         status: day.status,
                         reward: day.reward,
+                        month: day.month,
+                        state: day.state.to_owned(),
                         today: day.today,
                     })
                     .collect(),
@@ -470,12 +545,28 @@ impl AccountBridge {
                 action_label: game.action_label,
                 needs_renewal: game_renewal,
                 hint: game.hint,
-                rows: game.rows,
+                days: game
+                    .days
+                    .into_iter()
+                    .map(|day| GameDaySnapshot {
+                        test_id: format!("game-sign-in-day-{}", day.date),
+                        date: day.date,
+                        status: day.status,
+                        reward: day.reward,
+                        month: day.month,
+                        state: day.state.to_owned(),
+                        today: day.today,
+                    })
+                    .collect(),
             },
         }
     }
 
-    fn overview_snapshot(&self, state: &Profile) -> OverviewSnapshot {
+    fn overview_snapshot_with_cache(
+        &self,
+        state: &Profile,
+        cached: Option<&genshin_go_core::model::AccountProfileCache>,
+    ) -> OverviewSnapshot {
         let refresh_notice = self
             .overview
             .refresh_notice_value()
@@ -489,37 +580,30 @@ impl AccountBridge {
                 refresh_notice,
             };
         }
-        let cached = self.overview.cached_profile_value();
         let metrics = self.overview.metrics_value();
         let refreshing = self.overview.is_refreshing();
         let uid = overview::target_profile_uid(state).unwrap_or_else(|| "—".to_owned());
-        let relation = match state.account.as_ref() {
-            Some(_) if overview::is_bound_uid(state) => "已关联米哈游账号",
-            Some(_) => "未绑定米哈游账号",
-            None => "本地游戏数据",
-        };
+        let has_cached_stats = cached.is_some_and(|cache| {
+            cache.updated_at > 0
+                || cache.adventure_rank.is_some()
+                || cache.active_days.is_some()
+                || cache.achievement_number.is_some()
+        });
         let hero = HeroSnapshot {
-            display_name: overview::account_display_name(
-                state,
-                cached.as_ref(),
-                refreshing,
-                "本地游戏空间",
-            ),
-            region_name: cached.as_ref().and_then(|cache| cache.region_name.clone()),
-            relation: relation.to_owned(),
+            display_name: overview::account_display_name(state, cached, refreshing, "本地游戏空间"),
+            region_name: cached.and_then(|cache| cache.region_name.clone()),
+            show_stats: state.account.is_some() || has_cached_stats,
             uid_full: uid.clone(),
             uid_masked: overview::mask_uid(&uid),
             avatar_src: self.overview.avatar_uri_value(),
             adventure_rank: cached
-                .as_ref()
                 .and_then(|cache| cache.adventure_rank)
                 .map_or_else(|| "—".to_owned(), |rank| rank.to_string()),
             active_days: cached
-                .as_ref()
                 .and_then(|cache| cache.active_days)
                 .map_or_else(|| "—".to_owned(), overview::format_grouped_u32),
             achievements: {
-                let chronicle = cached.as_ref().and_then(|cache| cache.achievement_number);
+                let chronicle = cached.and_then(|cache| cache.achievement_number);
                 let local = metrics.local_achievement_count;
                 match chronicle {
                     Some(count) => overview::format_grouped_u32(count),
@@ -528,20 +612,17 @@ impl AccountBridge {
                 }
             },
             friendship: cached
-                .as_ref()
                 .and_then(|cache| cache.full_fetter_avatar_num)
                 .map_or_else(|| "—".to_owned(), |count| count.to_string()),
             abyss: cached
-                .as_ref()
                 .and_then(|cache| cache.spiral_abyss.clone())
                 .unwrap_or_else(|| "—".to_owned()),
             theater: cached
-                .as_ref()
                 .and_then(|cache| cache.role_combat_round)
                 .map_or_else(|| "—".to_owned(), |round| format!("第 {round} 幕")),
         };
         let data_overview = (state.active_uid.is_some() || state.account.is_some())
-            .then(|| data_overview_snapshot(state, cached.as_ref(), &metrics));
+            .then(|| data_overview_snapshot(state, cached, &metrics));
         OverviewSnapshot {
             empty: false,
             hero: Some(hero),
@@ -553,6 +634,7 @@ impl AccountBridge {
     fn spaces_snapshot(&self, state: &Profile) -> SpacesSnapshot {
         let bound_uid = state.account.as_ref().map(|account| account.uid.clone());
         let active_uid = state.active_uid.clone();
+        let db = self.db.as_ref().ok();
         SpacesSnapshot {
             open: self.overview.uid_panel_open_signal().get(),
             active_uid_label: active_uid.as_ref().map_or_else(
@@ -565,17 +647,36 @@ impl AccountBridge {
                 .map(|uid| {
                     let active = active_uid.as_deref() == Some(uid.as_str());
                     let bound = bound_uid.as_deref() == Some(uid.as_str());
+                    let cache = db.and_then(|db| db.load_account_profile_cache(uid).ok().flatten());
+                    let nickname = cache.as_ref().and_then(|cache| cache.nickname.clone());
+                    let region_name = cache.and_then(|cache| cache.region_name);
+                    let snapshot_count = db
+                        .and_then(|db| db.load_uid_overview_metrics(uid).ok())
+                        .map_or(0, |metrics| metrics.snapshot_count);
+                    let mut parts = Vec::new();
+                    if let Some(nickname) = nickname.clone() {
+                        parts.push(nickname);
+                    }
+                    if let Some(region) = region_name.clone() {
+                        parts.push(region);
+                    }
+                    parts.push(format!("{snapshot_count} 份快照"));
                     UidSpaceSnapshot {
                         uid: uid.clone(),
                         label: if active {
-                            format!("UID {uid}（当前）")
+                            format!("切换至 UID：{uid}（当前）")
                         } else {
                             format!("切换至 UID：{uid}")
                         },
                         test_id: format!("account-switch-uid-{uid}"),
                         remove_test_id: format!("account-remove-uid-{uid}"),
+                        clear_history_test_id: format!("account-clear-history-uid-{uid}"),
                         active,
                         bound,
+                        nickname,
+                        region_name,
+                        snapshot_count,
+                        summary: parts.join(" · "),
                     }
                 })
                 .collect(),
@@ -590,12 +691,32 @@ fn scan_snapshot(scan: &Scan, controls: &AccountControls) -> ScanSnapshot {
     let (kind, qr_svg, qr_error) = match scan {
         Scan::Idle => ("idle".to_owned(), None, None),
         Scan::Creating => ("creating".to_owned(), None, None),
-        Scan::Ready(url) => match qr_image(url) {
-            Ok(svg) => ("ready".to_owned(), Some(svg), None),
-            Err(error) => ("ready".to_owned(), None, Some(error)),
+        Scan::Scanned(url) | Scan::Ready(url) | Scan::Retry(Some(url)) => match qr_image(url) {
+            Ok(svg) => (
+                if matches!(scan, Scan::Scanned(_)) {
+                    "scanned"
+                } else if matches!(scan, Scan::Retry(_)) {
+                    "retry"
+                } else {
+                    "ready"
+                }
+                .to_owned(),
+                Some(svg),
+                None,
+            ),
+            Err(error) => {
+                let kind = if matches!(scan, Scan::Scanned(_)) {
+                    "scanned"
+                } else if matches!(scan, Scan::Retry(_)) {
+                    "retry"
+                } else {
+                    "ready"
+                };
+                (kind.to_owned(), None, Some(error))
+            }
         },
         Scan::Verifying => ("verifying".to_owned(), None, None),
-        Scan::Retry => ("retry".to_owned(), None, None),
+        Scan::Retry(None) => ("retry".to_owned(), None, None),
     };
     let target_account_id = if *scan == Scan::Idle {
         None
@@ -615,74 +736,59 @@ fn header_snapshot(
     scan: &Scan,
     needs_renewal: bool,
     refreshing: bool,
+    last_sync_label: Option<String>,
+    show_uid_switcher: bool,
 ) -> HeaderSnapshot {
     let idle = *scan == Scan::Idle;
-    let uid_switcher_label = state
-        .active_uid
-        .as_ref()
-        .map_or_else(|| "切换 UID".to_owned(), |uid| format!("切换 UID · {uid}"));
-    let uid_switcher_tooltip = state.active_uid.as_ref().map_or_else(
-        || "打开 UID 空间管理，切换或创建游戏 UID 数据空间".to_owned(),
-        |uid| format!("打开 UID 空间管理，切换或创建游戏 UID 数据空间（当前 UID {uid}）"),
-    );
-    let primary_action = state.account.as_ref().map_or_else(
-        || {
-            (state.active_uid.is_some() && idle).then(|| PrimaryActionSnapshot {
-                kind: "add".to_owned(),
-                label: "扫码添加米哈游账号".to_owned(),
-                enabled: true,
-            })
-        },
-        |_| {
-            if needs_renewal {
-                idle.then(|| PrimaryActionSnapshot {
-                    kind: "renew".to_owned(),
-                    label: "重新扫码续期".to_owned(),
-                    enabled: true,
-                })
-            } else {
-                Some(PrimaryActionSnapshot {
-                    kind: "refresh".to_owned(),
-                    label: if refreshing {
-                        "正在刷新资料…".to_owned()
-                    } else {
-                        "刷新米游社资料".to_owned()
-                    },
-                    enabled: !refreshing && idle,
-                })
-            }
-        },
-    );
+    let uid_switcher_label = format!("管理 UID 空间（{}）", state.uids.len());
+    let uid_switcher_tooltip = "管理 UID 空间".to_owned();
+    let primary_action =
+        state
+            .account
+            .as_ref()
+            .filter(|_| !needs_renewal)
+            .map(|_| PrimaryActionSnapshot {
+                kind: "refresh".to_owned(),
+                label: if refreshing {
+                    "正在刷新资料…".to_owned()
+                } else {
+                    "刷新米游社资料".to_owned()
+                },
+                enabled: !refreshing && idle,
+            });
     HeaderSnapshot {
+        show_uid_switcher,
         uid_switcher_label,
         uid_switcher_tooltip,
+        last_sync_label,
         primary_action,
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "maps the six compact data overview metric cards at one shared projection site"
-)]
 fn data_overview_snapshot(
-    state: &Profile,
+    _state: &Profile,
     cached: Option<&genshin_go_core::model::AccountProfileCache>,
     metrics: &genshin_go_core::model::UidOverviewMetrics,
 ) -> DataOverviewSnapshot {
-    let has_chronicle = state.account.is_some() || cached.is_some_and(|cache| cache.updated_at > 0);
-    let source = match (has_chronicle, state.active_uid.is_some()) {
-        (true, true) => "米游社资料 + 本地记录",
-        (true, false) => "米游社资料",
-        (false, true) => "本地记录",
-        (false, false) => "尚未选择游戏 UID",
+    let primogem = DataMetricSnapshot {
+        title: "原石".to_owned(),
+        value: metrics
+            .primogem
+            .map_or_else(|| "—".to_owned(), overview::format_primogem_value),
+        delta: overview::format_primogem_delta(metrics.primogem_delta),
+        card_test_id: "account-metric-primogem-card".to_owned(),
+        value_test_id: "account-metric-primogem-value".to_owned(),
+        delta_test_id: "account-metric-primogem-delta".to_owned(),
+        action_label: None,
+        action_target: None,
     };
     let mora = DataMetricSnapshot {
         title: "摩拉".to_owned(),
-        value: metrics
-            .mora
-            .map(u64::from)
-            .map_or_else(|| "—".to_owned(), overview::format_mora_value),
-        delta: overview::format_mora_delta(metrics.mora_delta, metrics.snapshot_count),
+        value: metrics.mora.map_or_else(
+            || "—".to_owned(),
+            |value| overview::format_mora_value(u64::from(value)),
+        ),
+        delta: overview::format_mora_delta(metrics.mora_delta),
         card_test_id: "account-metric-mora-card".to_owned(),
         value_test_id: "account-metric-mora-value".to_owned(),
         delta_test_id: "account-metric-mora-delta".to_owned(),
@@ -692,11 +798,7 @@ fn data_overview_snapshot(
     let wishes = DataMetricSnapshot {
         title: "祈愿记录".to_owned(),
         value: overview::format_grouped_usize(metrics.wish_count),
-        delta: if metrics.wish_count > 0 {
-            "已保存".to_owned()
-        } else {
-            "导入 UIGF 记录".to_owned()
-        },
+        delta: String::new(),
         card_test_id: "account-metric-wishes-card".to_owned(),
         value_test_id: "account-metric-wishes-value".to_owned(),
         delta_test_id: "account-metric-wishes-delta".to_owned(),
@@ -709,17 +811,13 @@ fn data_overview_snapshot(
         .or(cached.and_then(|cache| cache.avatar_number.map(|count| count as usize)))
         .or(metrics.local_character_count)
         .map_or_else(|| "—".to_owned(), overview::format_grouped_usize);
-    let characters_delta = if metrics.local_character_count.is_some_and(|count| count > 0) {
-        "查看已拥有角色"
-    } else if cached.and_then(|cache| cache.avatar_number).is_some() {
-        "米游社资料"
-    } else {
-        "查看已拥有角色"
-    };
+    let characters_delta = cached
+        .and_then(|cache| cache.full_fetter_avatar_num)
+        .map_or_default(|count| format!("满好感 {count}"));
     let characters = DataMetricSnapshot {
         title: "已拥有角色".to_owned(),
         value: characters_value,
-        delta: characters_delta.to_owned(),
+        delta: characters_delta,
         card_test_id: "account-metric-characters-card".to_owned(),
         value_test_id: "account-metric-characters-value".to_owned(),
         delta_test_id: "account-metric-characters-delta".to_owned(),
@@ -731,11 +829,7 @@ fn data_overview_snapshot(
         value: metrics
             .weapon_count
             .map_or_else(|| "—".to_owned(), overview::format_grouped_usize),
-        delta: overview::format_count_delta(
-            metrics.weapon_delta,
-            metrics.snapshot_count,
-            "暂无快照",
-        ),
+        delta: overview::format_count_delta(metrics.weapon_delta),
         card_test_id: "account-metric-weapons-card".to_owned(),
         value_test_id: "account-metric-weapons-value".to_owned(),
         delta_test_id: "account-metric-weapons-delta".to_owned(),
@@ -747,35 +841,19 @@ fn data_overview_snapshot(
         value: metrics
             .artifact_total
             .map_or_else(|| "—".to_owned(), overview::format_grouped_usize),
-        delta: overview::format_count_delta(
-            metrics.artifact_delta,
-            metrics.snapshot_count,
-            "暂无快照",
-        ),
+        delta: overview::format_count_delta(metrics.artifact_delta),
         card_test_id: "account-metric-artifacts-card".to_owned(),
         value_test_id: "account-metric-artifacts-value".to_owned(),
         delta_test_id: "account-metric-artifacts-delta".to_owned(),
         action_label: Some("查看背包仓库".to_owned()),
         action_target: Some("inventory".to_owned()),
     };
-    let low_artifacts = DataMetricSnapshot {
-        title: "4 星 / 3 星圣遗物".to_owned(),
-        value: overview::low_artifact_display(metrics),
-        delta: overview::format_pair_delta(
-            metrics.artifact_four_delta,
-            metrics.artifact_three_delta,
-            metrics.snapshot_count,
-        ),
-        card_test_id: "account-metric-low-artifacts-card".to_owned(),
-        value_test_id: "account-metric-low-artifacts-value".to_owned(),
-        delta_test_id: "account-metric-low-artifacts-delta".to_owned(),
-        action_label: Some("查看圣遗物".to_owned()),
-        action_target: Some("inventory".to_owned()),
-    };
     DataOverviewSnapshot {
-        source_text: format!("来源：{source} · 已存 {} 份快照", metrics.snapshot_count),
-        source_tooltip: "米游社资料与本机记录".to_owned(),
-        metrics: vec![mora, wishes, characters, weapons, artifacts, low_artifacts],
+        snapshot_label: format!(
+            "{} 份快照",
+            overview::format_grouped_usize(metrics.snapshot_count)
+        ),
+        metrics: vec![primogem, mora, wishes, characters, weapons, artifacts],
     }
 }
 
@@ -878,6 +956,11 @@ impl NativeAccount {
         with_bridge(|bridge| bridge.overview.uid_panel_open_signal().set(true))
     }
 
+    /// Closes the UID space dropdown without changing the active space.
+    pub(crate) fn close_uid_panel(_cx: &mut ModuleCx) -> AccountSnapshot {
+        with_bridge(|bridge| bridge.overview.uid_panel_open_signal().set(false))
+    }
+
     /// Starts QR authorization for a new account or renews the saved account.
     pub(crate) fn start_scan(_cx: &mut ModuleCx) -> AccountSnapshot {
         with_bridge(|bridge| {
@@ -940,6 +1023,7 @@ impl NativeAccount {
                     bridge.profile.set(next);
                     bridge.history_managing.set(false);
                     bridge.spaces_message.set(None);
+                    bridge.overview.uid_panel_open_signal().set(false);
                 }
                 Err(error) => bridge.spaces_message.set(Some(danger(error))),
             }
@@ -971,6 +1055,8 @@ impl NativeAccount {
                     bridge.spaces_message.set(Some(Notice::success(format!(
                         "已打开 UID {uid} 的数据空间"
                     ))));
+                    bridge.overview.uid_panel_open_signal().set(false);
+                    bridge.revisions.notify(RoleDataChanges::all());
                 }
                 Err(error) => bridge.spaces_message.set(Some(danger(error))),
             }
@@ -1045,6 +1131,16 @@ impl NativeAccount {
     /// Requests a retry or reward-delivery check for today's community sign-in.
     pub(crate) fn retry_community_sign_in(_cx: &mut ModuleCx) -> AccountSnapshot {
         with_bridge(|bridge| bridge.community.retry())
+    }
+
+    /// Toggles today's persisted automatic community sign-in switch.
+    pub(crate) fn toggle_community_sign_in_auto(_cx: &mut ModuleCx) -> AccountSnapshot {
+        with_bridge(|bridge| bridge.community.toggle_auto_enabled())
+    }
+
+    /// Starts one manual community sign-in, retry or reward-check request.
+    pub(crate) fn request_manual_community_sign_in(_cx: &mut ModuleCx) -> AccountSnapshot {
+        with_bridge(|bridge| bridge.community.request_manual())
     }
 
     /// Toggles today's persisted automatic game sign-in switch.

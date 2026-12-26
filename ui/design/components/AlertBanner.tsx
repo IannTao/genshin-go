@@ -24,8 +24,10 @@ export function AlertBanner(props: {
   actionLabel?: string;
   onAction?: () => void;
   actionTestID?: string;
+  actionVariant?: "outline" | "primary";
 }) {
   const colors = () => alertColors(p(), props.tone);
+  const primaryAction = () => props.actionVariant === "primary";
   const positive = () => props.tone === "accent";
   const icon = () => {
     if (props.tone === "danger" || props.tone === "warning") return ICON_ALERT_CIRCLE;
@@ -92,8 +94,8 @@ export function AlertBanner(props: {
             paddingVertical: SPACE_1,
             borderRadius: RADIUS_CONTROL,
             borderWidth: 1,
-            borderColor: p().border,
-            backgroundColor: p().card,
+            borderColor: primaryAction() ? "transparent" : p().border,
+            backgroundColor: primaryAction() ? p().primaryBg : p().card,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
@@ -101,12 +103,12 @@ export function AlertBanner(props: {
             transitionDuration: reduceMotion() ? 0 : 120,
           }}
           hoverStyle={{
-            backgroundColor: p().buttonHoverBg,
-            borderColor: p().mutedInk,
+            backgroundColor: primaryAction() ? p().primaryHoverBg : p().buttonHoverBg,
+            borderColor: primaryAction() ? "transparent" : p().mutedInk,
           }}
           activeStyle={{
-            backgroundColor: p().buttonPressBg,
-            borderColor: p().mutedInk,
+            backgroundColor: primaryAction() ? p().primaryPressBg : p().buttonPressBg,
+            borderColor: primaryAction() ? "transparent" : p().mutedInk,
             transform: reduceMotion() ? undefined : "scale(0.97)",
           }}
           focusVisibleStyle={focusRing()}
@@ -115,7 +117,7 @@ export function AlertBanner(props: {
             style={{
               fontSize: BODY,
               fontWeight: "500",
-              color: p().ink,
+              color: primaryAction() ? p().primaryInk : p().ink,
               fontVariant: ["tabular-nums"],
             }}
           >

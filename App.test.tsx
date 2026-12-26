@@ -34,28 +34,61 @@ function findAccessibilityNode(
 }
 
 async function openAccountSpaces(app: TestApp) {
-  await app.press("id:nav-account");
+  if (!app.shows("id:launcher-page-title >> text:账号管理")) {
+    await app.press("id:nav-account");
+  }
+  if (app.shows("id:account-overview-empty")) {
+    if (!app.shows("id:game-uid")) {
+      await app.press("id:account-empty-create");
+    }
+    return;
+  }
   if (!app.shows("id:account-spaces-panel")) {
     await app.press("id:account-uid-switcher-toggle");
+    await app.waitFor("id:account-spaces-panel");
   }
+}
+
+async function openReceipts(app: TestApp) {
+  if (!app.shows("id:launcher-notification-center")) {
+    await app.press("id:launcher-notifications-toggle");
+    await app.waitFor("id:launcher-notification-center");
+  }
+}
+
+async function closeReceipts(app: TestApp) {
+  if (app.shows("id:launcher-notification-center")) {
+    await app.wait(500);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:launcher-notification-center", { state: "gone" });
+  }
+}
+
+async function waitReceipt(app: TestApp, text: string, timeout = 8000) {
+  await openReceipts(app);
+  await app.waitUntil(() => app.texts().some((line) => line.includes(text)), { timeout });
+  await closeReceipts(app);
 }
 
 async function createUidSpace(app: TestApp, uid: string) {
   await openAccountSpaces(app);
+  await app.clear("game-uid");
   await app.type("game-uid", uid);
-  await app.press("创建 UID 数据空间");
+  await app.press("id:account-create-uid");
+  await app.waitUntil(() => app.shows(`id:account-active-uid >> text:UID ${uid}`));
 }
 
 async function switchUidSpace(app: TestApp, uid: string) {
   await openAccountSpaces(app);
-  await app.press(`切换至 UID：${uid}`);
+  await app.press(`id:account-switch-uid-${uid}`);
+  await app.waitUntil(() => app.shows(`id:account-active-uid >> text:UID ${uid}`));
 }
 
-async function deleteUidHistoryOnAccount(app: TestApp) {
+async function deleteUidHistoryOnAccount(app: TestApp, uid: string) {
   await openAccountSpaces(app);
-  await app.press("资料管理");
-  await app.press("删除历史记录");
+  await app.press(`id:account-clear-history-uid-${uid}`);
   await app.press("profile-history-delete-confirm");
+  await waitReceipt(app, `已清除 UID ${uid} 的本机历史记录`);
 }
 
 windowsTest("navigates the ten workbench pages from the sidebar", async () => {
@@ -828,14 +861,14 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await openAccountSpaces(app);
   await app.type("game-uid", "12345678");
-  await app.press("创建 UID 数据空间");
   expect(app.texts()).toContain("请输入 9 或 10 位有效游戏 UID");
   await app.clear("game-uid");
 
   await app.type("game-uid", "123450531");
-  await app.press("创建 UID 数据空间");
+  await app.press("id:account-create-uid");
+  await openAccountSpaces(app);
   await app.type("game-uid", "1234505320");
-  await app.press("创建 UID 数据空间");
+  await app.press("id:account-create-uid");
 
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：1234505320");
@@ -938,8 +971,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await reopened.press("id:nav-profile");
   expect(reopened.texts()).toContain("当前游戏 UID：1234505320");
   await openAccountSpaces(reopened);
-  expect(reopened.texts()).toContain("切换至 UID：123450531");
-  await reopened.press("切换至 UID：123450531");
+  expect(reopened.shows("id:account-switch-uid-123450531")).toBe(true);
+  await reopened.press("id:account-switch-uid-123450531");
   await reopened.press("id:nav-profile");
   await reopened.press("养成计划");
   await reopened.press("id:growth-plan-growth-10000021");
@@ -1011,8 +1044,7 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   );
   expect(reopened.texts()).toContain("摩拉 · 需求 5720 · 库存 0 · 缺口 5720");
 
-  await deleteUidHistoryOnAccount(reopened);
-  await reopened.waitFor("已清除 UID 123450224 的本机历史记录");
+  await deleteUidHistoryOnAccount(reopened, "123450224");
   await reopened.press("id:nav-profile");
   await reopened.waitFor("暂无武器养成计划");
   await reopened.clear("weapon-growth-search");
@@ -1152,8 +1184,7 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
     "id:growth-plan-growth-10000021 >> text:等级 40 → 41",
   );
 
-  await deleteUidHistoryOnAccount(reopened);
-  await reopened.waitFor("已清除 UID 123450221 的本机历史记录");
+  await deleteUidHistoryOnAccount(reopened, "123450221");
   await reopened.press("id:nav-profile");
   await reopened.waitFor("暂无角色养成计划");
   await reopened.type("growth-search", "安柏");
@@ -1467,17 +1498,20 @@ windowsTest("keeps visible field labels and bounded inputs aligned at the 760px 
   const app = await open(".", { width: 760, height: 600 });
   await createUidSpace(app, "123450275");
   await openAccountSpaces(app);
-  expect(app.shows("id:game-uid-label >> text:游戏 UID")).toBe(true);
-  expect(app.shows("id:game-uid-field >> label:游戏 UID")).toBe(true);
+  expect(app.shows("id:game-uid-label >> text:新建本地 UID")).toBe(true);
+  expect(app.shows("id:game-uid-field >> label:新建本地 UID")).toBe(true);
   const uidLabel = app.layout("id:game-uid-label");
+  const uidField = app.layout("id:game-uid-field");
   const uidInput = app.layout("id:game-uid");
   const accountShell = app.layout("id:launcher-page-shell");
-  if (!uidLabel || !uidInput || !accountShell) {
+  if (!uidLabel || !uidField || !uidInput || !accountShell) {
     throw new Error("account UID field layout missing at 760x600");
   }
-  expect(uidInput.width).toBeLessThanOrEqual(220.5);
-  expect(uidInput.x).toBeGreaterThanOrEqual(uidLabel.x + uidLabel.width + 7.5);
-  expect(uidInput.x + uidInput.width).toBeLessThanOrEqual(
+  expect(uidInput.y).toBeGreaterThanOrEqual(uidLabel.y + uidLabel.height - 0.5);
+  expect(uidInput.x).toBeGreaterThanOrEqual(uidField.x - 0.5);
+  expect(uidInput.x + uidInput.width).toBeLessThanOrEqual(uidField.x + uidField.width + 0.5);
+  expect(uidInput.width).toBeLessThanOrEqual(420.5);
+  expect(uidField.x + uidField.width).toBeLessThanOrEqual(
     accountShell.x + accountShell.width + 0.5,
   );
 
@@ -1496,7 +1530,7 @@ windowsTest("keeps visible field labels and bounded inputs aligned at the 760px 
 }, 60000);
 
 windowsTest("opens a separate achievement tab from the launcher sidebar", async () => {
-  const app = await open(".");
+  const app = await open(".", { width: 1040, height: 900 });
   await createUidSpace(app, "123450001");
   await app.press("id:nav-achievements");
   expect(app.texts()).toContain("导入 UIAF");
@@ -1547,7 +1581,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   expect(app.texts()).toContain("已完成 1/6 · 原石 5/30");
 
   await createUidSpace(app, "123450117");
-  const reopened = await open(".");
+  const reopened = await open(".", { width: 1040, height: 900 });
   await reopened.press("id:nav-achievements");
   expect(reopened.texts()).toContain("UID 123450117 的成就合辑");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
@@ -1565,8 +1599,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
   expect(reopened.texts().some(line => line.includes("进度未记录"))).toBe(true);
   await reopened.press("标记完成：风与异乡人");
 
-  await deleteUidHistoryOnAccount(reopened);
-  await reopened.waitFor("已清除 UID 123450017 的本机历史记录");
+  await deleteUidHistoryOnAccount(reopened, "123450017");
   await reopened.press("id:nav-achievements");
   expect(reopened.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);
   expect(reopened.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
@@ -1578,7 +1611,7 @@ windowsTest("saves and clears manual achievement progress by UID without authori
 });
 
 windowsTest("browses the achievement catalog by name, description, ID, version and completion", async () => {
-  const app = await open(".");
+  const app = await open(".", { width: 1040, height: 900 });
   await createUidSpace(app, "123450217");
   await app.press("id:nav-achievements");
   await app.press("下一页");
@@ -1929,10 +1962,9 @@ windowsTest("guides a UIAF whose declared UID space is absent", async () => {
 }, 60000);
 
 windowsTest("backups then imports UIAF directly and selects a UID only when needed", async () => {
-  const app = await open(".");
+  const app = await open(".", { width: 1024, height: 1000 });
   await createUidSpace(app, "123450018");
-  await app.type("game-uid", "123450019");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450019");
   await app.press("id:nav-achievements");
   await app.type("uiaf-file", "tests/data/uiaf-v1.1.json");
   await app.press("id:achievement-uiaf-import");
@@ -2258,11 +2290,8 @@ windowsTest("clears only the chosen UID history through the confirmation dialog 
   const exportPath = exportLine?.split("已导出：")[1] ?? "";
 
   await openAccountSpaces(app);
-  await app.press("资料管理");
-  await app.waitFor("删除历史记录");
-  await app.press("删除历史记录");
-  await app.waitFor("删除 UID 123450581 的历史记录？");
-  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await app.press("id:account-clear-history-uid-123450581");
+  await app.waitFor("id:profile-history-delete-dialog");
   expect(app.texts()).toContain("删除 UID 123450581 的历史记录？");
   expect(app.texts()).toContain(
     "将清除 UID 123450581 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
@@ -2272,16 +2301,17 @@ windowsTest("clears only the chosen UID history through the confirmation dialog 
   expect(app.texts()).not.toContain("已清除 UID 123450581 的本机历史记录");
 
   // 取消只关闭弹窗，不写入；确认后才清除该 UID 的历史记录。
-  // （真实 Windows 窗口下的默认焦点、Tab 陷阱与焦点归还见 .windows/account-history-dialog.test.tsx）
+  // （真实 Windows 窗口下的默认焦点、Tab 陷阱与焦点归还见 .windows/tsx-account-dialogs.test.tsx）
   await app.press("profile-history-delete-cancel");
   expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
   expect(app.texts()).not.toContain("已清除 UID 123450581 的本机历史记录");
 
-  await app.press("删除历史记录");
+  await openAccountSpaces(app);
+  await app.press("id:account-clear-history-uid-123450581");
   expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
   await app.press("profile-history-delete-confirm");
-  await app.waitFor("已清除 UID 123450581 的本机历史记录");
-  expect(app.texts()).toContain("当前游戏 UID：123450581");
+  await waitReceipt(app, "已清除 UID 123450581 的本机历史记录");
+  expect(app.shows("id:account-active-uid >> text:UID 123450581")).toBe(true);
 
   // Target UID records are cleared, while the exported UIAF file remains readable.
   await app.press("id:nav-achievements");
@@ -2307,8 +2337,7 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   const app = await open(".", { width: 1024, height: 1000 });
 
   await createUidSpace(app, "123450542");
-  await app.type("game-uid", "123450541");
-  await app.press("创建 UID 数据空间");
+  await createUidSpace(app, "123450541");
 
   // Empty UID: one guided empty state instead of four fake zero-draw cards.
   await app.press("id:nav-wishes");
@@ -2802,8 +2831,7 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   await app.press("id:plugins-injection-switch");
   await app.waitUntil(() => app.shows("id:plugins-readonly-hint"));
 
-  await deleteUidHistoryOnAccount(app);
-  await app.waitFor("已清除 UID 123450631 的本机历史记录");
+  await deleteUidHistoryOnAccount(app, "123450631");
 
   await app.press("id:nav-achievements");
   expect(app.shows("id:achievement-row-80001 >> text:风与异乡人")).toBe(true);

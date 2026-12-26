@@ -234,6 +234,10 @@ pub struct UidOverviewMetrics {
     pub latest_snapshot_source: Option<String>,
     /// Capture timestamp string of the newest inventory snapshot, if any.
     pub latest_snapshot_at: Option<String>,
+    /// Latest Primogem quantity from the newest material-covering snapshot.
+    pub primogem: Option<u32>,
+    /// Change in Primogem compared with the previous material-covering snapshot.
+    pub primogem_delta: Option<i64>,
     /// Latest Mora quantity from the newest material-covering snapshot.
     pub mora: Option<u32>,
     /// Change in Mora compared with the previous material-covering snapshot.

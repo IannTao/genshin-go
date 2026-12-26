@@ -12,6 +12,7 @@ async function openNotificationCenter(app: Awaited<ReturnType<typeof open>>) {
 
 async function closeNotificationCenter(app: Awaited<ReturnType<typeof open>>) {
   if (app.shows("id:launcher-notification-center")) {
+    await app.wait(500);
     await app.keyboard.press("escape");
     await app.waitFor("id:launcher-notification-center", { state: "gone" });
   }
@@ -277,15 +278,26 @@ windowsTest("keeps plugin injection state independent of MiYouShe authorization 
   const app = await setupHomeWithPlugins();
 
   await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
   await app.press("模拟扫码确认");
-  await app.waitFor("米游社授权已保存");
+  await app.press("id:account-empty-scan");
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+    { timeout: 12000 },
+  );
+  await openNotificationCenter(app);
+  await app.waitUntil(() => app.texts().some((line) => line.includes("米游社授权已保存")));
+  await closeNotificationCenter(app);
   if (!app.shows("id:account-spaces-panel")) {
     await app.press("id:account-uid-switcher-toggle");
+    await app.waitFor("id:account-spaces-panel");
   }
   await app.type("game-uid", "123450639");
-  await app.press("创建 UID 数据空间");
-  await app.press("切换至 UID：123456789");
+  await app.press("id:account-create-uid");
+  await app.waitUntil(() => app.shows("id:account-active-uid >> text:UID 123450639"));
+  await app.press("id:account-uid-switcher-toggle");
+  await app.waitFor("id:account-spaces-panel");
+  await app.press("id:account-switch-uid-123456789");
+  await app.waitUntil(() => app.shows("id:account-active-uid >> text:UID 123456789"));
 
   await app.press("首页");
   expect(app.shows("id:launcher-ordinary-launch >> text:启动游戏（已启用注入）")).toBe(true);
@@ -298,8 +310,11 @@ windowsTest("keeps plugin injection state independent of MiYouShe authorization 
   expect(app.texts()).toContain("注入启动请求：1");
 
   await app.press("id:nav-account");
-  await app.press("管理授权");
-  await app.press("移除账号：10001");
+  if (!app.shows("id:account-remove-account")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-remove-account");
+  }
+  await app.press("id:account-remove-account");
   await app.press("account-removal-confirm");
   await app.waitFor("尚未保存米哈游账号");
   await app.press("首页");

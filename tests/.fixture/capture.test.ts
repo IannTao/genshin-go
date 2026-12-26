@@ -19,6 +19,7 @@ async function openNotificationCenter(app: TestApp) {
 
 async function closeNotificationCenter(app: TestApp) {
   if (app.shows("id:launcher-notification-center")) {
+    await app.wait(500);
     await app.keyboard.press("escape");
     await app.waitFor("id:launcher-notification-center", { state: "gone" });
   }
@@ -129,7 +130,9 @@ windowsTest(
     expect(app.shows("id:launcher-page-title >> text:背包仓库")).toBe(true);
     expect(app.texts()).toContain("圣遗物 · 共 5 项 · 第 1/1 页 · 品质");
     await app.press("材料");
-    expect(app.texts()).toContain("材料 · 共 5 项 · 第 1/1 页 · 品质");
+    expect(app.texts()).toContain("材料 · 共 6 项 · 第 1/1 页 · 品质");
+    expect(app.texts().join("\n")).toContain("原石");
+    expect(app.texts().join("\n")).toContain("数量 19200");
     expect(app.texts().join("\n")).toContain("摩拉");
     expect(app.texts().join("\n")).toContain("数量 105000");
     expect(app.texts().join("\n")).toContain("沉重号角");
@@ -394,9 +397,17 @@ windowsTest(
   async () => {
     const app = await openCaptureApp();
     await app.press("id:nav-account");
-    await app.press("id:account-uid-switcher-toggle");
+    if (!app.shows("id:game-uid")) {
+      if (app.shows("id:account-overview-empty")) {
+        await app.press("id:account-empty-create");
+      } else {
+        await app.press("id:account-uid-switcher-toggle");
+        await app.waitFor("id:game-uid");
+      }
+    }
     await app.type("game-uid", "123456789");
-    await app.press("创建 UID 数据空间");
+    await app.press("id:account-create-uid");
+    await app.waitUntil(() => app.shows("id:account-active-uid >> text:UID 123456789"));
     await app.press("id:fixture-seed-inventory");
     await app.press("重新打开启动器");
     await app.press("id:nav-inventory");

@@ -33,6 +33,7 @@ const ITEM_WEAPONS: &[u8] = include_bytes!("testdata/golden/recorded_item_weapon
 const ITEM_ARTIFACTS: &[u8] = include_bytes!("testdata/golden/recorded_item_artifacts.bin");
 const ROSTER: &[u8] = include_bytes!("testdata/golden/recorded_roster.bin");
 const ACHIEVEMENTS: &[u8] = include_bytes!("testdata/golden/recorded_achievements.bin");
+const PLAYER_DATA: &[u8] = include_bytes!("testdata/golden/recorded_player_data.bin");
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -142,6 +143,7 @@ fn regenerate_golden_vectors() -> Result<(), Box<dyn std::error::Error>> {
         "recorded_item_artifacts.bin",
         "recorded_roster.bin",
         "recorded_achievements.bin",
+        "recorded_player_data.bin",
     ];
     for (name, command) in names.iter().zip(&capture) {
         write(&directory.join(name), &command.data)?;
@@ -297,5 +299,50 @@ fn recorded_achievement_vector_decodes_to_the_same_records() {
     assert_eq!(
         achievement_record(records[5]),
         BTreeMap::from([(2, 2), (37, 83_009), (61, 5)])
+    );
+}
+
+#[test]
+fn recorded_player_data_vector_carries_the_synthetic_primogem_property() {
+    let fields = wire_fields(PLAYER_DATA);
+    let nickname = fields
+        .iter()
+        .find(|field| field.number == 1)
+        .and_then(|field| match field.value {
+            Value::LengthDelimited(bytes) => std::str::from_utf8(bytes).ok(),
+            _ => None,
+        });
+    assert_eq!(nickname, Some("SyntheticTraveler"));
+    let entries: Vec<BTreeMap<u32, u64>> = blobs(PLAYER_DATA, 6)
+        .into_iter()
+        .filter_map(|blob| {
+            let fields = wire_fields(blob);
+            let mut key: Option<u32> = None;
+            let mut value: Option<u64> = None;
+            for field in fields {
+                match field.value {
+                    Value::Varint(raw) if field.number == 1 => {
+                        key = u32::try_from(raw).ok();
+                    }
+                    Value::LengthDelimited(bytes) => {
+                        let value_fields = wire_fields(bytes);
+                        value = value_fields
+                            .iter()
+                            .find(|field| field.number == 4)
+                            .and_then(|field| match field.value {
+                                Value::Varint(raw) => Some(raw),
+                                _ => None,
+                            });
+                    }
+                    _ => {}
+                }
+            }
+            Some(BTreeMap::from([(key?, value?)]))
+        })
+        .collect();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.get(&10_015) == Some(&19_200))
     );
 }

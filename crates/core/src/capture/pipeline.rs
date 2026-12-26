@@ -67,6 +67,7 @@ pub struct Pipeline {
     characters: BTreeMap<u64, AvatarInfo>,
     achievements: BTreeSet<u32>,
     achievement_capture: AchievementCapture,
+    player_props: matcher::PlayerProperties,
 }
 
 impl Pipeline {
@@ -85,6 +86,7 @@ impl Pipeline {
             characters: BTreeMap::new(),
             achievements: BTreeSet::new(),
             achievement_capture: AchievementCapture::default(),
+            player_props: matcher::PlayerProperties::default(),
         }
     }
 
@@ -193,6 +195,7 @@ impl Pipeline {
             &self.characters,
             &self.achievements,
             &self.achievement_capture,
+            self.player_props.primogem,
             &self.data,
         )
     }
@@ -222,6 +225,7 @@ impl Pipeline {
         self.items.clear();
         self.characters.clear();
         self.achievements.clear();
+        self.player_props = matcher::PlayerProperties::default();
         // Keep the scan counter monotonic across reconnects: a complete list in
         // the next session must still look newer than the last applied scan.
         self.achievement_capture.complete = false;
@@ -242,6 +246,10 @@ impl Pipeline {
                 for character in characters {
                     self.characters.insert(character.guid, character);
                 }
+            }
+            Some(matcher::Batch::PlayerProps(props)) => {
+                self.generation = self.generation.wrapping_add(1);
+                self.player_props = props;
             }
             Some(matcher::Batch::Achievements(batch)) => {
                 self.generation = self.generation.wrapping_add(1);

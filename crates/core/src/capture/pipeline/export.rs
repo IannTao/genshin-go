@@ -117,12 +117,19 @@ impl Export {
         characters: &BTreeMap<u64, AvatarInfo>,
         achievements: &BTreeSet<u32>,
         achievement_capture: &AchievementCapture,
+        primogem: Option<i64>,
         data: &GameData,
     ) -> Self {
         let mut resolver = data.resolver();
         let locations = equipment_locations(characters, &mut resolver);
         let characters = export_characters(characters, &mut resolver);
-        let (weapons, artifacts, materials) = export_items(items, &locations, &mut resolver);
+        let (weapons, artifacts, mut materials) = export_items(items, &locations, &mut resolver);
+        if let Some(primogem) = primogem
+            .and_then(|value| u64::try_from(value).ok())
+            .and_then(|value| u32::try_from(value).ok())
+        {
+            materials.insert("Primogem".to_owned(), primogem);
+        }
         let warnings = resolver.warnings();
         Self {
             format: FORMAT,

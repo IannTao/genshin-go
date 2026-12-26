@@ -251,30 +251,56 @@ impl GameSignInBoard {
         }
     }
 
-    fn rows(&self) -> Vec<String> {
+    fn days(&self) -> Vec<GameDayState> {
         (0..HISTORY_DAYS)
             .filter_map(|offset| {
                 let day = self.day.checked_sub(offset)?;
                 let date = i32::try_from(day)
                     .ok()
                     .and_then(chrono::NaiveDate::from_epoch_days)?;
-                let suffix = if offset == 0 { "（今日）" } else { "" };
                 let record = self.records.get(&day);
-                let status = record.map_or_else(
+                let (status, reward, month, state) = record.map_or_else(
                     || {
                         if offset == 0 && self.running {
-                            "检查中"
+                            (
+                                "检查中".to_owned(),
+                                "—".to_owned(),
+                                "—".to_owned(),
+                                "pending",
+                            )
                         } else {
-                            "未检查"
+                            (
+                                "未检查".to_owned(),
+                                "—".to_owned(),
+                                "—".to_owned(),
+                                "unchecked",
+                            )
                         }
                     },
-                    |record| record.status.labels().1,
+                    |record| {
+                        let state = if record.status.is_complete() {
+                            "complete"
+                        } else {
+                            "failed"
+                        };
+                        (
+                            record.status.labels().1.to_owned(),
+                            reward_text(record),
+                            record
+                                .month_signed_days
+                                .map_or_else(|| "—".into(), |days| format!("本月 {days} 天")),
+                            state,
+                        )
+                    },
                 );
-                let reward = record.map_or_else(|| "—".into(), reward_text);
-                let month = record
-                    .and_then(|record| record.month_signed_days)
-                    .map_or_else(|| "—".into(), |days| format!("本月 {days} 天"));
-                Some(format!("{date}{suffix} · {status} · {reward} · {month}"))
+                Some(GameDayState {
+                    date: date.to_string(),
+                    status,
+                    reward,
+                    month,
+                    today: offset == 0,
+                    state,
+                })
             })
             .collect()
     }
@@ -346,6 +372,17 @@ fn restored_block(
     }
 }
 
+/// One structured row of the game sign-in seven-day history.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct GameDayState {
+    pub(crate) date: String,
+    pub(crate) status: String,
+    pub(crate) reward: String,
+    pub(crate) month: String,
+    pub(crate) today: bool,
+    pub(crate) state: &'static str,
+}
+
 /// Plain read model for the game sign-in card and seven-day record list.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct GameCardState {
@@ -361,7 +398,7 @@ pub(crate) struct GameCardState {
     pub(crate) auto_label: String,
     pub(crate) action_label: Option<String>,
     pub(crate) hint: Option<String>,
-    pub(crate) rows: Vec<String>,
+    pub(crate) days: Vec<GameDayState>,
 }
 
 /// Owns the live game sign-in state shared by the community page and home summary.
@@ -552,7 +589,7 @@ impl GameSignIn {
             auto_label: board.auto_label().to_owned(),
             action_label,
             hint,
-            rows: board.rows(),
+            days: board.days(),
         }
     }
 
@@ -841,21 +878,84 @@ mod tests {
             record(board.day, GameSignInStatus::AlreadySigned),
         );
 
+        let days = board
+            .days()
+            .into_iter()
+            .map(|day| {
+                (
+                    day.date, day.status, day.reward, day.month, day.state, day.today,
+                )
+            })
+            .collect::<Vec<_>>();
         assert_eq!(
-            board.rows(),
+            days,
             vec![
-                "2026-12-03（今日） · 已签到 · 原石 × 20 · 本月 12 天",
-                "2026-12-02 · 未检查 · — · —",
-                "2026-12-01 · 未检查 · — · —",
-                "2026-11-30 · 未检查 · — · —",
-                "2026-11-29 · 未检查 · — · —",
-                "2026-11-28 · 未检查 · — · —",
-                "2026-11-27 · 未检查 · — · —",
+                (
+                    "2026-12-03".to_owned(),
+                    "已签到".to_owned(),
+                    "原石 × 20".to_owned(),
+                    "本月 12 天".to_owned(),
+                    "complete",
+                    true,
+                ),
+                (
+                    "2026-12-02".to_owned(),
+                    "未检查".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    "unchecked",
+                    false,
+                ),
+                (
+                    "2026-12-01".to_owned(),
+                    "未检查".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    "unchecked",
+                    false,
+                ),
+                (
+                    "2026-11-30".to_owned(),
+                    "未检查".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    "unchecked",
+                    false,
+                ),
+                (
+                    "2026-11-29".to_owned(),
+                    "未检查".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    "unchecked",
+                    false,
+                ),
+                (
+                    "2026-11-28".to_owned(),
+                    "未检查".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    "unchecked",
+                    false,
+                ),
+                (
+                    "2026-11-27".to_owned(),
+                    "未检查".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    "unchecked",
+                    false,
+                ),
             ]
         );
         assert_eq!(board.status_label(), "今日已签到");
         assert_eq!(board.month_label(), "本月已签 12 天");
         assert_eq!(board.reward_label(), "今日奖励：原石 × 20");
+        board.running = true;
+        board.records.clear();
+        let checking = board.days();
+        assert_eq!(checking[0].status, "检查中");
+        assert_eq!(checking[0].state, "pending");
     }
 
     #[test]

@@ -130,6 +130,7 @@ pub fn seed_ui_profile(db: &LocalDb, uid: &str) -> Result<(), String> {
         ],
         materials: BTreeMap::from([
             ("Mora".to_owned(), 7_000_000),
+            ("Primogem".to_owned(), 12_800),
             ("HerosWit".to_owned(), 240),
             ("SanctifyingElixir".to_owned(), 12),
             ("DustOfEnlightenment".to_owned(), 8),

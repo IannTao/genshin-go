@@ -420,16 +420,22 @@ impl AccountOverviewSession {
     }
 }
 
-pub(crate) fn low_artifact_display(metrics: &UidOverviewMetrics) -> String {
-    match (metrics.artifact_four_star, metrics.artifact_three_star) {
-        (Some(four), Some(three)) => {
-            format!(
-                "{} / {}",
-                format_grouped_usize(four),
-                format_grouped_usize(three)
-            )
+pub(crate) fn format_primogem_value(value: u32) -> String {
+    format_grouped_u32(value)
+}
+
+pub(crate) fn format_primogem_delta(delta: Option<i64>) -> String {
+    match delta {
+        Some(0) => "0 较上一份".into(),
+        Some(value) if value > 0 => {
+            let formatted = format_grouped_u64(value.unsigned_abs());
+            format!("+{formatted} 较上一份")
         }
-        _ => "—".into(),
+        Some(value) => {
+            let formatted = format_grouped_u64(value.unsigned_abs());
+            format!("-{formatted} 较上一份")
+        }
+        None => String::new(),
     }
 }
 
@@ -544,7 +550,7 @@ pub(crate) fn format_mora_value(value: u64) -> String {
     }
 }
 
-pub(crate) fn format_mora_delta(delta: Option<i64>, snapshot_count: usize) -> String {
+pub(crate) fn format_mora_delta(delta: Option<i64>) -> String {
     match delta {
         Some(0) => "0 较上一份".into(),
         Some(value) if value > 0 => {
@@ -555,16 +561,11 @@ pub(crate) fn format_mora_delta(delta: Option<i64>, snapshot_count: usize) -> St
             let formatted = format_mora_value(value.unsigned_abs());
             format!("-{formatted} 较上一份")
         }
-        None if snapshot_count == 1 => "需 2 份快照".into(),
-        None => "暂无快照".into(),
+        None => String::new(),
     }
 }
 
-pub(crate) fn format_count_delta(
-    delta: Option<i64>,
-    snapshot_count: usize,
-    empty_hint: &str,
-) -> String {
+pub(crate) fn format_count_delta(delta: Option<i64>) -> String {
     match delta {
         Some(0) => "0 较上一份".into(),
         Some(value) if value > 0 => {
@@ -573,28 +574,20 @@ pub(crate) fn format_count_delta(
         Some(value) => {
             format!("-{} 较上一份", format_grouped_u64(value.unsigned_abs()))
         }
-        None if snapshot_count == 1 => "需 2 份快照".into(),
-        None => empty_hint.into(),
+        None => String::new(),
     }
 }
 
-pub(crate) fn format_pair_delta(
-    delta_four: Option<i64>,
-    delta_three: Option<i64>,
-    snapshot_count: usize,
-) -> String {
-    let signed = |value: i64| -> String {
-        if value > 0 {
-            format!("+{value}")
-        } else {
-            value.to_string()
-        }
+pub(crate) fn format_sync_time(updated_at: u64) -> String {
+    let Ok(seconds) = i64::try_from(updated_at) else {
+        return "—".into();
     };
-    match (delta_four, delta_three) {
-        (Some(four), Some(three)) => {
-            format!("{} / {} 较上一份", signed(four), signed(three))
-        }
-        _ if snapshot_count == 1 => "需 2 份快照".into(),
-        _ => "暂无快照".into(),
-    }
+    chrono::DateTime::from_timestamp(seconds, 0).map_or_else(
+        || "—".into(),
+        |time| {
+            time.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        },
+    )
 }

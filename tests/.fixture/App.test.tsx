@@ -28,6 +28,7 @@ async function openNotificationCenter(app: TestApp) {
 
 async function closeNotificationCenter(app: TestApp) {
   if (app.shows("id:launcher-notification-center")) {
+    await app.wait(500);
     await app.keyboard.press("escape");
     await app.waitFor("id:launcher-notification-center", { state: "gone" });
   }
@@ -43,28 +44,91 @@ async function dismissLaunchToast(app: TestApp) {
   }
 }
 
-function expectCalendar(
+async function waitReceipt(
+  app: Awaited<ReturnType<typeof open>>,
+  text: string,
+  timeout = 8000,
+) {
+  await openNotificationCenter(app);
+  await app.waitUntil(
+    () => app.texts().some((line) => line.includes(text)),
+    { timeout },
+  );
+  await closeNotificationCenter(app);
+}
+
+async function waitCommunityRequests(
+  app: Awaited<ReturnType<typeof open>>,
+  count: number,
+  timeout = 8000,
+) {
+  await app.waitUntil(
+    () => app.texts().includes(`签到请求次数：${count}`),
+    { timeout },
+  );
+}
+
+async function waitGameRequests(
+  app: Awaited<ReturnType<typeof open>>,
+  count: number,
+  timeout = 8000,
+) {
+  await app.waitUntil(
+    () => app.texts().includes(`游戏签到请求次数：${count}`),
+    { timeout },
+  );
+}
+
+async function expectCommunityDay(
   app: Awaited<ReturnType<typeof open>>,
   date: string,
   status: string,
   reward?: string,
 ) {
-  expect(app.shows(`id:community-sign-in-day-${date}`)).toBe(true);
-  expect(app.texts().some((line) => line.includes(status))).toBe(true);
+  await openCommunityCalendar(app);
+  const row = `id:community-sign-in-day-${date}`;
+  expect(app.shows(row)).toBe(true);
+  expect(app.shows(`${row} >> text:${date}`)).toBe(true);
+  expect(app.shows(`${row} >> text:${status}`)).toBe(true);
   if (reward) {
-    expect(app.texts().some((line) => line.includes(reward))).toBe(true);
+    expect(app.shows(`${row} >> text:${reward}`)).toBe(true);
   }
 }
 
 async function openCommunityCalendar(app: Awaited<ReturnType<typeof open>>) {
   if (!app.shows("id:community-sign-in-calendar")) {
+    if (!app.shows("id:community-sign-in-calendar-toggle")) {
+      await app.waitFor("id:community-sign-in-calendar-toggle", { timeout: 8000 });
+    }
     await app.press("id:community-sign-in-calendar-toggle");
   }
 }
 
 async function openGameSignInHistory(app: Awaited<ReturnType<typeof open>>) {
   if (!app.shows("id:game-sign-in-history")) {
+    if (!app.shows("id:game-sign-in-history-toggle")) {
+      await app.waitFor("id:game-sign-in-history-toggle", { timeout: 8000 });
+    }
     await app.press("id:game-sign-in-history-toggle");
+  }
+}
+
+async function expectGameDay(
+  app: Awaited<ReturnType<typeof open>>,
+  date: string,
+  status: string,
+  reward?: string,
+  month?: string,
+) {
+  await openGameSignInHistory(app);
+  const row = `id:game-sign-in-day-${date}`;
+  await app.waitUntil(() => app.shows(`${row} >> text:${date}`), { timeout: 8000 });
+  await app.waitUntil(() => app.shows(`${row} >> text:${status}`), { timeout: 8000 });
+  if (reward) {
+    expect(app.shows(`${row} >> text:${reward}`)).toBe(true);
+  }
+  if (month) {
+    expect(app.shows(`${row} >> text:${month}`)).toBe(true);
   }
 }
 
@@ -77,10 +141,29 @@ async function setGameSignInMode(
   await app.press("id:fixture-game-sign-in-controls");
 }
 
-async function openAccountSpaces(app: Awaited<ReturnType<typeof open>>) {
+async function openAccount(app: Awaited<ReturnType<typeof open>>) {
   await app.press("id:nav-account");
+}
+
+async function closeAccountSpaces(app: Awaited<ReturnType<typeof open>>) {
+  if (app.shows("id:account-spaces-panel")) {
+    await app.press("id:account-uid-switcher-toggle");
+    await app.waitFor("id:account-spaces-panel", { state: "gone" });
+  }
+}
+
+async function openAccountSpaces(app: Awaited<ReturnType<typeof open>>) {
+  await openAccount(app);
+  if (app.shows("id:account-overview-empty")) {
+    if (!app.shows("id:game-uid")) {
+      await app.press("id:account-empty-create");
+      await app.waitFor("id:game-uid");
+    }
+    return;
+  }
   if (!app.shows("id:account-spaces-panel")) {
     await app.press("id:account-uid-switcher-toggle");
+    await app.waitFor("id:account-spaces-panel");
   }
 }
 
@@ -89,8 +172,13 @@ async function createUidSpace(
   uid: string,
 ) {
   await openAccountSpaces(app);
+  await app.clear("game-uid");
   await app.type("game-uid", uid);
-  await app.press("创建 UID 数据空间");
+  await app.press("id:account-create-uid");
+  await app.waitUntil(
+    () => app.shows(`id:account-active-uid >> text:UID ${uid}`),
+    { timeout: 8000 },
+  );
 }
 
 async function switchUidSpace(
@@ -98,7 +186,65 @@ async function switchUidSpace(
   uid: string,
 ) {
   await openAccountSpaces(app);
-  await app.press(`切换至 UID：${uid}`);
+  await app.press(`id:account-switch-uid-${uid}`);
+  await app.waitUntil(
+    () => app.shows(`id:account-active-uid >> text:UID ${uid}`),
+    { timeout: 8000 },
+  );
+  await app.waitFor("id:account-spaces-panel", { state: "gone" });
+}
+
+async function openAccountRescan(app: Awaited<ReturnType<typeof open>>) {
+  if (!app.shows("id:account-rescan")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-rescan");
+  }
+  await app.press("id:account-rescan");
+  await app.waitFor("id:account-scan-dialog");
+}
+
+async function startScan(
+  app: Awaited<ReturnType<typeof open>>,
+  scenario?: string,
+) {
+  if (scenario) {
+    await app.press(scenario);
+  }
+  if (app.shows("id:account-empty-scan")) {
+    await app.press("id:account-empty-scan");
+  } else if (app.shows("id:account-auth-scan")) {
+    await app.press("id:account-auth-scan");
+  } else if (app.shows("id:account-renewal-action")) {
+    await app.press("id:account-renewal-action");
+  } else {
+    await openAccountRescan(app);
+    return;
+  }
+  await app.waitFor("id:account-scan-dialog");
+}
+
+async function scanToAccount(
+  app: Awaited<ReturnType<typeof open>>,
+  scenario = "模拟扫码确认",
+  accountId = "10001",
+) {
+  await openAccount(app);
+  await startScan(app, scenario);
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitUntil(
+    () => app.shows(`id:account-authorization-card >> text:米哈游账号：${accountId}`),
+    { timeout: 12000 },
+  );
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
+}
+
+async function authorize(
+  app: Awaited<ReturnType<typeof open>>,
+  scenario = "模拟扫码确认",
+  accountId = "10001",
+) {
+  await scanToAccount(app, scenario, accountId);
+  await waitReceipt(app, "米游社授权已保存", 12000);
 }
 
 test("navigates launcher pages and launches from a reopened home without authorization", async () => {
@@ -119,9 +265,12 @@ test("navigates launcher pages and launches from a reopened home without authori
   expect(app.texts()).not.toContain("选择游戏目录");
   await app.press("id:nav-account");
   expect(app.texts()).toContain("尚未保存米哈游账号");
+  expect(app.shows("id:account-overview-empty")).toBe(true);
   expect(app.shows("id:account-spaces-panel")).toBe(false);
-  await app.press("id:account-uid-switcher-toggle");
-  expect(app.texts()).toContain("创建 UID 数据空间");
+  expect(app.shows("id:account-uid-switcher-toggle")).toBe(false);
+  await app.press("id:account-empty-create");
+  await app.waitFor("id:game-uid");
+  expect(app.shows("id:account-create-uid")).toBe(true);
   await app.press("首页");
   expect(app.texts()).toContain("启动游戏");
 
@@ -131,77 +280,75 @@ test("navigates launcher pages and launches from a reopened home without authori
   await app.press("启动游戏");
   await app.waitFor("id:home-launch-toast");
   expect(app.texts()).toContain("进度已收纳至通知中心");
-  expect(app.texts()).toContain("请求启动：D:/原神");
+  await app.waitUntil(() =>
+    app.texts().some((line) => line.includes("请求启动：D:/原神")),
+  );
 });
 
 test("shows the account summary, today's sign-in and the reward calendar on the account page", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("id:nav-account");
+  await openAccount(app);
   await app.press("模拟当天签到尚未完成");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("本月签到日历与奖励");
-  await app.waitFor("社区签到：待处理");
-  await app.waitFor("社区签到：成功");
+  await scanToAccount(app);
+  await app.waitFor("社区签到：待处理", { timeout: 8000 });
+  await app.waitFor("社区签到：成功", { timeout: 8000 });
+  await waitReceipt(app, "米游社授权已保存", 12000);
   const expected = [
     "米哈游账号：10001",
-    "管理授权",
+    "更多管理",
     "社区签到：成功",
-    "本月签到日历与奖励",
   ];
   expect(app.texts().filter(text => expected.includes(text))).toEqual(expected);
+  expect(app.shows("id:account-manage-toggle >> text:更多管理")).toBe(true);
   expect(app.shows("id:community-sign-in-calendar")).toBe(false);
-  await openCommunityCalendar(app);
-  expectCalendar(app, "1970-01-02", "已领取", "30 米游币");
+  await expectCommunityDay(app, "1970-01-02", "已领取", "30 米游币");
   expect(app.texts()).not.toContain("重试社区签到");
 });
 
 test("automatically checks community sign-in for the saved account when reopening", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   expect(app.texts()).toContain("签到请求次数：0");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("米游社授权已保存");
+  await scanToAccount(app);
+  await app.waitFor("社区签到：待处理", { timeout: 8000 });
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
+  await waitReceipt(app, "米游社授权已保存", 12000);
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  await app.waitFor("社区签到：待处理");
-  await app.waitFor("社区签到：已签到");
+  await openAccount(app);
+  await app.waitFor("社区签到：待处理", { timeout: 8000 });
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
   expect(app.texts()).toContain("米哈游账号：10001");
   expect(app.texts()).not.toContain("重试社区签到");
 });
 
 test("checks community sign-in again after a new day and a same-day resume", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("社区签到：已签到");
+  await authorize(app);
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
   await app.press("模拟休眠恢复");
-  await app.waitFor("签到请求次数：2");
-  await app.waitFor("社区签到：已签到");
+  await waitCommunityRequests(app, 2);
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
   await createUidSpace(app, "987654321");
   await app.press("模拟签到网络失败");
   await app.press("模拟签到跨日");
-  await app.waitFor("签到请求次数：3");
-  await app.press("id:nav-account");
-  await app.waitFor("社区签到：失败，无法连接米游社");
-  await openCommunityCalendar(app);
-  expectCalendar(app, "1970-01-03", "失败");
-  expectCalendar(app, "1970-01-02", "已领取", "30 米游币");
+  await waitCommunityRequests(app, 3);
+  await openAccount(app);
+  await app.waitFor("社区签到：失败，无法连接米游社", { timeout: 8000 });
+  await expectCommunityDay(app, "1970-01-03", "失败", "未领取");
+  await expectCommunityDay(app, "1970-01-02", "已领取", "30 米游币");
   expect(
     app.shows("id:community-sign-in-day-1970-01-03 >> text:已领取"),
   ).toBe(false);
   await app.press("模拟当天签到尚未完成");
   await app.press("模拟休眠恢复");
-  await app.waitFor("社区签到：成功");
+  await app.waitFor("社区签到：成功", { timeout: 8000 });
   expect(app.texts()).toContain("米哈游账号：10001");
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：987654321");
-  await app.press("id:nav-account");
+  await openAccount(app);
   await app.press("模拟签到网络失败");
   await app.press("模拟休眠恢复");
-  await app.waitFor("签到请求次数：5");
+  await waitCommunityRequests(app, 5);
   await app.wait(2000);
   expect(app.texts()).toContain("社区签到：成功");
   expect(app.texts()).not.toContain("重试社区签到");
@@ -209,120 +356,113 @@ test("checks community sign-in again after a new day and a same-day resume", asy
 
 test("bounds community sign-in timeout retries and lets the user retry unfinished sign-in", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("id:nav-account");
+  await openAccount(app);
   await app.press("模拟签到超时");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("社区签到：待处理");
-  await openCommunityCalendar(app);
-  expectCalendar(app, "1970-01-02", "待处理");
+  await scanToAccount(app);
+  await app.waitFor("社区签到：待处理", { timeout: 8000 });
+  await expectCommunityDay(app, "1970-01-02", "待处理", "未知");
   await app.wait(7000);
   const recovery = [
-    "管理授权",
+    "更多管理",
     "社区签到：失败，网络超时，请重试",
     "重试社区签到",
   ];
   expect(app.texts().filter(text => recovery.includes(text))).toEqual(recovery);
-  expectCalendar(app, "1970-01-02", "失败");
+  await expectCommunityDay(app, "1970-01-02", "失败", "未领取");
   expect(app.texts()).toContain("签到请求次数：3");
   await app.press("模拟当天签到尚未完成");
-  await app.press("重试社区签到");
-  await app.waitFor("社区签到：成功");
-  expectCalendar(app, "1970-01-02", "已领取", "30 米游币");
+  await app.press("id:community-sign-in-action");
+  await app.waitFor("社区签到：成功", { timeout: 8000 });
+  await expectCommunityDay(app, "1970-01-02", "已领取", "30 米游币");
   expect(app.texts()).toContain("签到请求次数：4");
   expect(app.texts()).not.toContain("重试社区签到");
 });
 
 test("keeps the reward unconfirmed when only community sign-in is confirmed", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("id:nav-account");
+  await openAccount(app);
   await app.press("模拟签到已完成但奖励未确认");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("社区签到：已签到");
-  await openCommunityCalendar(app);
-  expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
+  await authorize(app);
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
+  await expectCommunityDay(app, "1970-01-02", "已签到", "领取待确认");
   expect(
     app.shows("id:community-sign-in-day-1970-01-02 >> text:已领取"),
   ).toBe(false);
   expect(app.texts()).not.toContain("重试社区签到");
   await createUidSpace(app, "987654321");
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
+  expect(app.shows("id:account-active-uid >> text:UID 987654321")).toBe(true);
   await app.wait(2000);
-  await app.press("id:nav-account");
+  await openAccount(app);
   await openCommunityCalendar(app);
   const pending = [
     "米哈游账号：10001",
-    "管理授权",
+    "更多管理",
     "检查奖励领取",
   ];
   expect(app.texts().filter(text => pending.includes(text))).toEqual(pending);
-  expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
+  await expectCommunityDay(app, "1970-01-02", "已签到", "领取待确认");
   expect(app.texts()).toContain("签到请求次数：1");
   await app.press("模拟当天签到尚未完成");
-  await app.press("检查奖励领取");
-  await app.waitFor("签到请求次数：2");
+  await app.press("id:community-sign-in-action");
+  await waitCommunityRequests(app, 2);
   await app.waitUntil(() =>
-    app.shows("id:community-sign-in-day-1970-01-02 >> text:已签到"),
+    app.shows("id:community-sign-in-action >> text:检查奖励领取"),
+    { timeout: 8000 },
   );
-  await app.wait(2000);
-  expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
+  await expectCommunityDay(app, "1970-01-02", "已签到", "领取待确认");
   await app.press("模拟签到状态已确认领取");
-  await app.press("检查奖励领取");
-  await app.waitFor("已领取 · 30 米游币");
-  expectCalendar(app, "1970-01-02", "已领取", "30 米游币");
+  await app.press("id:community-sign-in-action");
+  await app.waitFor("已领取 · 30 米游币", { timeout: 8000 });
+  await expectCommunityDay(app, "1970-01-02", "已领取", "30 米游币");
   expect(app.texts()).not.toContain("检查奖励领取");
 });
 
 test("shows an explicit unknown reward when the mission definition omits the amount", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("id:nav-account");
+  await openAccount(app);
   await app.press("模拟签到奖励数量缺失");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("社区签到：已签到");
-  await openCommunityCalendar(app);
-  expect(
-    app.shows("id:community-sign-in-day-1970-01-02 >> text:已领取"),
-  ).toBe(true);
-  expect(
-    app.shows("id:community-sign-in-day-1970-01-02 >> text:未知"),
-  ).toBe(true);
+  await authorize(app);
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
+  await expectCommunityDay(app, "1970-01-02", "已领取", "未知");
+  expect(app.texts()).toContain("已领取 · 奖励数量未知");
   expect(app.texts()).toContain("检查奖励领取");
   expect(app.texts()).not.toContain("0 米游币");
 });
 
 test("does not carry a verification retry into the next day's blocked sign-in", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("id:nav-account");
+  await openAccount(app);
   await app.press("模拟签到已完成但奖励未确认");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("已签到 · 领取待确认");
+  await authorize(app);
+  await app.waitFor("已签到 · 领取待确认", { timeout: 8000 });
   await app.press("模拟签到需要人工验证");
-  await app.press("检查奖励领取");
-  await app.waitFor("社区签到：失败，请在米游社完成验证或签到后重试");
+  await app.press("id:community-sign-in-action");
+  await app.waitFor("社区签到：失败，请在米游社完成验证或签到后重试", {
+    timeout: 8000,
+  });
   expect(app.texts()).not.toContain("检查奖励领取");
 
   await app.press("模拟当天签到尚未完成");
-  await app.press("重试社区签到");
+  await app.press("id:community-sign-in-action");
   await app.press("模拟签到跨日");
   await app.wait(4000);
   await openCommunityCalendar(app);
   await app.waitUntil(() =>
     app.shows("id:community-sign-in-day-1970-01-02 >> text:已签到"),
   );
-  expectCalendar(app, "1970-01-02", "已签到", "领取待确认");
+  await expectCommunityDay(app, "1970-01-02", "已签到", "领取待确认");
   expect(app.texts()).toContain("签到请求次数：2");
 });
 
 test("waits for the user when community sign-in requires verification or a new scan", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("id:nav-account");
+  await openAccount(app);
   await app.press("模拟签到需要人工验证");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("签到请求次数：1");
+  await scanToAccount(app);
+  await waitCommunityRequests(app, 1);
+  await app.waitFor("社区签到：失败，请在米游社完成验证或签到后重试", {
+    timeout: 8000,
+  });
   await app.press("模拟签到跨日");
   await app.waitFor("社区签到：失败，请在米游社完成验证或签到后重试");
   await app.press("模拟休眠恢复");
@@ -331,56 +471,72 @@ test("waits for the user when community sign-in requires verification or a new s
   expect(app.texts()).toContain("签到请求次数：1");
 
   await app.press("模拟签到授权失效");
-  await app.press("重试社区签到");
+  await app.press("id:community-sign-in-action");
   const expired = "社区签到：失败，签到授权不可用";
-  await app.waitFor(expired);
-  expect(app.shows("id:account-primary-cta >> text:重新扫码续期")).toBe(true);
-  expect(app.shows("id:community-sign-in-rescan >> text:重新扫码续期")).toBe(true);
-  const recovery = ["已验证游戏 UID：123456789", expired];
-  expect(app.texts().filter(text => recovery.includes(text))).toEqual(recovery);
+  await app.waitFor(expired, { timeout: 8000 });
+  expect(app.shows("id:account-renewal-banner")).toBe(true);
+  expect(app.shows("id:account-renewal-action >> text:重新扫码续期")).toBe(true);
+  expect(app.texts().filter((text) => text === "重新扫码续期").length).toBe(1);
+  expect(app.shows("id:account-refresh-profile")).toBe(false);
+  expect(app.shows("id:community-sign-in-rescan")).toBe(false);
+  expect(app.shows("id:game-sign-in-rescan")).toBe(false);
+  expect(app.shows("id:account-authorization-status >> text:需续期")).toBe(true);
+  expect(
+    app.viewStyle("id:account-authorization-status")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${LIGHT.warningBg}ff`.toLowerCase());
   expect(app.texts()).not.toContain("重试社区签到");
+  expect(app.texts()).toContain("米游社授权已过期，请重新扫码续期。");
   await app.press("模拟签到跨日");
   await app.wait(4000);
   expect(app.texts()).toContain("签到请求次数：2");
 
   await app.press("模拟当天签到尚未完成");
-  await app.press("id:community-sign-in-rescan");
-  await app.waitFor("id:authorization-qr");
-  const scan = ["等待扫描：请使用米游社扫码"];
-  expect(app.texts().filter(text => scan.includes(text))).toEqual(scan);
-  await openCommunityCalendar(app);
-  expectCalendar(app, "1970-01-02", "失败");
   await app.press("模拟扫码确认新凭据");
-  await app.waitFor("社区签到：成功");
+  await openCommunityCalendar(app);
+  await expectCommunityDay(app, "1970-01-02", "失败");
+  await app.press("id:account-renewal-action");
+  await app.waitFor("id:account-scan-dialog");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  expect(app.texts()).toContain("续期米游社授权：10001");
+  await app.waitUntil(
+    () => app.shows("id:account-scan-message >> text:等待扫描：请使用米游社扫码"),
+    { timeout: 8000 },
+  );
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
+  await waitReceipt(app, "米游社授权已续期", 12000);
+  await app.waitFor("社区签到：成功", { timeout: 12000 });
   expect(app.texts()).toContain("签到请求次数：3");
 });
 
 test("cancels pending community sign-in retries when the saved account is removed", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   await app.press("模拟签到超时");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("签到请求次数：1");
-  await app.press("管理授权");
-  await app.press("移除账号：10001");
+  await scanToAccount(app);
+  await waitCommunityRequests(app, 1);
+  if (!app.shows("id:account-remove-account")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-remove-account");
+  }
+  await app.press("id:account-remove-account");
+  await app.waitFor("id:account-removal-dialog");
   await app.press("account-removal-confirm");
+  await app.waitFor("尚未保存米哈游账号", { timeout: 8000 });
   await app.wait(7000);
   expect(app.texts()).toContain("签到请求次数：1");
   expect(app.texts()).not.toContain("社区签到：待处理");
 });
 
 test("automatically completes and persists today's game sign-in alongside community sign-in", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  expect(app.texts()).not.toContain("原神游戏签到");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
+  expect(app.shows("id:game-sign-in-card")).toBe(false);
 
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("社区签到：已签到");
-  await app.waitFor("今日已签到");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  await authorize(app);
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
+  await app.waitFor("今日已签到", { timeout: 8000 });
+  await expectGameDay(app, "1970-01-02", "已签到", "原石 × 20", "本月 12 天");
+  expect(app.shows("id:game-sign-in-day-1970-01-02 >> text:今日")).toBe(true);
 
   expect(app.texts()).toContain("原神 · 天空岛（国服官服）");
   expect(app.texts()).toContain("UID 123456789");
@@ -391,29 +547,28 @@ test("automatically completes and persists today's game sign-in alongside commun
   expect(app.texts().join("\n")).not.toContain("自动签到策略");
 
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  await openAccount(app);
+  await expectGameDay(app, "1970-01-02", "已签到", "原石 × 20", "本月 12 天");
+  expect(app.shows("id:game-sign-in-day-1970-01-02 >> text:今日")).toBe(true);
   expect(app.texts()).toContain("游戏签到请求次数：1");
 
   await app.press("模拟签到跨日");
+  await expectGameDay(app, "1970-01-03", "已签到", "原石 × 20", "本月 12 天");
+  expect(app.shows("id:game-sign-in-day-1970-01-03 >> text:今日")).toBe(true);
+  await expectGameDay(app, "1970-01-02", "已签到", "原石 × 20", "本月 12 天");
+  expect(app.texts()).toContain("游戏签到请求次数：2");
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
-  expect(app.texts()).toContain("1970-01-02 · 已签到 · 原石 × 20 · 本月 12 天");
+  await openAccount(app);
+  await expectGameDay(app, "1970-01-03", "已签到", "原石 × 20", "本月 12 天");
   expect(app.texts()).toContain("游戏签到请求次数：2");
 });
 
 test("keeps the home sign-in card in step with the MiYouShe page and its game switch", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("社区签到：已签到");
-  await app.waitFor("今日已签到");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  await authorize(app);
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
+  await app.waitFor("今日已签到", { timeout: 8000 });
+  await expectGameDay(app, "1970-01-02", "已签到", "原石 × 20", "本月 12 天");
 
   // The home card mirrors both rows from the MiYouShe page without echoing the
   // account id or UID already shown in the sidebar account card.
@@ -426,217 +581,220 @@ test("keeps the home sign-in card in step with the MiYouShe page and its game sw
   expect(app.shows("text:已签到 · 原石 × 20（本月 12 天）")).toBe(true);
 
   // Disabling the independent game switch makes only the game row miss the new day.
-  await app.press("id:nav-account");
+  await openAccount(app);
   await app.press("id:game-sign-in-auto-switch");
-  expect(app.texts()).toContain("自动签到已关闭");
+  await app.waitFor("自动签到已关闭", { timeout: 8000 });
   await app.press("模拟签到跨日");
-  await app.waitFor("签到请求次数：2");
-  await app.waitFor("社区签到：已签到");
+  await waitCommunityRequests(app, 2);
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
   await app.press("首页");
   expect(app.shows("id:home-signin-badge >> text:部分已签到")).toBe(true);
   expect(app.shows("text:已领取 · 30 米游币")).toBe(true);
   expect(app.shows("text:自动签到已关闭")).toBe(true);
 
   // A manual game sign-in updates the same home card immediately.
-  await app.press("id:nav-account");
-  await app.press("立即游戏签到");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  await openAccount(app);
+  await app.waitFor("id:game-sign-in-action >> text:立即游戏签到", { timeout: 8000 });
+  await app.press("id:game-sign-in-action");
+  await expectGameDay(app, "1970-01-03", "已签到", "原石 × 20", "本月 12 天");
+  expect(app.shows("id:game-sign-in-day-1970-01-03 >> text:今日")).toBe(true);
   await app.press("首页");
   expect(app.shows("id:home-signin-badge >> text:双项已签到")).toBe(true);
   expect(app.shows("text:已签到 · 原石 × 20（本月 12 天）")).toBe(true);
 });
 
 test("keeps game sign-in history isolated when the authorized account changes", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("今日已签到");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await authorize(app);
+  await app.waitFor("今日已签到", { timeout: 8000 });
+  await expectGameDay(app, "1970-01-02", "已签到", "原石 × 20", "本月 12 天");
 
-  await app.press("管理授权");
-  await app.press("移除账号：10001");
+  if (!app.shows("id:account-remove-account")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-remove-account");
+  }
+  await app.press("id:account-remove-account");
+  await app.waitFor("id:account-removal-dialog");
   await app.press("account-removal-confirm");
-  await app.waitFor("已移除米游社授权，游戏记录已保留。");
-  expect(app.texts()).not.toContain("原神游戏签到");
+  await waitReceipt(app, "已移除米游社授权，游戏记录已保留。", 8000);
+  expect(app.shows("id:game-sign-in-card")).toBe(false);
 
   await app.press("模拟另一米哈游账号");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("米游社授权已保存");
-  await app.waitFor("今日已签到");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-02（今日） · 已签到 · 摩拉 × 5000 · 本月 3 天");
+  await authorize(app, "模拟扫码确认", "10002");
+  await app.waitFor("今日已签到", { timeout: 12000 });
+  await expectGameDay(app, "1970-01-02", "已签到", "摩拉 × 5000", "本月 3 天");
   expect(app.texts()).toContain("原神 · 天空岛（国服官服）");
-  expect(app.texts()).toContain("UID 987654321");
-  expect(app.texts()).not.toContain("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  expect(app.shows("id:account-authorization-card >> text:米哈游账号：10002")).toBe(true);
+  expect(app.shows("id:game-sign-in-day-1970-01-02 >> text:原石 × 20")).toBe(false);
   expect(app.texts()).toContain("游戏签到请求次数：2");
+  await openAccountSpaces(app);
+  expect(app.shows("id:account-switch-uid-987654321")).toBe(true);
 });
 
 test("keeps automatic game sign-in disabled across restarts without stopping community sign-in", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("今日已签到");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await authorize(app);
+  await app.waitFor("今日已签到", { timeout: 8000 });
+  await expectGameDay(app, "1970-01-02", "已签到", "原石 × 20", "本月 12 天");
   expect(app.texts()).toContain("游戏签到请求次数：1");
   expect(app.texts()).toContain("已开启");
 
   await app.press("id:game-sign-in-auto-switch");
-  expect(app.texts()).toContain("自动签到已关闭");
+  await app.waitFor("自动签到已关闭", { timeout: 8000 });
   expect(app.texts()).toContain("已关闭");
 
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  await app.waitFor("签到请求次数：2");
+  await openAccount(app);
+  await waitCommunityRequests(app, 2);
   expect(app.texts()).toContain("游戏签到请求次数：1");
   expect(app.texts()).toContain("自动签到已关闭");
   expect(app.texts()).not.toContain("今日签到失败");
 
   await app.press("模拟签到跨日");
-  await app.waitFor("签到请求次数：3");
+  await waitCommunityRequests(app, 3);
   expect(app.texts()).toContain("游戏签到请求次数：1");
   await app.press("模拟休眠恢复");
-  await app.waitFor("签到请求次数：4");
+  await waitCommunityRequests(app, 4);
   expect(app.texts()).toContain("游戏签到请求次数：1");
 
-  await app.press("立即游戏签到");
-  await app.waitFor("游戏签到请求次数：2");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  await app.waitFor("id:game-sign-in-action >> text:立即游戏签到", {
+    timeout: 8000,
+  });
+  await app.press("id:game-sign-in-action");
+  await waitGameRequests(app, 2);
+  await expectGameDay(app, "1970-01-03", "已签到", "原石 × 20", "本月 12 天");
+  expect(app.shows("id:game-sign-in-day-1970-01-03 >> text:今日")).toBe(true);
   expect(app.texts()).toContain("自动签到已关闭");
 });
 
 test("checks game sign-in automatically after a new Beijing day and a system resume", async () => {
-  const app = await open(".", { clock: {}, height: 900 });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("今日已签到");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await authorize(app);
+  await app.waitFor("今日已签到", { timeout: 8000 });
+  await expectGameDay(app, "1970-01-02", "已签到", "原石 × 20", "本月 12 天");
   expect(app.texts()).toContain("游戏签到请求次数：1");
 
   await setGameSignInMode(app, "模拟游戏签到网络失败");
   await app.press("模拟签到跨日");
-  await app.waitFor("1970-01-03（今日） · 签到失败 · — · —");
+  await expectGameDay(app, "1970-01-03", "签到失败", "—", "—");
+  expect(app.texts()).toContain("今日签到失败");
   expect(app.texts()).toContain("游戏签到请求次数：2");
 
   await setGameSignInMode(app, "模拟游戏签到已签到");
   await app.press("模拟休眠恢复");
-  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  await expectGameDay(app, "1970-01-03", "已签到", "原石 × 20", "本月 12 天");
   expect(app.texts()).toContain("游戏签到请求次数：3");
   expect(app.texts()).toContain("今日已签到");
 });
 
 test("completes a new Beijing day's game sign-in without reopening", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("今日已签到");
-  await openGameSignInHistory(app);
-  await app.waitFor("1970-01-02（今日） · 已签到 · 原石 × 20 · 本月 12 天");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await authorize(app);
+  await app.waitFor("今日已签到", { timeout: 8000 });
+  await expectGameDay(app, "1970-01-02", "已签到", "原石 × 20", "本月 12 天");
   expect(app.texts()).toContain("游戏签到请求次数：1");
 
   await app.press("模拟签到跨日");
-  await app.waitFor("1970-01-03（今日） · 已签到 · 原石 × 20 · 本月 12 天");
-  expect(app.texts()).toContain("1970-01-02 · 已签到 · 原石 × 20 · 本月 12 天");
+  await expectGameDay(app, "1970-01-03", "已签到", "原石 × 20", "本月 12 天");
+  expect(app.shows("id:game-sign-in-day-1970-01-03 >> text:今日")).toBe(true);
+  await expectGameDay(app, "1970-01-02", "已签到", "原石 × 20", "本月 12 天");
   expect(app.texts()).toContain("游戏签到请求次数：2");
 });
 
 test("keeps today's verification pause across a launcher restart", async () => {
-  const app = await open(".", { clock: {}, height: 900 });
-  await app.press("id:nav-account");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   await setGameSignInMode(app, "模拟游戏签到需要安全验证");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("需要安全验证");
+  await authorize(app);
+  await app.waitFor("需要安全验证", { timeout: 8000 });
   expect(app.texts()).toContain("游戏签到请求次数：1");
 
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  await app.waitFor("签到请求次数：2");
-  expect(app.texts()).toContain("需要安全验证");
+  await openAccount(app);
+  await waitCommunityRequests(app, 2);
+  await app.waitFor("需要安全验证", { timeout: 8000 });
   expect(app.texts()).toContain("游戏签到请求次数：1");
   expect(app.texts()).toContain("重试游戏签到");
 
   await setGameSignInMode(app, "模拟游戏签到已签到");
-  await app.press("重试游戏签到");
-  await app.waitFor("今日已签到");
+  await app.press("id:game-sign-in-action");
+  await app.waitFor("今日已签到", { timeout: 8000 });
   expect(app.texts()).toContain("游戏签到请求次数：2");
 });
 
 test("retries timed-out game sign-in twice before offering an in-place retry", async () => {
-  const app = await open(".", { clock: {}, height: 900 });
-  await app.press("id:nav-account");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   await setGameSignInMode(app, "模拟游戏签到超时");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
+  await authorize(app);
   await app.waitFor("今日签到失败（网络超时）", { timeout: 15000 });
   expect(app.texts()).toContain("游戏签到请求次数：3");
   expect(app.texts()).toContain("重试游戏签到");
 
   await setGameSignInMode(app, "模拟游戏签到已签到");
-  await app.press("重试游戏签到");
-  await app.waitFor("今日已签到");
+  await app.press("id:game-sign-in-action");
+  await app.waitFor("今日已签到", { timeout: 8000 });
   expect(app.texts()).toContain("游戏签到请求次数：4");
   expect(app.texts()).not.toContain("重试游戏签到");
 });
 
 test("pauses automatic game sign-in after verification without affecting community sign-in", async () => {
-  const app = await open(".", { clock: {}, height: 900 });
-  await app.press("id:nav-account");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   await setGameSignInMode(app, "模拟游戏签到需要安全验证");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("需要安全验证");
-  await app.waitFor("社区签到：已签到");
+  await authorize(app);
+  await app.waitFor("需要安全验证", { timeout: 8000 });
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
   expect(app.texts()).toContain("游戏签到请求次数：1");
+  expect(app.shows("id:game-sign-in-status >> text:需要安全验证")).toBe(true);
   expect(app.texts()).toContain("重试游戏签到");
-  expect(app.texts()).toContain("需在米游社完成安全验证后重试。");
+  expect(app.texts()).not.toContain("需在米游社完成安全验证后重试。");
 
   await app.press("模拟休眠恢复");
-  await app.waitFor("签到请求次数：2");
+  await waitCommunityRequests(app, 2);
   expect(app.texts()).toContain("游戏签到请求次数：1");
 
   await setGameSignInMode(app, "模拟游戏签到已签到");
-  await app.press("重试游戏签到");
-  await app.waitFor("今日已签到");
+  await app.press("id:game-sign-in-action");
+  await app.waitFor("今日已签到", { timeout: 8000 });
   expect(app.texts()).toContain("游戏签到请求次数：2");
   expect(app.texts()).not.toContain("重试游戏签到");
 });
 
 test("pauses game sign-in when authorization expires and resumes after the shared rescan", async () => {
-  const app = await open(".", { clock: {}, height: 900 });
-  await app.press("id:nav-account");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   await setGameSignInMode(app, "模拟游戏签到授权失效");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("授权不可用");
-  expect(app.shows("id:account-primary-cta >> text:重新扫码续期")).toBe(true);
-  expect(app.shows("id:game-sign-in-rescan >> text:重新扫码续期")).toBe(true);
+  await authorize(app);
+  await app.waitFor("授权不可用", { timeout: 8000 });
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
+  expect(app.shows("id:account-renewal-banner")).toBe(true);
+  expect(app.shows("id:account-renewal-action >> text:重新扫码续期")).toBe(true);
+  expect(app.texts().filter(text => text === "重新扫码续期").length).toBe(1);
+  expect(app.shows("id:account-refresh-profile")).toBe(false);
+  expect(app.shows("id:community-sign-in-rescan")).toBe(false);
+  expect(app.shows("id:game-sign-in-rescan")).toBe(false);
   expect(app.texts()).not.toContain("重新扫码：10001");
-  expect(app.texts()).toContain("已暂停");
-  expect(app.texts()).not.toContain("已开启");
+  expect(app.shows("id:game-sign-in-card-auto-row >> text:已暂停")).toBe(true);
+  expect(app.shows("id:game-sign-in-card-auto-row >> text:已开启")).toBe(false);
   expect(app.texts()).not.toContain("重试游戏签到");
   expect(app.texts()).toContain("游戏签到请求次数：1");
-  expect(app.texts()).toContain("米游社授权已失效，请重新扫码续期。");
+  expect(app.texts()).toContain("米游社授权已过期，请重新扫码续期。");
 
   await app.press("模拟休眠恢复");
-  await app.waitFor("签到请求次数：2");
+  await waitCommunityRequests(app, 2);
   expect(app.texts()).toContain("游戏签到请求次数：1");
 
   await setGameSignInMode(app, "模拟游戏签到已签到");
-  await app.press("id:game-sign-in-rescan");
-  await app.waitFor("id:authorization-qr");
   await app.press("模拟扫码确认新凭据");
-  await app.waitFor("米游社授权已续期");
-  await app.waitFor("今日已签到");
+  await app.press("id:account-renewal-action");
+  await app.waitFor("id:account-scan-dialog");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  expect(app.texts()).toContain("续期米游社授权：10001");
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
+  await waitReceipt(app, "米游社授权已续期", 12000);
+  await app.waitFor("今日已签到", { timeout: 8000 });
+  expect(app.shows("id:account-renewal-banner")).toBe(false);
   expect(app.texts()).toContain("游戏签到请求次数：2");
 });
 
@@ -683,7 +841,9 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.press("id:nav-game");
   await app.waitFor("下载或安装失败：下载连接断开");
   await openAccountSpaces(app);
-  expect(app.texts()).toContain("创建 UID 数据空间");
+  expect(app.shows("id:account-create-uid")).toBe(true);
+  expect(app.shows("id:game-uid")).toBe(true);
+  expect(app.texts()).toContain("仅创建本地 UID 空间");
   expect(app.texts()).not.toContain("下载或安装失败：下载连接断开");
   await app.press("id:nav-game");
   expect(texts()).toContain(`安装目录：${target}`);
@@ -712,7 +872,7 @@ test("follows one download across pages and waits for manual resume after reopen
   await app.waitFor("游戏下载并安装完成");
   expect(app.shows("id:home-task-summary")).toBe(true);
   await app.press("启动游戏");
-  expect(texts()).toContain(`请求启动：${target}`);
+  await app.waitUntil(() => texts().some((line) => line.includes(`请求启动：${target}`)));
   await app.press("重新打开启动器");
   await app.press("游戏管理");
   expect(texts()).toContain(`默认目录：${target}`);
@@ -720,373 +880,552 @@ test("follows one download across pages and waits for manual resume after reopen
 });
 
 test("reports a competing first save and displays the account that won", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   await app.press("模拟另一启动器先保存授权");
   await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("保存米游社授权失败：本机授权已在另一启动器中更改"));
-  expect(app.texts()).toContain("米哈游账号：10002");
-  expect(app.texts()).toContain("已验证游戏 UID：987654321");
-  expect(app.texts()).toContain("重新扫码：10002");
+  await startScan(app);
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
+  await waitReceipt(
+    app,
+    "保存米游社授权失败：本机授权已在另一启动器中更改",
+    12000,
+  );
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10002"),
+    { timeout: 8000 },
+  );
+  expect(app.shows("id:account-auth-scan")).toBe(false);
+  await openNotificationCenter(app);
   expect(app.texts()).not.toContain("米游社授权已保存");
-  expect(app.texts()).not.toContain("扫码添加米哈游账号");
+  await closeNotificationCenter(app);
+  if (!app.shows("id:account-rescan")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-rescan");
+  }
+  expect(app.texts()).toContain("重新扫码：10002");
+  expect(app.shows("id:account-check-authorization")).toBe(true);
+  expect(app.shows("id:account-remove-account")).toBe(true);
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  expect(app.texts()).toContain("米哈游账号：10002");
+  await openAccount(app);
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10002"),
+    { timeout: 8000 },
+  );
 });
 
 test("creates and switches independent game UID spaces without signing in", async () => {
-  const app = await open(".");
+  const app = await open(".", { width: 1040, height: 900 });
   await openAccountSpaces(app);
-  expect(app.texts()).not.toContain("资料管理");
+  expect(app.shows("id:account-overview-empty")).toBe(true);
+  expect(app.shows("id:account-profile-flow")).toBe(false);
+  expect(app.shows("id:game-uid")).toBe(true);
   await app.type("game-uid", "123456789");
-  await app.press("创建 UID 数据空间");
-  await app.type("game-uid", "987654321");
-  await app.press("创建 UID 数据空间");
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
-  await app.press("切换至 UID：123456789");
-  await app.press("重新打开启动器");
+  await app.press("id:account-create-uid");
+  await app.waitUntil(
+    () => app.shows("id:account-active-uid >> text:UID 123456789"),
+    { timeout: 8000 },
+  );
   await openAccountSpaces(app);
-  expect(app.texts()).toContain("当前游戏 UID：123456789");
-  expect(app.texts()).toContain("切换至 UID：987654321");
+  await app.clear("game-uid");
+  await app.type("game-uid", "987654321");
+  await app.press("id:account-create-uid");
+  await app.waitUntil(
+    () => app.shows("id:account-active-uid >> text:UID 987654321"),
+    { timeout: 8000 },
+  );
+  await switchUidSpace(app, "123456789");
+  await app.press("重新打开启动器");
+  await openAccount(app);
+  await app.waitFor("id:account-active-uid >> text:UID 123456789", {
+    timeout: 8000,
+  });
+  await openAccountSpaces(app);
+  expect(app.shows("id:account-switch-uid-123456789")).toBe(true);
+  expect(app.shows("id:account-switch-uid-987654321")).toBe(true);
   for (const control of ["读取 UIGF 文件", "读取 UIAF 文件", "读取文件", "角色养成计划"]) {
     expect(app.shows(control)).toBe(false);
   }
-  await app.press("id:nav-account");
+  await closeAccountSpaces(app);
+  await openAccount(app);
   expect(app.texts()).toContain("尚未保存米哈游账号");
+  expect(app.shows("id:account-auth-scan")).toBe(true);
 });
 
 test("starts QR authorization and can cancel without adding an account", async () => {
-  const app = await open(".");
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.waitFor("等待扫描：请使用米游社扫码");
-  await app.press("取消扫码");
-  expect(app.texts()).toContain("已取消扫码");
+  const app = await open(".", { width: 1040, height: 900 });
+  await openAccount(app);
+  expect(app.shows("id:account-empty-scan >> text:扫码绑定")).toBe(true);
+  await app.press("id:account-empty-scan");
+  await app.waitFor("id:account-scan-dialog");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitUntil(
+    () => app.shows("id:account-scan-message >> text:等待扫描：请使用米游社扫码"),
+    { timeout: 8000 },
+  );
+  await app.press("id:account-scan-cancel");
+  await app.waitFor("id:account-scan-dialog", { state: "gone" });
+  await waitReceipt(app, "已取消扫码", 8000);
   expect(app.texts()).toContain("尚未保存米哈游账号");
+  expect(app.shows("id:account-overview-empty")).toBe(true);
+  expect(app.shows("id:account-empty-scan")).toBe(true);
 });
 
-test("explains the existing data space when creating with an empty UID after a scan", async () => {
-  const app = await open(".");
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("米游社授权已保存");
+test("shows the existing UID space notice and opens a newly created space after a scan", async () => {
+  const app = await open(".", { width: 1040, height: 900 });
+  await openAccount(app);
+  await authorize(app);
+  expect(app.shows("id:account-active-uid >> text:UID 123456789")).toBe(true);
   await openAccountSpaces(app);
-  await app.waitFor("当前游戏 UID：123456789");
-
-  await app.press("创建 UID 数据空间");
-  await app.waitFor("UID 123456789 已存在");
+  await app.type("game-uid", "123456789");
+  await app.press("id:account-create-uid");
+  await waitReceipt(app, "已打开 UID 123456789 的数据空间", 8000);
   expect(app.texts()).not.toContain("请输入 9 或 10 位有效游戏 UID");
+  await app.waitFor("id:account-spaces-panel", { state: "gone" });
+  expect(app.shows("id:account-active-uid >> text:UID 123456789")).toBe(true);
 
+  await openAccountSpaces(app);
+  await app.clear("game-uid");
   await app.type("game-uid", "987654321");
-  await app.press("创建 UID 数据空间");
-  await app.waitFor("已打开 UID 987654321 的数据空间");
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
-  expect(app.texts()).toContain("切换至 UID：123456789");
+  await app.press("id:account-create-uid");
+  await waitReceipt(app, "已打开 UID 987654321 的数据空间", 8000);
+  expect(app.shows("id:account-active-uid >> text:UID 987654321")).toBe(true);
+  await openAccountSpaces(app);
+  expect(app.shows("id:account-switch-uid-123456789")).toBe(true);
+  expect(app.shows("id:account-switch-uid-987654321")).toBe(true);
 });
 
 test("links only the verified UID without changing the selected manual space", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await createUidSpace(app, "987654321");
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
+  await authorize(app);
+  await waitCommunityRequests(app, 1);
   await app.press("id:nav-profile");
-  await app.press("模拟扫码确认");
-  await app.waitFor("签到请求次数：1");
   expect(app.texts()).toContain("当前游戏 UID：987654321");
-  await app.press("id:nav-account");
-  await app.waitUntil(() => app.texts().includes("米游社授权已保存"));
-  expect(app.texts()).toContain("米哈游账号：10001");
+  await openAccount(app);
+  expect(
+    app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+  ).toBe(true);
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  expect(app.texts()).toContain("米哈游账号：10001");
-  expect(app.texts()).toContain("已验证游戏 UID：123456789");
+  await openAccount(app);
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+    { timeout: 8000 },
+  );
+  expect(app.shows("id:account-active-uid >> text:UID 987654321")).toBe(true);
   await openAccountSpaces(app);
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
-  expect(app.texts()).toContain("切换至 UID：123456789");
+  expect(app.shows("id:account-active-uid >> text:UID 987654321")).toBe(true);
+  expect(app.shows("id:account-switch-uid-123456789")).toBe(true);
+  expect(app.shows("id:account-switch-uid-987654321")).toBe(true);
 });
 
 test("retries a failed first scan and restores only the verified account's controls", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await createUidSpace(app, "123456789");
   await app.press("模拟查不到游戏 UID");
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("未查到该米哈游账号的游戏 UID"));
-  await app.press("重新打开启动器");
-  await app.press("id:nav-account");
+  await startScan(app, "模拟扫码确认");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
+  await waitReceipt(app, "未查到该米哈游账号的游戏 UID", 12000);
   expect(app.texts()).toContain("尚未保存米哈游账号");
+  expect(app.shows("id:account-active-uid >> text:UID 123456789")).toBe(true);
+  await app.press("重新打开启动器");
+  await openAccount(app);
+  await app.waitUntil(() => app.texts().includes("尚未保存米哈游账号"), {
+    timeout: 8000,
+  });
+  expect(app.shows("id:account-auth-scan")).toBe(true);
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("当前游戏 UID：123456789");
 
-  await app.press("id:nav-account");
+  await openAccount(app);
   await app.press("模拟查到唯一游戏 UID");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("米游社授权已保存"));
+  await authorize(app);
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  expect(app.texts()).toContain("米哈游账号：10001");
-  expect(app.texts()).toContain("已验证游戏 UID：123456789");
+  await openAccount(app);
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+    { timeout: 8000 },
+  );
+  expect(app.shows("id:account-active-uid >> text:UID 123456789")).toBe(true);
+  expect(app.shows("id:account-rescan")).toBe(false);
+  await app.press("id:account-manage-toggle");
+  await app.waitFor("id:account-rescan");
   expect(app.texts()).toContain("重新扫码：10001");
-  expect(app.texts()).not.toContain("检查授权：10001");
-  await app.press("管理授权");
-  expect(app.texts()).toContain("检查授权：10001");
-  expect(app.texts()).toContain("移除账号：10001");
-  expect(app.texts()).not.toContain("扫码添加米哈游账号");
-  expect(app.texts()).not.toContain("刷新二维码");
-  expect(app.texts()).not.toContain("取消扫码");
+  expect(app.shows("id:account-check-authorization")).toBe(true);
+  expect(app.shows("id:account-remove-account")).toBe(true);
+  expect(app.shows("id:account-auth-scan")).toBe(false);
+  expect(app.texts()).not.toContain("扫码绑定");
+  expect(app.shows("id:account-scan-dialog")).toBe(false);
 });
 
 test("removes the old authorization and restores only the new account with both UID spaces", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await createUidSpace(app, "987654321");
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("米游社授权已保存"));
+  await authorize(app);
 
-  expect(app.texts()).not.toContain("移除账号：10001");
-  await app.press("管理授权");
-  await app.press("移除账号：10001");
-  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  expect(app.shows("id:account-remove-account")).toBe(false);
+  await app.press("id:account-manage-toggle");
+  await app.waitFor("id:account-remove-account");
+  await app.press("id:account-remove-account");
+  await app.waitFor("id:account-removal-dialog");
   expect(app.texts()).toContain("移除米哈游账号 10001？");
   expect(app.texts()).toContain(
     "移除后，米哈游账号 10001 的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地已拥有角色记录会保留。",
   );
-  expect(app.texts()).toContain("米哈游账号：10001");
+  expect(
+    app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+  ).toBe(true);
   await app.press("account-removal-confirm");
-  await app.waitFor("尚未保存米哈游账号");
-  await app.press("重新打开启动器");
-  await app.press("id:nav-account");
+  await waitReceipt(app, "已移除米游社授权，游戏记录已保留。", 8000);
   expect(app.texts()).toContain("尚未保存米哈游账号");
-  await openAccountSpaces(app);
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
-  expect(app.texts()).toContain("切换至 UID：123456789");
-
-  await app.press("id:nav-account");
-  await app.press("模拟另一米哈游账号");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("米游社授权已保存"));
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  expect(app.texts()).toContain("米哈游账号：10002");
-  expect(app.texts()).not.toContain("米哈游账号：10001");
-  expect(app.texts()).toContain("已验证游戏 UID：987654321");
+  await openAccount(app);
+  await app.waitUntil(() => app.texts().includes("尚未保存米哈游账号"), {
+    timeout: 8000,
+  });
   await openAccountSpaces(app);
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
-  await app.press("切换至 UID：123456789");
-  expect(app.texts()).toContain("当前游戏 UID：123456789");
-  await app.press("切换至 UID：987654321");
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
-  await app.press("id:nav-account");
-  expect(app.texts()).toContain("已验证游戏 UID：987654321");
+  expect(app.shows("id:account-active-uid >> text:UID 987654321")).toBe(true);
+  expect(app.shows("id:account-switch-uid-123456789")).toBe(true);
+  expect(app.shows("id:account-switch-uid-987654321")).toBe(true);
+  await closeAccountSpaces(app);
+
+  await app.press("模拟另一米哈游账号");
+  await authorize(app, "模拟扫码确认", "10002");
+  expect(
+    app.shows("id:account-authorization-card >> text:米哈游账号：10002"),
+  ).toBe(true);
+  expect(
+    app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+  ).toBe(false);
+  await app.press("重新打开启动器");
+  await openAccount(app);
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10002"),
+    { timeout: 8000 },
+  );
+  expect(app.shows("id:account-active-uid >> text:UID 987654321")).toBe(true);
+  await openAccountSpaces(app);
+  expect(app.shows("id:account-active-uid >> text:UID 987654321")).toBe(true);
+  expect(app.shows("id:account-switch-uid-123456789")).toBe(true);
+  await switchUidSpace(app, "123456789");
+  await switchUidSpace(app, "987654321");
+  await openAccount(app);
+  expect(app.shows("id:account-active-uid >> text:UID 987654321")).toBe(true);
+  expect(
+    app.shows("id:account-authorization-card >> text:米哈游账号：10002"),
+  ).toBe(true);
 });
 
 test("confirms history deletion for the current UID and preserves spaces and authorization", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await createUidSpace(app, "987654321");
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("米游社授权已保存"));
+  await authorize(app);
 
   await openAccountSpaces(app);
   expect(app.texts()).not.toContain("删除历史记录");
-  await app.press("资料管理");
-  await app.press("删除历史记录");
-  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  expect(app.shows("id:account-clear-history-uid-987654321")).toBe(true);
+  await app.press("id:account-clear-history-uid-987654321");
+  await app.waitFor("id:profile-history-delete-dialog");
   expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
   expect(app.texts()).toContain(
     "将清除 UID 987654321 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
   );
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
   await app.press("profile-history-delete-cancel");
+  await app.waitFor("id:profile-history-delete-dialog", { state: "gone" });
   expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
 
-  await app.press("切换至 UID：123456789");
-  expect(app.texts()).toContain("当前游戏 UID：123456789");
-  await app.press("切换至 UID：987654321");
-  await app.press("资料管理");
-  await app.press("删除历史记录");
-  await app.press("profile-history-delete-confirm");
-  await app.waitFor("已清除 UID 987654321 的本机历史记录");
-  await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  expect(app.texts()).toContain("已验证游戏 UID：123456789");
+  await switchUidSpace(app, "123456789");
+  expect(app.shows("id:account-active-uid >> text:UID 123456789")).toBe(true);
+  await switchUidSpace(app, "987654321");
   await openAccountSpaces(app);
-  expect(app.texts()).toContain("切换至 UID：123456789");
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
+  expect(app.shows("id:account-clear-history-uid-987654321")).toBe(true);
+  await app.press("id:account-clear-history-uid-987654321");
+  await app.waitFor("id:profile-history-delete-dialog");
+  await app.press("profile-history-delete-confirm");
+  await waitReceipt(app, "已清除 UID 987654321 的本机历史记录", 8000);
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
+  await app.press("重新打开启动器");
+  await openAccount(app);
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+    { timeout: 8000 },
+  );
+  await openAccountSpaces(app);
+  expect(app.shows("id:account-switch-uid-123456789")).toBe(true);
+  expect(app.shows("id:account-switch-uid-987654321")).toBe(true);
+  expect(app.shows("id:account-active-uid >> text:UID 987654321")).toBe(true);
 });
 
 test("shows scanned and expired states and refreshes an expired QR", async () => {
-  const app = await open(".");
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.waitFor("id:authorization-qr");
-  expect(app.texts()).not.toContain("扫码添加米哈游账号");
-  expect(app.texts()).not.toContain("刷新二维码");
+  const app = await open(".", { width: 1040, height: 900 });
+  await openAccount(app);
   await app.press("模拟已扫描");
-  await app.waitUntil(() => app.texts().includes("等待确认：请在米游社确认授权"));
+  await app.press("id:account-empty-scan");
+  await app.waitFor("id:account-scan-dialog");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitUntil(
+    () =>
+      app.shows(
+        "id:account-scan-message >> text:等待确认：请在米游社确认授权",
+      ),
+    { timeout: 8000 },
+  );
+  expect(app.shows("id:account-empty-scan")).toBe(false);
+  await app.press("id:account-scan-cancel");
+  await app.waitFor("id:account-scan-dialog", { state: "gone" });
+  await waitReceipt(app, "已取消扫码", 8000);
+
   await app.press("模拟二维码过期");
-  await app.waitUntil(() => app.texts().includes("二维码已过期，请刷新二维码"));
-  expect(app.count("id:authorization-qr")).toBe(0);
-  await app.press("刷新二维码");
-  await app.waitFor("等待扫描：请使用米游社扫码");
+  await app.press("id:account-empty-scan");
+  await app.waitFor("id:account-scan-dialog");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-expired-overlay", { timeout: 8000 });
+  expect(app.texts()).toContain("二维码已过期，请刷新二维码");
+  await app.press("id:account-scan-refresh");
+  await app.waitFor("id:account-scan-expired-overlay", {
+    state: "gone",
+    timeout: 8000,
+  });
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitUntil(
+    () => app.texts().includes("等待扫描：请使用米游社扫码"),
+    { timeout: 8000 },
+  );
   expect(app.count("id:authorization-qr")).toBe(1);
-  await app.press("取消扫码");
-  expect(app.count("id:authorization-qr")).toBe(0);
-  expect(app.texts()).toContain("扫码添加米哈游账号");
+  await app.press("id:account-scan-cancel");
+  await app.waitFor("id:account-scan-dialog", { state: "gone" });
+  expect(app.shows("id:account-empty-scan >> text:扫码绑定")).toBe(true);
   expect(app.texts()).not.toContain("取消扫码");
 });
 
 test("commits renewed credentials after a successful write", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("米游社授权已保存"));
-  await app.press("管理授权");
-  await app.press("检查授权：10001");
-  expect(app.texts()).toContain("账号 10001 授权已失效，请重新扫码");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await authorize(app);
+  if (!app.shows("id:account-check-authorization")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-check-authorization");
+  }
+  await app.press("id:account-check-authorization");
+  await waitReceipt(app, "账号 10001 授权已失效，请重新扫码", 8000);
+  expect(app.texts()).not.toContain("账号 10001 授权已失效，请重新扫码");
 
-  await app.press("重新扫码：10001");
   await app.press("模拟扫码确认新凭据");
-  await app.waitFor("米游社授权已续期");
+  await openAccountRescan(app);
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
+  await waitReceipt(app, "米游社授权已续期", 12000);
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
+  await openAccount(app);
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+    { timeout: 8000 },
+  );
   expect(app.texts().filter(t => t === "米哈游账号：10001").length).toBe(1);
-  expect(app.texts()).toContain("已验证游戏 UID：123456789");
-  await app.press("管理授权");
-  await app.press("检查授权：10001");
-  expect(app.texts()).toContain("账号 10001 米游社授权有效");
+  if (!app.shows("id:account-check-authorization")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-check-authorization");
+  }
+  await app.press("id:account-check-authorization");
+  await waitReceipt(app, "账号 10001 米游社授权有效", 8000);
 });
 
 test("keeps the scan status while a replacement QR is being created", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("米哈游账号：10001"));
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await authorize(app);
   await app.press("模拟延迟创建二维码");
-  await app.press("重新扫码：10001");
-  expect(app.texts()).not.toContain("管理授权");
-  expect(app.texts()).toContain("正在获取二维码…");
-  expect(app.texts()).toContain("正在续期米哈游账号：10001");
-  await app.waitUntil(() => app.texts().includes("等待扫描：请使用米游社扫码"));
-  expect(app.texts()).toContain("正在续期米哈游账号：10001");
+  await openAccountRescan(app);
+  expect(app.shows("id:account-scan-dialog")).toBe(true);
+  await app.waitFor("正在获取二维码…", { timeout: 8000 });
+  expect(app.texts()).toContain("续期米游社授权：10001");
+  expect(app.texts()).not.toContain("等待扫描：请使用米游社扫码");
+  await app.waitUntil(
+    () => app.texts().includes("等待扫描：请使用米游社扫码"),
+    { timeout: 8000 },
+  );
+  expect(app.texts()).toContain("续期米游社授权：10001");
+  await app.press("id:account-scan-cancel");
+  await app.waitFor("id:account-scan-dialog", { state: "gone" });
 });
 
 test("reports phone cancellation and network failure without saving authorization", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   await app.press("模拟手机取消");
-  await app.waitUntil(() => app.texts().includes("已取消扫码"));
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码网络失败");
-  await app.waitUntil(() => app.texts().includes("网络失败：无法连接米哈游服务，请重试"));
+  await app.press("id:account-empty-scan");
+  await app.waitFor("id:account-scan-dialog");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 8000 });
+  await waitReceipt(app, "已取消扫码", 8000);
   expect(app.texts()).toContain("尚未保存米哈游账号");
-  await app.press("刷新二维码");
-  expect(app.texts()).toContain("等待扫描：请使用米游社扫码");
+
+  await app.press("模拟扫码网络失败");
+  await app.press("id:account-empty-scan");
+  await app.waitFor("id:account-scan-dialog");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-expired-overlay", {
+    timeout: 8000,
+  });
+  expect(app.texts()).toContain("网络失败：无法连接米哈游服务，请重试");
+  expect(app.texts()).toContain("尚未保存米哈游账号");
+  await app.press("id:account-scan-refresh");
+  await app.waitFor("id:account-scan-expired-overlay", {
+    state: "gone",
+    timeout: 8000,
+  });
+  await app.waitUntil(
+    () => app.texts().includes("等待扫描：请使用米游社扫码"),
+    { timeout: 8000 },
+  );
+  await app.press("id:account-scan-cancel");
+  await app.waitFor("id:account-scan-dialog", { state: "gone" });
 });
 
 test("does not save a confirmed authorization after cancellation", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   await app.press("模拟扫码确认");
-  await app.press("取消扫码");
+  await app.press("id:account-empty-scan");
+  await app.waitFor("id:account-scan-dialog");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.press("id:account-scan-cancel");
+  await app.waitFor("id:account-scan-dialog", { state: "gone" });
   await app.wait(4000);
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
+  await openAccount(app);
   expect(app.texts()).toContain("尚未保存米哈游账号");
+  expect(app.shows("id:account-overview-empty")).toBe(true);
 });
 
 test("reports service risk rejection without saving authorization", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await openAccount(app);
   await app.press("模拟服务风控");
-  await app.waitUntil(() => app.texts().includes("扫码服务拒绝请求：设备或网络环境存在风险（-3503）"));
+  await app.press("id:account-empty-scan");
+  await app.waitFor("id:account-scan-dialog");
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-expired-overlay", { timeout: 8000 });
+  await app.waitUntil(
+    () =>
+      app.texts().includes(
+        "扫码服务拒绝请求：设备或网络环境存在风险（-3503）",
+      ),
+    { timeout: 8000 },
+  );
   expect(app.texts()).toContain("尚未保存米哈游账号");
+  await app.press("id:account-scan-cancel");
+  await app.waitFor("id:account-scan-dialog", { state: "gone" });
+  expect(app.shows("id:account-overview-empty")).toBe(true);
 });
 
 test("rejects another account during renewal and restores the original", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认新凭据");
-  await app.waitUntil(() => app.texts().includes("米哈游账号：10001"));
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await authorize(app, "模拟扫码确认新凭据");
   await app.press("模拟另一米哈游账号");
-  await app.press("重新扫码：10001");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("扫码账号与待更新账号不一致，请使用原账号重新扫码"));
+  await openAccountRescan(app);
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
+  await waitReceipt(
+    app,
+    "扫码账号与待更新账号不一致，请使用原账号重新扫码",
+    12000,
+  );
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  expect(app.texts()).toContain("米哈游账号：10001");
-  expect(app.texts()).toContain("已验证游戏 UID：123456789");
+  await openAccount(app);
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+    { timeout: 8000 },
+  );
   expect(app.texts()).not.toContain("米哈游账号：10002");
-  await app.press("管理授权");
-  await app.press("检查授权：10001");
-  expect(app.texts()).toContain("账号 10001 米游社授权有效");
+  if (!app.shows("id:account-check-authorization")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-check-authorization");
+  }
+  await app.press("id:account-check-authorization");
+  await waitReceipt(app, "账号 10001 米游社授权有效", 8000);
 });
 
 test("restores the original authorization after interrupted renewal scans", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认新凭据");
-  await app.waitFor("米游社授权已保存");
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await authorize(app, "模拟扫码确认新凭据");
 
-  for (const [action, status] of [
+  for (const [scenario, status] of [
     ["取消扫码", "已取消扫码"],
     ["模拟手机取消", "已取消扫码"],
     ["模拟二维码过期", "二维码已过期，请刷新二维码"],
     ["模拟扫码网络失败", "网络失败：无法连接米哈游服务，请重试"],
   ]) {
-    await app.press("重新扫码：10001");
-    await app.press(action);
-    await app.waitFor(status);
+    if (scenario === "取消扫码") {
+      await openAccountRescan(app);
+      await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+      await app.press("id:account-scan-cancel");
+    } else {
+      await app.press(scenario);
+      await openAccountRescan(app);
+      await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+      if (scenario === "模拟手机取消") {
+        await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 8000 });
+      } else {
+        await app.waitFor("id:account-scan-expired-overlay", { timeout: 8000 });
+        await app.waitUntil(() => app.texts().includes(status), { timeout: 8000 });
+        await app.press("id:account-scan-cancel");
+      }
+    }
+    await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
     await app.press("重新打开启动器");
-    await app.press("id:nav-account");
-    expect(app.texts()).toContain("米哈游账号：10001");
-    expect(app.texts()).toContain("已验证游戏 UID：123456789");
-    await app.press("管理授权");
-    await app.press("检查授权：10001");
-    expect(app.texts()).toContain("账号 10001 米游社授权有效");
+    await openAccount(app);
+    await app.waitUntil(
+      () => app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+      { timeout: 8000 },
+    );
+    if (!app.shows("id:account-check-authorization")) {
+      await app.press("id:account-manage-toggle");
+      await app.waitFor("id:account-check-authorization");
+    }
+    await app.press("id:account-check-authorization");
+    await waitReceipt(app, "账号 10001 米游社授权有效", 8000);
   }
 });
 
 test("retains the original account and UID when renewal cannot verify the same UID", async () => {
-  const app = await open(".", { clock: {} });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认新凭据");
-  await app.waitUntil(() => app.texts().includes("米游社授权已保存"));
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
+  await authorize(app, "模拟扫码确认新凭据");
 
   await app.press("模拟查不到游戏 UID");
-  await app.press("重新扫码：10001");
   await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("未查到该米哈游账号的游戏 UID"));
+  await openAccountRescan(app);
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
+  await waitReceipt(app, "未查到该米哈游账号的游戏 UID", 12000);
   await app.press("模拟归属 UID 改变");
-  await app.press("重新扫码：10001");
   await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("验证所得游戏 UID 与原授权不一致，已保留原授权"));
+  await openAccountRescan(app);
+  await app.waitUntil(() => app.shows("id:authorization-qr"), { timeout: 8000 });
+  await app.waitFor("id:account-scan-dialog", { state: "gone", timeout: 12000 });
+  await waitReceipt(
+    app,
+    "验证所得游戏 UID 与原授权不一致，已保留原授权",
+    12000,
+  );
   await app.press("重新打开启动器");
-  await app.press("id:nav-account");
-  expect(app.texts()).toContain("米哈游账号：10001");
-  expect(app.texts()).toContain("已验证游戏 UID：123456789");
+  await openAccount(app);
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+    { timeout: 8000 },
+  );
+  expect(app.shows("id:account-active-uid >> text:UID 123456789")).toBe(true);
   await openAccountSpaces(app);
-  expect(app.texts()).not.toContain("切换至 UID：987654321");
-  await app.press("id:nav-account");
-  await app.press("管理授权");
-  await app.press("检查授权：10001");
-  expect(app.texts()).toContain("账号 10001 米游社授权有效");
+  expect(app.shows("id:account-switch-uid-123456789")).toBe(true);
+  expect(app.shows("id:account-switch-uid-987654321")).toBe(false);
+  await closeAccountSpaces(app);
+  if (!app.shows("id:account-check-authorization")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-check-authorization");
+  }
+  await app.press("id:account-check-authorization");
+  await waitReceipt(app, "账号 10001 米游社授权有效", 8000);
 });
 
 test("chooses a discovered installation and keeps the default after reopening", async () => {
@@ -1113,18 +1452,18 @@ test("chooses a discovered installation and keeps the default after reopening", 
 });
 
 test("starts the game independently of saved MiYouShe authorization", async () => {
-  const app = await open(".", { clock: {} });
+  const app = await open(".", { clock: {}, width: 1040, height: 900 });
   await app.press("选择：D:/原神");
   await app.press("确认保存目录");
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("米哈游账号：10001"));
-  expect(app.texts()).toContain("米游社授权已保存");
-
-  await app.press("管理授权");
-  await app.press("检查授权：10001");
-  expect(app.texts()).toContain("账号 10001 授权已失效，请重新扫码");
+  await openAccount(app);
+  await authorize(app);
+  if (!app.shows("id:account-check-authorization")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-check-authorization");
+  }
+  await app.press("id:account-check-authorization");
+  await waitReceipt(app, "账号 10001 授权已失效，请重新扫码", 8000);
+  expect(app.texts()).not.toContain("账号 10001 授权已失效，请重新扫码");
   await app.press("首页");
   await app.press("启动游戏");
   await openNotificationCenter(app);
@@ -1132,8 +1471,17 @@ test("starts the game independently of saved MiYouShe authorization", async () =
   expect(app.texts()).toContain("已请求启动游戏");
   expect(app.texts()).toContain("请求启动：D:/原神");
   await closeNotificationCenter(app);
-  await app.press("id:nav-account");
+  await openAccount(app);
+  expect(app.texts()).not.toContain("账号 10001 授权已失效，请重新扫码");
+  expect(
+    app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+  ).toBe(true);
+  await openNotificationCenter(app);
+  await app.waitUntil(() =>
+    app.texts().includes("账号 10001 授权已失效，请重新扫码"),
+  );
   expect(app.texts()).toContain("账号 10001 授权已失效，请重新扫码");
+  await closeNotificationCenter(app);
 });
 
 test("chooses a directory from the picker and can also enter a valid path", async () => {
@@ -1169,7 +1517,9 @@ test("rediscovers a moved installation and restores launch after reopening", asy
   expect(app.texts()).toContain("默认目录：F:/已移动/原神");
   await app.press("重新打开启动器");
   await app.press("启动游戏");
-  expect(app.texts()).toContain("请求启动：F:/已移动/原神");
+  await app.waitUntil(() =>
+    app.texts().some((line) => line.includes("请求启动：F:/已移动/原神")),
+  );
 });
 
 test("does not claim to save a new default when settings cannot be written", async () => {
@@ -1188,7 +1538,9 @@ test("does not claim to save a new default when settings cannot be written", asy
   expect(app.texts()).toContain("默认目录：C:/原神");
   await app.press("首页");
   await app.press("启动游戏");
-  expect(app.texts()).toContain("请求启动：C:/原神");
+  await app.waitUntil(() =>
+    app.texts().some((line) => line.includes("请求启动：C:/原神")),
+  );
 });
 
 test("keeps the saved game directory after changing appearance", async () => {
@@ -1253,7 +1605,9 @@ test("keeps an empty home focused on picking an existing game and routes install
   expect(app.shows("id:home-task-summary")).toBe(false);
   await app.press("选择已有游戏");
   await app.press("启动游戏");
-  expect(app.texts()).toContain("请求启动：E:/手动目录");
+  await app.waitUntil(() =>
+    app.texts().some((line) => line.includes("请求启动：E:/手动目录")),
+  );
 });
 
 test("opens the installation location picker from Game Management after an empty home", async () => {
@@ -1280,7 +1634,9 @@ test("shows the full path of a single installation before confirmation", async (
   expect(app.texts()).toContain("启动游戏");
   await app.press("重新打开启动器");
   await app.press("启动游戏");
-  expect(app.texts()).toContain(`请求启动：${path}`);
+  await app.waitUntil(() =>
+    app.texts().some((line) => line.includes(`请求启动：${path}`)),
+  );
 });
 
 test("rejects an invalid manual directory without replacing the saved default", async () => {
@@ -1505,16 +1861,23 @@ test("edits plugin settings inline and saves each control to config.ini without 
 
 test("shows all seven Beijing dates including unchecked days on the sign-in calendar", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("本月签到日历与奖励");
-  await app.waitFor("社区签到：已签到");
+  await openAccount(app);
+  await authorize(app);
+  await app.waitFor("社区签到：已签到", { timeout: 8000 });
+  expect(app.shows("id:community-sign-in-cell-1970-01-02 >> text:今日")).toBe(true);
+  expect(app.shows("id:community-sign-in-cell-1970-01-02")).toBe(true);
+  expect(app.shows("id:community-sign-in-cell-1970-01-01")).toBe(true);
+  expect(app.shows("id:community-sign-in-cell-1969-12-27")).toBe(true);
+  expect(app.shows("id:community-sign-in-day-1970-01-02")).toBe(false);
   await openCommunityCalendar(app);
-  const calendarTable = findAccessibilityNode(app, "table", "本月签到日历");
+  const calendarTable = findAccessibilityNode(
+    app,
+    "table",
+    "社区签到近 7 日明细",
+  );
   expect(calendarTable?.role).toBe("table");
   const calendarNodes = accessibilityNodes(calendarTable ?? null);
-  for (const column of ["北京日期", "签到状态", "当日奖励"]) {
+  for (const column of ["日期", "签到状态", "当日奖励", "累计"]) {
     expect(
       calendarNodes.some(
         (node) => node.role === "columnheader" && node.name === column,
@@ -1539,18 +1902,22 @@ test("shows all seven Beijing dates including unchecked days on the sign-in cale
     ["1969-12-28", "未检查", "未知"],
     ["1969-12-27", "未检查", "未知"],
   ] as const) {
-    expectCalendar(app, date, status, reward);
+    await expectCommunityDay(app, date, status, reward);
   }
+  expect(app.shows("id:community-sign-in-day-1970-01-02 >> text:今日")).toBe(true);
+  expect(app.shows("id:community-sign-in-day-1970-01-02 >> text:近 7 日 1 天")).toBe(true);
 
   await app.press("模拟签到网络失败");
   await app.press("模拟签到跨日");
-  await app.waitFor("社区签到：失败，无法连接米游社");
-  await openCommunityCalendar(app);
-  expectCalendar(app, "1970-01-03", "失败");
+  await app.waitFor("社区签到：失败，无法连接米游社", { timeout: 8000 });
+  await expectCommunityDay(app, "1970-01-03", "失败", "未领取");
   await app.press("模拟签到已完成但奖励未确认");
   await app.press("模拟签到跨日");
   await app.press("模拟签到跨日");
-  await app.waitFor("社区签到：已签到");
+  await app.waitUntil(
+    () => app.shows("id:community-sign-in-day-1970-01-05 >> text:已签到"),
+    { timeout: 8000 },
+  );
   for (const [date, status, reward] of [
     ["1970-01-05", "已签到", "领取待确认"],
     ["1970-01-04", "未检查", "未知"],
@@ -1560,33 +1927,41 @@ test("shows all seven Beijing dates including unchecked days on the sign-in cale
     ["1969-12-31", "未检查", "未知"],
     ["1969-12-30", "未检查", "未知"],
   ] as const) {
-    expectCalendar(app, date, status, reward);
+    await expectCommunityDay(app, date, status, reward);
   }
   expect(app.shows("id:community-sign-in-day-1969-12-29")).toBe(false);
 });
 
 test("opens removal and history dialogs and keeps cancel safe", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 960 });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("签到请求次数：1");
+  await openAccount(app);
+  await authorize(app);
+  await waitCommunityRequests(app, 1);
   expect(app.texts()).toContain("签到请求次数：1");
 
-  await app.press("管理授权");
-  await app.press("移除账号：10001");
-  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  if (!app.shows("id:account-remove-account")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-remove-account");
+  }
+  await app.press("id:account-remove-account");
+  await app.waitFor("id:account-removal-dialog");
   expect(app.texts()).toContain("移除米哈游账号 10001？");
   expect(findAccessibilityNode(app, "header", "移除米哈游账号 10001？")?.level).toBe(2);
-  expect(app.texts()).toContain("米哈游账号：10001");
+  expect(
+    app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+  ).toBe(true);
   await app.keyboard.press("enter");
+  await app.waitFor("id:account-removal-dialog", { state: "gone" });
   expect(app.shows("id:account-removal-dialog")).toBe(false);
-  expect(app.texts()).toContain("米哈游账号：10001");
+  expect(
+    app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+  ).toBe(true);
 
-  await app.press("移除账号：10001");
-  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  await app.press("id:account-remove-account");
+  await app.waitFor("id:account-removal-dialog");
   await app.press("account-removal-confirm");
-  await app.waitFor("尚未保存米哈游账号");
+  await app.waitFor("尚未保存米哈游账号", { timeout: 8000 });
+  await waitReceipt(app, "已移除米游社授权，游戏记录已保留。", 8000);
 
   await app.press("模拟签到跨日");
   await app.press("模拟休眠恢复");
@@ -1594,28 +1969,36 @@ test("opens removal and history dialogs and keeps cancel safe", async () => {
   expect(app.texts()).toContain("签到请求次数：1");
 
   await openAccountSpaces(app);
-  expect(app.texts()).toContain("当前游戏 UID：123456789");
+  expect(app.shows("id:account-active-uid >> text:UID 123456789")).toBe(true);
   await app.type("game-uid", "987654321");
-  await app.press("创建 UID 数据空间");
-  await app.waitFor("当前游戏 UID：987654321");
-  await app.press("资料管理");
-  await app.waitFor("删除历史记录");
-  await app.press("删除历史记录");
-  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await app.press("id:account-create-uid");
+  await app.waitUntil(
+    () => app.shows("id:account-active-uid >> text:UID 987654321"),
+    { timeout: 8000 },
+  );
+  await openAccountSpaces(app);
+  await app.press("id:account-clear-history-uid-987654321");
+  await app.waitFor("id:profile-history-delete-dialog");
   expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
 
-  await app.keyboard.press("enter");
+  await app.press("profile-history-delete-cancel");
+  await app.waitFor("id:profile-history-delete-dialog", {
+    state: "gone",
+    timeout: 5000,
+  });
   expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
 
-  await app.press("删除历史记录");
-  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await openAccountSpaces(app);
+  await app.press("id:account-clear-history-uid-987654321");
+  await app.waitFor("id:profile-history-delete-dialog");
   await app.press("profile-history-delete-confirm");
-  await app.waitFor("已清除 UID 987654321 的本机历史记录");
-  expect(app.texts()).not.toContain("删除历史记录");
-  await app.press("资料管理");
-  await app.waitFor("删除历史记录");
+  await waitReceipt(app, "已清除 UID 987654321 的本机历史记录", 8000);
+  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
+  expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
+  await openAccountSpaces(app);
+  expect(app.shows("id:account-clear-history-uid-987654321")).toBe(true);
 });
 
 test("clears playtime only after the cancel-first confirmation and restarts running or idle sessions", async () => {
@@ -1693,10 +2076,8 @@ test("keeps playtime after removing the account and deleting a UID's history", a
   const app = await open(".", { width: 1040, height: 900 });
   await app.press("fixture-playtime-controls");
   await createUidSpace(app, "987654321");
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitUntil(() => app.texts().includes("米游社授权已保存"));
+  await authorize(app);
+  await waitCommunityRequests(app, 1);
 
   await app.press("fixture-playtime-start");
   await app.press("游戏管理");
@@ -1727,31 +2108,38 @@ test("keeps playtime after removing the account and deleting a UID's history", a
     ),
   ).toBe(true);
 
-  await app.press("id:nav-account");
-  await app.press("管理授权");
-  await app.press("移除账号：10001");
-  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  await openAccount(app);
+  if (!app.shows("id:account-remove-account")) {
+    await app.press("id:account-manage-toggle");
+    await app.waitFor("id:account-remove-account");
+  }
+  await app.press("id:account-remove-account");
+  await app.waitFor("id:account-removal-dialog");
   expect(app.texts()).toContain("移除米哈游账号 10001？");
   await app.press("account-removal-cancel");
+  await app.waitFor("id:account-removal-dialog", { state: "gone" });
   expect(app.shows("id:account-removal-dialog")).toBe(false);
-  await app.press("移除账号：10001");
+  await app.press("id:account-remove-account");
+  await app.waitFor("id:account-removal-dialog");
   await app.press("account-removal-confirm");
-  await app.waitFor("尚未保存米哈游账号");
+  await app.waitFor("尚未保存米哈游账号", { timeout: 8000 });
 
   await app.press("游戏管理");
   await app.waitFor("1 分");
   expect(app.texts()).toContain("1 次");
 
   await openAccountSpaces(app);
-  await app.press("资料管理");
-  await app.press("删除历史记录");
-  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await app.press("id:account-clear-history-uid-987654321");
+  await app.waitFor("id:profile-history-delete-dialog");
   expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
   await app.press("profile-history-delete-cancel");
+  await app.waitFor("id:profile-history-delete-dialog", { state: "gone" });
   expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
-  await app.press("删除历史记录");
+  await openAccountSpaces(app);
+  await app.press("id:account-clear-history-uid-987654321");
+  await app.waitFor("id:profile-history-delete-dialog");
   await app.press("profile-history-delete-confirm");
-  await app.waitFor("已清除 UID 987654321 的本机历史记录");
+  await waitReceipt(app, "已清除 UID 987654321 的本机历史记录", 8000);
 
   await app.press("游戏管理");
   await app.waitFor("1 分");
@@ -1788,14 +2176,16 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
   expect(app.shows("id:launcher-topbar >> label:切换浅色模式")).toBe(true);
 
   await app.press("id:nav-profile");
-  await app.press("id:nav-account");
+  await openAccount(app);
   expect(app.shows("id:launcher-page-title >> text:账号管理")).toBe(true);
-  await app.press("id:account-uid-switcher-toggle");
+  await openAccountSpaces(app);
+  await app.clear("game-uid");
   await app.type("game-uid", "123456789");
-  await app.press("创建 UID 数据空间");
+  await app.press("id:account-create-uid");
+  await app.waitFor("id:account-spaces-panel", { state: "gone" });
   await app.press("id:nav-profile");
   expect(app.shows("id:launcher-page-title >> text:已拥有角色")).toBe(true);
-  expect(app.texts()).toContain("当前游戏 UID：123456789");
+  await app.waitFor("当前游戏 UID：123456789", { timeout: 8000 });
   expect(app.texts()).toContain("当前游戏 UID：123456789");
 
   await app.press("id:nav-settings");

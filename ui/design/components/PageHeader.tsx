@@ -2,11 +2,13 @@ import type { JSX } from "nsh";
 import { Text, View } from "nsh";
 import { SPACE_3 } from "../spacing";
 import { p } from "../tokens";
-import { PAGE_TITLE } from "../typography";
+import { META, PAGE_TITLE } from "../typography";
 
-/** Unified page title row: 30px title on the left and optional actions on the right. */
+/** Unified page title row: 30px title with optional metadata on the left and actions on the right. */
 export function PageHeader(props: {
   title: string;
+  meta?: string;
+  metaTestID?: string;
   actions?: JSX.Element;
   testID?: string;
 }) {
@@ -22,7 +24,16 @@ export function PageHeader(props: {
         gap: SPACE_3,
       }}
     >
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "baseline",
+          gap: SPACE_3,
+        }}
+      >
         <Text
           role="header"
           accessibilityLevel={1}
@@ -30,6 +41,18 @@ export function PageHeader(props: {
         >
           {props.title}
         </Text>
+        {props.meta ? (
+          <Text
+            testID={props.metaTestID}
+            style={{
+              fontSize: META,
+              color: p().mutedInk,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {props.meta}
+          </Text>
+        ) : null}
       </View>
       {props.actions ? (
         <View

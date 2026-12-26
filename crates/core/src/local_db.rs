@@ -454,6 +454,43 @@ impl LocalDb {
         }
     }
 
+    /// Reports whether automatic community sign-in is enabled, defaulting to on.
+    pub fn community_sign_in_enabled(&self) -> Result<bool, String> {
+        #[cfg(target_os = "windows")]
+        {
+            self.read(|tx| {
+                tx.query_row(
+                    "SELECT community_sign_in_enabled FROM game_sign_in_settings WHERE singleton = 1",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Err(crate::model::UNSUPPORTED.into())
+        }
+    }
+
+    /// Saves whether automatic community sign-in is enabled.
+    pub fn set_community_sign_in_enabled(&self, enabled: bool) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            self.write(|tx| {
+                tx.execute(
+                    "UPDATE game_sign_in_settings SET community_sign_in_enabled = ?1 WHERE singleton = 1",
+                    [enabled],
+                )?;
+                Ok(())
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = enabled;
+            Err(crate::model::UNSUPPORTED.into())
+        }
+    }
+
     /// Loads game sign-in records for one account and UID within the inclusive Beijing day range.
     pub fn game_sign_in_records(
         &self,
@@ -1075,6 +1112,10 @@ fn read_account_profile_cache(
 }
 
 #[cfg(target_os = "windows")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "aggregates all UID overview metrics and previous-snapshot deltas in one database read"
+)]
 fn read_uid_overview_metrics(tx: &ReadTx<'_>, uid: &str) -> Result<UidOverviewMetrics, DbError> {
     if !tx.uid_exists(uid)? {
         return Ok(UidOverviewMetrics::default());
@@ -1111,14 +1152,24 @@ fn read_uid_overview_metrics(tx: &ReadTx<'_>, uid: &str) -> Result<UidOverviewMe
     let mut material_headers = headers
         .iter()
         .filter(|header| (header.coverage & crate::inventory::MATERIALS) != 0);
-    let latest_mora = material_headers
-        .next()
-        .and_then(|header| snapshot_mora(tx, header.id).transpose())
-        .transpose()?;
-    let previous_mora = material_headers
-        .next()
-        .and_then(|header| snapshot_mora(tx, header.id).transpose())
-        .transpose()?;
+    let latest_material_id = material_headers.next().map(|header| header.id);
+    let previous_material_id = material_headers.next().map(|header| header.id);
+    let latest_primogem = latest_material_id
+        .map(|id| snapshot_material(tx, id, "Primogem"))
+        .transpose()?
+        .flatten();
+    let previous_primogem = previous_material_id
+        .map(|id| snapshot_material(tx, id, "Primogem"))
+        .transpose()?
+        .flatten();
+    let latest_mora = latest_material_id
+        .map(|id| snapshot_material(tx, id, "Mora"))
+        .transpose()?
+        .flatten();
+    let previous_mora = previous_material_id
+        .map(|id| snapshot_material(tx, id, "Mora"))
+        .transpose()?
+        .flatten();
 
     let local_character_count = tx
         .query_optional(
@@ -1150,6 +1201,10 @@ fn read_uid_overview_metrics(tx: &ReadTx<'_>, uid: &str) -> Result<UidOverviewMe
         snapshot_count,
         latest_snapshot_source,
         latest_snapshot_at,
+        primogem: latest_primogem,
+        primogem_delta: latest_primogem
+            .zip(previous_primogem)
+            .map(|(latest, previous)| i64::from(latest) - i64::from(previous)),
         mora: latest_mora,
         mora_delta: latest_mora
             .zip(previous_mora)
@@ -1198,10 +1253,14 @@ fn snapshot_artifact_counts(
 }
 
 #[cfg(target_os = "windows")]
-fn snapshot_mora(tx: &ReadTx<'_>, snapshot_id: i64) -> Result<Option<u32>, DbError> {
+fn snapshot_material(
+    tx: &ReadTx<'_>,
+    snapshot_id: i64,
+    good_key: &str,
+) -> Result<Option<u32>, DbError> {
     let value = tx.query_optional(
-        "SELECT quantity FROM inventory_materials WHERE snapshot_id = ?1 AND good_key = 'Mora'",
-        [snapshot_id],
+        "SELECT quantity FROM inventory_materials WHERE snapshot_id = ?1 AND good_key = ?2",
+        rusqlite::params![snapshot_id, good_key],
         |row| row.get::<_, i64>(0),
     )?;
     Ok(value.and_then(|qty| u32::try_from(qty).ok()))

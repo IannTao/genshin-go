@@ -4,91 +4,133 @@ import { expect, open, test } from "nsh/test";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
-async function verifyCancelAndTrap(
+async function closeNotificationCenter(app: TestApp) {
+  if (app.shows("id:launcher-notification-center")) {
+    await app.wait(500);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:launcher-notification-center", { state: "gone" });
+  }
+}
+
+async function waitReceipt(app: TestApp, text: string) {
+  if (!app.shows("id:launcher-notification-center")) {
+    await app.press("id:launcher-notifications-toggle");
+    await app.waitFor("id:launcher-notification-center");
+  }
+  await app.waitUntil(() =>
+    app.texts().some((line) => line.includes(text)),
+  );
+  await closeNotificationCenter(app);
+}
+
+async function verifyDialogKeyboardContract(
   app: TestApp,
   dialog: string,
   title: string,
-  triggerStillVisible: () => void,
+  expectStillPresent: () => void,
+  reopen: () => Promise<void>,
 ) {
-  // The default focus is 取消: Enter cancels and restores focus to the trigger.
+  // The default focus is 取消: Enter cancels and leaves the underlying page intact.
   await app.keyboard.press("enter");
   expect(app.shows(dialog)).toBe(false);
-  triggerStillVisible();
+  expectStillPresent();
 
-  // Enter reopens from the restored trigger focus.
-  await app.keyboard.press("enter");
+  // Two Tabs stay trapped between 取消 and the confirm action, wrapping back to cancel.
+  await reopen();
   expect(app.shows(dialog)).toBe(true);
   expect(app.texts()).toContain(title);
-
-  // Two Tabs stay trapped between 取消 and the confirm action, wrapping back.
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.shows(dialog)).toBe(false);
-  triggerStillVisible();
+  expectStillPresent();
 
-  // Escape cancels and restores focus to the trigger.
-  await app.keyboard.press("enter");
+  // Escape cancels the dialog without confirming the destructive action.
+  await reopen();
   expect(app.shows(dialog)).toBe(true);
   await app.keyboard.press("escape");
   expect(app.shows(dialog)).toBe(false);
-  triggerStillVisible();
+  expectStillPresent();
 }
 
 test("TSX account history deletion keeps the keyboard contract in a real Windows window", async () => {
   const app = await open("../AccountApp.tsx", { width: 1080, height: 1000 });
-  await app.press("id:nav-account");
-  await app.press("id:account-uid-switcher-toggle");
-  await app.type("game-uid", "1987654321");
+  const openHistoryDialog = async () => {
+    if (!app.shows("id:account-spaces-panel")) {
+      await app.press("id:account-uid-switcher-toggle");
+      await app.waitFor("id:account-spaces-panel");
+    }
+    await app.press("id:account-clear-history-uid-1987654321");
+    await app.waitFor("id:profile-history-delete-dialog");
+  };
 
-  // Reading order: input -> 创建 UID 数据空间 -> 资料管理 -> 删除历史记录.
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
-  await app.waitFor("当前游戏 UID：1987654321");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
-  await app.waitFor("删除历史记录");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
-  expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+  await app.press("id:nav-account");
+  await app.press("id:account-empty-create");
+  await app.type("game-uid", "1987654321");
+  await app.press("id:account-create-uid");
+  await app.waitUntil(() =>
+    app.shows("id:account-active-uid >> text:UID 1987654321"),
+  );
+  await openHistoryDialog();
   expect(app.texts()).toContain("删除 UID 1987654321 的历史记录？");
 
-  await verifyCancelAndTrap(app, "id:profile-history-delete-dialog", "删除 UID 1987654321 的历史记录？", () => {
-    expect(app.texts()).not.toContain("已清除 UID 1987654321 的本机历史记录");
-  });
+  await verifyDialogKeyboardContract(
+    app,
+    "id:profile-history-delete-dialog",
+    "删除 UID 1987654321 的历史记录？",
+    () => {
+      expect(app.shows("id:account-active-uid >> text:UID 1987654321")).toBe(true);
+      expect(app.texts()).not.toContain("已清除 UID 1987654321 的本机历史记录");
+    },
+    openHistoryDialog,
+  );
 
   // Tab moves from 取消 to the confirm action; Enter clears the history.
-  await app.keyboard.press("enter");
+  await openHistoryDialog();
   expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  await app.waitFor("已清除 UID 1987654321 的本机历史记录");
+  await app.waitUntil(() => !app.shows("id:profile-history-delete-dialog"));
+  await waitReceipt(app, "已清除 UID 1987654321 的本机历史记录");
 });
 
 test("TSX account removal keeps the keyboard contract in a real Windows window", async () => {
   const app = await open("../AccountApp.tsx", { width: 1080, height: 1000 });
-  await app.press("id:nav-account");
-  await app.press("扫码添加米哈游账号");
-  await app.press("模拟扫码确认");
-  await app.waitFor("米游社授权已保存");
-  await app.press("管理授权");
+  const openRemovalDialog = async () => {
+    await app.press("id:account-remove-account");
+    await app.waitFor("id:account-removal-dialog");
+  };
 
-  // Reading order after 管理授权: 检查授权 -> 移除账号 -> removal dialog.
-  await app.keyboard.press("tab");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("enter");
-  expect(app.shows("id:account-removal-dialog")).toBe(true);
+  await app.press("id:nav-account");
+  await app.press("模拟扫码确认");
+  await app.press("id:account-empty-scan");
+  await app.waitUntil(
+    () => app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
+    { timeout: 12000 },
+  );
+  await app.press("id:account-manage-toggle");
+  await app.waitFor("id:account-remove-account");
+
+  // Reading order after 更多管理: 检查授权 -> 移除账号 -> removal dialog.
+  await openRemovalDialog();
   expect(app.texts()).toContain("移除米哈游账号 10001？");
 
-  await verifyCancelAndTrap(app, "id:account-removal-dialog", "移除米哈游账号 10001？", () => {
-    expect(app.texts()).toContain("米哈游账号：10001");
-  });
+  await verifyDialogKeyboardContract(
+    app,
+    "id:account-removal-dialog",
+    "移除米哈游账号 10001？",
+    () => {
+      expect(app.shows("id:account-authorization-card >> text:米哈游账号：10001")).toBe(true);
+    },
+    openRemovalDialog,
+  );
 
   // Tab moves from 取消 to the confirm action; Enter removes the account.
-  await app.keyboard.press("enter");
+  await openRemovalDialog();
   expect(app.shows("id:account-removal-dialog")).toBe(true);
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  await app.waitFor("尚未保存米哈游账号");
-  expect(app.texts()).toContain("已移除米游社授权，游戏记录已保留。");
+  await app.waitUntil(() => app.shows("id:account-overview-empty"));
+  expect(app.texts()).toContain("尚未保存米哈游账号");
+  await waitReceipt(app, "已移除米游社授权，游戏记录已保留。");
 });

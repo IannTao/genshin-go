@@ -201,8 +201,12 @@ fn recorded_login_saves_all_four_categories_into_the_existing_stores()
             ("GloomyStatuette".to_owned(), 4),
             ("HeavyHorn".to_owned(), 14),
             ("Mora".to_owned(), 105_000),
+            ("Primogem".to_owned(), 19_200),
         ])
     );
+    let overview = db.load_uid_overview_metrics(UID)?;
+    assert_eq!(overview.primogem, Some(19_200));
+    assert_eq!(overview.primogem_delta, None);
     let first_substat = stored.artifacts[0]
         .substats
         .first()
