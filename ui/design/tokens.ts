@@ -323,6 +323,9 @@ export function alertColors(p: Palette, tone: Tone): ToneColors {
   if (tone === "neutral") {
     return { background: p.infoBadgeBg, border: p.infoBorder, foreground: p.infoBadgeInk };
   }
+  if (tone === "accent") {
+    return { background: p.card, border: p.border, foreground: p.ink };
+  }
   return toneColors(p, tone);
 }
 

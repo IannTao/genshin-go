@@ -1,17 +1,22 @@
-import type { StyleProp, ViewStyle } from "nsh";
-import { Input } from "nsh/base";
+import type { InputRef, StyleProp, ViewStyle } from "nsh";
+import { Text, View, reduceMotion } from "nsh";
+import { Input, Button as BaseButton, Tooltip } from "nsh/base";
+import { ICON_DISMISS } from "../icons";
+import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
-import { RADIUS_CONTROL, SPACE_2, SPACE_3 } from "../spacing";
+import { CONTROL_HEIGHT, MICRO, RADIUS_CONTROL, RADIUS_INNER, SPACE_1, SPACE_2, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
-import { BODY, CONTROL } from "../typography";
+import { BODY, CONTROL, META } from "../typography";
+
+const DENSE_HEIGHT = 28;
+const CLEAR_SIDE = 22;
 
 /**
  * Shared text input: 1px `BORDER` field surface plus the single 2px
- * `FOCUS_RING` with 1px offset on keyboard focus. Fields keep their 1px
- * border while focused (no second border color swap).
- *
- * `dense` is the 26px compact setting-input variant; everything else uses
- * the standard 36px control height.
+ * `FOCUS_RING` drawn around the field shell on keyboard focus. Optional
+ * leading icons, a compact clear button and the `invalid` error boundary stay
+ * inside the flat shell with no shadow. `dense` is the unified 28px compact
+ * variant; everything else uses the standard 36px control height.
  */
 export function TextInput(props: {
   testID?: string;
@@ -19,34 +24,120 @@ export function TextInput(props: {
   placeholder?: string;
   value: string;
   onChange: (event: { value: string }) => void;
+  onClear?: () => void;
+  clearTestID?: string;
+  invalid?: boolean;
+  icon?: string;
   dense?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
+  const inputRef: Array<InputRef | null> = [];
+  const dense = () => props.dense === true;
+  const invalid = () => props.invalid === true;
+  const clearSide = () => (dense() ? 20 : CLEAR_SIDE);
   return (
-    <Input
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel}
-      placeholder={props.placeholder}
-      value={props.value}
-      onChange={props.onChange}
+    <View
+      testID={props.testID ? `${props.testID}-shell` : undefined}
+      accessibilityState={props.invalid ? { invalid: true } : undefined}
       style={[
         {
           width: "100%",
-          height: props.dense ? 26 : 36,
           minWidth: 0,
-          paddingHorizontal: props.dense ? SPACE_2 : SPACE_3,
+          height: dense() ? DENSE_HEIGHT : CONTROL_HEIGHT,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE_2,
+          paddingHorizontal: dense() ? SPACE_2 : SPACE_3,
           borderRadius: RADIUS_CONTROL,
           borderWidth: 1,
-          borderColor: p().border,
+          borderColor: invalid() ? p().dangerInk : p().border,
           backgroundColor: p().card,
-          color: p().ink,
-          fontSize: props.dense ? BODY : CONTROL,
-          placeholderColor: p().mutedInk,
-          caretColor: p().ink,
+          transitionProperty: "border-color",
+          transitionDuration: reduceMotion() ? 0 : 120,
         },
         props.style,
       ]}
-      focusVisibleStyle={focusRing()}
-    />
+      focusWithinStyle={focusRing()}
+      hoverStyle={{ borderColor: invalid() ? p().dangerInk : p().mutedInk }}
+    >
+      {props.icon ? (
+        <View
+          testID={props.testID ? `${props.testID}-icon` : undefined}
+          style={{ alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+        >
+          <Icon markup={props.icon} color={p().mutedInk} size={ICON_SMALL} />
+        </View>
+      ) : null}
+      <Input
+        ref={(node) => {
+          inputRef[0] = node;
+        }}
+        testID={props.testID}
+        accessibilityLabel={props.accessibilityLabel}
+        accessibilityState={props.invalid ? { invalid: true } : undefined}
+        placeholder={props.placeholder}
+        value={props.value}
+        onChange={props.onChange}
+        style={{
+          flex: 1,
+          minWidth: 1,
+          alignSelf: "stretch",
+          paddingHorizontal: 0,
+          paddingVertical: 0,
+          borderWidth: 0,
+          backgroundColor: "transparent",
+          color: p().ink,
+          fontSize: dense() ? BODY : CONTROL,
+          placeholderColor: p().mutedInk,
+          caretColor: p().ink,
+        }}
+        focusVisibleStyle={{ outlineWidth: 0, outlineStyle: "none" }}
+      />
+      {props.onClear && props.value.length > 0 ? (
+        <BaseButton
+          testID={props.clearTestID ?? (props.testID ? `${props.testID}-clear` : undefined)}
+          role="button"
+          accessibilityLabel="清空输入"
+          accessibilityHint="清空输入"
+          tooltip={
+            <Tooltip
+              delay={150}
+              placement="bottom"
+              style={{
+                backgroundColor: p().tooltipBg,
+                borderRadius: RADIUS_CONTROL,
+                paddingHorizontal: SPACE_2,
+                paddingVertical: SPACE_1,
+                borderWidth: 1,
+                borderColor: p().border,
+              }}
+            >
+              <Text style={{ fontSize: META, color: p().tooltipInk }}>清空输入</Text>
+            </Tooltip>
+          }
+          onPress={() => {
+            props.onClear?.();
+            inputRef[0]?.focus();
+          }}
+          style={{
+            width: clearSide(),
+            height: clearSide(),
+            flexShrink: 0,
+            borderRadius: RADIUS_INNER,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: "transparent",
+            transitionProperty: "background-color",
+            transitionDuration: reduceMotion() ? 0 : 120,
+            marginRight: dense() ? undefined : -MICRO,
+          }}
+          hoverStyle={{ backgroundColor: p().navHoverBg }}
+          activeStyle={{ backgroundColor: p().buttonPressBg }}
+          focusVisibleStyle={focusRing()}
+        >
+          <Icon markup={ICON_DISMISS} color={p().mutedInk} size={14} />
+        </BaseButton>
+      ) : null}
+    </View>
   );
 }

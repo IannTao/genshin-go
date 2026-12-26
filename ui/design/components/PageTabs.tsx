@@ -6,8 +6,10 @@ import { p } from "../tokens";
 import { CONTROL } from "../typography";
 
 /**
- * Shared underline page-tab bar: active tab shows a 2px accent indicator over a
- * single bottom hairline, clearly distinct from filter chips.
+ * Shared underline page-tab bar locked to the fine indicator style (no track
+ * box): the active tab shows a 2px ACCENT indicator directly above a single
+ * bottom hairline, switching instantly (`0ms`) for high-frequency navigation
+ * and staying clearly distinct from the raised-thumb SegmentedControl.
  */
 export function PageTabs(props: {
   label: string;
@@ -17,7 +19,7 @@ export function PageTabs(props: {
   onChange: (value: string) => void;
 }) {
   return (
-    <View testID={`${props.testIDPrefix}-tabs`} style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+    <View testID={`${props.testIDPrefix}-tabs`} style={{ width: "100%", minWidth: 0 }}>
       <Tabs
         accessibilityLabel={props.label}
         orientation="horizontal"
@@ -40,6 +42,9 @@ export function PageTabs(props: {
                 gap: SPACE_2,
                 alignItems: "stretch",
                 borderRadius: RADIUS_CONTROL,
+                backgroundColor: "transparent",
+                transitionProperty: "background-color",
+                transitionDuration: 120,
               }}
               hoverStyle={{ backgroundColor: p().control }}
               focusVisibleStyle={focusRing()}
@@ -61,13 +66,15 @@ export function PageTabs(props: {
                   width: "100%",
                   borderRadius: RADIUS_INDICATOR,
                   backgroundColor: selected ? p().accent : "transparent",
+                  transform: `scaleX(${selected ? 1 : 0})`,
+                  transformOrigin: "center",
                 }}
               />
             </Tab>
           );
         })}
       </Tabs>
-      <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />
+      <View style={{ width: "100%", height: 1, backgroundColor: p().border, flexShrink: 0 }} />
     </View>
   );
 }

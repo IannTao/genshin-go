@@ -1,7 +1,8 @@
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { View, reduceMotion } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { RADIUS_CONTROL, SPACE_2, SPACE_3, SPACE_4 } from "../spacing";
+import { SubtleCell } from "./SubtleCell";
+import { RADIUS_CONTROL, SPACE_2, SPACE_4 } from "../spacing";
 import { p } from "../tokens";
 import { focusRing } from "./internal";
 
@@ -21,27 +22,29 @@ export function Card(props: {
   onPress?: () => void;
   accessibilityLabel?: string;
 }) {
-  const baseStyle = (): ViewStyle =>
-    props.nested
-      ? {
-          width: "100%",
-          minWidth: 0,
-          backgroundColor: p().subtleCellBg,
-          borderRadius: RADIUS_CONTROL,
-          padding: SPACE_3,
-          gap: SPACE_2,
-          alignItems: "stretch",
-        }
-      : {
-          backgroundColor: p().card,
-          borderWidth: 1,
-          borderColor: p().border,
-          borderRadius: RADIUS_CONTROL,
-          padding: SPACE_4,
-          gap: SPACE_2,
-          alignItems: "flex-start",
-          minWidth: 0,
-        };
+  const baseStyle = (): ViewStyle => ({
+    backgroundColor: p().card,
+    borderWidth: 1,
+    borderColor: p().border,
+    borderRadius: RADIUS_CONTROL,
+    padding: SPACE_4,
+    gap: SPACE_2,
+    alignItems: "flex-start",
+    minWidth: 0,
+  });
+
+  if (props.nested) {
+    return (
+      <SubtleCell
+        testID={props.testID}
+        style={[{ width: "100%", minWidth: 0, alignItems: "stretch" }, props.style]}
+        onPress={props.onPress}
+        accessibilityLabel={props.accessibilityLabel}
+      >
+        {props.children}
+      </SubtleCell>
+    );
+  }
 
   if (props.onPress) {
     return (
@@ -59,7 +62,7 @@ export function Card(props: {
           props.style,
         ]}
         hoverStyle={{
-          backgroundColor: props.nested ? p().controlHoverBg : p().cardHoverBg,
+          backgroundColor: p().cardHoverBg,
         }}
         activeStyle={{ backgroundColor: p().buttonPressBg }}
         focusVisibleStyle={focusRing()}

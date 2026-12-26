@@ -230,13 +230,13 @@
 |---|---|---|---|
 | 主 / 次 / 危险按钮（`primary_button` / `button` / `danger_button`） | 约 `36px`（内容自适应） | `px(SPACE_4)` `16px` / `py(SPACE_2)` `8px` | `14px`（`CONTROL`） |
 | 纯图标按钮（`icon_button`） | `36 × 36px` | 居中 | `IconSize::Medium`（`20px`） |
-| 文本输入框（`Input` + 页面限宽容器） | 标准 `36px`；紧凑 `26px` | 搜索输入建议 `<= 320px`、UID 输入 `<= 220px`、路径输入 `<= 520px`，禁止随宽窗铺满整行 | `14px`（`CONTROL`） |
+| 文本输入框（`Input` + `TextInput` 外壳） | 标准 `36px`；紧凑 `28px` | 搜索输入建议 `<= 320px`、UID 输入 `<= 220px`、路径输入 `<= 520px`，禁止随宽窗铺满整行；支持前置图标、清空按钮与 `invalid` 错误描边态 | `14px`（`CONTROL`） |
 | 侧栏导航项（`sidebar` `page_button`） | `h(40px)` | 展开 `px(12px)` / 收起 `px(4px)` | `14px` + `20px` 图标 |
 | 分段控件项（`segmented_control` + `segment_button`） | 约 `32px` | 外轨 `p(2px)` + `gap(2px)`；项 `px(12px)` `py(4px)` | `13px`（`BODY`） |
 | 开关控件（`toggle_switch_sized`） | `Regular`: `40 × 22px`；`Compact`: `34 × 18px` | 滑块拇指 `16px` / `14px`，1px 微边，内距 `2px` / `1px` | — |
 | 状态点（`status_dot`） | `Small`: `6px`；`Medium`: `8px`；`Large`: `12px` | — | — |
 | 进度条（`progress_bar`） | `Thin`: `4px`；`Regular`: `8px`；分段格 `6px` | 满宽圆角胶囊；填充 `scaleX` `200ms ease-out`，顶部标签 + 右侧 `tabular-nums` 读数 | — |
-| 表格 / 数据列表行（规划规范） | 建议紧凑 `36–40px` | `px(SPACE_3)` `12px` / `py(SPACE_2)` `8px` | `12px` 表头 / `13px` 行内容 |
+| 表格 / 数据列表（`DataTable`） | 表头 `36px`（`TABLE_HEADER`）；紧凑行 `38px` | `px(SPACE_3)` `12px`；数值列右对齐 `tabular-nums`；行选中仅 `navActiveBg` / `navActiveInk`，严禁左竖条 | `12px` 表头 / `13px` 行内容 |
 
 - **同行对齐约束**：同一水平工具栏或表单操作行内的按钮与输入框保持 `36px` 视觉高度对齐与垂直居中（`alignItems: "center"`）。
 
@@ -275,12 +275,12 @@ ui/ (全部 TSX/TS 界面源码)
   ├── design/components.tsx         共享原语 barrel（保持 ./components 导入契约）
   ├── design/components/            按组件拆分的单文件原语：Icon / Button / IconButton / Card / Avatar /
   │                                 CardHeading / BodyText / StatusDot / StatusStrip / PillBadge / RarityBadge /
-  │                                 RarityIcon / AlertBanner / NoticeBanner / ProgressBar / DisclosureSection / SegmentedControl /
+  │                                 RarityIcon / AlertBanner / NoticeBanner / ToastStack / Popover / ProgressBar / DisclosureSection / SegmentedControl /
   │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / PropertyRow / CompactField / TextInput /
   │                                 ModalDialog / EmptyState /
   │                                 ConfirmDialog / ContentDialog / FilterChip / SelectableButton / QuietLink /
   │                                 PageHeader / PageToolbar / PageTabs / SelectControl / Hairline / StepIndicator /
-  │                                 Checkbox / StatusChip 与共享私有辅助 internal.ts
+  │                                 Checkbox / StatusChip / DataTable / SubtleCell 与共享私有辅助 internal.ts
   ├── home / game / account / plugins / wishes / profile / encyclopedia / achievements / inventory
   └── shell/notifications.tsx       全局通知栏
         │
@@ -314,19 +314,21 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 
 | 语义角色 | 权威原语（`ui/design/components.tsx` 与 `ui/design/icons.ts`） | 使用约束 |
 |---|---|---|
-| 页面容器与页头 | `PageHeader` / `PageToolbar` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 统一 30px 页面标题 + 右侧操作行（`PageHeader`）、筛选/搜索/次级操作工具栏（`PageToolbar`）与 2px 底部指示条页签（`PageTabs`）；窄窗内容保留 4px 网格内边距 |
+| 页面容器与页头 | `PageHeader` / `PageToolbar` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 统一 30px 页面标题 + 右侧操作行（`PageHeader`）、筛选/搜索/次级操作工具栏（`PageToolbar`）与锁定精细下划线指示条（无轨道框、`0ms` 即时切换）的 `PageTabs`；窄窗内容保留 4px 网格内边距 |
 | 主操作按钮 | `Button variant="primary"`（`ui/design/components.tsx`） | **同一视口/同一决策组最多 1 个**；使用 `primary` 变体自动匹配主色前景（禁止页面手写主色背景）；可带 `icon` 前置或 `trailingIcon` 后置图标（展开/折叠箭头） |
 | 次操作按钮 | `Button variant="secondary"`（柔填）/ `outline`（描边）/ `ghost` | 辅助动作、取消、切换与跳转直接使用；`secondary` 为 `SUBTLE_BADGE_BG` 柔填底 + `SUBTLE_CELL_BORDER` `1px` 结构边线，悬停过渡到 `SECONDARY_HOVER_BG` + `BORDER`（双主题常态底色与 `CARD` ≥ `1.20:1`），与 `outline`（`CARD` 原底 + `1px BORDER`）及 `ghost`（透明无边）三档明确区分；带边界的同级动作优先 `outline`，图标按钮用 `IconButton` 并带 `label` + `tooltip`；`loading` 锁定测量宽度并提供 `busy` 语义 |
 | 危险确认按钮 | `ConfirmDialog destructive` / `Button variant="danger"` | 不可逆删除/移除确认的主危险操作（禁止页面手写危险底色） |
 | 纯图标与内联图标 | `IconButton` / `Icon` + `ICON_*`（`ui/design/icons.ts`） | 图标 `16/20/24px`；SVG 必须 `stroke-width="2"`，禁止 Unicode 伪图标 |
 | 高危确认弹窗 | `ConfirmDialog` | 默认焦点在取消、Tab 在取消/确认间循环、Enter/Esc 默认取消、关闭归还触发按钮焦点 |
 | 内容弹窗 | `ContentDialog` / `ModalDialog` | 焦点陷阱、Esc 安全关闭与可滚动内容；业务页不再手写重复弹窗骨架 |
-| 分段单选切换 | `SegmentedControl` / `SelectControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中；`dense` 变体为 28px 行内设置触发器（共享 subtle cell 表面） |
+| 分段单选切换 | `SegmentedControl` / `SelectControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中，支持分组标题与右侧 `14px` 选中勾，展开时箭头 `180°` 旋转（守卫 `reduceMotion()`）；`dense` 变体统一为 `28px` 行内设置触发器（共享 subtle cell 表面） |
 | 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片 28px 紧凑高度、三组筛选可按标签列 + 芯片行压缩行高；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级带边界操作优先使用 `Button variant="outline"`；步骤流程用 `StepIndicator`，复选用 `Checkbox` |
 | 表单行与字段标签 | `FormRow` / `CompactField` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；`CompactField` 仅用于工具栏/内联行的登记紧凑例外（可见标签在输入上方）；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
-| 常规/可点击卡片与空态 | `Card` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认承载 `CARD` + `BORDER` 卡片表面与 `SPACE_4` 内边距，`nested` 承载无边框 `SUBTLE_CELL_BG` 卡内分组，`onPress` 复用共享可点击卡片的悬停/按压/焦点环；业务页不得自绘 `borderWidth + borderRadius + card` 卡片壳；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
-| 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠，只在标题条给出摘要计数 |
-| 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`，桥接 `{ tone, message }` 通知统一经 `NoticeBanner` 映射，业务页不再复制 tone 适配器；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
+| 常规/可点击卡片与空态 | `Card` / `SubtleCell` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认承载 `CARD` + `BORDER` 卡片表面与 `SPACE_4` 内边距，`nested` 承载无边框 `SUBTLE_CELL_BG` 卡内分组，`onPress` 复用共享可点击卡片的悬停/按压/焦点环；卡内无框平面分组与指标格统一用 `SubtleCell`（无边框、无投影、可选 `label`/`value` 指标对与平面点击态）；业务页不得自绘 `borderWidth + borderRadius + card` 卡片壳；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
+| 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠；标题条为 `CARD` 面 + 悬停描边提亮，左箭头 `90°` 旋转（守卫 `reduceMotion()`），`summary` 以右对齐等宽计数徽标呈现 |
+| 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`，首行 `32px` 对齐并支持尾部紧凑操作钮（`actionLabel` / `onAction`），正向提示（`accent`）保持 `CARD` 中性底 + `1px BORDER` + 仅绿色图标；桥接 `{ tone, message }` 通知统一经 `NoticeBanner` 映射，业务页不再复制 tone 适配器；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，支持前置图标、清空按钮与 `invalid` 错误描边态，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
+| 表格与数据列表 | `DataTable` | 统一 `6px` 圆角 `1px BORDER` 表框、`36px` `TABLE_HEADER` 可排序表头、`38px` 紧凑行、数值右对齐 `tabular-nums`；行选中仅用 `navActiveBg` / `navActiveInk` 表面（严禁前缘竖条）；排序由 `sort` / `onSortChange` 受控；超长虚拟长表保留现有 `List` 底层实现 |
+| 浮层、提示与轻提示栈 | `Popover` / `ToastStack` | `Popover` 基于 NSH `Overlay` 锚定，`scale(0.95) + opacity` `150ms` 进 / `120ms` 出（守卫 `reduceMotion()`），纯平 `1px BORDER` 零投影，`Esc` 与点击外部关闭并归还焦点；`ToastStack` 固定右下角非阻塞、最多 3 条、逐条可手动关闭，`danger` 不自动消失 |
 | 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
 | 页内状态条与键值行 | `StatusStrip` / `PropertyRow` | 展示当前 UID、来源、采集时间与数量；`PropertyRow` 统一 `regular`（13px 标签 + 14px 值）与 `compact`（12px 标签 + 13px 值）变体及 96px `LABEL_SPINE`（仅窄卡片网格可用 `layout="stacked"`），数值默认等宽对齐；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；翻页条统一置于列表底部（列表顶部最多保留只读计数/状态文本）；页码按钮用 `pageWindow` 显示首页、尾页与当前页邻页，`<=7` 页全列、长页以省略号折叠，当前页以 `navActiveBg` / `navActiveInk` 表面和 `aria-current="page"` 标识；760 窄窗自动换行且按钮不压缩，保持既有 `testId` 契约与新增 `{testID}-page-{n}` 页码 `testId` |
@@ -335,8 +337,8 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 
 ### 高频复合模式规范与待收敛原语
 
-1. **页签（Tabs）**：内容区顶层分页签采用横向排布，当前激活项以加粗文字 + `2px–3px` `accent` 底部指示条（或互斥选项组改用 `SegmentedControl`）标识；页签状态保存在页面信号中，不引入新的 Rust 视图原语。
-2. **数据表格（Table）**：表头使用 `12px` 半粗文字，数值/时间/抽数列右对齐并设置 `fontVariant: ["tabular-nums"]`，行高保持 `36–40px`；排序与筛选状态必须显式可见且可一键重置；筛选/翻页后按领域主键保留当前选中项；超长表格（祈愿记录、背包、成就）优先由 Rust 侧分页投影，窄窗下允许内部横向滚动。
+1. **页签（Tabs）**：内容区顶层分页签采用横向排布，当前激活项以加粗文字 + 精细 `2px` `accent` 底部下划线指示条（无轨道框、`0ms` 即时切换；互斥选项组改用抬升滑块的 `SegmentedControl`）标识；页签状态保存在页面信号中，不引入新的 Rust 视图原语。
+2. **数据表格（Table）**：表头使用 `12px` 半粗文字、`36px` `TABLE_HEADER` 高度，数值/时间/抽数列右对齐并设置 `fontVariant: ["tabular-nums"]`，紧凑行高 `38px`；排序与筛选状态必须显式可见且可一键重置；筛选/翻页后按领域主键保留当前选中项；行选中仅用 `navActiveBg` / `navActiveInk` 表面（严禁左竖条）；超长表格（祈愿记录、背包、成就）保留现有 `List` 异步虚拟长表实现，优先由 Rust 侧分页投影，窄窗下允许内部横向滚动。
 3. **非阻塞通知（Toast）与 `AlertBanner` 分工**：需要留存页面上下文的错误、权限受限、离线降级与前置引导使用内联 `AlertBanner` 或 `GlobalNotificationBar`；短暂操作回执若使用 Toast，须非阻塞、不遮挡主按钮、可手动关闭、且**绝不**用自动消失 Toast 替代失败错误态。
 4. **加载态选型**：< `300ms` 瞬时更新直接静默完成不闪占位；可量化进度任务（下载、校验、同步进度）使用 `ProgressBar` + 中文阶段/百分比；不可量化局部异步刷新使用内联状态文案并禁用重复触发按钮，禁止伪造零值或遮罩锁死整页。
 5. **滚动归属**：一级页面垂直主滚动归属外层 `Scroll`（避免内外双垂直滚动条互相抢滚轮）；内部表格仅在窄窗下启用横向滚动（或限高大列表独立滚动）；同页筛选切换回顶部，一级页面切换默认保持页面已挂载状态以保留筛选/搜索体验。
@@ -461,7 +463,7 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 | 主/次/危险/图标按钮按压反馈 | 数十次/天 | `120–160ms` | 整按钮 `scale(0.97)`（图标按钮 `0.95`），`PRESS_MS = 150ms` `ease_out` | `scale(1.0)` 即时响应 | 已实现（`button_surface` / `card_button` / `icon_button` / `selectable_button` 已接并守卫 `reduce_motion()`） |
 | 侧栏展开 ↔ 仅图标收起（`212 ↔ 72px`） | 偶发 | 仅用户手动触发时过渡 | 手动按钮触发单次 `LayoutAnimation`（`LAYOUT_MS = 200ms` `EaseInEaseOut`）；无视口自动折起 | `0ms` 即时跳变 | 已实现（`toggle_sidebar` 调用 `motion::animate_layout_once()`，守卫 `reduce_motion()`） |
 | 高危确认弹窗（`ConfirmDialog`） | 偶发 | `200ms` 进 / `150ms` 出 | 遮罩 `dialogBackdrop` 透明度 `0.45` 淡入 + 弹窗居中 `scale(0.95) -> 1.0` + `opacity`，`200ms` `ease-out` | `0ms` / `animation="none"` | 已实现进场与 `reduceMotion()` 守卫；退场走平台关闭路径 |
-| Tooltip / Popover / 菜单浮层 | 偶发 | `150ms` 进 / `120ms` 出 | Tooltip 首次延迟 `TOOLTIP_FIRST_DELAY_MS = 150ms`；Popover/菜单从触发源锚点 `scale(0.95)` + `4–8pt` 位移展开 | `0ms` 显隐 | 部分实现（`styled_tooltip` 已接 150ms 延迟与 `reduce_motion()`；Popover/菜单浮层动画待按需实现） |
+| Tooltip / Popover / 菜单浮层 | 偶发 | `150ms` 进 / `120ms` 出 | Tooltip 首次延迟 `TOOLTIP_FIRST_DELAY_MS = 150ms`；共享 `Popover` 基于 `Overlay` 从触发源锚点 `scale(0.95)` + `opacity` 进出（`150ms` / `120ms`，`ease-out`）；`SelectControl` 箭头 `180°` 旋转与 `DisclosureSection` 左箭头 `90°` 旋转均为 `150ms` `ease-out` | `0ms` 显隐 | 已实现（`Popover`、`ToastStack`、`SelectControl`、`DisclosureSection` 与 `styled_tooltip` 均守卫 `reduceMotion()`） |
 | 长任务 / 抓取 / 下载进度反馈 | 持续状态 | 明确进度语义 | `progress_bar` 宽度按真实进度更新（`linear`）或简洁状态文案内联更新，不使用全屏闪烁动效 | 静态文本与确定条直显 | 静态宽度直显，无过渡动画 |
 
 ---

@@ -14,6 +14,7 @@ import {
   Icon,
   IconButton,
   StatusDot,
+  ToastStack,
   focusRing,
 } from "../design/components";
 import {
@@ -788,6 +789,7 @@ export function AppShell() {
             </View>
           </View>
         </View>
+        <ToastStack />
       </View>
       </EncyclopediaNavigationContext.Provider>
     </UidContext.Provider>

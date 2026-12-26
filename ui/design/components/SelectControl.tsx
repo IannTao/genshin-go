@@ -1,33 +1,45 @@
 import type { KeyEvent, ScrollRef, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { Overlay, Scroll, Text, View, effect, reduceMotion, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { ICON_CHECK, ICON_CHEVRON_DOWN } from "../icons";
+import { Hairline } from "./Hairline";
 import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
-import { ICON_CHEVRON_DOWN } from "../icons";
 import {
   CONTROL_HEIGHT,
+  MICRO,
   RADIUS_CONTROL,
   RADIUS_INNER,
   SPACE_1,
   SPACE_2,
+  SPACE_3,
 } from "../spacing";
 import { p } from "../tokens";
-import { BODY, CONTROL, META } from "../typography";
+import { BODY, CONTROL, EYEBROW, META } from "../typography";
+
+const DENSE_HEIGHT = 28;
 
 /**
  * Compact single-choice dropdown built on the shared overlay focus contract.
  * The trigger exposes a combobox with a listbox popup; options are keyboard
  * navigable with ArrowUp/ArrowDown/Home/End, activated with Enter/Space, and
  * Escape or selection closes the menu and restores focus to the trigger.
- * `dense` matches the 28px inline setting control used inside plugin setting
- * rows; `style` only adjusts layout constraints such as trigger width.
+ * `dense` matches the unified 28px inline setting control used inside plugin
+ * setting rows; `style` only adjusts layout constraints such as trigger width.
+ * Options may declare a `group` title; the selected row shows the 14px check
+ * and the chevron rotates 180 degrees while open (skipped with reduced motion).
  */
 export function SelectControl(props: {
   label: string;
   testID?: string;
   menuTestID?: string;
   value: string;
-  options: readonly { value: string; label: string; testID?: string }[];
+  options: readonly {
+    value: string;
+    label: string;
+    testID?: string;
+    group?: string;
+  }[];
   onChange: (value: string) => void;
   dense?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -46,6 +58,8 @@ export function SelectControl(props: {
     const index = props.options.findIndex((item) => item.value === props.value);
     return index >= 0 ? index : 0;
   };
+  const optionTestID = (option: { value: string; testID?: string }) =>
+    option.testID ?? (props.testID ? `${props.testID}-${option.value}` : undefined);
   const closeMenu = () => {
     focusPending = false;
     open.set(false);
@@ -140,23 +154,31 @@ export function SelectControl(props: {
         }}
         style={[
           {
-            minHeight: dense() ? 28 : CONTROL_HEIGHT,
+            minHeight: dense() ? DENSE_HEIGHT : CONTROL_HEIGHT,
             minWidth: dense() ? 0 : 112,
-            paddingHorizontal: SPACE_2,
+            paddingLeft: dense() ? SPACE_2 : SPACE_3,
+            paddingRight: SPACE_2,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
             gap: SPACE_2,
             borderRadius: RADIUS_CONTROL,
             borderWidth: 1,
-            borderColor: dense() ? p().subtleCellBorder : p().border,
+            borderColor: open()
+              ? p().focusRing
+              : dense()
+                ? p().subtleCellBorder
+                : p().border,
             backgroundColor: dense() ? p().subtleCellBg : p().card,
-            transitionProperty: "background-color",
+            transitionProperty: "background-color, border-color",
             transitionDuration: reduceMotion() ? 0 : 120,
           },
           props.style,
         ]}
-        hoverStyle={{ backgroundColor: p().controlHoverBg }}
+        hoverStyle={{
+          backgroundColor: dense() ? p().secondaryHoverBg : p().buttonHoverBg,
+          borderColor: open() ? p().focusRing : p().mutedInk,
+        }}
         activeStyle={{ backgroundColor: p().buttonPressBg }}
         focusVisibleStyle={focusRing()}
       >
@@ -174,11 +196,24 @@ export function SelectControl(props: {
         >
           {current()}
         </Text>
-        <Icon
-          markup={ICON_CHEVRON_DOWN}
-          color={dense() ? p().ink : p().mutedInk}
-          size={ICON_SMALL}
-        />
+        <View
+          testID={props.testID ? `${props.testID}-chevron` : undefined}
+          style={{
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+            transform: `rotate(${open() ? 180 : 0}deg)`,
+            transitionProperty: "transform",
+            transitionDuration: reduceMotion() ? 0 : 150,
+            transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
+        >
+          <Icon
+            markup={ICON_CHEVRON_DOWN}
+            color={dense() ? p().ink : p().mutedInk}
+            size={ICON_SMALL}
+          />
+        </View>
       </BaseButton>
       <If when={open()}>
         <Overlay
@@ -198,10 +233,10 @@ export function SelectControl(props: {
             accessibilityLabel={props.label}
             onKeyDown={onMenuKeyDown}
             style={{
-              minWidth: props.menuWidth ?? 148,
+              minWidth: props.menuWidth ?? 210,
               maxHeight: 320,
               padding: SPACE_1,
-              gap: 2,
+              gap: MICRO,
               borderRadius: RADIUS_CONTROL,
               borderWidth: 1,
               borderColor: p().border,
@@ -214,58 +249,104 @@ export function SelectControl(props: {
               }}
               style={{ maxHeight: 304 }}
             >
-              <View style={{ width: "100%", minWidth: 0, gap: 2 }}>
-              <Each of={props.options} key={(option) => option.value}>
-                {(option, index) => {
-                  const selected = () => props.value === option().value;
-                  return (
-                    <BaseButton
-                      ref={(node) => {
-                        optionRefs[index()] = node;
-                      }}
-                      testID={
-                        option().testID ??
-                        (props.testID ? `${props.testID}-${option().value}` : undefined)
-                      }
-                      role="option"
-                      accessibilityLabel={option().label}
-                      selected={selected()}
-                      accessibilityState={{ selected: selected() }}
-                      onPress={() => choose(option().value)}
-                      style={{
-                        width: "100%",
-                        minWidth: 0,
-                        minHeight: dense() ? 28 : 32,
-                        paddingHorizontal: SPACE_2,
-                        paddingVertical: SPACE_1,
-                        borderRadius: RADIUS_INNER,
-                        backgroundColor: selected() ? p().navActiveBg : "transparent",
-                        flexDirection: "row",
-                        alignItems: "center",
-                        transitionProperty: "background-color",
-                        transitionDuration: reduceMotion() ? 0 : 120,
-                      }}
-                      hoverStyle={{
-                        backgroundColor: selected() ? p().navActiveBg : p().controlHoverBg,
-                      }}
-                      activeStyle={{ backgroundColor: p().buttonPressBg }}
-                      focusVisibleStyle={focusRing()}
-                    >
-                      <Text
-                        style={{
-                          fontSize: dense() ? META : BODY,
-                          fontWeight: selected() ? "500" : "400",
-                          color: selected() ? p().navActiveInk : p().ink,
-                          fontVariant: ["tabular-nums"],
-                          minWidth: 0,
-                        }}
-                      >
-                        {option().label}
-                      </Text>
-                    </BaseButton>
-                  );
-                }}
-              </Each>
+              <View style={{ width: "100%", minWidth: 0, gap: MICRO }}>
+                <Each of={props.options} key={(option) => option.value}>
+                  {(option, index) => {
+                    const item = option();
+                    const itemIndex = index();
+                    const previous = itemIndex > 0 ? props.options[itemIndex - 1] : undefined;
+                    const showGroup = item.group != null && item.group !== previous?.group;
+                    const showDivider = showGroup && previous?.group != null;
+                    const selected = () => props.value === item.value;
+                    const testID = optionTestID(item);
+                    return (
+                      <>
+                        <If when={showDivider}>
+                          <Hairline style={{ marginVertical: MICRO }} />
+                        </If>
+                        <If when={showGroup}>
+                          <Text
+                            testID={
+                              props.testID ? `${props.testID}-group-${itemIndex}` : undefined
+                            }
+                            style={{
+                              fontSize: EYEBROW,
+                              fontWeight: "600",
+                              color: p().mutedInk,
+                              paddingHorizontal: SPACE_2,
+                              paddingTop: SPACE_1,
+                              paddingBottom: MICRO,
+                            }}
+                          >
+                            {item.group}
+                          </Text>
+                        </If>
+                        <BaseButton
+                          ref={(node) => {
+                            optionRefs[itemIndex] = node;
+                          }}
+                          testID={testID}
+                          role="option"
+                          accessibilityLabel={item.label}
+                          selected={selected()}
+                          accessibilityState={{ selected: selected() }}
+                          onPress={() => choose(item.value)}
+                          style={{
+                            width: "100%",
+                            minWidth: 0,
+                            minHeight: dense() ? 28 : 32,
+                            paddingHorizontal: SPACE_2,
+                            paddingVertical: SPACE_1,
+                            borderRadius: RADIUS_INNER,
+                            backgroundColor: selected() ? p().navActiveBg : "transparent",
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: SPACE_2,
+                            transitionProperty: "background-color",
+                            transitionDuration: reduceMotion() ? 0 : 120,
+                          }}
+                          hoverStyle={{
+                            backgroundColor: selected() ? p().navActiveBg : p().controlHoverBg,
+                          }}
+                          activeStyle={{ backgroundColor: p().buttonPressBg }}
+                          focusVisibleStyle={focusRing()}
+                        >
+                          <Text
+                            style={{
+                              fontSize: dense() ? META : BODY,
+                              fontWeight: selected() ? "500" : "400",
+                              color: selected() ? p().navActiveInk : p().ink,
+                              fontVariant: ["tabular-nums"],
+                              minWidth: 0,
+                              flexShrink: 1,
+                            }}
+                          >
+                            {item.label}
+                          </Text>
+                          <If when={selected()}>
+                            <View
+                              testID={testID ? `${testID}-check` : undefined}
+                              style={{
+                                width: 14,
+                                height: 14,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Icon
+                                markup={ICON_CHECK}
+                                color={p().navActiveInk}
+                                size={14}
+                              />
+                            </View>
+                          </If>
+                        </BaseButton>
+                      </>
+                    );
+                  }}
+                </Each>
               </View>
             </Scroll>
           </View>
