@@ -14,7 +14,7 @@
 
 ## 01 基准参数与设计原则
 
-**设计基调**：白纸终端风格（浅色纸灰侧栏、纸白画布与纯白卡片配近黑字和可辨发丝边；深色冷石板蓝配柔和冰白字与终端绿），像排版清晰的桌面工具而非炫彩营销页。
+**设计基调**：浅色为干爽沙米纸面 + 微暖象牙卡片 + 冷灰蓝墨字 + 低饱和琥珀金强调，像排版清晰的桌面工具而非炫彩营销页；深色仍为冷石板蓝配柔和冰白字与终端绿。
 
 | 参数 | 目标值 | 说明 |
 |---|---|---|
@@ -34,56 +34,56 @@
 
 | 令牌名 | 浅色 Hex | 深色 Hex | 角色与用途 |
 |---|---|---|---|
-| `PAPER` | `#f3f6f4` | `#101720` | 主工作区默认画布底色（浅色介于 `SURFACE` 与 `CARD` 之间的纸白） |
-| `SURFACE` | `#eaf0ed` | `#151f29` | 顶栏与左侧导航栏底色（浅色低饱和纸灰，比 `PAPER` 深一档；深色比页底亮一档） |
-| `CARD` | `#ffffff` | `#17232d` | 卡片、输入框、次按钮与浮层面板底色 |
-| `DIALOG_SURFACE` | `#ffffff` | `#1b2733` | 确认弹窗卡片面板底色（`ConfirmDialog` 使用） |
-| `CONTROL` | `#e3e9e5` | `#1b2733` | 轻控件底、分段控件轨道、中性徽章底 |
-| `TABLE_HEADER` | `#eff3f1` | `#1b2733` | 表头与结构化列表头底色 |
-| `NAV_HOVER_BG` | `#e1e8e4` | `#1a2530` | 导航项与纯图标按钮悬停态底色 |
-| `BORDER` | `#c9d2cd` | `#304452` | 全仓唯一 `1px` 发丝边框与分隔线色 |
-| `DIALOG_BACKDROP` | `#171717` | `#000000` | **仅限**全屏模态遮罩使用；运行期配合 `DIALOG_BACKDROP.opacity(0.45)`（对应 `#17171773` / `#00000073`），禁止用于文本或常规容器 |
+| `PAPER` | `#efe9de` | `#101720` | 主工作区默认画布底色（浅色干爽沙米纸面，介于 `SURFACE` 与 `CARD` 之间） |
+| `SURFACE` | `#e5ded0` | `#151f29` | 顶栏与左侧导航栏底色（浅色暖沙灰，比 `PAPER` 深一档；深色比页底亮一档） |
+| `CARD` | `#fbf8f3` | `#17232d` | 卡片、输入框、次按钮与浮层面板底色（浅色微暖象牙） |
+| `DIALOG_SURFACE` | `#fbf8f3` | `#1b2733` | 确认弹窗卡片面板底色（`ConfirmDialog` 使用） |
+| `CONTROL` | `#ddd5c5` | `#1b2733` | 轻控件底、分段控件轨道、中性徽章底 |
+| `TABLE_HEADER` | `#ece5d8` | `#1b2733` | 表头与结构化列表头底色 |
+| `NAV_HOVER_BG` | `#dcd3c3` | `#1a2530` | 导航项与纯图标按钮悬停态底色 |
+| `BORDER` | `#c6bca9` | `#304452` | 全仓唯一 `1px` 发丝边框与分隔线色 |
+| `DIALOG_BACKDROP` | `#252a36` | `#000000` | **仅限**全屏模态遮罩使用；运行期配合 `DIALOG_BACKDROP.opacity(0.45)`（对应 `#252a3673` / `#00000073`），禁止用于文本或常规容器 |
 
 ### 文字与提示层级
 
 | 令牌名 | 浅色 Hex | 深色 Hex | 角色与用途 |
 |---|---|---|---|
-| `INK` | `#171717` | `#e6f0f5` | 页面主标题、卡片标题、重点字段值、常规标签文字 |
-| `BODY_INK` | `#4d4d4d` | `#b9c8d2` | 大段正文、卡片描述与次级可读内容 |
-| `MUTED_INK` | `#666666` | `#a6b8c6` | 页头副标题、标签名、时间戳、次要说明 |
-| `DISABLED_INK` | `#999999` | `#6f8494` | 禁用态控件文字色（与降透明度配合使用） |
-| `TOOLTIP_BG` | `#171717` | `#ebebeb` | 悬停提示框反转底色 |
-| `TOOLTIP_INK` | `#fafafa` | `#171717` | 悬停提示框文字色 |
+| `INK` | `#252a36` | `#e6f0f5` | 页面主标题、卡片标题、重点字段值、常规标签文字 |
+| `BODY_INK` | `#404756` | `#b9c8d2` | 大段正文、卡片描述与次级可读内容 |
+| `MUTED_INK` | `#505766` | `#a6b8c6` | 页头副标题、标签名、时间戳、次要说明 |
+| `DISABLED_INK` | `#888c96` | `#6f8494` | 禁用态控件文字色（与降透明度配合使用） |
+| `TOOLTIP_BG` | `#252a36` | `#ebebeb` | 悬停提示框反转底色 |
+| `TOOLTIP_INK` | `#fbf8f3` | `#171717` | 悬停提示框文字色 |
 
 ### 交互、强调与危险语义色
 
 | 令牌名 | 浅色 Hex | 深色 Hex | 角色与用途 |
 |---|---|---|---|
-| `PRIMARY_BG` | `#171717` | `#e8eef0` | 主操作按钮实心填充（浅色近黑，深色亮石板白） |
-| `PRIMARY_INK` | `#ffffff` | `#101720` | 主操作按钮文字色 |
-| `ACCENT` | `#297a3a` | `#83dfc3` | 终端绿：页签底部分割指示条、开关开启轨、进度条、确认成功态（不用于侧栏/列表的选中竖条） |
-| `NAV_ACTIVE_BG` | `#e4efe9` | `#1b332e` | 导航选中态与选中态浅底 |
-| `NAV_ACTIVE_INK` | `#297a3a` | `#83dfc3` | 导航选中态与选中按钮文字/图标色 |
+| `PRIMARY_BG` | `#252a36` | `#e8eef0` | 主操作按钮实心填充（浅色冷灰蓝深墨，深色亮石板白） |
+| `PRIMARY_INK` | `#fbf8f3` | `#101720` | 主操作按钮文字色 |
+| `ACCENT` | `#845e22` | `#83dfc3` | 强调色（浅色低饱和琥珀金 / 深色终端绿）：页签底部分割指示条、开关开启轨、进度条、确认成功态（不用于侧栏/列表的选中竖条） |
+| `NAV_ACTIVE_BG` | `#ece2cd` | `#1b332e` | 导航选中态与选中态浅底 |
+| `NAV_ACTIVE_INK` | `#674715` | `#83dfc3` | 导航选中态与选中按钮文字/图标色 |
 | `DANGER_BG` | `#faeceb` | `#3d2225` | 危险提示条/错误卡片浅底 |
 | `DANGER_BORDER` | `#d8a2a0` | `#70454a` | 危险区域边框 |
 | `DANGER_INK` | `#b83c36` | `#f29b95` | 危险提示文本与轻量危险操作文字 |
 | `DANGER_SOLID_BG` | `#b83c36` | `#a3453f` | 二次确认弹窗中的不可逆删除主按钮底色 |
 | `DANGER_SOLID_INK` | `#fff0ee` | `#fff0ee` | 实心危险按钮文字色 |
 
-- **键盘焦点环**：[ui/design/tokens.ts](ui/design/tokens.ts) 定义的 `focusRing`（`#297a3a` / `#83dfc3`）由 `ui/design/components.tsx` 导出的单一 `focusRing()` 实现统一绘制 `2px` 环与 `1px` 偏移；输入框统一经共享 `TextInput` 原语提供 1px `BORDER` + 该焦点环，业务页不得复制 `focusRing` 实现或另起焦点环颜色。
+- **键盘焦点环**：[ui/design/tokens.ts](ui/design/tokens.ts) 定义的 `focusRing`（浅色 `#845e22` / 深色 `#83dfc3`）由 `ui/design/components.tsx` 导出的单一 `focusRing()` 实现统一绘制 `2px` 环与 `1px` 偏移；输入框统一经共享 `TextInput` 原语提供 1px `BORDER` + 该焦点环，业务页不得复制 `focusRing` 实现或另起焦点环颜色。
 
 ### 交互状态与禁用态令牌
 
 | 令牌名 | 浅色 Hex | 深色 Hex | 适用场景 |
 |---|---|---|---|
-| `BUTTON_HOVER_BG` | `#edf2ef` | `#1d2a36` | 次按钮悬停底色 |
-| `BUTTON_PRESS_BG` | `#e4eae6` | `#22313e` | 次按钮、可点击卡片、纯图标按钮与可选项按压底色 |
-| `PRIMARY_HOVER_BG` | `#2d2d2d` | `#f4f8fa` | 主操作按钮悬停底色 |
-| `PRIMARY_PRESS_BG` | `#3b3b3b` | `#dfe8eb` | 主操作按钮按压底色 |
+| `BUTTON_HOVER_BG` | `#f4efe5` | `#1d2a36` | 次按钮悬停底色 |
+| `BUTTON_PRESS_BG` | `#eae2d4` | `#22313e` | 次按钮、可点击卡片、纯图标按钮与可选项按压底色 |
+| `PRIMARY_HOVER_BG` | `#363d4d` | `#f4f8fa` | 主操作按钮悬停底色 |
+| `PRIMARY_PRESS_BG` | `#454d61` | `#dfe8eb` | 主操作按钮按压底色 |
 | `DANGER_HOVER_BG` | `#a8322d` | `#8f3a35` | 实心危险按钮悬停底色 |
 | `DANGER_PRESS_BG` | `#922b27` | `#7a2f2b` | 实心危险按钮按压底色 |
-| `CONTROL_HOVER_BG` | `#d9e1dc` | `#22313e` | 分段控件选项与可筛选芯片悬停底色 |
-| `CARD_HOVER_BG` | `#f0f4f2` | `#1c2a35` | 可点击卡片悬停底色 |
+| `CONTROL_HOVER_BG` | `#d3cab8` | `#22313e` | 分段控件选项与可筛选芯片悬停底色 |
+| `CARD_HOVER_BG` | `#f6f2ea` | `#1c2a35` | 可点击卡片悬停底色 |
 
 - **禁用态规则**：
   - 按钮与输入框：禁用态统一以透明度 `0.5` 表现并同步退出焦点环与点击响应；
@@ -97,14 +97,14 @@
 
 | 分类 | 令牌名 | 浅色 Hex | 深色 Hex | 用途与约束 |
 |---|---|---|---|---|
-| 开关与轨道 | `SWITCH_OFF_TRACK` | `#89928d` | `#5c7182` | 开关关闭态轨道（满足 WCAG 1.4.11 ≥ 3:1） |
-| 开关与轨道 | `SWITCH_ON_TRACK` | `#297a3a` | `#83dfc3` | 开关开启态轨道 |
-| 开关与轨道 | `SWITCH_OFF_THUMB` | `#ffffff` | `#e6f0f5` | 开关关闭态滑块拇指 |
-| 开关与轨道 | `SWITCH_ON_THUMB` | `#ffffff` | `#142821` | 开关开启态滑块拇指 |
-| 开关与轨道 | `PROGRESS_TRACK` | `#d7dfda` | `#2a3a48` | `progress_bar` 未填充底轨 |
-| 微件与对话单元 | `SUBTLE_BADGE_BG` | `#e6eeea` | `#243440` | `BadgeTone::Subtle` 低存在感徽章底 |
-| 微件与对话单元 | `SUBTLE_CELL_BG` | `#eff5f2` | `#1f2b35` | 弹窗内选项细格底色 |
-| 微件与对话单元 | `SUBTLE_CELL_BORDER` | `#cbd6cf` | `#344652` | 弹窗内选项细格边框 |
+| 开关与轨道 | `SWITCH_OFF_TRACK` | `#847e72` | `#5c7182` | 开关关闭态轨道（满足 WCAG 1.4.11 ≥ 3:1） |
+| 开关与轨道 | `SWITCH_ON_TRACK` | `#845e22` | `#83dfc3` | 开关开启态轨道（浅色琥珀金 / 深色终端绿） |
+| 开关与轨道 | `SWITCH_OFF_THUMB` | `#fbf8f3` | `#e6f0f5` | 开关关闭态滑块拇指 |
+| 开关与轨道 | `SWITCH_ON_THUMB` | `#fbf8f3` | `#142821` | 开关开启态滑块拇指 |
+| 开关与轨道 | `PROGRESS_TRACK` | `#d5ccb9` | `#2a3a48` | `progress_bar` 未填充底轨 |
+| 微件与对话单元 | `SUBTLE_BADGE_BG` | `#e6dfd1` | `#243440` | `BadgeTone::Subtle` 低存在感徽章底 |
+| 微件与对话单元 | `SUBTLE_CELL_BG` | `#f4efe5` | `#1f2b35` | 弹窗内选项细格底色 |
+| 微件与对话单元 | `SUBTLE_CELL_BORDER` | `#ccc2af` | `#344652` | 弹窗内选项细格边框 |
 | 微件与对话单元 | `SOLID_BADGE_INK` | `#ffffff` | `#111c18` | `CATEGORY_PALETTE` 与 `RARITY_*_SOLID` 实心徽标上的高对比文字色 |
 | 风险警示 | `WARNING_BG` | `#fef7ec` | `#2a2216` | 警告横幅浅底 |
 | 风险警示 | `WARNING_BORDER` | `#e9c992` | `#5c4626` | 警告横幅边框 |
@@ -143,7 +143,7 @@
    - 所有非文本功能控件边界与图形满足 **WCAG 1.4.11 ≥ `3.0:1`**（`FOCUS_RING` 焦点环、`SWITCH_ON_TRACK`/`SWITCH_OFF_TRACK` 开关轨道与滑块、`progress_bar` 填充与 `PROGRESS_TRACK`、`status_dot` 状态点）；
    - 上述两类比例由 `ui/design/tokens.ts` 的 `LIGHT`/`DARK` 调色板与双主题真实截图审校共同保证。
 2. **发丝边 `BORDER` 的界定**：`BORDER`（`1px` 分隔线/卡片描边）属于低存在感结构辅助线，不独立承载 ≥ 3:1 交互控件辨识任务；可交互控件（按钮、输入框、开关）必须叠加底色明度差、悬停态及高对比 `FOCUS_RING` 确保可见边界。
-   - **浅色三层平面门槛**：纯平无投影下由 `SURFACE`（纸灰侧栏/顶栏）/ `PAPER`（纸白画布）/ `CARD`（纯白卡片）拉开三层明度：`CARD/PAPER ≥ 1.08:1`、`PAPER/SURFACE ≥ 1.06:1`、`CARD/SURFACE ≥ 1.15:1`，发丝边 `BORDER/CARD ≥ 1.40:1`、`CONTROL/CARD ≥ 1.20:1`；当前色板实测约 `1.09:1` / `1.06:1` / `1.16:1` / `1.55:1` / `1.23:1`，深色色板保持不变。`PillBadge` 胶囊使用语义浅底/深字配 `1px` 同主题 `BORDER` 发丝边，且所有色值必须随 `colorScheme()` 响应式更新。
+   - **浅色三层平面门槛**：纯平无投影下由 `SURFACE`（暖沙侧栏/顶栏）/ `PAPER`（沙米画布）/ `CARD`（微暖象牙卡片）拉开三层明度：`CARD/PAPER ≥ 1.08:1`、`PAPER/SURFACE ≥ 1.06:1`、`CARD/SURFACE ≥ 1.15:1`，发丝边 `BORDER/CARD ≥ 1.40:1`、`CONTROL/CARD ≥ 1.20:1`；当前色板实测约 `1.14:1` / `1.11:1` / `1.26:1` / `1.78:1` / `1.38:1`，深色色板保持不变。`PillBadge` 胶囊使用语义浅底/深字配 `1px` 同主题 `BORDER` 发丝边，且所有色值必须随 `colorScheme()` 响应式更新。
 3. **不仅靠颜色传达状态**：`status_dot`、星级稀有度（`RARITY_*`）、抽数分段（`METER_*_FILL`）与警示横幅必须同步搭配中文文本、星级数字或语义图标，兼顾红绿/蓝黄色觉障碍用户。
 4. **Windows 高对比度与强制颜色原则**：严禁把纯背景色作为唯一区分状态或选中态的手段；所有交互组件必须声明完整 `AccessibilityRole` / `AccessibilityState` 与显式 `border_1()` 结构边线，避免在系统高对比模式下丢失边界或状态。
 
@@ -297,7 +297,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 
 | 框架行为 | 本仓强制适配规则 |
 |---|---|
-| NSH 默认正文与缺省颜色不匹配纸白/冷石板双主题 | 所有文本显式使用 `typography.ts` 字号常量与 `p()` 语义色；所有边线显式传 `p().border` |
+| NSH 默认正文与缺省颜色不匹配沙米浅色/冷石板深色双主题 | 所有文本显式使用 `typography.ts` 字号常量与 `p()` 语义色；所有边线显式传 `p().border` |
 | TSX 弹性行内长文本/长路径可能挤出窄窗 | `flex: 1, minWidth: 0` 或 `flexWrap: "wrap"`；一级页面内容限制在 `CONTENT_*_MAX_WIDTH` 内居中 |
 | 业务 TSX 直接挂载原生 `AlertDialog` / `Dialog` 会绕过共享焦点与默认取消合同 | 高危确认复用 `ConfirmDialog`，内容表单复用 `ContentDialog` / `ModalDialog`；`scripts/check-static.ps1` 零豁免拦截 |
 | 组件函数只运行一次，信号值需在 JSX/响应式属性或回调中读取 | 页面状态放在信号中，通过表达式或 `<If when={...}>` / `<Each of={...}>` 渲染动态内容 |
@@ -370,7 +370,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 1. **二次确认**：必须弹出独立确认浮层（复用 `ui/design/components.tsx` 的 `ConfirmDialog`，涉及不可逆数据清理时要求展示确认对象如完整 UID 或明确范围）。
 2. **模态焦点隔离**：由 `ConfirmDialog` / `ContentDialog` / `ModalDialog` 封装原生模态作用域，使 `Tab` / `Shift+Tab` 仅在弹窗内循环。
 3. **安全键盘默认**：弹窗打开后默认焦点与 `Enter` 行为指向**安全项（「取消」）**，不可误触确认；`Esc` 必须安全关闭弹窗；关闭后通过保存并传入 `ConfirmDialog` 的 `restoreFocus` 归还焦点到触发按钮。
-4. **语义着色**：不可逆确认按钮使用 `ConfirmDialog destructive` 与危险语义色，不得伪装成常规主操作或终端绿。
+4. **语义着色**：不可逆确认按钮使用 `ConfirmDialog destructive` 与危险语义色，不得伪装成常规主操作或强调色（浅色琥珀金 / 深色终端绿）。
 
 ### 3. 键盘与无障碍合同
 

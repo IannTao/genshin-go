@@ -2902,6 +2902,7 @@ test("light palette separates surface, paper, card and border planes without wea
   expect(contrastRatio(LIGHT.mutedInk, LIGHT.surface)).toBeGreaterThanOrEqual(4.5);
   expect(contrastRatio(LIGHT.mutedInk, LIGHT.control)).toBeGreaterThanOrEqual(4.5);
   expect(contrastRatio(LIGHT.accent, LIGHT.progressTrack)).toBeGreaterThanOrEqual(3.0);
+  expect(contrastRatio(LIGHT.switchOffTrack, LIGHT.paper)).toBeGreaterThanOrEqual(3.0);
   // Dark theme stays unchanged and keeps its established hairlines and planes.
   expect(contrastRatio(DARK.border, DARK.card)).toBeGreaterThanOrEqual(1.5);
   expect(contrastRatio(DARK.card, DARK.surface)).toBeGreaterThanOrEqual(1.03);
