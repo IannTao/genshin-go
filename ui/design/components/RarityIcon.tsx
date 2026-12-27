@@ -11,6 +11,8 @@ export const RARITY_ICON_HERO = 72;
 export interface RarityIconProps {
   rarity?: number | null;
   size?: number;
+  width?: number;
+  height?: number;
   src?: string | null;
   placeholder: string;
   testID?: string;
@@ -22,7 +24,9 @@ export interface RarityIconProps {
 /** Flat square icon slot tinted by the entry's 1–5 star rarity tokens. */
 export function RarityIcon(props: RarityIconProps) {
   const size = props.size ?? RARITY_ICON_MEDIUM;
-  const iconSize = size >= 48 ? ICON_LARGE : size >= 32 ? ICON_MEDIUM : ICON_SMALL;
+  const width = props.width ?? size;
+  const height = props.height ?? size;
+  const iconSize = Math.min(width, height) >= 48 ? ICON_LARGE : Math.min(width, height) >= 32 ? ICON_MEDIUM : ICON_SMALL;
   const colors = () => rarityIconColors(p(), props.rarity);
   const label = () => {
     if (props.accessibilityLabel) return props.accessibilityLabel;
@@ -34,8 +38,8 @@ export function RarityIcon(props: RarityIconProps) {
       testID={props.testID}
       accessibilityLabel={label()}
       style={{
-        width: size,
-        height: size,
+        width,
+        height,
         flexShrink: 0,
         alignItems: "center",
         justifyContent: "center",
@@ -52,8 +56,8 @@ export function RarityIcon(props: RarityIconProps) {
           <View
             testID={props.placeholderTestID}
             style={{
-              width: size,
-              height: size,
+              width,
+              height,
               alignItems: "center",
               justifyContent: "center",
               borderRadius: RADIUS_CONTROL,
@@ -71,8 +75,8 @@ export function RarityIcon(props: RarityIconProps) {
             src={src()}
             testID={props.imageTestID}
             style={{
-              width: size,
-              height: size,
+              width,
+              height,
               borderRadius: RADIUS_CONTROL,
             }}
           />

@@ -8,9 +8,12 @@ function resolvedColor(hex: string): string {
 }
 
 test("TSX preset delete dialog keeps the five Windows keyboard focus contracts", async () => {
-  const app = await open("../ProfileApp.tsx", { width: 1200, height: 1100 });
+  const app = await open("../ProfileApp.tsx", { width: 1200, height: 1100, colorScheme: "light" });
   await app.press("id:nav-profile");
   await app.press("id:roster-character-open-Traveler-Anemo");
+  expect(app.shows("id:profile-character-detail-manage-presets")).toBe(true);
+  await app.press("id:profile-character-detail-manage-presets");
+  await app.waitFor("id:profile-character-detail-presets");
   expect(app.shows("id:profile-character-detail-preset-0-delete")).toBe(true);
   expect(
     app.viewStyle("id:profile-character-detail-preset-0")?.backgroundColor?.toLowerCase(),

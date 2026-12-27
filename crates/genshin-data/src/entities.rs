@@ -517,6 +517,9 @@ impl ScalingLevel {
 pub struct CombatSkill {
     /// Simplified Chinese skill name.
     pub name: String,
+    /// Official skill icon asset name.
+    #[serde(default)]
+    pub icon_name: String,
     /// Simplified Chinese description.
     pub description: String,
     /// Label templates such as `一段伤害|{param1:F1P}`.
@@ -536,10 +539,18 @@ impl CombatSkill {
     ) -> Self {
         Self {
             name: name.into(),
+            icon_name: String::new(),
             description: description.into(),
             labels,
             scaling,
         }
+    }
+
+    /// Sets the official skill icon asset name.
+    #[must_use]
+    pub fn with_icon_name(mut self, icon_name: impl Into<String>) -> Self {
+        self.icon_name = icon_name.into();
+        self
     }
 
     /// Rejects missing or out-of-range talent levels.
@@ -573,6 +584,9 @@ impl CombatSkill {
 pub struct PassiveTalent {
     /// Simplified Chinese talent name.
     pub name: String,
+    /// Official innate talent icon asset name.
+    #[serde(default)]
+    pub icon_name: String,
     /// Simplified Chinese description.
     pub description: String,
 }
@@ -583,8 +597,16 @@ impl PassiveTalent {
     pub fn new(name: impl Into<String>, description: impl Into<String>) -> Self {
         Self {
             name: name.into(),
+            icon_name: String::new(),
             description: description.into(),
         }
+    }
+
+    /// Sets the official innate talent icon asset name.
+    #[must_use]
+    pub fn with_icon_name(mut self, icon_name: impl Into<String>) -> Self {
+        self.icon_name = icon_name.into();
+        self
     }
 }
 
@@ -596,6 +618,9 @@ pub struct Constellation {
     pub level: u8,
     /// Simplified Chinese constellation name.
     pub name: String,
+    /// Official constellation icon asset name.
+    #[serde(default)]
+    pub icon_name: String,
     /// Simplified Chinese description.
     pub description: String,
 }
@@ -607,8 +632,16 @@ impl Constellation {
         Self {
             level,
             name: name.into(),
+            icon_name: String::new(),
             description: description.into(),
         }
+    }
+
+    /// Sets the official constellation icon asset name.
+    #[must_use]
+    pub fn with_icon_name(mut self, icon_name: impl Into<String>) -> Self {
+        self.icon_name = icon_name.into();
+        self
     }
 }
 
@@ -933,6 +966,9 @@ pub struct Character {
     /// Side portrait icon.
     #[serde(flatten)]
     pub side_icon: SideIcon,
+    /// Official gacha splash-art asset name.
+    #[serde(default)]
+    pub gacha_icon_name: String,
     /// Skill repertoire.
     pub skill_depots: CharacterDepots,
 }

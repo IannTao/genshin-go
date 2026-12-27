@@ -573,3 +573,24 @@ fn wish_resolution_prefers_ids_and_falls_back_to_names_and_good_keys() -> Result
     assert!(resolve_wish_entry(&data, "99999999", Some("不存在"), ItemKind::Unknown).is_none());
     Ok(())
 }
+
+#[test]
+fn gacha_and_ability_icon_urls_use_verified_folders_and_reject_unsafe_names() -> Result<(), String>
+{
+    let data = data()?;
+    let entry = data.by_good_key("KamisatoAyaka").ok_or("missing Ayaka")?;
+    assert_eq!(
+        gacha_icon_url(&data, entry, Some("10000002")).as_deref(),
+        Some(
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_Gacha_AvatarImg_Ayaka.png"
+        )
+    );
+    assert_eq!(
+        ability_icon_url("UI_Talent_S_Ayaka_01").as_deref(),
+        Some("https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_Talent_S_Ayaka_01.png")
+    );
+    assert!(ability_icon_url("../evil").is_none());
+    assert!(ability_icon_url("").is_none());
+    assert!(official_asset_url("bad/folder", "UI_Icon").is_none());
+    Ok(())
+}

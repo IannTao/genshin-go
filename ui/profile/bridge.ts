@@ -2,6 +2,7 @@
 
 import { NativeProfile } from "genshin-go/native";
 import type {
+  GrowthDashboardResponse,
   GrowthEditorResponse,
   GrowthKind,
   GrowthPlansResponse,
@@ -11,6 +12,7 @@ import type {
   IconRef,
   ProfileSnapshot,
   ProfileSubscription,
+  PresetWearPreview,
 } from "./types";
 
 function asSnapshotPromise(value: unknown): Promise<ProfileSnapshot> {
@@ -112,6 +114,16 @@ export function presetWearTarget(
   return asSnapshotPromise(NativeProfile.presetWearTarget({ presetId, targetGuid }));
 }
 
+export function presetWearPreview(
+  presetId: number,
+  targetGuid: string,
+): Promise<PresetWearPreview> {
+  return NativeProfile.presetWearPreview({
+    presetId,
+    targetGuid,
+  }) as Promise<PresetWearPreview>;
+}
+
 export function presetWearCancel(): Promise<ProfileSnapshot> {
   return asSnapshotPromise(NativeProfile.presetWearCancel());
 }
@@ -155,6 +167,18 @@ export function presetTeamToggle(
 
 export function presetTeamClear(presetId: number): Promise<ProfileSnapshot> {
   return asSnapshotPromise(NativeProfile.presetTeamClear({ presetId }));
+}
+
+export function growthDelete(
+  uid: string,
+  kind: GrowthKind,
+  key: string,
+): GrowthSaveResponse {
+  return NativeProfile.growthDelete(kind, key, uid) as GrowthSaveResponse;
+}
+
+export function growthDashboard(uid: string): GrowthDashboardResponse {
+  return NativeProfile.growthDashboard(uid) as GrowthDashboardResponse;
 }
 
 export function growthPlans(kind: GrowthKind, uid: string): GrowthPlansResponse {

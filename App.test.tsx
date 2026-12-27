@@ -1101,8 +1101,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.press("id:account-create-uid");
 
   await app.press("id:nav-profile");
-  expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(500);
+  expect(app.texts()).toContain("UID 1234505320");
+  expect(app.spanStyle("id:profile-tab-roster >> text:我的角色").fontWeight).toBe(500);
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(400);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
   expect(app.texts()).toContain("已拥有角色尚未同步");
@@ -1113,8 +1113,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await switchUidSpace(app, "123450531");
   await app.press("id:nav-profile");
-  expect(app.texts()).toContain("当前游戏 UID：123450531");
-  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(500);
+  expect(app.texts()).toContain("UID 123450531");
+  expect(app.spanStyle("id:profile-tab-roster >> text:我的角色").fontWeight).toBe(500);
   expect(app.texts()).toContain("已拥有角色尚未同步");
   expect(app.texts().join("\n")).not.toContain("启动游戏并登录后自动同步");
   expect(app.texts()).not.toContain("UID 123450531 的已拥有角色");
@@ -1122,13 +1122,13 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await switchUidSpace(app, "1234505320");
   await app.press("id:nav-profile");
-  expect(app.texts()).toContain("当前游戏 UID：1234505320");
-  expect(app.spanStyle("id:profile-tab-roster >> text:角色列表").fontWeight).toBe(500);
+  expect(app.texts()).toContain("UID 1234505320");
+  expect(app.spanStyle("id:profile-tab-roster >> text:我的角色").fontWeight).toBe(500);
   expect(app.texts()).not.toContain("UID 1234505320 的已拥有角色");
   expect(app.texts()).toContain("已拥有角色尚未同步");
 
   await app.press("养成计划");
-  expect(app.texts()).toContain("当前游戏 UID：1234505320");
+  expect(app.texts()).toContain("UID 1234505320");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
   expect(app.texts()).not.toContain("已拥有角色尚未同步");
   expect(app.texts()).toContain("添加角色");
@@ -1137,7 +1137,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   await switchUidSpace(app, "123450531");
   await app.press("id:nav-profile");
-  expect(app.texts()).toContain("当前游戏 UID：123450531");
+  expect(app.texts()).toContain("UID 123450531");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
   expect(app.texts()).toContain("添加角色");
 
@@ -1199,7 +1199,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
 
   const reopened = await open(".", { width: 1024, height: 1000 });
   await reopened.press("id:nav-profile");
-  expect(reopened.texts()).toContain("当前游戏 UID：1234505320");
+  expect(reopened.texts()).toContain("UID 1234505320");
   await openAccountSpaces(reopened);
   expect(reopened.shows("id:account-switch-uid-123450531")).toBe(true);
   await reopened.press("id:account-switch-uid-123450531");

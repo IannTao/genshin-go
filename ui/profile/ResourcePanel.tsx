@@ -5,6 +5,7 @@ import {
   AlertBanner,
   Button,
   CompactField,
+  DisclosureSection,
   EmptyState,
   Hairline,
   PillBadge,
@@ -24,7 +25,7 @@ import {
   plannerResourceRefresh,
   plannerResourceSave,
 } from "./bridge";
-import { ProfileNestedCard, ProfileSectionCard } from "./parts";
+import { ProfileIcon, ProfileItemImage, ProfileNestedCard, ProfileSectionCard } from "./parts";
 import type { PlannerResourceSnapshot, ProfileSnapshot } from "./types";
 
 interface ResourcePanelProps {
@@ -89,6 +90,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
   const running = signal(false);
   const cancelling = signal(false);
   const progress = signal(0);
+  const farmOpen = signal(false);
 
   let lastUid = "";
   let lastConfigSignature = "__initial__";
@@ -375,6 +377,13 @@ export function ResourcePanel(props: ResourcePanelProps) {
             labelTestID="planner-resource-elixir-budget-label"
           >
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE_2 }}>
+              <ProfileItemImage
+                icon={() => ({ kind: "item", key: "SanctifyingElixir", rarity: 5 })}
+                testId="planner-resource-elixir-icon"
+                size={32}
+                rarity={5}
+                accessibilityLabel="祝圣之霜"
+              />
               <TextInput
                 testID="planner-resource-elixir-budget"
                 accessibilityLabel="祝圣之霜预算"
@@ -399,6 +408,13 @@ export function ResourcePanel(props: ResourcePanelProps) {
             labelTestID="planner-resource-dust-budget-label"
           >
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE_2 }}>
+              <ProfileItemImage
+                icon={() => ({ kind: "item", key: "DustOfEnlightenment", rarity: 5 })}
+                testId="planner-resource-dust-icon"
+                size={32}
+                rarity={5}
+                accessibilityLabel="启圣之尘"
+              />
               <TextInput
                 testID="planner-resource-dust-budget"
                 accessibilityLabel="启圣之尘预算"
@@ -563,7 +579,19 @@ export function ResourcePanel(props: ResourcePanelProps) {
                             gap: SPACE_2,
                           }}
                         >
-                          <View style={{ width: 56, flexShrink: 0 }}>
+                          <View style={{ width: 56, flexShrink: 0, alignItems: "center", gap: SPACE_1 }}>
+                            <ProfileIcon
+                              icon={() => ({
+                                kind: "artifact",
+                                setKey: "",
+                                slot: row().slot,
+                                rarity: 5,
+                              })}
+                              testId={`planner-resource-elixir-icon-${row().slot}`}
+                              size={40}
+                              artifact
+                              accessibilityLabel={row().slotLabel}
+                            />
                             <Text style={{ fontSize: META, color: p().mutedInk }}>
                               {row().slotLabel}
                             </Text>
@@ -696,6 +724,18 @@ export function ResourcePanel(props: ResourcePanelProps) {
                               gap: SPACE_2,
                             }}
                           >
+                            <ProfileIcon
+                              icon={() => ({
+                                kind: "artifact",
+                                setKey: "",
+                                slot: row().slot,
+                                rarity: 5,
+                              })}
+                              testId={`planner-resource-dust-icon-${row().testId}`}
+                              size={40}
+                              artifact
+                              accessibilityLabel={row().slotLabel}
+                            />
                             <Text
                               style={{
                                 fontSize: CONTROL,
@@ -785,11 +825,14 @@ export function ResourcePanel(props: ResourcePanelProps) {
         </View>
       </View>
 
-      <ProfileSectionCard
+      <DisclosureSection
         testID="planner-resource-farm-card"
         title="长期刷本对照"
-        titleTestID="planner-resource-farm-title"
-        gap={SPACE_3}
+        summary={`${daysDraft()} 天`}
+        open={farmOpen()}
+        onToggle={() => farmOpen.set(!farmOpen())}
+        toggleTestID="planner-resource-farm-title"
+        contentTestID="planner-resource-farm-content"
       >
         <View
           testID="planner-resource-farm-controls"
@@ -1069,7 +1112,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
             </View>
           )}
         </If>
-      </ProfileSectionCard>
+      </DisclosureSection>
         </>
       </If>
     </View>

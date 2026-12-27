@@ -233,6 +233,48 @@ pub struct EquippedArtifact {
     pub level: u8,
     /// Main stat key.
     pub main_stat_key: String,
+    /// Active substats.
+    pub substats: Vec<ArtifactSubstat>,
+}
+
+/// One weapon equipped by a character in the latest weapon snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EquippedWeapon {
+    /// GOOD weapon key.
+    pub key: String,
+    /// Weapon level.
+    pub level: u8,
+    /// Ascension phase.
+    pub ascension: u8,
+    /// Refinement rank from one to five.
+    pub refinement: u8,
+}
+
+/// Loads the weapon equipped by `character_key` in the latest weapon snapshot.
+pub fn equipped_weapons(
+    db: &LocalDb,
+    uid: &str,
+    character_key: &str,
+) -> Result<Option<Vec<EquippedWeapon>>, String> {
+    let Some((_captured_at, inventory, coverage)) = store::latest_export_inventory(db, uid)? else {
+        return Ok(None);
+    };
+    if coverage & WEAPONS == 0 {
+        return Ok(None);
+    }
+    Ok(Some(
+        inventory
+            .weapons
+            .into_iter()
+            .filter(|weapon| weapon.location.as_deref() == Some(character_key))
+            .map(|weapon| EquippedWeapon {
+                key: weapon.key,
+                level: weapon.level,
+                ascension: weapon.ascension,
+                refinement: weapon.refinement,
+            })
+            .collect(),
+    ))
 }
 
 /// The five-slot equipment recorded for one character in a captured snapshot.

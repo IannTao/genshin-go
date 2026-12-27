@@ -22,12 +22,15 @@ test(
     await app.press("id:nav-profile");
     expect(app.shows("id:launcher-page-title >> text:已拥有角色")).toBe(true);
     expect(app.shows("id:profile-roster-panel")).toBe(true);
-    expect(app.texts()).toContain("当前游戏 UID：123450991");
+    expect(app.texts()).toContain("UID 123450991");
+    await app.waitFor("id:roster-character-open-Traveler-Anemo");
     expect(app.shows("id:roster-character-open-Traveler-Anemo")).toBe(true);
     expect(app.shows("id:roster-character-open-Amber-Pyro")).toBe(true);
-    expect(app.viewStyle("id:profile-uid-strip")?.backgroundColor?.toLowerCase()).toBe(
-      resolvedColor(LIGHT.card),
-    );
+    expect(app.shows("id:profile-header-actions")).toBe(true);
+    expect(app.shows("id:roster-search")).toBe(true);
+    expect(app.shows("id:roster-element-all")).toBe(true);
+    expect(app.shows("id:roster-element-pyro")).toBe(true);
+    expect(app.texts()).not.toContain("持有名单");
     expect(
       app.viewStyle("id:roster-character-open-Traveler-Anemo")?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(LIGHT.card));
@@ -42,7 +45,8 @@ test(
 
     await app.press("id:roster-character-open-Traveler-Anemo");
     expect(app.shows("id:profile-character-detail")).toBe(true);
-    expect(app.texts()).toContain("角色详情：空");
+    expect(app.shows("id:profile-character-detail-name >> text:空")).toBe(true);
+    expect(app.shows("id:profile-character-detail-avatar-strip")).toBe(true);
     expectText(app, "profile-character-detail-element", "元素");
     expectText(app, "profile-character-detail-element", "风 · 稀有度：5 星");
     expectText(app, "profile-character-detail-level", "等级");
@@ -51,11 +55,8 @@ test(
     expectText(app, "profile-character-detail-constellation", "4");
     expectText(app, "profile-character-detail-talents", "天赋");
     expectText(app, "profile-character-detail-talents", "6/7/8");
-    expectText(
-      app,
-      "profile-character-detail-artifact-flower",
-      "生之花 · 未识别的圣遗物 · +20 · 生命值",
-    );
+    expectText(app, "profile-character-detail-artifact-flower", "未识别的圣遗物");
+    expectText(app, "profile-character-detail-artifact-flower-main-stat", "生命值");
     expect(app.shows("id:profile-character-detail-artifact-plume")).toBe(true);
     expect(app.shows("id:profile-character-detail-artifact-icon-flower")).toBe(true);
     expect(
@@ -63,24 +64,32 @@ test(
         .viewStyle("id:profile-character-detail-artifact-icon-flower-placeholder")
         ?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(rarityIconColors(LIGHT, 5).background));
+    expect(app.shows("id:profile-character-detail-stats-card")).toBe(true);
+    expect(app.shows("id:profile-character-detail-constellation-grid")).toBe(true);
+    expect(app.shows("id:profile-character-detail-manage-presets")).toBe(true);
+    expect(app.viewStyle("id:profile-character-detail-summary")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.card),
+    );
+    expect(
+      app.viewStyle("id:profile-character-detail-artifact-list")?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.subtleCellBg));
+
+    await app.press("id:profile-character-detail-manage-presets");
+    await app.waitFor("id:preset-selected-wear");
+    expect(app.shows("id:profile-character-detail-presets")).toBe(true);
     expectText(app, "profile-character-detail-preset-0-name", "混合配装");
     expectText(
       app,
       "profile-character-detail-preset-0-slots",
       "生之花：未识别的圣遗物 +20 生命值（缺失） ｜ 死之羽：未识别的圣遗物 +20 生命值（缺失） ｜ 时之沙：未识别的圣遗物 +20 生命值（缺失） ｜ 空之杯：未识别的圣遗物 +20 生命值（缺失） ｜ 理之冠：未识别的圣遗物 +20 生命值（缺失）",
     );
+    expect(app.shows("id:profile-character-detail-preset-0-slot-icons")).toBe(true);
     expect(app.shows("id:profile-character-detail-preset-create")).toBe(true);
     expect(app.shows("id:profile-preset-error")).toBe(false);
     expect(app.shows("id:profile-character-detail-preset-readonly")).toBe(false);
-    expect(app.viewStyle("id:profile-character-detail-summary")?.backgroundColor?.toLowerCase()).toBe(
-      resolvedColor(LIGHT.card),
-    );
     expect(app.viewStyle("id:profile-character-detail-preset-0")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
     );
-    expect(
-      app.viewStyle("id:profile-character-detail-artifact-list")?.backgroundColor?.toLowerCase(),
-    ).toBe(resolvedColor(LIGHT.subtleCellBg));
 
     await app.press("id:profile-character-detail-preset-create");
     expectText(app, "profile-preset-editor", "新建圣遗物预设");
@@ -152,15 +161,15 @@ test(
     await app.press("id:profile-preset-delete-confirm");
     expect(app.shows("id:profile-character-detail-preset-1-name")).toBe(false);
 
-    await app.press("id:profile-character-detail-preset-0-auto-toggle");
-    await app.waitFor(
-      "id:profile-character-detail-preset-0-automation >> text:自动穿戴：已开启（等待全局自动穿戴开启）",
-    );
     await app.press("id:profile-character-detail-preset-0-auto-config");
     expect(app.shows("id:profile-character-detail-preset-0-auto-panel")).toBe(true);
     expect(
       app.viewStyle("id:profile-character-detail-preset-0-auto-panel")?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(LIGHT.subtleCellBg));
+    await app.press("id:profile-character-detail-preset-0-auto-toggle");
+    await app.waitFor(
+      "id:profile-character-detail-preset-0-automation >> text:自动穿戴：已开启（等待全局自动穿戴开启）",
+    );
     expectText(app, "profile-character-detail-preset-0-scene-input-label", "场景编号");
     expect(
       app.shows("id:profile-character-detail-preset-0-scene-input-field >> label:手动输入场景编号"),
@@ -185,6 +194,14 @@ test(
       "选择穿戴游戏角色",
     );
     await app.press("id:profile-character-detail-preset-0-wear-confirm");
+    await app.waitFor("id:profile-preset-wear-dialog");
+    expect(
+      app.texts().some((text) => text.includes("目标角色：旅行者")),
+    ).toBe(true);
+    expect(
+      app.texts().some((text) => text.includes("将从其他角色拆下：安柏")),
+    ).toBe(true);
+    await app.press("id:profile-preset-wear-dialog-confirm");
     await app.waitFor(
       "id:profile-character-detail-preset-0-result >> text:上次穿戴：部分装备",
     );
@@ -218,6 +235,8 @@ test(
       "profile-character-detail-preset-0-result-affected",
       "受影响角色：安柏",
     );
+    await app.press("id:profile-tab-roster");
+    await app.waitFor("id:profile-character-detail-refreshed-flower");
     expectText(
       app,
       "profile-character-detail-refreshed-flower",
@@ -243,6 +262,8 @@ test(
     expect(app.shows("id:profile-tab-planner")).toBe(true);
     await app.press("id:profile-tab-planner");
     await app.waitFor("id:profile-planner-panel");
+    await app.press("id:planner-section-optimize");
+    await app.waitFor("id:planner-targets-section");
     expect(app.shows("id:planner-target-list-card")).toBe(true);
     expect(app.shows("id:planner-add-target-card")).toBe(true);
     expect(app.texts()).toContain("尚未配置配装目标");
@@ -333,9 +354,10 @@ test(
     );
     expect(app.shows("id:planner-save-dialog")).toBe(false);
 
-    // The saved preset appears in the existing roster detail preset list.
+    // The saved preset appears in the presets tab for the selected character.
     await app.press("id:profile-tab-roster");
-    await app.press("id:roster-character-open-Traveler-Anemo");
+    await app.waitFor("id:profile-character-detail-manage-presets");
+    await app.press("id:profile-character-detail-manage-presets");
     await app.waitFor("id:profile-character-detail-presets");
     expect(app.texts()).toContain("旅行者 · 主C配装");
     expect(app.shows("id:profile-character-detail-preset-1-slots")).toBe(true);
@@ -354,6 +376,8 @@ test(
     await app.press("id:nav-profile");
     await app.press("id:profile-tab-planner");
     await app.waitFor("id:profile-planner-panel");
+    await app.press("id:planner-section-optimize");
+    await app.waitFor("id:planner-targets-section");
     await app.press("id:planner-add-target-1001");
     await app.waitUntil(() => app.shows("id:planner-target-fallback-Traveler-main-dps-name"));
     await app.press("id:planner-target-fallback-Traveler-main-dps-edit");
@@ -401,6 +425,9 @@ test(
       app.texts().some((text) => text.includes("触发 4 次保底")),
     ).toBe(true);
 
+    expect(app.shows("id:planner-resource-farm-content")).toBe(false);
+    await app.press("id:planner-resource-farm-title");
+    await app.waitFor("id:planner-resource-farm-content");
     await app.clear("planner-resource-farm-days");
     await app.type("planner-resource-farm-days", "2");
     await app.clear("planner-resource-farm-resin");

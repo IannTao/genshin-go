@@ -17,6 +17,13 @@ pub(crate) enum SlotPlan {
     },
 }
 
+/// One read-only preview row for a slot before a wear command is sent.
+pub(crate) struct WearPreviewSlot {
+    pub(crate) slot: Slot,
+    pub(crate) ready: bool,
+    pub(crate) detail: String,
+}
+
 /// A preset resolved against the agent's current artifact warehouse.
 pub(crate) struct WearResolution {
     pub(crate) target_guid: u64,
@@ -25,6 +32,24 @@ pub(crate) struct WearResolution {
 }
 
 impl WearResolution {
+    /// Projects every slot into a read-only pre-wear preview row.
+    pub(crate) fn preview_slots(&self) -> Vec<WearPreviewSlot> {
+        self.slots
+            .iter()
+            .map(|plan| match plan {
+                SlotPlan::Settled(result) => WearPreviewSlot {
+                    slot: result.slot,
+                    ready: false,
+                    detail: format!("{}：{}", result.status.label(), result.detail),
+                },
+                SlotPlan::Ready { slot, .. } => WearPreviewSlot {
+                    slot: *slot,
+                    ready: true,
+                    detail: "将穿戴该部位圣遗物".to_owned(),
+                },
+            })
+            .collect()
+    }
     /// Returns the commands that still need to be executed, or `None` when every
     /// non-empty slot is already settled as missing or fingerprint mismatch.
     pub(crate) fn command(&self) -> Option<WearCommand> {

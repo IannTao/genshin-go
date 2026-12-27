@@ -62,6 +62,8 @@ interface PlannerPanelProps {
   apply: (next: ProfileSnapshot) => void;
   run: (action: Promise<ProfileSnapshot>) => void;
   onNavigate: (page: PageKey) => void;
+  section: () => "wear" | "optimize" | "resource";
+  onSectionChange?: (next: "wear" | "optimize" | "resource") => void;
 }
 
 interface TargetDraft {
@@ -129,7 +131,7 @@ function draftFromTarget(target: PlannerTarget): TargetDraft {
 
 export function PlannerPanel(props: PlannerPanelProps) {
   const planner = () => props.snapshot().planner;
-  const section = signal<"targets" | "optimize" | "resource">("targets");
+  const section = () => props.section();
   const editingId = signal<string | null>(null);
   const draft = signal<TargetDraft | null>(null);
   const editorError = signal<string | null>(null);
@@ -166,7 +168,6 @@ export function PlannerPanel(props: PlannerPanelProps) {
         runToken += 1;
         computing.set(false);
         cancelling.set(false);
-        section.set("targets");
         editingId.set(null);
         draft.set(null);
         editorError.set(null);
@@ -481,17 +482,6 @@ export function PlannerPanel(props: PlannerPanelProps) {
       testID="profile-planner-panel"
       style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
     >
-      <SegmentedControl
-        label="配装规划分区"
-        testID="planner-section"
-        value={section()}
-        options={[
-          { value: "targets", label: "配装目标" },
-          { value: "optimize", label: "配装优化" },
-          { value: "resource", label: "霜尘规划" },
-        ]}
-        onChange={(value) => section.set(value as "targets" | "optimize" | "resource")}
-      />
       <NoticeBanner testID="planner-notice" notice={planner().notice} />
       <If when={planner().error}>
         {(error) => <AlertBanner testID="planner-error" tone="danger" message={error() ?? ""} />}
@@ -517,7 +507,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
         style={{
           width: "100%",
           minWidth: 0,
-          display: section() === "targets" && planner().state !== "noUid" ? "flex" : "none",
+          display: section() === "optimize" && planner().state !== "noUid" ? "flex" : "none",
           flexDirection: "column",
           gap: SPACE_3,
         }}
@@ -1335,7 +1325,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
               snapshot={props.snapshot}
               apply={props.apply}
               active={() => section() === "resource"}
-              onOpenTargets={() => section.set("targets")}
+              onOpenTargets={() => props.onSectionChange?.("optimize")}
             />
           }
         >

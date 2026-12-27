@@ -29,6 +29,7 @@ export function TextInput(props: {
   invalid?: boolean;
   icon?: string;
   dense?: boolean;
+  controlRef?: (node: InputRef | null) => void;
   style?: StyleProp<ViewStyle>;
 }) {
   const inputRef: Array<InputRef | null> = [];
@@ -71,6 +72,7 @@ export function TextInput(props: {
       <Input
         ref={(node) => {
           inputRef[0] = node;
+          props.controlRef?.(node);
         }}
         testID={props.testID}
         accessibilityLabel={props.accessibilityLabel}

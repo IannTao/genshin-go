@@ -8,6 +8,7 @@
     "weaponType": "WEAPON_POLE",
     "iconName": "UI_AvatarIcon_Hutao",
     "sideIconName": "UI_AvatarIcon_Side_Hutao",
+    "gachaIcon": "UI_Gacha_AvatarImg_Hutao",
     "hpBase": 1210.7164,
     "attackBase": 8.2859,
     "defenseBase": 68.2062,

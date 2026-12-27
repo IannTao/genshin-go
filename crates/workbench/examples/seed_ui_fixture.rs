@@ -106,9 +106,29 @@ fn main() -> Result<(), String> {
     )?;
     inventory::save_captured_inventory(&db, SEED_UID, &sample_inventory(), 1_760_000_000_200)?;
     seed_artifact_plan(&db)?;
+    seed_growth_plans(&db)?;
     seed_playtime(&db)?;
 
     Ok(())
+}
+
+fn seed_growth_plans(db: &LocalDb) -> Result<(), String> {
+    let character_plan = r#"{"current":{"level":80,"phase":5,"talents":[8,8,8]},"target":{"level":90,"phase":6,"talents":[9,9,9]}}"#;
+    let weapon_plan = r#"{"current":{"level":80,"phase":5},"target":{"level":90,"phase":6}}"#;
+    db.write(|tx| {
+        tx.execute(
+            "INSERT INTO character_growth_plans (uid, character_key, plan_json) VALUES (?1, ?2, ?3)
+             ON CONFLICT(uid, character_key) DO UPDATE SET plan_json = excluded.plan_json",
+            rusqlite::params![SEED_UID, "10000032", character_plan],
+        )?;
+        tx.execute(
+            "INSERT INTO weapon_growth_plans (uid, weapon_key, plan_json) VALUES (?1, ?2, ?3)
+             ON CONFLICT(uid, weapon_key) DO UPDATE SET plan_json = excluded.plan_json",
+            rusqlite::params![SEED_UID, "11509", weapon_plan],
+        )?;
+        Ok(())
+    })
+    .map_err(|error| error.clone())
 }
 
 fn seed_artifact_plan(db: &LocalDb) -> Result<(), String> {
@@ -735,7 +755,7 @@ fn sample_inventory() -> Inventory {
                     },
                 ],
                 unactivated_substats: Vec::new(),
-                location: None,
+                location: Some("KamisatoAyaka".to_owned()),
                 lock: Some(true),
                 extra: BTreeMap::default(),
             },
@@ -762,7 +782,7 @@ fn sample_inventory() -> Inventory {
                     },
                 ],
                 unactivated_substats: Vec::new(),
-                location: None,
+                location: Some("KamisatoAyaka".to_owned()),
                 lock: Some(true),
                 extra: BTreeMap::default(),
             },
@@ -789,7 +809,7 @@ fn sample_inventory() -> Inventory {
                     },
                 ],
                 unactivated_substats: Vec::new(),
-                location: None,
+                location: Some("KamisatoAyaka".to_owned()),
                 lock: Some(true),
                 extra: BTreeMap::default(),
             },
@@ -816,7 +836,7 @@ fn sample_inventory() -> Inventory {
                     },
                 ],
                 unactivated_substats: Vec::new(),
-                location: None,
+                location: Some("KamisatoAyaka".to_owned()),
                 lock: Some(true),
                 extra: BTreeMap::default(),
             },
@@ -948,8 +968,21 @@ fn sample_inventory() -> Inventory {
             ("Mora".to_owned(), 7_000_000),
             ("Primogem".to_owned(), 12_800),
             ("HerosWit".to_owned(), 240),
+            ("AdventurersExperience".to_owned(), 180),
+            ("WanderersAdvice".to_owned(), 120),
             ("SanctifyingElixir".to_owned(), 12),
             ("DustOfEnlightenment".to_owned(), 8),
+            ("TeachingsOfResistance".to_owned(), 99),
+            ("TeachingsOfFreedom".to_owned(), 99),
+            ("WindwheelAster".to_owned(), 60),
+            ("EverflameSeed".to_owned(), 20),
+            ("AgnidusAgateGemstone".to_owned(), 3),
+            ("AgnidusAgateChunk".to_owned(), 9),
+            ("AgnidusAgateFragment".to_owned(), 9),
+            ("AgnidusAgateSliver".to_owned(), 1),
+            ("GoldenRavenInsignia".to_owned(), 24),
+            ("SilverRavenInsignia".to_owned(), 30),
+            ("TreasureHoarderInsignia".to_owned(), 15),
         ]),
     }
 }

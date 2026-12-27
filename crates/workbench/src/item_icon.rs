@@ -82,20 +82,59 @@ fn is_https_url(url: &str) -> bool {
 /// icon-name folder mapping. Unsafe asset names are rejected so a malformed
 /// pack can never inject a path or query into the cache key.
 pub(crate) fn official_icon_url(category: Category, icon_name: &str) -> Option<String> {
+    let folder = match category {
+        Category::Characters => "character_icon",
+        Category::Weapons | Category::ArtifactSets | Category::Materials => "equip",
+        _ => return None,
+    };
+    official_asset_url(folder, icon_name)
+}
+
+/// Builds one official game-record CDN asset URL for a trusted folder and safe asset name.
+pub(crate) fn official_asset_url(folder: &str, icon_name: &str) -> Option<String> {
     let icon_name = icon_name.trim();
     if icon_name.is_empty()
+        || folder.is_empty()
+        || !folder
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         || !icon_name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     {
         return None;
     }
-    let folder = match category {
-        Category::Characters => "character_icon",
-        Category::Weapons | Category::ArtifactSets | Category::Materials => "equip",
-        _ => return None,
-    };
     Some(format!("{ORIGIN}/{folder}/{icon_name}.png"))
+}
+
+/// Builds one official CDN URL for character skill, passive or constellation icons.
+pub(crate) fn ability_icon_url(icon_name: &str) -> Option<String> {
+    official_asset_url("equip", icon_name)
+}
+
+/// Returns the official CDN URL for one character's gacha splash illustration.
+///
+/// Uses the pack's `gachaIconName` when present and falls back to the
+/// `UI_Gacha_AvatarImg_<suffix>` convention derived from the side portrait.
+pub(crate) fn gacha_icon_url(
+    data: &Data,
+    entry: EntryRef,
+    config_id: Option<&str>,
+) -> Option<String> {
+    let character = data.character(entry)?;
+    let icon_name = if character.is_traveler() && config_id.map(str::trim) == Some("10000007") {
+        "UI_Gacha_AvatarImg_PlayerGirl".to_owned()
+    } else if !character.gacha_icon_name.trim().is_empty() {
+        character.gacha_icon_name.clone()
+    } else {
+        let side = character.side_icon.side_icon_name.trim();
+        let suffix = side.strip_prefix("UI_AvatarIcon_Side_").unwrap_or(side);
+        if suffix.is_empty() {
+            return None;
+        }
+        format!("UI_Gacha_AvatarImg_{suffix}")
+    };
+    official_asset_url("character_icon", &icon_name)
 }
 
 /// Returns the official CDN URL for one typed encyclopedia entry.

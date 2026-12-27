@@ -368,6 +368,7 @@ pub fn equipped_artifacts(
                     rarity: artifact.rarity,
                     level: artifact.level,
                     main_stat_key: artifact.main_stat_key,
+                    substats: artifact.substats,
                 })
                 .collect(),
         }))

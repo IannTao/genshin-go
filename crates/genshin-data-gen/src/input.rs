@@ -725,6 +725,10 @@ fn load_anime(root: &Path, warnings: &mut Vec<CoverageWarning>) -> Result<Source
         record.set_text("weaponType", string_at(&value, "weaponType"));
         record.set_text("iconName", media_icon(&value));
         record.set_text("sideIconName", string_at(&value, "sideIconName"));
+        record.set_text(
+            "gachaIconName",
+            string_at(&value, "gachaIcon").or_else(|| string_at(&value, "gachaIconName")),
+        );
         if let Some(promote_id) = u32_at(&value, "avatarPromoteId") {
             if let Some(rows) = promotes.get(&promote_id) {
                 record.set_json_array("animePromote", Some(rows));
@@ -1148,6 +1152,10 @@ fn load_snap(root: &Path, warnings: &mut Vec<CoverageWarning>) -> Result<SourceD
         );
         record.set_text("iconName", string_at(&value, "Icon"));
         record.set_text("sideIconName", string_at(&value, "SideIcon"));
+        record.set_text(
+            "gachaIconName",
+            string_at(&value, "GachaIcon").or_else(|| string_at(&value, "GachaIconPath")),
+        );
         record.set_json("snapStats", object_at(&value, "BaseValue"));
         record.set_json("snapGrowCurves", array_at(&value, "GrowCurves"));
         record.set_json("snapSkillDepot", object_at(&value, "SkillDepot"));

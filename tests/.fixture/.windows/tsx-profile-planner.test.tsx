@@ -21,6 +21,8 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
   await app.press("id:nav-profile");
   await app.press("id:profile-tab-planner");
   await app.waitFor("id:profile-planner-panel");
+  await app.press("id:planner-section-optimize");
+  await app.waitFor("id:planner-targets-section");
   await app.press("id:planner-add-target-1001");
   await app.waitUntil(() => app.shows("id:planner-target-fallback-Traveler-main-dps-name"));
   await app.press("id:planner-add-target-1002");
@@ -102,6 +104,8 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
   ).toBe(true);
   await app.press("id:planner-resource-save");
   await app.waitUntil(() => app.texts().includes("试算值"));
+  await app.press("id:planner-resource-farm-title");
+  await app.waitFor("id:planner-resource-farm-content");
   await app.clear("planner-resource-farm-days");
   await app.type("planner-resource-farm-days", "2");
   await app.press("id:planner-resource-farm-start");

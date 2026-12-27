@@ -344,7 +344,7 @@ test("checks community sign-in again after a new day and a same-day resume", asy
   await app.waitFor("社区签到：成功", { timeout: 8000 });
   expect(app.texts()).toContain("米哈游账号：10001");
   await app.press("id:nav-profile");
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
+  expect(app.texts()).toContain("UID 987654321");
   await openAccount(app);
   await app.press("模拟签到网络失败");
   await app.press("模拟休眠恢复");
@@ -1008,7 +1008,7 @@ test("links only the verified UID without changing the selected manual space", a
   await authorize(app);
   await waitCommunityRequests(app, 1);
   await app.press("id:nav-profile");
-  expect(app.texts()).toContain("当前游戏 UID：987654321");
+  expect(app.texts()).toContain("UID 987654321");
   await openAccount(app);
   expect(
     app.shows("id:account-authorization-card >> text:米哈游账号：10001"),
@@ -1043,7 +1043,7 @@ test("retries a failed first scan and restores only the verified account's contr
   });
   expect(app.shows("id:account-auth-scan")).toBe(true);
   await app.press("id:nav-profile");
-  expect(app.texts()).toContain("当前游戏 UID：123456789");
+  expect(app.texts()).toContain("UID 123456789");
 
   await openAccount(app);
   await app.press("模拟查到唯一游戏 UID");
@@ -2227,8 +2227,8 @@ test("keeps ordinary launch, full path confirmation, and data pages usable in a 
   await app.waitFor("id:account-spaces-panel", { state: "gone" });
   await app.press("id:nav-profile");
   expect(app.shows("id:launcher-page-title >> text:已拥有角色")).toBe(true);
-  await app.waitFor("当前游戏 UID：123456789", { timeout: 8000 });
-  expect(app.texts()).toContain("当前游戏 UID：123456789");
+  await app.waitFor("UID 123456789", { timeout: 8000 });
+  expect(app.texts()).toContain("UID 123456789");
 
   await app.press("id:nav-settings");
   expect(app.shows("id:launcher-page-title >> text:系统设置")).toBe(true);

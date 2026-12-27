@@ -48,6 +48,20 @@ pub(super) fn save(
     db.write(|tx| save_plan(tx, uid, kind, key, plan))
 }
 
+/// Deletes one saved growth plan for the given UID, kind and item key.
+pub(super) fn delete(db: &LocalDb, uid: &str, kind: Kind, key: &str) -> Result<(), String> {
+    db.write(|tx| {
+        let sql = match kind {
+            Kind::Character => {
+                "DELETE FROM character_growth_plans WHERE uid = ?1 AND character_key = ?2"
+            }
+            Kind::Weapon => "DELETE FROM weapon_growth_plans WHERE uid = ?1 AND weapon_key = ?2",
+        };
+        tx.execute(sql, params![uid, key])?;
+        Ok(())
+    })
+}
+
 pub(super) fn save_plan(
     tx: &WriteTx<'_>,
     uid: &str,

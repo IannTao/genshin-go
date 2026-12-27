@@ -93,6 +93,33 @@ fn wear_resolution_reports_missing_mismatch_and_transfer_owner() {
     ];
     let resolution = resolve_wear(1001, &slots, &artifacts);
     assert_eq!(resolution.affected_guids, [1002]);
+    let preview = resolution.preview_slots();
+    assert_eq!(preview.len(), 5);
+    assert!(
+        preview
+            .iter()
+            .any(|slot| slot.slot == Slot::Flower && slot.ready)
+    );
+    assert!(
+        preview
+            .iter()
+            .any(|slot| slot.slot == Slot::Plume && slot.ready)
+    );
+    assert!(
+        preview
+            .iter()
+            .any(|slot| slot.slot == Slot::Sands && !slot.ready)
+    );
+    assert!(
+        preview
+            .iter()
+            .any(|slot| slot.slot == Slot::Goblet && !slot.ready)
+    );
+    assert!(
+        preview
+            .iter()
+            .any(|slot| slot.slot == Slot::Circlet && !slot.ready)
+    );
     let Some(command) = resolution.command() else {
         panic!("expected resolved commands");
     };

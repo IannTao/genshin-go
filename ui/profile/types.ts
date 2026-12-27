@@ -23,19 +23,74 @@ export type IconRef =
       configId?: string | null;
       rarity?: number | null;
     }
-  | { kind: "artifact"; setKey: string; slot: string; rarity: number };
+  | {
+      kind: "gacha";
+      key: string;
+      configId?: string | null;
+      rarity?: number | null;
+    }
+  | { kind: "weapon"; key: string; rarity?: number | null }
+  | { kind: "artifact"; setKey: string; slot: string; rarity: number }
+  | { kind: "item"; key: string; rarity?: number | null }
+  | {
+      kind: "skill" | "passive" | "constellation";
+      key: string;
+      configId?: string | null;
+      element?: string | null;
+      slot?: string | null;
+      index?: string | null;
+      rarity?: number | null;
+    };
+
+export interface RosterWeapon {
+  key: string;
+  name: string;
+  level: number;
+  refinement: number;
+  ascension: number;
+  rarity: number;
+  icon: IconRef | null;
+}
+
+export interface RosterArtifactSet {
+  setKey: string;
+  name: string;
+  slot: string;
+  rarity: number;
+  icon: IconRef | null;
+}
 
 export interface RosterCard {
   identity: string;
   key: string;
   elementKey: string;
+  elementLabel: string;
   testIdOpen: string;
   testIdIcon: string;
   name: string;
   elementBadge: string | null;
+  level: number;
+  ascension: number;
+  constellation: number;
+  constellationLabel: string;
+  rarity: number | null;
+  weaponTypeKey: string | null;
+  weaponTypeLabel: string;
   levelLine: string;
   talentLine: string;
+  talents: number[];
+  growthKey?: string;
+  weapon: RosterWeapon | null;
+  artifactSet: RosterArtifactSet | null;
   icon: IconRef | null;
+  gachaIcon: IconRef | null;
+}
+
+export interface ProfileProxyState {
+  writable: boolean;
+  label: string;
+  detail: string;
+  readOnlyHint: string | null;
 }
 
 export interface RosterSnapshot {
@@ -51,13 +106,41 @@ export interface ProfileRoleData {
   inventory: number;
 }
 
+export interface ArtifactSubstatRow {
+  key: string;
+  label: string;
+  value: string;
+  raw: number;
+}
+
 export interface ArtifactSlotRow {
   slotKey: string;
+  slotLabel: string;
   testId: string;
   content: string;
   hasArtifact: boolean;
+  setKey?: string | null;
+  setName?: string | null;
+  rarity?: number | null;
+  level?: number | null;
+  mainStatKey?: string | null;
+  mainStatLabel?: string | null;
+  mainStatValue?: string | null;
+  substats?: ArtifactSubstatRow[];
+  substatsText?: string;
   icon: IconRef | null;
   iconTestId: string | null;
+}
+
+export interface ArtifactSetEffect {
+  setKey: string;
+  setName: string;
+  count: number;
+  rarity: number;
+  icon: IconRef | null;
+  effects: { pieces: number; text: string }[];
+  twoPiece: string;
+  fourPiece: string;
 }
 
 export interface RefreshedArtifact {
@@ -73,7 +156,9 @@ export interface ArtifactsSnapshot {
   stale: boolean;
   staleLabel: string | null;
   emptyText: string;
+  count: number;
   slots: ArtifactSlotRow[];
+  setEffects: ArtifactSetEffect[];
   refreshed: { title: string; slots: RefreshedArtifact[] } | null;
 }
 
@@ -96,6 +181,28 @@ export interface PresetTarget {
   testId: string;
   label: string;
   selected: boolean;
+  icon?: IconRef | null;
+}
+
+export interface PresetWearPreviewSlot {
+  slotKey: string;
+  label: string;
+  ready: boolean;
+  detail: string;
+  binding: string | null;
+}
+
+export interface PresetWearPreview {
+  ok: boolean;
+  error?: string | null;
+  presetId?: number;
+  presetName?: string;
+  targetGuid?: string;
+  targetName?: string;
+  lines?: string[];
+  slots?: PresetWearPreviewSlot[];
+  affected?: string[];
+  affectedLine?: string;
 }
 
 export interface PresetWearPicker {
@@ -123,6 +230,7 @@ export interface TeamCandidate {
   selected: boolean;
   label: string;
   testId: string;
+  icon?: IconRef | null;
 }
 
 export interface AutomationPanel {
@@ -168,6 +276,12 @@ export interface PresetAutomation {
   panel: AutomationPanel | null;
 }
 
+export interface PresetCardSlotIcon {
+  slotKey: string;
+  label: string;
+  icon: IconRef | null;
+}
+
 export interface PresetCard {
   index: number;
   id: number;
@@ -176,6 +290,7 @@ export interface PresetCard {
   nameTestId: string;
   slots: string;
   slotsTestId: string;
+  slotIcons: PresetCardSlotIcon[];
   automation: PresetAutomation;
   result: PresetResult | null;
   gateEnabled: boolean;
@@ -290,24 +405,98 @@ export interface LibraryLink {
   testId: string;
 }
 
+export interface DetailWeapon {
+  equipped: boolean;
+  key: string | null;
+  name: string;
+  weaponTypeKey: string;
+  weaponTypeLabel: string;
+  level: number;
+  refinement: number;
+  ascension: number;
+  baseAttack: string | null;
+  secondaryLabel: string | null;
+  secondaryValue: string | null;
+  rarity: number | null;
+  icon: IconRef | null;
+  testId: string;
+  iconTestId: string;
+}
+
+export interface DetailCombatTalent {
+  slot: "normalAttack" | "elementalSkill" | "elementalBurst";
+  label: string;
+  name: string;
+  level: number;
+  testId: string;
+  icon: IconRef | null;
+}
+
+export interface DetailPassiveTalent {
+  index: number;
+  name: string;
+  testId: string;
+  icon: IconRef | null;
+}
+
+export interface DetailConstellation {
+  level: number;
+  name: string;
+  description: string;
+  unlocked: boolean;
+  testId: string;
+  icon: IconRef | null;
+}
+
+export interface DetailStatRow {
+  label: string;
+  value: string;
+  testId: string;
+}
+
+export interface DetailStats {
+  disclaimer: string;
+  rows: DetailStatRow[];
+}
+
+export interface DetailTalents {
+  combat: DetailCombatTalent[];
+  passives: DetailPassiveTalent[];
+  planLabel: string;
+}
+
 export interface CharacterDetail {
   identity: string;
   uid: string;
   name: string;
   title: string;
   muted: string;
+  elementKey: string;
+  elementLabel: string;
+  rarity: number;
+  level: number;
+  ascension: number;
+  constellationLevel: number;
+  weaponTypeKey: string | null;
+  weaponTypeLabel: string;
+  growthKey: string;
   elementLine: string;
   levelLine: string;
   constellationLine: string;
   talentsLine: string;
   status: ProfileStatus;
   icon: IconRef | null;
+  gachaIcon: IconRef | null;
   libraryLink: LibraryLink | null;
   proxy: {
     statusLine: string;
     detailLine: string;
     readOnlyHint: string | null;
   };
+  weapon: DetailWeapon;
+  talents: DetailTalents;
+  constellations: DetailConstellation[];
+  stats: DetailStats;
   artifacts: ArtifactsSnapshot;
   presets: PresetsSnapshot;
 }
@@ -682,6 +871,7 @@ export function emptyPlannerSnapshot(): PlannerSnapshot {
 export interface ProfileSnapshot {
   loadError: string | null;
   activeUid: string | null;
+  proxy: ProfileProxyState;
   roleData: ProfileRoleData;
   roster: RosterSnapshot;
   detail: CharacterDetail | null;
@@ -697,6 +887,7 @@ export function emptyProfileSnapshot(): ProfileSnapshot {
   return {
     loadError: null,
     activeUid: null,
+    proxy: { writable: false, label: "离线", detail: "", readOnlyHint: null },
     roleData: { roster: 0, growth: 0, inventory: 0 },
     roster: { state: "noUid", cards: [] },
     detail: null,
@@ -766,11 +957,122 @@ export interface MaterialLink {
   testId: string;
 }
 
+export interface GrowthDashboardCraft {
+  sourceId: number;
+  sourceKey: string | null;
+  sourceName: string;
+  sourceHave: number;
+  sourceIcon: IconRef | null;
+  sourceRarity: number;
+  consume: number;
+  yield: number;
+  moraCost: number;
+  combinedHave: number;
+  enough: boolean;
+  gapAfterCraft: number;
+  detail: string;
+}
+
 export interface MaterialRow {
   id: number;
+  name?: string;
   testId: string;
   line: string;
+  needed?: number;
+  available?: number;
+  shortfall?: number;
+  crafted?: boolean;
+  gapAfterCraft?: number;
+  craft?: GrowthDashboardCraft | null;
+  icon?: IconRef | null;
+  rarity?: number;
   link: MaterialLink | null;
+}
+
+export interface GrowthDashboardPlan {
+  kind: GrowthKind;
+  key: string;
+  name: string;
+  icon: IconRef | null;
+  current: string[];
+  target: string[];
+  currentLine: string;
+  ready: boolean;
+  materials: MaterialRow[];
+  experience: GrowthExperience | null;
+  remainingGap: number | null;
+  experienceShortfall: number | null;
+  stock: GrowthStock | null;
+  previewError: string | null;
+}
+
+export interface GrowthSummaryRow {
+  id: number;
+  name: string;
+  needed: number;
+  available: number;
+  shortfall: number;
+  gapAfterCraft: number;
+  crafted: boolean;
+  craft: GrowthDashboardCraft | null;
+  icon: IconRef | null;
+  rarity: number;
+  isMora: boolean;
+  isExperience: boolean;
+  days: string[];
+  domainName: string | null;
+}
+
+export interface GrowthUpgradeableItem {
+  kind: GrowthKind;
+  key: string;
+  name: string;
+  icon: IconRef | null;
+  line: string;
+}
+
+export interface GrowthTodayRow {
+  id: number;
+  name: string;
+  shortfall: number;
+  icon: IconRef | null;
+  rarity: number;
+  domainName: string;
+  days?: string[];
+  isToday?: boolean;
+}
+
+export interface GrowthWeekday {
+  index: number;
+  label: string;
+  full: string;
+  today: boolean;
+}
+
+export interface GrowthDashboardResponse {
+  ok: boolean;
+  error?: string;
+  uid?: string | null;
+  stock?: GrowthStock;
+  plans: Record<GrowthKind, GrowthDashboardPlan[]>;
+  upgradeable: GrowthUpgradeableItem[];
+  summary: { rows: GrowthSummaryRow[] };
+  today: {
+    weekday: number;
+    weekdayLabel?: string;
+    weekdays: GrowthWeekday[];
+    open: GrowthTodayRow[];
+  };
+}
+
+export function emptyGrowthDashboard(): GrowthDashboardResponse {
+  return {
+    ok: true,
+    plans: { character: [], weapon: [] },
+    upgradeable: [],
+    summary: { rows: [] },
+    today: { weekday: 0, weekdays: [], open: [] },
+  };
 }
 
 export interface GrowthStock {
@@ -789,8 +1091,12 @@ export interface GrowthStock {
 
 export interface GrowthExperienceRow {
   id: number;
+  name?: string;
   testId: string;
   line: string;
+  available?: number;
+  icon?: IconRef | null;
+  rarity?: number;
   link: MaterialLink | null;
 }
 
@@ -806,10 +1112,14 @@ export interface GrowthPreviewResponse {
   stock?: GrowthStock;
   materials?: MaterialRow[];
   noMaterials?: boolean;
+  remainingGap?: number;
+  experienceShortfall?: number;
+  upgradeable?: boolean;
   experience?: GrowthExperience | null;
 }
 
 export interface GrowthSaveResponse {
   ok: boolean;
+  error?: string;
   notice: ProfileNotice;
 }

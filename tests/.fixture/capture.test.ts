@@ -73,18 +73,15 @@ windowsTest(
 
     await app.press("重新打开启动器");
     await app.press("id:nav-profile");
-    expect(app.texts()).toContain("当前游戏 UID：800000001");
+    expect(app.texts()).toContain("UID 800000001");
     expect(app.texts()).not.toContain("条目");
-    expect(app.texts()).toContain("来源");
     expect(app.texts()).toContain("上次采集");
-    expect(app.texts()).toContain("内置抓包");
+    expect(app.shows("id:profile-header-sync")).toBe(true);
     expect(app.shows("id:roster-character-open-Jean-none")).toBe(true);
-    expect(app.texts()).toContain("琴");
-    expect(app.texts()).toContain("等级 90 · 突破 6 · 命座 3");
-    expect(app.texts()).toContain("天赋 9/8/7");
+    expect(app.shows("id:profile-character-detail-avatar-strip")).toBe(false);
     await app.press("id:roster-character-open-Jean-none");
     expect(app.shows("id:profile-character-detail")).toBe(true);
-    expect(app.texts()).toContain("角色详情：琴");
+    expect(app.shows("id:profile-character-detail-name >> text:琴")).toBe(true);
     expect(app.shows("id:profile-character-detail-element >> text:元素")).toBe(true);
     expect(app.shows("id:profile-character-detail-element >> text:风 · 稀有度：5 星")).toBe(true);
     expect(app.shows("id:profile-character-detail-level >> text:等级")).toBe(true);
@@ -93,14 +90,20 @@ windowsTest(
     expect(app.shows("id:profile-character-detail-constellation >> text:3")).toBe(true);
     expect(app.shows("id:profile-character-detail-talents >> text:天赋")).toBe(true);
     expect(app.shows("id:profile-character-detail-talents >> text:9/8/7")).toBe(true);
-    expect(app.texts()).toContain("空之杯 · 深林的记忆 · +4 · 生命值百分比");
-    expect(app.texts()).toContain("生之花 · 空位");
+    expect(app.shows("id:profile-character-detail-artifact-goblet >> text:空之杯")).toBe(true);
+    expect(app.shows("id:profile-character-detail-artifact-goblet >> text:深林的记忆")).toBe(true);
+    expect(app.shows("id:profile-character-detail-artifact-flower >> text:空位")).toBe(true);
+    expect(app.shows("id:profile-character-detail-presets")).toBe(false);
+    await app.press("id:profile-character-detail-manage-presets");
+    await app.waitFor("id:profile-character-detail-presets");
     expect(app.shows("id:profile-character-detail-preset-empty")).toBe(true);
     expect(app.texts()).toContain("暂无圣遗物预设");
     expect(app.texts()).toContain("新建圣遗物预设（代理未连接，只读）");
+    await app.press("id:profile-tab-roster");
+    await app.waitFor("id:profile-character-detail");
     await app.press("id:profile-character-detail-back");
     expect(app.shows("id:profile-roster-panel")).toBe(true);
-    expect(app.texts()).toContain("当前游戏 UID：800000001");
+    expect(app.texts()).toContain("UID 800000001");
     expect(app.texts()).toContain("上次采集");
     expect(app.texts()).not.toContain("条目");
     await app.press("id:nav-inventory");
@@ -317,7 +320,7 @@ windowsTest(
 
     await app.press("重新打开启动器");
     await app.press("id:nav-profile");
-    expect(app.texts()).toContain("当前游戏 UID：800000001");
+    expect(app.texts()).toContain("UID 800000001");
     expect(app.texts()).toContain("上次采集");
     expect(app.texts()).not.toContain("条目");
     await app.press("id:nav-inventory");

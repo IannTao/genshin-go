@@ -98,6 +98,7 @@ fn hutao() -> Character {
             side_icon_name: "UI_AvatarIcon_Side_Hutao".to_owned(),
             side_icon_url: Some("https://assets.example.invalid/side-hutao.png".to_owned()),
         },
+        gacha_icon_name: "UI_Gacha_AvatarImg_Hutao".to_owned(),
         skill_depots: CharacterDepots::Single(Box::new(skill_depot())),
     }
 }
@@ -164,6 +165,7 @@ fn traveler() -> Character {
             side_icon_name: "UI_AvatarIcon_Side_PlayerBoy".to_owned(),
             side_icon_url: None,
         },
+        gacha_icon_name: "UI_Gacha_AvatarImg_PlayerBoy".to_owned(),
         skill_depots: CharacterDepots::Traveler(Box::new(traveler_depots())),
     }
 }
@@ -465,6 +467,11 @@ fn normal_character_round_trips_with_typed_icons_and_scaling() {
     assert_eq!(
         object["sideIconUrl"],
         "https://assets.example.invalid/side-hutao.png"
+    );
+    assert_eq!(object["gachaIconName"], "UI_Gacha_AvatarImg_Hutao");
+    assert_eq!(
+        object["skillDepots"]["depot"]["normalAttack"]["iconName"],
+        ""
     );
 
     let depot = hutao.skill_depots()[0];

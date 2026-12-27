@@ -5,6 +5,7 @@
   "Body": 2,
   "Icon": "UI_AvatarIcon_Hutao",
   "SideIcon": "UI_AvatarIcon_Side_Hutao",
+  "GachaIcon": "UI_Gacha_AvatarImg_Hutao",
   "Name": "胡桃（快照）",
   "Description": "Snap 描述",
   "BeginTime": "2021-03-02T18:00:00+08:00",
@@ -395,6 +396,7 @@
     "Inherents": [
       {
         "Id": 461,
+        "Icon": "UI_Talent_Inherent_Hutao_01",
         "Name": "蝶隐之时",
         "Description": "秘传之描述"
       }

@@ -108,6 +108,7 @@ fn character() -> Character {
             side_icon_name: "UI_AvatarIcon_Side_Hutao".to_owned(),
             side_icon_url: None,
         },
+        gacha_icon_name: "UI_Gacha_AvatarImg_Hutao".to_owned(),
         skill_depots: CharacterDepots::Single(Box::new(depot())),
     }
 }

@@ -896,6 +896,10 @@ fn build_characters(
                 side_icon_name,
                 side_icon_url: None,
             },
+            gacha_icon_name: record
+                .trimmed(&["gachaIconName"])
+                .unwrap_or_default()
+                .to_owned(),
             skill_depots,
         });
     }
@@ -1018,7 +1022,11 @@ fn build_snap_skill_depot(
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_owned();
-                    Some(PassiveTalent::new(name, description))
+                    let passive = PassiveTalent::new(name, description);
+                    Some(match text_field(item, "Icon") {
+                        Some(icon) => passive.with_icon_name(icon),
+                        None => passive,
+                    })
                 })
                 .collect()
         });
@@ -1036,11 +1044,12 @@ fn build_snap_skill_depot(
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_owned();
-                    Some(Constellation::new(
-                        u8::try_from(index + 1).ok()?,
-                        name,
-                        description,
-                    ))
+                    let constellation =
+                        Constellation::new(u8::try_from(index + 1).ok()?, name, description);
+                    Some(match text_field(item, "Icon") {
+                        Some(icon) => constellation.with_icon_name(icon),
+                        None => constellation,
+                    })
                 })
                 .collect()
         });
@@ -1113,7 +1122,11 @@ fn snap_combat(value: &Value) -> Option<CombatSkill> {
     if scaling.len() != 15 {
         return None;
     }
-    Some(CombatSkill::new(name, description, labels, scaling))
+    let skill = CombatSkill::new(name, description, labels, scaling);
+    Some(match text_field(value, "Icon") {
+        Some(icon) => skill.with_icon_name(icon),
+        None => skill,
+    })
 }
 
 fn build_talent_costs_from_snap(_material_keys: &BTreeMap<u32, MaterialKey>) -> Vec<TalentCost> {
@@ -1141,7 +1154,11 @@ fn build_skill_depot_from_values(
                 .to_owned();
             let description = passive_description(passive);
             if !name.is_empty() {
-                passives.push(PassiveTalent::new(name, description));
+                let item = PassiveTalent::new(name, description);
+                passives.push(match text_field(passive, "icon") {
+                    Some(icon) => item.with_icon_name(icon),
+                    None => item,
+                });
             }
         }
     }
@@ -1160,7 +1177,11 @@ fn build_skill_depot_from_values(
                     field: "constellations.name",
                 });
             }
-            constellation_rows.push(Constellation::new(level, name, passive_description(item)));
+            let row = Constellation::new(level, name, passive_description(item));
+            constellation_rows.push(match text_field(item, "icon") {
+                Some(icon) => row.with_icon_name(icon),
+                None => row,
+            });
         }
     }
     if constellation_rows.len() != 6 {
@@ -1237,7 +1258,11 @@ fn genshin_combat(
         }
         scaling.push(ScalingLevel::new(level, values));
     }
-    CombatSkill::new(name, description, labels, scaling)
+    let skill = CombatSkill::new(name, description, labels, scaling);
+    match text_field(&talent, "icon") {
+        Some(icon) => skill.with_icon_name(icon),
+        None => skill,
+    }
 }
 
 fn label_params(labels: &[String]) -> Vec<u32> {
@@ -3512,6 +3537,13 @@ fn json_text<'a>(value: Option<&'a Value>, keys: &[&str]) -> Option<&'a str> {
     let value = value?;
     keys.iter()
         .find_map(|key| value.get(*key).and_then(Value::as_str))
+}
+
+fn text_field(value: &Value, key: &str) -> Option<String> {
+    json_text(Some(value), &[key])
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(ToOwned::to_owned)
 }
 
 fn value_u32(value: &Value, keys: &[&str]) -> Option<u32> {

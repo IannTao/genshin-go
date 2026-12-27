@@ -172,6 +172,27 @@ fn build_then_verify_fixture() {
 }
 
 #[test]
+fn character_splash_skill_and_constellation_icon_names_are_projected() {
+    let output = temp_root("character-art-icons");
+    build(&options(&output)).expect("builds fixture");
+    let document = read_json(&output.join("locales/zh-CN/characters.json"));
+    let entry = &document["entries"][0];
+    assert_eq!(entry["gachaIconName"], "UI_Gacha_AvatarImg_Hutao");
+    let depot = &entry["skillDepots"]["depot"];
+    assert_eq!(depot["normalAttack"]["iconName"], "Skill_A_03");
+    assert_eq!(depot["elementalSkill"]["iconName"], "Skill_A_03");
+    assert_eq!(depot["elementalBurst"]["iconName"], "Skill_A_03");
+    assert_eq!(
+        depot["passives"][0]["iconName"],
+        "UI_Talent_Inherent_Hutao_01"
+    );
+    assert_eq!(
+        depot["constellations"][0]["iconName"],
+        "UI_Talent_S_Hutao_01"
+    );
+}
+
+#[test]
 fn snap_dendro_main_affixes_map_to_dendro_damage_bonus() {
     let output = temp_root("dendro-main-props");
     build(&options(&output)).expect("builds fixture");

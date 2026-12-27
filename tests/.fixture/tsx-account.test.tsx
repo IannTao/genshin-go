@@ -453,7 +453,7 @@ test(
     await waitReceipt(app, "已清除 UID 123456789 的本机历史记录");
 
     await app.press("id:nav-profile");
-    expect(app.texts()).toContain("当前游戏 UID：123456789");
+    expect(app.texts()).toContain("UID 123456789");
     await openAccount(app);
     if (!app.shows("id:account-remove-account")) {
       await app.press("id:account-manage-toggle");

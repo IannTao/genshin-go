@@ -1,6 +1,6 @@
 //! Test-only seeding helpers for the isolated TSX profile fixture host.
 
-use crate::inventory::archive::{Artifact, Inventory, Substat};
+use crate::inventory::archive::{Artifact, Inventory, Substat, Weapon};
 use crate::local_db::LocalDb;
 use crate::presets::{PresetDraft, PresetSlotBinding, Slot};
 use crate::roster::{Character, Talent};
@@ -119,7 +119,15 @@ pub fn seed_ui_profile(db: &LocalDb, uid: &str) -> Result<(), String> {
         extra: BTreeMap::default(),
     };
     let inventory = Inventory {
-        weapons: Vec::new(),
+        weapons: vec![Weapon {
+            key: "DullBlade".to_owned(),
+            level: 80,
+            ascension: 5,
+            refinement: 3,
+            location: Some("Traveler".to_owned()),
+            lock: Some(true),
+            extra: BTreeMap::default(),
+        }],
         artifacts: vec![
             artifact("AlphaSet", "flower", 5, 20, "hp", Some("Traveler")),
             artifact("BetaSet", "flower", 4, 4, "hp", None),
@@ -132,8 +140,13 @@ pub fn seed_ui_profile(db: &LocalDb, uid: &str) -> Result<(), String> {
             ("Mora".to_owned(), 7_000_000),
             ("Primogem".to_owned(), 12_800),
             ("HerosWit".to_owned(), 240),
+            ("AdventurersExperience".to_owned(), 180),
+            ("WanderersAdvice".to_owned(), 120),
             ("SanctifyingElixir".to_owned(), 12),
             ("DustOfEnlightenment".to_owned(), 8),
+            ("TeachingsOfFreedom".to_owned(), 99),
+            ("TeachingsOfResistance".to_owned(), 99),
+            ("AgnidusAgateSliver".to_owned(), 9),
         ]),
     };
     crate::inventory::save_captured_inventory(db, uid, &inventory, 1_760_000_000_000)?;

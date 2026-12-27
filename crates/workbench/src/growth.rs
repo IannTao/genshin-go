@@ -88,6 +88,10 @@ impl Kind {
 }
 
 struct Catalog {
+    #[expect(
+        dead_code,
+        reason = "kept for fallback material naming in growth projections"
+    )]
     materials: BTreeMap<i32, String>,
     experience: Curves,
     items: Vec<Item>,
@@ -267,6 +271,10 @@ impl Catalog {
         }
     }
 
+    #[expect(
+        dead_code,
+        reason = "kept for fallback material naming in growth projections"
+    )]
     fn material_name(&self, id: i32) -> &str {
         if id == STELLA_FORTUNA {
             "无主的命星"

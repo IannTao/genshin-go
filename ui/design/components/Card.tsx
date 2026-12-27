@@ -1,4 +1,4 @@
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { View, reduceMotion } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { SubtleCell } from "./SubtleCell";
@@ -21,6 +21,7 @@ export function Card(props: {
   nested?: boolean;
   selected?: boolean;
   onPress?: () => void;
+  controlRef?: (node: ViewRef | null) => void;
   accessibilityLabel?: string;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
@@ -47,6 +48,7 @@ export function Card(props: {
     return (
       <SubtleCell
         testID={props.testID}
+        controlRef={props.controlRef}
         style={[{ width: "100%", minWidth: 0, alignItems: "stretch" }, props.style]}
         onPress={props.onPress}
         accessibilityLabel={props.accessibilityLabel}
@@ -59,6 +61,7 @@ export function Card(props: {
   if (props.onPress) {
     return (
       <BaseButton
+        ref={props.controlRef}
         testID={props.testID}
         role="button"
         selected={props.selected}

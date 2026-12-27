@@ -1,0 +1,103 @@
+// Real Windows window contracts for the issue 303 owned-character redesign:
+// 1600px ceiling, four-column roster cards, 276px hero + three rows detail,
+// five-column artifact layout, 344px growth dashboard column, anchored craft
+// popover and split preset editor.
+import { expect, open, test } from "nsh/test";
+import { LIGHT } from "../../../ui/design/tokens";
+
+function resolvedColor(hex: string): string {
+  return `${hex.toLowerCase()}ff`;
+}
+
+type TestApp = Awaited<ReturnType<typeof open>>;
+
+function required(app: TestApp, selector: string) {
+  const box = app.layout(selector);
+  if (!box) {
+    throw new Error(`profile layout missing: ${selector}`);
+  }
+  return box;
+}
+
+test("keeps the profile redesign wide layout and craft popover anchored in a real window", async () => {
+  const app = await open("../ProfileApp.tsx", {
+    width: 1920,
+    height: 1280,
+    colorScheme: "light",
+  });
+  await app.press("id:nav-profile");
+  await app.waitFor("id:roster-character-open-Traveler-Anemo");
+
+  const shell = required(app, "id:launcher-page-shell");
+  expect(Math.abs(shell.width - 1600)).toBeLessThanOrEqual(1);
+  const traveler = required(app, "id:roster-character-open-Traveler-Anemo");
+  const amber = required(app, "id:roster-character-open-Amber-Pyro");
+  expect(Math.abs(traveler.y - amber.y)).toBeLessThanOrEqual(1);
+  expect(traveler.width).toBeLessThan(430);
+
+  await app.press("id:roster-character-open-Traveler-Anemo");
+  await app.waitFor("id:profile-character-detail");
+  const hero = required(app, "id:profile-character-detail-summary");
+  expect(Math.abs(hero.width - 276)).toBeLessThanOrEqual(1);
+  const weapon = required(app, "id:profile-character-detail-weapon");
+  const talents = required(app, "id:profile-character-detail-talents-card");
+  expect(talents.x).toBeGreaterThanOrEqual(weapon.x + weapon.width - 0.5);
+  const artifacts = required(app, "id:profile-character-detail-artifacts");
+  expect(artifacts.y).toBeGreaterThanOrEqual(weapon.y + weapon.height - 0.5);
+  const slots = ["flower", "plume", "sands", "goblet", "circlet"].map((slot) =>
+    required(app, `id:profile-character-detail-artifact-${slot}`),
+  );
+  const sameRow = slots.every((slot) => Math.abs(slot.y - slots[0].y) <= 1.5);
+  expect(sameRow).toBe(true);
+  for (let index = 1; index < slots.length; index += 1) {
+    expect(slots[index].x).toBeGreaterThanOrEqual(
+      slots[index - 1].x + slots[index - 1].width - 0.5,
+    );
+  }
+  const stats = required(app, "id:profile-character-detail-stats-card");
+  const constellations = required(app, "id:profile-character-detail-constellations-card");
+  expect(constellations.x).toBeGreaterThanOrEqual(stats.x + stats.width - 0.5);
+  expect(
+    app.viewStyle("id:profile-character-detail-manage-presets")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.primaryBg));
+
+  await app.press("id:profile-tab-growth");
+  await app.waitFor("id:profile-growth-panel");
+  const left = required(app, "id:growth-left-column");
+  const right = required(app, "id:growth-right-column");
+  expect(Math.abs(left.width - 344)).toBeLessThanOrEqual(1);
+  expect(right.x).toBeGreaterThanOrEqual(left.x + left.width - 0.5);
+  expect(right.x + right.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+
+  await app.type("growth-search", "安柏");
+  await app.press("id:growth-search-item-10000021");
+  await app.waitFor("id:profile-growth-editor");
+  await app.clear("growth-target-level");
+  await app.type("growth-target-level", "40");
+  await app.clear("growth-target-phase");
+  await app.type("growth-target-phase", "2");
+  await app.waitFor("id:growth-material-104112-craft");
+  await app.press("id:growth-material-104112-trigger");
+  await app.waitFor("id:growth-craft-popover");
+  const cell = required(app, "id:growth-material-104112-trigger");
+  const popover = required(app, "id:growth-craft-popover");
+  expect(popover.x).toBeGreaterThanOrEqual(0);
+  expect(popover.x).toBeLessThan(cell.x + cell.width + 80);
+  expect(popover.y).toBeGreaterThanOrEqual(0);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:growth-craft-popover", { state: "gone" });
+
+  await app.press("id:profile-tab-planner");
+  await app.waitFor("id:profile-planner-panel");
+  await app.waitFor("id:profile-character-detail-presets");
+  expect(app.shows("id:profile-character-detail-preset-0-auto-panel")).toBe(false);
+  await app.press("id:profile-character-detail-preset-create");
+  await app.waitFor("id:profile-preset-editor");
+  const editorSlots = required(app, "id:profile-preset-editor-slots");
+  const candidates = required(app, "id:profile-preset-editor-candidates");
+  expect(candidates.x).toBeGreaterThanOrEqual(editorSlots.x + editorSlots.width - 0.5);
+  await app.press("id:profile-preset-editor-clear-flower");
+  await app.press("id:profile-preset-editor-warehouse-flower");
+  await app.waitFor("id:profile-preset-picker");
+  expect(app.layout("id:profile-preset-picker-artifact-0-icon")?.width).toBe(48);
+}, 90000);

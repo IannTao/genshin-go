@@ -23,6 +23,7 @@ export function IconButton(props: {
   size?: 28 | 30 | 32 | 36;
   testID?: string;
   pressed?: boolean;
+  selected?: boolean;
   expanded?: boolean;
   disabled?: boolean;
   controlRef?: (node: ViewRef | null) => void;
@@ -31,9 +32,20 @@ export function IconButton(props: {
   const hint = props.tooltip ?? props.label;
   const compact = () => props.compact === true;
   const outlined = () => props.variant === "outline";
+  const isSelected = () => props.selected === true;
   const side = () => props.size ?? (compact() ? 32 : 36);
   const colors = () => {
     const c = p();
+    if (isSelected()) {
+      return {
+        background: c.navActiveBg,
+        border: c.navActiveBg,
+        hoverBackground: c.navActiveBg,
+        hoverBorder: c.navActiveBg,
+        activeBackground: c.navActiveBg,
+        icon: c.navActiveInk,
+      };
+    }
     return outlined()
       ? {
           background: c.card,
@@ -41,6 +53,7 @@ export function IconButton(props: {
           hoverBackground: c.buttonHoverBg,
           hoverBorder: c.mutedInk,
           activeBackground: c.buttonPressBg,
+          icon: c.ink,
         }
       : {
           background: "transparent",
@@ -48,6 +61,7 @@ export function IconButton(props: {
           hoverBackground: c.navHoverBg,
           hoverBorder: "transparent",
           activeBackground: c.buttonPressBg,
+          icon: c.ink,
         };
   };
   return (
@@ -56,10 +70,16 @@ export function IconButton(props: {
       testID={props.testID}
       disabled={props.disabled}
       expanded={props.expanded}
+      selected={props.selected}
       accessibilityLabel={props.label}
       accessibilityHint={hint}
       accessibilityState={
-        props.pressed === undefined ? undefined : { pressed: props.pressed }
+        props.pressed === undefined && props.selected === undefined
+          ? undefined
+          : {
+              ...(props.pressed === undefined ? {} : { pressed: props.pressed }),
+              ...(props.selected === undefined ? {} : { selected: props.selected }),
+            }
       }
       onPress={props.onPress}
       tooltip={
@@ -103,7 +123,7 @@ export function IconButton(props: {
     >
       <Icon
         markup={props.icon}
-        color={p().ink}
+        color={colors().icon}
         size={compact() || side() <= 30 ? ICON_SMALL : ICON_MEDIUM}
       />
     </BaseButton>

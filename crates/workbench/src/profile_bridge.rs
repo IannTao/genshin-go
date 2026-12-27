@@ -277,9 +277,17 @@ impl ProfileBridge {
             data,
             &self.0.planner.borrow(),
         );
+        let writable = proxy_status.writable();
+        let proxy = json!({
+            "writable": writable,
+            "label": proxy_status.label(),
+            "detail": proxy_status.detail(),
+            "readOnlyHint": proxy_status.read_only_hint(),
+        });
         json!({
             "loadError": load_error,
             "activeUid": uid,
+            "proxy": proxy,
             "roleData": role_data,
             "roster": roster,
             "detail": detail,
@@ -306,7 +314,7 @@ impl ProfileBridge {
                 let cards = roster
                     .characters
                     .iter()
-                    .map(|character| roster_card_json(character, data))
+                    .map(|character| roster_card_json(character, data, db, uid))
                     .collect::<Vec<_>>();
                 json!({
                     "state": "list",
@@ -323,6 +331,10 @@ impl ProfileBridge {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one character detail projection keeps weapon, talents, artifacts and constellations together"
+    )]
     fn detail_json(&self, view: &DetailView<'_>, status: &GameProxyStatus) -> Value {
         let description = describe(view.character, view.data);
         let identity = identity(view.character);
@@ -343,12 +355,110 @@ impl ProfileBridge {
             let refreshed = self.0.refreshed.borrow();
             artifacts_json(view, refreshed.as_ref())
         };
+        let gacha_icon = json!({
+            "kind": "gacha",
+            "key": view.character.key,
+            "configId": view.character.config_id,
+            "rarity": character_rarity(view.data, &view.character.key),
+        });
+        let element_key = view.character.element.as_deref().unwrap_or("none");
+        let character_rarity_value = character_rarity(view.data, &view.character.key).unwrap_or(4);
+        let data_character = description
+            .entry
+            .zip(view.data)
+            .and_then(|(entry, data)| data.character(entry));
+        let depot =
+            data_character.and_then(|row| data_skill_depot(row, view.character.element.as_deref()));
+        let weapon = weapon_json(view);
+        let combat: Vec<Value> = [
+            ("normalAttack", "普通攻击", view.character.talent.auto),
+            ("elementalSkill", "元素战技", view.character.talent.skill),
+            ("elementalBurst", "元素爆发", view.character.talent.burst),
+        ]
+        .into_iter()
+        .map(|(slot, label, level)| {
+            let name = depot.map_or_else(
+                || label.to_owned(),
+                |depot| match slot {
+                    "normalAttack" => depot.normal_attack.name.clone(),
+                    "elementalSkill" => depot.elemental_skill.name.clone(),
+                    _ => depot.elemental_burst.name.clone(),
+                },
+            );
+            json!({
+                "slot": slot,
+                "label": label,
+                "name": name,
+                "level": level,
+                "testId": format!("profile-character-detail-talent-{slot}"),
+                "icon": ability_icon_ref(
+                    "skill",
+                    view.character,
+                    slot,
+                    None,
+                    character_rarity_value,
+                ),
+            })
+        })
+        .collect();
+        let passives: Vec<Value> = depot.map_or_else(Vec::new, |depot| {
+            depot
+                .passives
+                .iter()
+                .enumerate()
+                .map(|(index, passive)| {
+                    json!({
+                        "index": index,
+                        "name": passive.name,
+                        "testId": format!("profile-character-detail-passive-{index}"),
+                        "icon": ability_icon_ref(
+                            "passive",
+                            view.character,
+                            "",
+                            Some(index),
+                            character_rarity_value,
+                        ),
+                    })
+                })
+                .collect()
+        });
+        let constellations: Vec<Value> = (1..=6)
+            .map(|level| {
+                let row = depot
+                    .and_then(|depot| depot.constellations.iter().find(|row| row.level == level));
+                json!({
+                    "level": level,
+                    "name": row.map_or_else(|| format!("命之座 {level}"), |row| row.name.clone()),
+                    "description": row.map_or_else(String::new, |row| row.description.clone()),
+                    "unlocked": level <= view.character.constellation,
+                    "testId": format!("profile-character-detail-constellation-{level}"),
+                    "icon": ability_icon_ref(
+                        "constellation",
+                        view.character,
+                        "",
+                        Some(usize::from(level)),
+                        character_rarity_value,
+                    ),
+                })
+            })
+            .collect();
+        let growth_key = growth_item_key(view.character, view.data);
         json!({
             "identity": identity,
             "uid": view.uid,
             "name": description.name,
             "title": format!("角色详情：{}", description.name),
             "muted": format!("UID {} · 已拥有角色快照", view.uid),
+            "elementKey": element_key,
+            "elementLabel": description.element,
+            "rarity": character_rarity_value,
+            "level": view.character.level,
+            "ascension": view.character.ascension,
+            "constellationLevel": view.character.constellation,
+            "weaponTypeKey": data_character.map(|row| row.weapon_type.as_key()),
+            "weaponTypeLabel": data_character
+                .map_or_else(|| "未知".to_owned(), |row| weapon_type_label(row.weapon_type.as_key())),
+            "growthKey": growth_key,
             "elementLine": format!("元素：{} · 稀有度：{}", description.element, description.rarity),
             "levelLine": format!("等级 {} · 突破 {}", view.character.level, view.character.ascension),
             "constellationLine": format!("命座 {}", view.character.constellation),
@@ -363,12 +473,21 @@ impl ProfileBridge {
                 "configId": view.character.config_id,
                 "rarity": character_rarity(view.data, &view.character.key),
             },
+            "gachaIcon": gacha_icon,
             "libraryLink": library_link,
             "proxy": {
                 "statusLine": format!("状态：{}", status.label()),
                 "detailLine": status.detail(),
                 "readOnlyHint": status.read_only_hint(),
             },
+            "weapon": weapon,
+            "talents": {
+                "combat": combat,
+                "passives": passives,
+                "planLabel": "规划天赋养成",
+            },
+            "constellations": constellations,
+            "stats": static_stats_json(view, &artifacts),
             "artifacts": artifacts,
             "presets": self.presets_json(view, status, &identity),
         })
@@ -625,7 +744,11 @@ fn status_json(source_ms: i64) -> Value {
     }
 }
 
-fn roster_card_json(character: &Character, data: Option<&Data>) -> Value {
+#[expect(
+    clippy::too_many_lines,
+    reason = "one roster card projection keeps avatar, weapon, artifact and talent summaries together"
+)]
+fn roster_card_json(character: &Character, data: Option<&Data>, db: &LocalDb, uid: &str) -> Value {
     let element = character
         .element
         .as_deref()
@@ -636,16 +759,106 @@ fn roster_card_json(character: &Character, data: Option<&Data>) -> Value {
     });
     let name = target.zip(data).map_or_else(
         || character.key.clone(),
-        |(entry, data)| data.name(entry).to_owned(),
+        |(entry, data)| {
+            if data
+                .character(entry)
+                .is_some_and(genshin_go_core::encyclopedia::entities::Character::is_traveler)
+            {
+                traveler_name(character.config_id.as_deref()).to_owned()
+            } else {
+                data.name(entry).to_owned()
+            }
+        },
     );
+    let rarity = character_rarity(data, &character.key);
+    let weapon_type_key = target
+        .zip(data)
+        .and_then(|(entry, data)| data.character(entry))
+        .map(|row| row.weapon_type.as_key());
+    let weapon_type_label_value =
+        weapon_type_key.map_or_else(|| "未知".to_owned(), weapon_type_label);
+    let equipped_weapon = crate::inventory::equipped_weapons(db, uid, &character.key)
+        .ok()
+        .flatten()
+        .and_then(|weapons| weapons.into_iter().next());
+    let weapon = equipped_weapon.map_or(Value::Null, |weapon| {
+        let entry = data.and_then(|data| {
+            crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Weapons, &weapon.key)
+        });
+        let weapon_name = entry.zip(data).map_or_else(
+            || weapon.key.clone(),
+            |(entry, data)| data.name(entry).to_owned(),
+        );
+        let rarity = entry
+            .zip(data)
+            .and_then(|(entry, data)| data.rarity(entry))
+            .map_or(4, crate::encyclopedia::entities::Rarity::value);
+        json!({
+            "key": weapon.key,
+            "name": weapon_name,
+            "level": weapon.level,
+            "refinement": weapon.refinement,
+            "ascension": weapon.ascension,
+            "rarity": rarity,
+            "icon": {
+                "kind": "weapon",
+                "key": weapon.key,
+                "rarity": rarity,
+            },
+        })
+    });
+    let artifact_set = crate::inventory::equipped_artifacts(db, uid, &character.key)
+        .ok()
+        .flatten()
+        .and_then(|snapshot| {
+            let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+            for artifact in &snapshot.artifacts {
+                *counts.entry(artifact.set_key.as_str()).or_default() += 1;
+            }
+            let best_key = counts
+                .into_iter()
+                .max_by_key(|(set_key, count)| (*count, *set_key))
+                .map(|(set_key, _)| set_key)?;
+            snapshot
+                .artifacts
+                .iter()
+                .find(|artifact| artifact.set_key == best_key)
+                .map(|artifact| {
+                    let set_name = artifact_name(data, &artifact.set_key);
+                    let rarity = artifact.rarity;
+                    let set_key = artifact.set_key.clone();
+                    let slot = artifact.slot_key.clone();
+                    json!({
+                        "setKey": set_key,
+                        "name": set_name,
+                        "slot": slot,
+                        "rarity": rarity,
+                        "icon": {
+                            "kind": "artifact",
+                            "setKey": set_key,
+                            "slot": slot,
+                            "rarity": rarity,
+                        },
+                    })
+                })
+        })
+        .unwrap_or(Value::Null);
     json!({
         "identity": identity(character),
         "key": character.key,
         "elementKey": element_key,
+        "elementLabel": element,
+        "elementBadge": if element.is_empty() { None } else { Some(format!("{element}元素")) },
         "testIdOpen": format!("roster-character-open-{}-{element_key}", character.key),
         "testIdIcon": format!("roster-character-icon-{}-{element_key}", character.key),
         "name": name,
-        "elementBadge": if element.is_empty() { None } else { Some(format!("{element}元素")) },
+        "level": character.level,
+        "ascension": character.ascension,
+        "constellation": character.constellation,
+        "constellationLabel": format!("{}命", character.constellation),
+        "rarity": rarity,
+        "weaponTypeKey": weapon_type_key,
+        "weaponTypeLabel": weapon_type_label_value,
         "levelLine": format!(
             "等级 {} · 突破 {} · 命座 {}",
             character.level, character.ascension, character.constellation
@@ -654,13 +867,35 @@ fn roster_card_json(character: &Character, data: Option<&Data>) -> Value {
             "天赋 {}/{}/{}",
             character.talent.auto, character.talent.skill, character.talent.burst
         ),
+        "talents": [character.talent.auto, character.talent.skill, character.talent.burst],
+        "growthKey": growth_item_key(character, data),
+        "weapon": weapon,
+        "artifactSet": artifact_set,
         "icon": {
             "kind": "character",
             "key": character.key,
             "configId": character.config_id,
-            "rarity": character_rarity(data, &character.key),
+            "rarity": rarity,
+        },
+        "gachaIcon": {
+            "kind": "gacha",
+            "key": character.key,
+            "configId": character.config_id,
+            "rarity": rarity,
         },
     })
+}
+
+fn weapon_type_label(value: &str) -> String {
+    match value {
+        "Sword" => "单手剑",
+        "Claymore" => "双手剑",
+        "Polearm" => "长柄武器",
+        "Bow" => "弓",
+        "Catalyst" => "法器",
+        other => other,
+    }
+    .to_owned()
 }
 
 fn character_rarity(data: Option<&Data>, key: &str) -> Option<u8> {
@@ -670,17 +905,240 @@ fn character_rarity(data: Option<&Data>, key: &str) -> Option<u8> {
         .map(crate::encyclopedia::entities::Rarity::value)
 }
 
+fn data_skill_depot<'a>(
+    character: &'a crate::encyclopedia::entities::Character,
+    element: Option<&str>,
+) -> Option<&'a crate::encyclopedia::entities::SkillDepot> {
+    use crate::encyclopedia::entities::{CharacterDepots, Element};
+    match &character.skill_depots {
+        CharacterDepots::Single(depot) => Some(depot.as_ref()),
+        CharacterDepots::Traveler(traveler) => {
+            let wanted = element
+                .and_then(|value| {
+                    Element::ALL
+                        .iter()
+                        .copied()
+                        .find(|item| item.as_key() == value)
+                })
+                .unwrap_or(Element::Anemo);
+            traveler
+                .skill_depots
+                .iter()
+                .find(|depot| depot.element == wanted)
+                .map(|depot| &depot.skills)
+        }
+    }
+}
+
+fn ability_icon_ref(
+    kind: &str,
+    character: &Character,
+    slot: &str,
+    index: Option<usize>,
+    rarity: u8,
+) -> Value {
+    json!({
+        "kind": kind,
+        "key": character.key,
+        "configId": character.config_id,
+        "element": character.element,
+        "slot": slot,
+        "index": index.map(|value| value.to_string()),
+        "rarity": rarity,
+    })
+}
+
+fn growth_item_key(character: &Character, data: Option<&Data>) -> String {
+    use crate::encyclopedia::entities::{Element, TravelerGrowthKey};
+    let Some(data) = data else {
+        return character.key.clone();
+    };
+    let Some(entry) = crate::item_icon::resolve_item_entry(
+        data,
+        EncyclopediaCategory::Characters,
+        &character.key,
+    ) else {
+        return character.key.clone();
+    };
+    let Some(row) = data.character(entry) else {
+        return character.key.clone();
+    };
+    if row.is_traveler() {
+        let element = character
+            .element
+            .as_deref()
+            .and_then(|value| {
+                Element::ALL
+                    .iter()
+                    .copied()
+                    .find(|item| item.as_key() == value)
+            })
+            .unwrap_or(Element::Anemo);
+        return TravelerGrowthKey::for_element(element).as_key().to_owned();
+    }
+    data.internal_id(entry)
+        .map_or_else(|| character.key.clone(), |id| id.to_string())
+}
+
 #[expect(
     clippy::too_many_lines,
-    reason = "one artifact projection keeps the snapshot status, five slot rows and refreshed equipment together"
+    reason = "one weapon projection keeps equipped stats, icon and fallback state together"
+)]
+fn weapon_json(view: &DetailView<'_>) -> Value {
+    let weapon_type = view
+        .data
+        .and_then(|data| {
+            crate::item_icon::resolve_item_entry(
+                data,
+                EncyclopediaCategory::Characters,
+                &view.character.key,
+            )
+        })
+        .zip(view.data)
+        .and_then(|(entry, data)| data.character(entry))
+        .map_or("Sword", |row| row.weapon_type.as_key());
+    let equipped = crate::inventory::equipped_weapons(view.db, view.uid, &view.character.key)
+        .ok()
+        .flatten()
+        .and_then(|weapons| weapons.into_iter().next());
+    let Some(weapon) = equipped else {
+        return json!({
+            "equipped": false,
+            "key": Value::Null,
+            "name": format!("未装备{}", weapon_type_label(weapon_type)),
+            "weaponTypeKey": weapon_type,
+            "weaponTypeLabel": weapon_type_label(weapon_type),
+            "level": 0,
+            "refinement": 0,
+            "ascension": 0,
+            "baseAttack": Value::Null,
+            "secondaryLabel": Value::Null,
+            "secondaryValue": Value::Null,
+            "rarity": Value::Null,
+            "icon": Value::Null,
+            "testId": "profile-character-detail-weapon",
+            "iconTestId": "profile-character-detail-weapon-icon",
+        });
+    };
+    let entry = view.data.and_then(|data| {
+        crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Weapons, &weapon.key)
+    });
+    let (name, rarity, base_attack, secondary_label, secondary_value) =
+        entry.zip(view.data).map_or_else(
+            || {
+                (
+                    weapon.key.clone(),
+                    4_u8,
+                    Value::Null,
+                    Value::Null,
+                    Value::Null,
+                )
+            },
+            |(entry, data)| {
+                let row = data.weapon(entry);
+                let rarity = row.map_or(4, |row| row.rarity.value());
+                let base_attack = row
+                    .and_then(|row| {
+                        data.growth().and_then(|growth| {
+                            crate::encyclopedia::calc::weapon_stats(
+                                row,
+                                growth,
+                                crate::encyclopedia::calc::WeaponTrial::new(
+                                    weapon.level,
+                                    weapon.ascension,
+                                    weapon.refinement,
+                                ),
+                            )
+                            .ok()
+                        })
+                    })
+                    .map(|stats| format!("{:.0}", stats.attack))
+                    .or_else(|| row.map(|row| format!("{:.0}", row.base_attack)))
+                    .map_or(Value::Null, Value::String);
+                let secondary = row
+                    .and_then(|row| {
+                        let stat = row.secondary_stat?;
+                        let label = stat_label(stat.as_key()).to_owned();
+                        let value = row.secondary_stat_text.clone().unwrap_or_else(|| {
+                            format!("{:.1}%", row.base_secondary_stat.unwrap_or(0.0) * 100.0)
+                        });
+                        Some((label, value))
+                    })
+                    .map_or((Value::Null, Value::Null), |(label, value)| {
+                        (Value::String(label), Value::String(value))
+                    });
+                (
+                    data.name(entry).to_owned(),
+                    rarity,
+                    base_attack,
+                    secondary.0,
+                    secondary.1,
+                )
+            },
+        );
+    json!({
+        "equipped": true,
+        "key": weapon.key,
+        "name": name,
+        "weaponTypeKey": weapon_type,
+        "weaponTypeLabel": weapon_type_label(weapon_type),
+        "level": weapon.level,
+        "refinement": weapon.refinement,
+        "ascension": weapon.ascension,
+        "baseAttack": base_attack,
+        "secondaryLabel": secondary_label,
+        "secondaryValue": secondary_value,
+        "rarity": rarity,
+        "icon": {
+            "kind": "weapon",
+            "key": weapon.key,
+            "rarity": rarity,
+        },
+        "testId": "profile-character-detail-weapon",
+        "iconTestId": "profile-character-detail-weapon-icon",
+    })
+}
+
+fn is_percent_stat(key: &str) -> bool {
+    key.ends_with('_')
+}
+
+fn format_good_stat(key: &str, value: f64) -> String {
+    if is_percent_stat(key) {
+        format!("{value:.1}%")
+    } else {
+        format!("{value:.0}")
+    }
+}
+
+fn format_fraction_stat(key: &str, value: f64) -> String {
+    if is_percent_stat(key) {
+        format!("{:.1}%", value * 100.0)
+    } else {
+        format!("{value:.0}")
+    }
+}
+
+fn equipped_snapshot(
+    view: &DetailView<'_>,
+) -> (
+    Option<String>,
+    Vec<crate::inventory::EquippedArtifact>,
+    Option<String>,
+) {
+    match equipped_artifacts(view.db, view.uid, &view.character.key) {
+        Ok(Some(snapshot)) => (Some(snapshot.captured_at), snapshot.artifacts, None),
+        Ok(None) => (None, Vec::new(), None),
+        Err(error) => (None, Vec::new(), Some(error)),
+    }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one artifact projection keeps the snapshot status, five slot rows, set effects and refreshed equipment together"
 )]
 fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>) -> Value {
-    let (captured_at, artifacts, artifact_error) =
-        match equipped_artifacts(view.db, view.uid, &view.character.key) {
-            Ok(Some(snapshot)) => (Some(snapshot.captured_at), snapshot.artifacts, None),
-            Ok(None) => (None, Vec::new(), None),
-            Err(error) => (None, Vec::new(), Some(error)),
-        };
+    let (captured_at, artifacts, artifact_error) = equipped_snapshot(view);
     let by_slot: BTreeMap<&str, &crate::inventory::EquippedArtifact> = artifacts
         .iter()
         .map(|artifact| (artifact.slot_key.as_str(), artifact))
@@ -698,11 +1156,59 @@ fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>)
                     artifact.level,
                     stat_label(&artifact.main_stat_key)
                 );
+                let main_value = view.data.and_then(|data| data.growth()).and_then(|growth| {
+                    let rarity =
+                        crate::encyclopedia::entities::Rarity::from_value(artifact.rarity).ok()?;
+                    let stat =
+                        crate::encyclopedia::keys::StatKey::from_key(&artifact.main_stat_key)
+                            .ok()?;
+                    growth
+                        .artifact_main_stats
+                        .value(rarity, artifact.level, stat)
+                        .ok()
+                });
+                let main_stat_value = main_value.map_or_else(String::new, |value| {
+                    format_fraction_stat(&artifact.main_stat_key, value)
+                });
+                let substats: Vec<Value> = artifact
+                    .substats
+                    .iter()
+                    .map(|stat| {
+                        json!({
+                            "key": stat.key,
+                            "label": stat_label(&stat.key),
+                            "value": format_good_stat(&stat.key, stat.value),
+                            "raw": stat.value,
+                        })
+                    })
+                    .collect();
+                let substats_text = artifact
+                    .substats
+                    .iter()
+                    .map(|stat| {
+                        format!(
+                            "{} +{}",
+                            stat_label(&stat.key),
+                            format_good_stat(&stat.key, stat.value)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ");
                 slots.push(json!({
                     "slotKey": slot.key(),
+                    "slotLabel": slot.label(),
                     "testId": test_id,
                     "content": content,
                     "hasArtifact": true,
+                    "setKey": artifact.set_key,
+                    "setName": artifact_name(view.data, &artifact.set_key),
+                    "rarity": artifact.rarity,
+                    "level": artifact.level,
+                    "mainStatKey": artifact.main_stat_key,
+                    "mainStatLabel": stat_label(&artifact.main_stat_key),
+                    "mainStatValue": main_stat_value,
+                    "substats": substats,
+                    "substatsText": substats_text,
                     "icon": {
                         "kind": "artifact",
                         "setKey": artifact.set_key,
@@ -717,15 +1223,94 @@ fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>)
             } else {
                 slots.push(json!({
                     "slotKey": slot.key(),
+                    "slotLabel": slot.label(),
                     "testId": test_id,
                     "content": format!("{} · 空位", slot.label()),
                     "hasArtifact": false,
+                    "setKey": Value::Null,
+                    "setName": Value::Null,
+                    "rarity": Value::Null,
+                    "level": Value::Null,
+                    "mainStatKey": Value::Null,
+                    "mainStatLabel": Value::Null,
+                    "mainStatValue": Value::Null,
+                    "substats": [],
+                    "substatsText": "",
                     "icon": null,
                     "iconTestId": null,
                 }));
             }
         }
     }
+    let mut set_counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut set_first: BTreeMap<&str, &crate::inventory::EquippedArtifact> = BTreeMap::new();
+    for artifact in &artifacts {
+        *set_counts.entry(artifact.set_key.as_str()).or_default() += 1;
+        set_first
+            .entry(artifact.set_key.as_str())
+            .or_insert(artifact);
+    }
+    let set_effects: Vec<Value> = set_counts
+        .iter()
+        .filter(|(_, count)| **count >= 2)
+        .map(|(set_key, count)| {
+            let entry = view.data.and_then(|data| {
+                crate::item_icon::resolve_item_entry(
+                    data,
+                    EncyclopediaCategory::ArtifactSets,
+                    set_key,
+                )
+            });
+            let (set_name, two_piece, four_piece, rarity) = entry
+                .zip(view.data)
+                .and_then(|(entry, data)| {
+                    let set = data.artifact_set(entry)?;
+                    Some((
+                        set.name.clone(),
+                        set.two_piece_effect.clone().unwrap_or_default(),
+                        set.four_piece_effect.clone().unwrap_or_default(),
+                        set.rarities
+                            .iter()
+                            .map(|row| row.value())
+                            .max()
+                            .unwrap_or(5),
+                    ))
+                })
+                .unwrap_or_else(|| {
+                    (
+                        artifact_name(view.data, set_key),
+                        String::new(),
+                        String::new(),
+                        5,
+                    )
+                });
+            let slot = set_first
+                .get(set_key)
+                .map_or("flower", |artifact| artifact.slot_key.as_str());
+            let mut effects = Vec::new();
+            if !two_piece.is_empty() {
+                effects.push(json!({"pieces": 2, "text": two_piece}));
+            }
+            if !four_piece.is_empty() && *count >= 4 {
+                effects.push(json!({"pieces": 4, "text": four_piece}));
+            }
+            json!({
+                "setKey": set_key,
+                "setName": set_name,
+                "count": count,
+                "rarity": rarity,
+                "icon": {
+                    "kind": "artifact",
+                    "setKey": set_key,
+                    "slot": slot,
+                    "rarity": rarity,
+                },
+                "effects": effects,
+                "twoPiece": two_piece,
+                "fourPiece": four_piece,
+            })
+        })
+        .collect();
     let refreshed_json = refreshed
         .filter(|refreshed| refreshed.character_guid == identity(view.character))
         .map(|refreshed| {
@@ -745,7 +1330,7 @@ fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>)
                 })
                 .collect::<Vec<_>>();
             json!({
-                "title": "穿戴后实时装备",
+                "title": "装备实时刷新",
                 "slots": rows,
             })
         });
@@ -778,10 +1363,251 @@ fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>)
         "capturedText": captured_text,
         "stale": stale,
         "staleLabel": if stale { Some("数据已过期") } else { None },
-        "emptyText": "暂无包含圣遗物的背包快照",
+        "emptyText": "暂无穿戴圣遗物快照",
+        "count": artifacts.len(),
         "slots": slots,
+        "setEffects": set_effects,
         "refreshed": refreshed_json,
     })
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one static panel projection keeps base, weapon and artifact stat aggregation together"
+)]
+#[expect(
+    clippy::collapsible_if,
+    reason = "one static panel projection keeps base, weapon and artifact stat aggregation together"
+)]
+fn static_stats_json(view: &DetailView<'_>, artifacts: &Value) -> Value {
+    use crate::encyclopedia::calc;
+    let character_entry = view.data.and_then(|data| {
+        crate::item_icon::resolve_item_entry(
+            data,
+            EncyclopediaCategory::Characters,
+            &view.character.key,
+        )
+    });
+    let data_character = character_entry
+        .zip(view.data)
+        .and_then(|(entry, data)| data.character(entry));
+    let mut hp = data_character
+        .and_then(|row| row.base_stats.map(|stats| stats.hp))
+        .unwrap_or(0.0);
+    let mut attack = data_character
+        .and_then(|row| row.base_stats.map(|stats| stats.attack))
+        .unwrap_or(0.0);
+    let mut defense = data_character
+        .and_then(|row| row.base_stats.map(|stats| stats.defense))
+        .unwrap_or(0.0);
+    let mut crit_rate = data_character
+        .and_then(|row| row.base_stats.map(|stats| stats.crit_rate))
+        .unwrap_or(0.05);
+    let mut crit_damage = data_character
+        .and_then(|row| row.base_stats.map(|stats| stats.crit_damage))
+        .unwrap_or(0.5);
+    let mut hp_pct = 0.0;
+    let mut attack_pct = 0.0;
+    let mut defense_pct = 0.0;
+    let mut elemental_mastery = 0.0;
+    let mut energy_recharge = 0.0;
+    if let (Some(character), Some(growth)) =
+        (data_character, view.data.and_then(|data| data.growth()))
+    {
+        if let Ok(stats) = calc::character_stats(
+            character,
+            growth,
+            calc::CharacterTrial::new(
+                view.character.level.clamp(1, 100),
+                view.character.ascension.min(6),
+            )
+            .with_constellation(view.character.constellation.min(6)),
+        ) {
+            hp = stats.hp;
+            attack = stats.attack;
+            defense = stats.defense;
+            crit_rate = stats.crit_rate;
+            crit_damage = stats.crit_damage;
+            if let Some(specialized) = stats.specialized {
+                apply_stat_fraction(
+                    specialized.stat.as_key(),
+                    specialized.value,
+                    &mut hp,
+                    &mut attack,
+                    &mut defense,
+                    &mut hp_pct,
+                    &mut attack_pct,
+                    &mut defense_pct,
+                    &mut crit_rate,
+                    &mut crit_damage,
+                    &mut elemental_mastery,
+                    &mut energy_recharge,
+                );
+            }
+            if let Some(data) = view.data
+                && let Some(weapon_entry) = weapon_entry_for(view, data)
+                && let Some(weapon) = data.weapon(weapon_entry)
+                && let Ok(stats) = calc::weapon_stats(
+                    weapon,
+                    growth,
+                    calc::WeaponTrial::new(
+                        view.character.level.min(90),
+                        view.character.ascension.min(6),
+                        1,
+                    ),
+                )
+            {
+                attack += stats.attack;
+                if let Some(secondary) = stats.secondary {
+                    apply_stat_fraction(
+                        secondary.stat.as_key(),
+                        secondary.value,
+                        &mut hp,
+                        &mut attack,
+                        &mut defense,
+                        &mut hp_pct,
+                        &mut attack_pct,
+                        &mut defense_pct,
+                        &mut crit_rate,
+                        &mut crit_damage,
+                        &mut elemental_mastery,
+                        &mut energy_recharge,
+                    );
+                }
+            }
+        }
+    }
+    let growth = view.data.and_then(|data| data.growth());
+    if let Some(slots) = artifacts.get("slots").and_then(Value::as_array) {
+        for slot in slots {
+            if !slot
+                .get("hasArtifact")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let key = slot
+                .get("mainStatKey")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let rarity = slot
+                .get("rarity")
+                .and_then(Value::as_u64)
+                .and_then(|value| u8::try_from(value).ok())
+                .unwrap_or(5);
+            let level = slot
+                .get("level")
+                .and_then(Value::as_u64)
+                .and_then(|value| u8::try_from(value).ok())
+                .unwrap_or(0);
+            if let (Some(growth), Ok(stat), Ok(rarity)) = (
+                growth,
+                crate::encyclopedia::keys::StatKey::from_key(key),
+                crate::encyclopedia::entities::Rarity::from_value(rarity),
+            ) && let Ok(value) = growth.artifact_main_stats.value(rarity, level, stat)
+            {
+                apply_stat_fraction(
+                    key,
+                    value,
+                    &mut hp,
+                    &mut attack,
+                    &mut defense,
+                    &mut hp_pct,
+                    &mut attack_pct,
+                    &mut defense_pct,
+                    &mut crit_rate,
+                    &mut crit_damage,
+                    &mut elemental_mastery,
+                    &mut energy_recharge,
+                );
+            }
+            if let Some(substats) = slot.get("substats").and_then(Value::as_array) {
+                for substat in substats {
+                    let key = substat
+                        .get("key")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let raw = substat.get("raw").and_then(Value::as_f64).unwrap_or(0.0);
+                    let value = if is_percent_stat(key) {
+                        raw / 100.0
+                    } else {
+                        raw
+                    };
+                    apply_stat_fraction(
+                        key,
+                        value,
+                        &mut hp,
+                        &mut attack,
+                        &mut defense,
+                        &mut hp_pct,
+                        &mut attack_pct,
+                        &mut defense_pct,
+                        &mut crit_rate,
+                        &mut crit_damage,
+                        &mut elemental_mastery,
+                        &mut energy_recharge,
+                    );
+                }
+            }
+        }
+    }
+    let final_hp = hp * (1.0 + hp_pct);
+    let final_attack = attack * (1.0 + attack_pct);
+    let final_defense = defense * (1.0 + defense_pct);
+    json!({
+        "disclaimer": "基础 + 武器 + 圣遗物词条静态汇总，不含组队与武器特效等战斗临时加成",
+        "rows": [
+            {"label": "生命值", "value": format!("{final_hp:.0}"), "testId": "profile-character-detail-stat-hp"},
+            {"label": "攻击力", "value": format!("{final_attack:.0}"), "testId": "profile-character-detail-stat-attack"},
+            {"label": "防御力", "value": format!("{final_defense:.0}"), "testId": "profile-character-detail-stat-defense"},
+            {"label": "暴击率", "value": format!("{:.1}%", crit_rate * 100.0), "testId": "profile-character-detail-stat-crit-rate"},
+            {"label": "暴击伤害", "value": format!("{:.1}%", crit_damage * 100.0), "testId": "profile-character-detail-stat-crit-damage"},
+            {"label": "元素精通", "value": format!("{elemental_mastery:.0}"), "testId": "profile-character-detail-stat-elemental-mastery"},
+            {"label": "元素充能效率", "value": format!("{:.1}%", (1.0 + energy_recharge) * 100.0), "testId": "profile-character-detail-stat-energy-recharge"},
+        ],
+    })
+}
+
+fn weapon_entry_for(view: &DetailView<'_>, data: &Data) -> Option<crate::encyclopedia::EntryRef> {
+    let equipped = crate::inventory::equipped_weapons(view.db, view.uid, &view.character.key)
+        .ok()
+        .flatten()
+        .and_then(|weapons| weapons.into_iter().next())?;
+    crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Weapons, &equipped.key)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one flat accumulator keeps every static panel stat updated from the same entry point"
+)]
+fn apply_stat_fraction(
+    key: &str,
+    value: f64,
+    hp: &mut f64,
+    attack: &mut f64,
+    defense: &mut f64,
+    hp_pct: &mut f64,
+    attack_pct: &mut f64,
+    defense_pct: &mut f64,
+    crit_rate: &mut f64,
+    crit_damage: &mut f64,
+    elemental_mastery: &mut f64,
+    energy_recharge: &mut f64,
+) {
+    match key {
+        "hp" => *hp += value,
+        "hp_" => *hp_pct += value,
+        "atk" => *attack += value,
+        "atk_" => *attack_pct += value,
+        "def" => *defense += value,
+        "def_" => *defense_pct += value,
+        "eleMas" => *elemental_mastery += value,
+        "enerRech_" => *energy_recharge += value,
+        "critRate_" => *crit_rate += value,
+        "critDMG_" => *crit_damage += value,
+        _ => {}
+    }
 }
 
 fn notice_json(notice: &Notice) -> Value {
@@ -1004,6 +1830,12 @@ fn wear_picker_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>, wear: &W
                 ),
                 "label": label,
                 "selected": target_guid == wear.target_guid,
+                "icon": {
+                    "kind": "character",
+                    "key": target.key,
+                    "configId": target.config_id,
+                    "rarity": character_rarity(ctx.view.data, &target.key),
+                },
             })
         })
         .collect::<Vec<_>>();
@@ -1063,6 +1895,12 @@ fn automation_team_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> V
                 "testId": format!(
                     "profile-character-detail-preset-{index}-team-member-{member_index}"
                 ),
+                "icon": {
+                    "kind": "character",
+                    "key": member.key,
+                    "configId": member.config_id,
+                    "rarity": character_rarity(ctx.view.data, &member.key),
+                },
             })
         })
         .collect::<Vec<_>>();
@@ -1141,6 +1979,16 @@ fn preset_card_json(
         "nameTestId": format!("profile-character-detail-preset-{index}-name"),
         "slots": slot_summary(preset, ctx.view.data, ctx.warehouse),
         "slotsTestId": format!("profile-character-detail-preset-{index}-slots"),
+        "slotIcons": preset.slots.iter().map(|binding| json!({
+            "slotKey": binding.slot.key(),
+            "label": binding.slot.label(),
+            "icon": {
+                "kind": "artifact",
+                "setKey": binding.set_key,
+                "slot": binding.slot.key(),
+                "rarity": binding.rarity,
+            },
+        })).collect::<Vec<_>>(),
         "automation": {
             "statusText": status_text,
             "statusTestId": format!("profile-character-detail-preset-{index}-automation"),
@@ -1368,7 +2216,7 @@ fn editor_json(
                 "warehouseTestId": format!("profile-preset-editor-warehouse-{}", slot.key()),
                 "warehouseLabel": "从圣遗物仓库选择",
                 "currentTestId": format!("profile-preset-editor-current-{}", slot.key()),
-                "currentLabel": "把当前装备填入",
+                "currentLabel": "填入当前",
                 "clearTestId": format!("profile-preset-editor-clear-{}", slot.key()),
                 "clearLabel": "清空为空位",
             })
@@ -1663,6 +2511,10 @@ impl NativeProfile {
     }
 
     /// Loads and caches one official character or artifact icon.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one icon dispatcher keeps every profile icon kind together"
+    )]
     pub(crate) async fn icon(request: Value) -> Option<String> {
         let bridge = current_bridge()?;
         let encyclopedia = bridge.0.encyclopedia.as_ref()?.clone();
@@ -1681,6 +2533,82 @@ impl NativeProfile {
                 let config_id = request.get("configId").and_then(Value::as_str);
                 let url = crate::item_icon::character_icon_url(&data, entry, config_id)?;
                 let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
+                (url, placeholder)
+            }
+            "gacha" => {
+                let key = request.get("key").and_then(Value::as_str)?;
+                let entry = data
+                    .by_good_key(key)
+                    .filter(|entry| entry.category() == EncyclopediaCategory::Characters)?;
+                let config_id = request.get("configId").and_then(Value::as_str);
+                let url = crate::item_icon::gacha_icon_url(&data, entry, config_id)?;
+                let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
+                (url, placeholder)
+            }
+            "weapon" => {
+                let key = request.get("key").and_then(Value::as_str)?;
+                let entry = crate::item_icon::resolve_item_entry(
+                    &data,
+                    EncyclopediaCategory::Weapons,
+                    key,
+                )?;
+                let url = crate::item_icon::entry_icon_url(&data, entry)?;
+                let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
+                (url, placeholder)
+            }
+            "item" => {
+                let key = request.get("key").and_then(Value::as_str)?;
+                let entry = crate::item_icon::resolve_item_entry(
+                    &data,
+                    EncyclopediaCategory::Materials,
+                    key,
+                )?;
+                let url = crate::item_icon::entry_icon_url(&data, entry)?;
+                let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
+                (url, placeholder)
+            }
+            "skill" | "passive" | "constellation" => {
+                let key = request.get("key").and_then(Value::as_str)?;
+                let entry = crate::item_icon::resolve_item_entry(
+                    &data,
+                    EncyclopediaCategory::Characters,
+                    key,
+                )?;
+                let character = data.character(entry)?;
+                let element = request.get("element").and_then(Value::as_str);
+                let depot = data_skill_depot(character, element)?;
+                let icon_name = match kind {
+                    "skill" => match request.get("slot").and_then(Value::as_str) {
+                        Some("normalAttack") => depot.normal_attack.icon_name.as_str(),
+                        Some("elementalSkill") => depot.elemental_skill.icon_name.as_str(),
+                        Some("elementalBurst") => depot.elemental_burst.icon_name.as_str(),
+                        _ => return None,
+                    },
+                    "passive" => {
+                        let index = request
+                            .get("index")
+                            .and_then(Value::as_str)
+                            .and_then(|value| value.parse::<usize>().ok())?;
+                        depot.passives.get(index)?.icon_name.as_str()
+                    }
+                    _ => {
+                        let level = request.get("level").and_then(Value::as_u64)?;
+                        let level = u8::try_from(level).ok()?;
+                        depot
+                            .constellations
+                            .iter()
+                            .find(|row| row.level == level)?
+                            .icon_name
+                            .as_str()
+                    }
+                };
+                let url = crate::item_icon::ability_icon_url(icon_name)?;
+                let rarity = request
+                    .get("rarity")
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u8::try_from(value).ok())
+                    .unwrap_or(5);
+                let placeholder = Placeholder::new(ImageCategory::Character).with_rarity(rarity);
                 (url, placeholder)
             }
             "artifact" => {
@@ -2066,6 +2994,138 @@ impl NativeProfile {
             *bridge.0.wear.borrow_mut() = None;
         });
         current_snapshot()
+    }
+
+    /// Performs a read-only pre-wear check for one preset and target character.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one read-only pre-wear projection keeps slot lines, target and cross-character impact together"
+    )]
+    pub(crate) fn preset_wear_preview(request: Value, _cx: &mut ModuleCx) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
+            return json!({ "ok": false, "error": "未找到对应的圣遗物预设" });
+        };
+        let Some(target_guid) = request.get("targetGuid").and_then(Value::as_str) else {
+            return json!({ "ok": false, "error": "未选择穿戴目标角色" });
+        };
+        let Some(target) = bridge.current_target() else {
+            return json!({ "ok": false, "error": "未找到对应的角色详情" });
+        };
+        let Some(preset) = read_current_preset(&target, preset_id) else {
+            return json!({ "ok": false, "error": "圣遗物预设不存在" });
+        };
+        let target_character = target
+            .roster
+            .iter()
+            .find(|character| identity(character) == target_guid);
+        let Some(target_character) = target_character else {
+            return json!({ "ok": false, "error": "游戏角色不在当前 UID" });
+        };
+        let Some(target_numeric) = wear_guid(target_character) else {
+            return json!({ "ok": false, "error": "游戏角色缺少游戏内实例编号" });
+        };
+        let data_arc = bridge
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok());
+        let data = data_arc.as_deref();
+        let target_name = display_name(target_character, data);
+        let status = bridge.0.game_proxy.status();
+        let mut blocking = None;
+        if !status.writable() {
+            blocking = Some(
+                status
+                    .read_only_hint()
+                    .unwrap_or("游戏内代理离线或版本不匹配，当前只读")
+                    .to_owned(),
+            );
+        }
+        if let Some(active_uid) = bridge.0.game_proxy.active_uid()
+            && active_uid != target.uid
+        {
+            blocking = Some(format!(
+                "实际登录 UID {active_uid} 与当前游戏 UID {} 不一致",
+                target.uid
+            ));
+        }
+        let artifacts = match bridge.0.game_proxy.artifacts() {
+            Ok(artifacts) => artifacts,
+            Err(error) => {
+                log::warn!("读取游戏圣遗物仓库失败：{error}");
+                return json!({
+                    "ok": false,
+                    "error": "无法读取游戏圣遗物仓库，请稍后重试",
+                });
+            }
+        };
+        let resolution = presets::resolve_wear(target_numeric, &preset.slots, &artifacts);
+        let slots: Vec<Value> = resolution
+            .preview_slots()
+            .into_iter()
+            .map(|slot| {
+                let bound = preset.slot(slot.slot).map(|binding| {
+                    format!(
+                        "{} +{} · {}",
+                        artifact_name(data, &binding.set_key),
+                        binding.level,
+                        stat_label(&binding.main_stat_key)
+                    )
+                });
+                json!({
+                    "slotKey": slot.slot.key(),
+                    "label": slot.slot.label(),
+                    "ready": slot.ready,
+                    "detail": slot.detail,
+                    "binding": bound,
+                })
+            })
+            .collect();
+        let affected: Vec<String> = resolution
+            .affected_guids
+            .iter()
+            .map(|guid| {
+                target
+                    .roster
+                    .iter()
+                    .find(|character| wear_guid(character) == Some(*guid))
+                    .map_or_else(
+                        || format!("角色 {guid}"),
+                        |character| display_name(character, data),
+                    )
+            })
+            .collect();
+        let lines: Vec<String> = slots
+            .iter()
+            .filter_map(|slot| {
+                let label = slot.get("label").and_then(Value::as_str)?;
+                let detail = slot.get("detail").and_then(Value::as_str)?;
+                let binding = slot.get("binding").and_then(Value::as_str);
+                Some(match binding {
+                    Some(binding) => format!("{label}：{binding} · {detail}"),
+                    None => format!("{label}：{detail}"),
+                })
+            })
+            .collect();
+        json!({
+            "ok": blocking.is_none(),
+            "error": blocking,
+            "presetId": preset_id,
+            "presetName": preset.name,
+            "targetGuid": target_guid,
+            "targetName": target_name,
+            "lines": lines,
+            "slots": slots,
+            "affected": affected,
+            "affectedLine": if affected.is_empty() {
+                "不会从其他角色拆下圣遗物".to_owned()
+            } else {
+                format!("将从其他角色拆下：{}", affected.join("、"))
+            },
+        })
     }
 
     /// Executes wear for the open target picker.
@@ -2848,6 +3908,47 @@ impl NativeProfile {
         bridge.snapshot()
     }
 
+    /// Projects the full growth dashboard for the active UID and plan kinds.
+    pub(crate) fn growth_dashboard(uid: String) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        if uid.trim().is_empty() {
+            return json!({ "ok": true, "uid": null, "plans": { "character": [], "weapon": [] }, "summary": { "rows": [] }, "upgradeable": [], "today": { "weekday": 0, "weekdays": [], "open": [] } });
+        }
+        let Some(db) = bridge.0.db.as_ref().ok() else {
+            return json!({ "ok": false, "error": "本地数据服务不可用" });
+        };
+        let Some(data) = bridge
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok())
+        else {
+            return json!({ "ok": false, "error": "游戏资料包数据不可用，无法汇总养成计划" });
+        };
+        crate::growth::bridge::dashboard(db, &data, &uid)
+    }
+
+    /// Deletes one saved growth plan for the active bridge database.
+    pub(crate) fn growth_delete(kind: String, key: String, uid: String) -> Value {
+        let Some(bridge) = current_bridge() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        let Some(db) = bridge.0.db.as_ref().ok() else {
+            return json!({ "ok": false, "error": "本地数据服务不可用" });
+        };
+        let Some(data) = bridge
+            .0
+            .encyclopedia
+            .as_ref()
+            .and_then(|encyclopedia| encyclopedia.data().ok())
+        else {
+            return json!({ "ok": false, "error": "游戏资料包数据不可用，无法删除养成计划" });
+        };
+        crate::growth::bridge::delete(db, &data, &uid, &kind, &key)
+    }
+
     /// Lists saved growth plans for one explicit UID and plan kind.
     pub(crate) fn growth_plans(kind: String, uid: String) -> Value {
         let Some(bridge) = current_bridge() else {
@@ -2958,5 +4059,142 @@ impl NativeProfile {
             return json!({ "ok": false, "notice": { "tone": "danger", "message": "游戏资料包暂不可用，无法读取成长规划" } });
         };
         crate::growth::bridge::save(db, &data, uid, &request)
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+    use crate::encyclopedia::bundled_bytes;
+    use crate::inventory::archive::{Artifact, Inventory, Substat, Weapon};
+    use crate::local_db::TempDb;
+    use crate::roster::{self, Character, Talent};
+    use std::collections::BTreeMap;
+
+    fn data() -> Result<Data, String> {
+        Data::parse(&bundled_bytes()?)
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one projection test covers cards, weapon, artifacts, stats and icons together"
+    )]
+    #[test]
+    fn roster_detail_weapon_artifacts_stats_and_icons_project_from_pack() -> Result<(), String> {
+        let temp = TempDb::with_uids("profile-bridge-projection", &["123456789"])?;
+        let data = data()?;
+        let uid = "123456789";
+        let inventory = Inventory {
+            weapons: vec![Weapon {
+                key: "MistsplitterReforged".to_owned(),
+                level: 90,
+                ascension: 6,
+                refinement: 2,
+                location: Some("KamisatoAyaka".to_owned()),
+                lock: Some(true),
+                extra: BTreeMap::new(),
+            }],
+            artifacts: vec![
+                Artifact {
+                    set_key: "BlizzardStrayer".to_owned(),
+                    slot_key: "flower".to_owned(),
+                    rarity: 5,
+                    main_stat_key: "hp".to_owned(),
+                    level: 20,
+                    substats: vec![Substat {
+                        key: "critRate_".to_owned(),
+                        value: 6.6,
+                        initial_value: None,
+                        rolls: Vec::new(),
+                        extra: BTreeMap::new(),
+                    }],
+                    unactivated_substats: Vec::new(),
+                    location: Some("KamisatoAyaka".to_owned()),
+                    lock: Some(true),
+                    extra: BTreeMap::new(),
+                },
+                Artifact {
+                    set_key: "BlizzardStrayer".to_owned(),
+                    slot_key: "plume".to_owned(),
+                    rarity: 5,
+                    main_stat_key: "atk".to_owned(),
+                    level: 20,
+                    substats: Vec::new(),
+                    unactivated_substats: Vec::new(),
+                    location: Some("KamisatoAyaka".to_owned()),
+                    lock: Some(true),
+                    extra: BTreeMap::new(),
+                },
+            ],
+            materials: BTreeMap::new(),
+        };
+        crate::inventory::save_captured_inventory(&temp, uid, &inventory, 1_760_000_000_000)?;
+        let characters = vec![Character {
+            guid: Some("1001".to_owned()),
+            config_id: Some("10000002".to_owned()),
+            key: "KamisatoAyaka".to_owned(),
+            element: Some("Cryo".to_owned()),
+            level: 90,
+            ascension: 6,
+            constellation: 2,
+            talent: Talent {
+                auto: 9,
+                skill: 10,
+                burst: 10,
+            },
+        }];
+        roster::save_captured(
+            &temp,
+            uid,
+            &characters,
+            1_760_000_000_000,
+            1_760_000_000_100,
+        )?;
+
+        let card = roster_card_json(&characters[0], Some(&data), &temp, uid);
+        assert_eq!(card["weapon"]["key"], "MistsplitterReforged");
+        assert_eq!(card["weapon"]["icon"]["kind"], "weapon");
+        assert_eq!(card["artifactSet"]["setKey"], "BlizzardStrayer");
+        assert_eq!(card["growthKey"], "10000002");
+        assert_eq!(card["gachaIcon"]["kind"], "gacha");
+
+        let view = DetailView {
+            db: &temp,
+            uid,
+            character: &characters[0],
+            roster: &characters,
+            source_ms: 1_760_000_000_000,
+            data: Some(&data),
+        };
+        let weapon = weapon_json(&view);
+        assert_eq!(weapon["equipped"], true);
+        assert_eq!(weapon["icon"]["kind"], "weapon");
+        assert!(weapon["baseAttack"].is_string());
+        let artifacts = artifacts_json(&view, None);
+        assert_eq!(artifacts["count"], 2);
+        assert_eq!(artifacts["slots"][0]["hasArtifact"], true);
+        assert_eq!(artifacts["slots"][0]["mainStatValue"], "4780");
+        assert_eq!(artifacts["slots"][0]["substats"][0]["label"], "暴击率");
+        assert_eq!(artifacts["setEffects"][0]["setKey"], "BlizzardStrayer");
+        let stats = static_stats_json(&view, &artifacts);
+        assert_eq!(stats["rows"].as_array().map(Vec::len), Some(7));
+        assert!(
+            stats["disclaimer"]
+                .as_str()
+                .is_some_and(|text| text.contains("不含组队与武器特效"))
+        );
+
+        let entry = data
+            .by_good_key("KamisatoAyaka")
+            .ok_or("missing Ayaka entry")?;
+        let character = data.character(entry).ok_or("missing Ayaka")?;
+        let depot = data_skill_depot(character, Some("Cryo")).ok_or("missing depot")?;
+        assert_eq!(depot.normal_attack.icon_name, "Skill_A_01");
+        assert_ne!(depot.constellations[0].icon_name, "");
+        assert_ne!(depot.passives[0].icon_name, "");
+        let gacha = crate::item_icon::gacha_icon_url(&data, entry, Some("10000002"))
+            .ok_or("missing gacha url")?;
+        assert!(gacha.ends_with("/character_icon/UI_Gacha_AvatarImg_Ayaka.png"));
+        Ok(())
     }
 }

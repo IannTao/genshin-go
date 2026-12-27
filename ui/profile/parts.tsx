@@ -3,28 +3,70 @@
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { Text, View, effect, signal } from "nsh";
 import {
+  Avatar,
   Card,
   CardHeading,
+  Icon,
   PropertyRow,
   RarityIcon,
 } from "../design/components";
-import { ICON_LAYERS, ICON_USER } from "../design/icons";
+import {
+  ICON_ELEMENT_ANEMO,
+  ICON_ELEMENT_CRYO,
+  ICON_ELEMENT_DENDRO,
+  ICON_ELEMENT_ELECTRO,
+  ICON_ELEMENT_GEO,
+  ICON_ELEMENT_HYDRO,
+  ICON_ELEMENT_PYRO,
+  ICON_GEM,
+  ICON_LAYERS,
+  ICON_SWORD,
+  ICON_USER,
+} from "../design/icons";
 import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import { loadProfileIcon } from "./bridge";
 import type { IconRef } from "./types";
 
+export const ELEMENT_OPTIONS = [
+  { key: "Pyro", label: "火", icon: ICON_ELEMENT_PYRO },
+  { key: "Hydro", label: "水", icon: ICON_ELEMENT_HYDRO },
+  { key: "Anemo", label: "风", icon: ICON_ELEMENT_ANEMO },
+  { key: "Electro", label: "雷", icon: ICON_ELEMENT_ELECTRO },
+  { key: "Dendro", label: "草", icon: ICON_ELEMENT_DENDRO },
+  { key: "Cryo", label: "冰", icon: ICON_ELEMENT_CRYO },
+  { key: "Geo", label: "岩", icon: ICON_ELEMENT_GEO },
+] as const;
+
+export function elementIconMarkup(elementKey: string): string {
+  return ELEMENT_OPTIONS.find((item) => item.key === elementKey)?.icon ?? ICON_GEM;
+}
+
 export function iconLabel(name: string, icon: IconRef | null | undefined): string {
   const rarity = icon?.rarity;
   return rarity != null ? `${name} · ${rarity} 星` : name;
+}
+
+function iconRefKey(ref: IconRef | null): string {
+  return ref === null ? "" : JSON.stringify(ref);
+}
+
+function placeholderFor(kind: IconRef["kind"] | "missing", artifact: boolean): string {
+  if (artifact || kind === "artifact") return ICON_LAYERS;
+  if (kind === "weapon") return ICON_SWORD;
+  if (kind === "item") return ICON_GEM;
+  if (kind === "character" || kind === "gacha") return ICON_USER;
+  return ICON_LAYERS;
 }
 
 /** Official cached icon with a rarity-tinted shared placeholder fallback. */
 export function ProfileIcon(props: {
   icon: () => IconRef | null;
   testId: string;
-  size: number;
+  size?: number;
+  width?: number;
+  height?: number;
   artifact?: boolean;
   accessibilityLabel?: string;
 }) {
@@ -32,12 +74,7 @@ export function ProfileIcon(props: {
   let lastKey = "";
   effect(() => {
     const ref = props.icon();
-    const refKey =
-      ref === null
-        ? ""
-        : ref.kind === "artifact"
-          ? `artifact:${ref.setKey}:${ref.slot}:${ref.rarity}`
-          : `character:${ref.key}:${ref.configId ?? ""}`;
+    const refKey = iconRefKey(ref);
     if (refKey === lastKey) return;
     lastKey = refKey;
     cached.set(null);
@@ -53,15 +90,77 @@ export function ProfileIcon(props: {
     };
   });
   const rarity = () => props.icon()?.rarity ?? null;
+  const kind = () => props.icon()?.kind ?? "missing";
   return (
     <RarityIcon
       rarity={rarity()}
-      size={props.size}
+      size={props.size ?? 40}
+      width={props.width}
+      height={props.height}
       src={cached()}
-      placeholder={props.artifact ? ICON_LAYERS : ICON_USER}
+      placeholder={placeholderFor(kind(), props.artifact === true)}
       testID={props.testId}
       imageTestID={`${props.testId}-image`}
       placeholderTestID={`${props.testId}-placeholder`}
+      accessibilityLabel={props.accessibilityLabel}
+    />
+  );
+}
+
+/** Circular cached character avatar built on the shared Avatar primitive. */
+export function ProfileAvatar(props: {
+  icon: () => IconRef | null;
+  size?: number;
+  testID?: string;
+  accessibilityLabel?: string;
+}) {
+  const cached = signal<string | null>(null);
+  let lastKey = "";
+  effect(() => {
+    const ref = props.icon();
+    const refKey = iconRefKey(ref);
+    if (refKey === lastKey) return;
+    lastKey = refKey;
+    cached.set(null);
+    if (!ref) return;
+    let active = true;
+    loadProfileIcon(ref)
+      .then((path) => {
+        if (active && path) cached.set(path);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  });
+  return (
+    <Avatar
+      size={props.size ?? 40}
+      src={cached()}
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+    />
+  );
+}
+
+/** Small inline item image with rarity tint used in dense material and weapon rows. */
+export function ProfileItemImage(props: {
+  icon: () => IconRef | null;
+  testId: string;
+  size?: number;
+  rarity?: number;
+  accessibilityLabel?: string;
+}) {
+  const icon = () => {
+    const ref = props.icon();
+    if (ref) return props.rarity == null ? ref : { ...ref, rarity: props.rarity };
+    return null;
+  };
+  return (
+    <ProfileIcon
+      icon={icon}
+      testId={props.testId}
+      size={props.size ?? 52}
       accessibilityLabel={props.accessibilityLabel}
     />
   );
@@ -205,3 +304,17 @@ export function DetailField(props: { testID: string; line: string }) {
   );
 }
 
+/** Pure seven-element icon glyph button body used by filters and compact rows. */
+export function ElementGlyph(props: {
+  elementKey: string;
+  size?: number;
+  color?: string;
+}) {
+  return (
+    <Icon
+      markup={elementIconMarkup(props.elementKey)}
+      color={props.color ?? p().mutedInk}
+      size={props.size ?? 16}
+    />
+  );
+}

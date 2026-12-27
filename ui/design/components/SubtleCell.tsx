@@ -1,4 +1,4 @@
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { Text, View, reduceMotion } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { focusRing } from "./internal";
@@ -20,6 +20,7 @@ export function SubtleCell(props: {
   labelTestID?: string;
   valueTestID?: string;
   onPress?: () => void;
+  controlRef?: (node: ViewRef | null) => void;
   accessibilityLabel?: string;
   selected?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -69,6 +70,7 @@ export function SubtleCell(props: {
   if (props.onPress) {
     return (
       <BaseButton
+        ref={props.controlRef}
         testID={props.testID}
         role="button"
         selected={selected()}
