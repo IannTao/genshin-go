@@ -28,7 +28,6 @@ async function openNotificationCenter(app: TestApp) {
 
 async function closeNotificationCenter(app: TestApp) {
   if (app.shows("id:launcher-notification-center")) {
-    await app.wait(500);
     await app.keyboard.press("escape");
     await app.waitFor("id:launcher-notification-center", { state: "gone" });
   }

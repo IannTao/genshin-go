@@ -1,7 +1,15 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
 import { LIGHT, rarityIconColors } from "../../ui/design/tokens";
+import {
+  openProfileApp,
+  openProfilePage,
+  pressWhenReady,
+  waitForBackground,
+  waitForGone,
+  waitForText,
+} from "./ui-test-helpers";
 
-type TestApp = Awaited<ReturnType<typeof open>>;
+type TestApp = Awaited<ReturnType<typeof openProfileApp>>;
 
 function resolvedColor(hex: string): string {
   return `${hex.toLowerCase()}ff`;
@@ -14,16 +22,18 @@ function expectText(app: TestApp, testId: string, text: string) {
 test(
   "drives TSX roster detail, artifact presets, editor validation, wear receipts and persistence",
   async () => {
-    const app = await open("./ProfileApp.tsx", {
+    const app = await openProfileApp({
       width: 1200,
       height: 1100,
       colorScheme: "light",
     });
-    await app.press("id:nav-profile");
+    await openProfilePage(app);
+    await app.waitFor("id:roster-character-open-Traveler-Anemo", {
+      timeout: 12000,
+    });
     expect(app.shows("id:launcher-page-title >> text:已拥有角色")).toBe(true);
     expect(app.shows("id:profile-roster-panel")).toBe(true);
     expect(app.texts()).toContain("UID 123450991");
-    await app.waitFor("id:roster-character-open-Traveler-Anemo");
     expect(app.shows("id:roster-character-open-Traveler-Anemo")).toBe(true);
     expect(app.shows("id:roster-character-open-Amber-Pyro")).toBe(true);
     expect(app.shows("id:profile-header-actions")).toBe(true);
@@ -43,7 +53,10 @@ test(
       app.viewStyle("id:roster-character-icon-Amber-Pyro-placeholder")?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(rarityIconColors(LIGHT, 4).background));
 
-    await app.press("id:roster-character-open-Traveler-Anemo");
+    await pressWhenReady(app, "id:roster-character-open-Traveler-Anemo");
+    await app.waitFor("id:profile-character-detail-name >> text:空", {
+      timeout: 12000,
+    });
     expect(app.shows("id:profile-character-detail")).toBe(true);
     expect(app.shows("id:profile-character-detail-name >> text:空")).toBe(true);
     expect(app.shows("id:profile-character-detail-avatar-strip")).toBe(true);
@@ -75,7 +88,8 @@ test(
     ).toBe(resolvedColor(LIGHT.subtleCellBg));
 
     await app.press("id:profile-character-detail-manage-presets");
-    await app.waitFor("id:preset-selected-wear");
+    await app.waitFor("id:preset-selected-wear", { timeout: 12000 });
+    await app.waitFor("id:profile-character-detail-preset-0-name >> text:混合配装");
     expect(app.shows("id:profile-character-detail-presets")).toBe(true);
     expectText(app, "profile-character-detail-preset-0-name", "混合配装");
     expectText(
@@ -92,6 +106,8 @@ test(
     );
 
     await app.press("id:profile-character-detail-preset-create");
+    await app.waitFor("id:profile-preset-editor", { timeout: 12000 });
+    await app.waitFor("id:profile-preset-editor-name-field >> label:预设名称");
     expectText(app, "profile-preset-editor", "新建圣遗物预设");
     expect(app.viewStyle("id:profile-preset-editor")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
@@ -112,13 +128,22 @@ test(
       "id:profile-preset-editor-slot-flower-selected >> text:已选：未识别的圣遗物 +20 生命值",
     );
     await app.press("id:profile-preset-editor-clear-flower");
+    await app.waitFor(
+      "id:profile-preset-editor-slot-flower-summary >> text:生之花：空位",
+      { timeout: 12000 },
+    );
     expectText(
       app,
       "profile-preset-editor-slot-flower-summary",
       "生之花：空位",
     );
     await app.press("id:profile-preset-editor-warehouse-flower");
-    await app.waitFor("id:profile-preset-picker-title >> text:从仓库选择：生之花");
+    await app.waitFor("id:profile-preset-picker-title >> text:从仓库选择：生之花", {
+      timeout: 12000,
+    });
+    await app.waitFor(
+      "id:profile-preset-picker-artifact-0-summary >> text:未识别的圣遗物 · +20 · 主词条：生命值 · 副词条：暴击率 +6.6",
+    );
     expectText(
       app,
       "profile-preset-picker-artifact-0-summary",
@@ -127,19 +152,33 @@ test(
     await app.press("id:profile-preset-picker-sort");
     await app.waitFor(
       "id:profile-preset-picker-artifact-0-summary >> text:未识别的圣遗物 · +4 · 主词条：生命值 · 副词条：暴击率 +6.6",
+      { timeout: 12000 },
     );
-    await app.press("id:profile-preset-picker-filter-0");
+    await pressWhenReady(app, "id:profile-preset-picker-filter-0");
+    await app.waitUntil(
+      () => !app.shows("id:profile-preset-picker-artifact-1-summary"),
+      { timeout: 12000 },
+    );
     await app.waitFor("id:profile-preset-picker-artifact-0-select");
     expect(app.shows("id:profile-preset-picker-artifact-1-summary")).toBe(false);
     await app.press("id:profile-preset-picker-artifact-0-select");
+    await waitForGone(app, "id:profile-preset-picker");
     expect(app.shows("id:profile-preset-picker")).toBe(false);
+    await app.waitFor(
+      "id:profile-preset-editor-slot-flower-selected >> text:已选：未识别的圣遗物 +20 生命值",
+      { timeout: 12000 },
+    );
     expectText(
       app,
       "profile-preset-editor-slot-flower-selected",
       "已选：未识别的圣遗物 +20 生命值",
     );
     await app.press("id:profile-preset-editor-save");
+    await waitForGone(app, "id:profile-preset-editor");
     expect(app.shows("id:profile-preset-editor")).toBe(false);
+    await app.waitFor("id:profile-character-detail-preset-1-name >> text:测试配装", {
+      timeout: 12000,
+    });
     expectText(app, "profile-character-detail-preset-0-name", "混合配装");
     expectText(app, "profile-character-detail-preset-1-name", "测试配装");
 
@@ -152,16 +191,22 @@ test(
     );
 
     await app.press("id:profile-character-detail-preset-1-delete");
+    await app.waitFor("id:profile-preset-delete-dialog", { timeout: 12000 });
     expect(app.shows("id:profile-preset-delete-dialog")).toBe(true);
     expectText(app, "profile-preset-delete-body", "UID 123450991 · 角色 旅行者 · 预设「重命名配装」。删除后无法恢复，该角色的其他预设与圣遗物仓库记录会保留。");
     await app.press("id:profile-preset-delete-cancel");
+    await waitForGone(app, "id:profile-preset-delete-dialog");
     expect(app.shows("id:profile-preset-delete-dialog")).toBe(false);
     expectText(app, "profile-character-detail-preset-1-name", "重命名配装");
     await app.press("id:profile-character-detail-preset-1-delete");
-    await app.press("id:profile-preset-delete-confirm");
+    await pressWhenReady(app, "id:profile-preset-delete-confirm");
+    await waitForGone(app, "id:profile-character-detail-preset-1-name");
     expect(app.shows("id:profile-character-detail-preset-1-name")).toBe(false);
 
     await app.press("id:profile-character-detail-preset-0-auto-config");
+    await app.waitFor("id:profile-character-detail-preset-0-auto-panel", {
+      timeout: 12000,
+    });
     expect(app.shows("id:profile-character-detail-preset-0-auto-panel")).toBe(true);
     expect(
       app.viewStyle("id:profile-character-detail-preset-0-auto-panel")?.backgroundColor?.toLowerCase(),
@@ -184,6 +229,9 @@ test(
     );
 
     await app.press("id:profile-character-detail-preset-0-wear");
+    await app.waitFor("id:profile-character-detail-preset-0-wear-picker", {
+      timeout: 12000,
+    });
     expect(app.shows("id:profile-character-detail-preset-0-actions")).toBe(true);
     expect(
       app.viewStyle("id:profile-character-detail-preset-0-wear")?.backgroundColor?.toLowerCase(),
@@ -201,8 +249,8 @@ test(
       "profile-character-detail-preset-0-wear-picker-title",
       "选择穿戴游戏角色",
     );
-    await app.press("id:profile-character-detail-preset-0-wear-confirm");
-    await app.waitFor("id:profile-preset-wear-dialog");
+    await pressWhenReady(app, "id:profile-character-detail-preset-0-wear-confirm");
+    await app.waitFor("id:profile-preset-wear-dialog", { timeout: 12000 });
     expect(
       app.texts().some((text) => text.includes("目标角色：旅行者")),
     ).toBe(true);
@@ -259,6 +307,8 @@ test(
     );
 
     await app.press("id:profile-character-detail-back");
+    await app.waitFor("id:profile-roster-panel", { timeout: 12000 });
+    await app.waitFor("id:roster-character-open-Amber-Pyro");
     expect(app.shows("id:profile-roster-panel")).toBe(true);
     expect(app.shows("id:roster-character-open-Amber-Pyro")).toBe(true);
   },
@@ -268,15 +318,16 @@ test(
 test(
   "plans artifact builds, edits targets, runs the optimizer and saves offline presets",
   async () => {
-    const app = await open("./ProfileApp.tsx", {
+    const app = await openProfileApp({
       width: 1440,
       height: 1200,
       colorScheme: "light",
     });
-    await app.press("id:nav-profile");
+    await openProfilePage(app);
+    await app.waitFor("id:profile-tab-planner", { timeout: 12000 });
     expect(app.shows("id:profile-tab-planner")).toBe(true);
     await app.press("id:profile-tab-planner");
-    await app.waitFor("id:profile-planner-panel");
+    await app.waitFor("id:profile-planner-panel", { timeout: 12000 });
     await app.press("id:planner-section-optimize");
     await app.waitFor("id:planner-targets-section");
     expect(app.shows("id:planner-target-list-card")).toBe(true);
@@ -315,7 +366,10 @@ test(
     await app.clear("planner-edit-energy");
     await app.type("planner-edit-energy", "0");
     await app.press("id:planner-edit-save");
-    await app.waitUntil(() => !app.shows("id:planner-target-editor"));
+    await app.waitUntil(() => !app.shows("id:planner-target-editor"), {
+      timeout: 12000,
+    });
+    await waitForText(app, "散件 · 暴击率上限 90 · 元素充能下限 0");
     expect(app.shows("id:planner-target-fallback-Traveler-main-dps-summary")).toBe(true);
     expect(app.texts()).toContain("散件 · 暴击率上限 90 · 元素充能下限 0");
 
@@ -337,12 +391,15 @@ test(
     await app.waitFor("id:planner-scenario-allocation-independent");
     await app.press("id:planner-scenario-allocation-independent");
     await app.press("id:planner-scenario-save");
-    await app.waitUntil(() => app.texts().includes("允许借用其他角色装备 · 独立求最优"));
+    await app.waitUntil(() => app.texts().includes("允许借用其他角色装备 · 独立求最优"), {
+      timeout: 12000,
+    });
 
     // Run the optimizer off the UI thread and inspect completion + per-slot plans.
+    await app.waitFor("id:planner-compute", { timeout: 12000 });
     expect(app.enabled("id:planner-compute")).toBe(true);
     await app.press("id:planner-compute");
-    await app.waitFor("id:planner-result");
+    await app.waitFor("id:planner-result", { timeout: 15000 });
     expect(app.shows("id:planner-slot-completion-flower")).toBe(true);
     expect(app.shows("id:planner-slot-completion-circlet")).toBe(true);
     expect(app.shows("id:planner-result-fallback-Traveler-main-dps")).toBe(true);
@@ -385,10 +442,16 @@ test(
 
     // The saved preset appears in the presets tab for the selected character.
     await app.press("id:profile-tab-roster");
-    await app.waitFor("id:profile-character-detail-manage-presets");
+    await app.waitFor("id:profile-character-detail-manage-presets", {
+      timeout: 12000,
+    });
     await app.press("id:profile-character-detail-manage-presets");
-    await app.waitFor("id:profile-character-detail-presets");
+    await app.waitFor("id:profile-character-detail-presets", { timeout: 12000 });
+    await waitForText(app, "旅行者 · 主C配装");
     expect(app.texts()).toContain("旅行者 · 主C配装");
+    await app.waitFor("id:profile-character-detail-preset-1-slots", {
+      timeout: 12000,
+    });
     expect(app.shows("id:profile-character-detail-preset-1-slots")).toBe(true);
   },
   60000,
@@ -397,14 +460,14 @@ test(
 test(
   "calibrates frost and dust planning and runs the explicit long farming comparison",
   async () => {
-    const app = await open("./ProfileApp.tsx", {
+    const app = await openProfileApp({
       width: 1600,
       height: 1280,
       colorScheme: "light",
     });
-    await app.press("id:nav-profile");
-    await app.press("id:profile-tab-planner");
-    await app.waitFor("id:profile-planner-panel");
+    await openProfilePage(app);
+    await pressWhenReady(app, "id:profile-tab-planner");
+    await app.waitFor("id:profile-planner-panel", { timeout: 12000 });
     await app.press("id:planner-section-optimize");
     await app.waitFor("id:planner-targets-section");
     await app.press("id:planner-add-target-1001");
@@ -413,11 +476,21 @@ test(
     await app.waitFor("id:planner-target-editor");
     await app.press("id:planner-edit-main-goblet-pyro_dmg_");
     await app.press("id:planner-edit-save");
-    await app.waitUntil(() => !app.shows("id:planner-target-editor"));
+    await app.waitUntil(() => !app.shows("id:planner-target-editor"), {
+      timeout: 12000,
+    });
 
-    await app.press("id:planner-section-resource");
-    await app.waitFor("id:planner-resource-settings-card");
-    await app.waitUntil(() => app.shows("id:planner-resource-elixir-flower"));
+    await pressWhenReady(app, "id:planner-section-resource");
+    await app.waitFor("id:planner-resource-settings-card", { timeout: 12000 });
+    await app.waitUntil(() => app.shows("id:planner-resource-elixir-flower"), {
+      timeout: 12000,
+    });
+    await app.waitUntil(
+      () =>
+        app.value("planner-resource-elixir-budget") === "12" &&
+        app.value("planner-resource-dust-budget") === "8",
+      { timeout: 12000 },
+    );
     expect(app.value("planner-resource-elixir-budget")).toBe("12");
     expect(app.value("planner-resource-dust-budget")).toBe("8");
     expect(app.texts()).toContain("来自当前背包");
@@ -427,7 +500,12 @@ test(
     expect(app.texts()).toContain("初始 4 词条");
     expect(app.texts()).not.toContain("初始 3 词条");
 
-    await app.press("id:planner-resource-initial-four");
+    await pressWhenReady(app, "id:planner-resource-initial-four");
+    await waitForBackground(
+      app,
+      "id:planner-resource-initial-four",
+      resolvedColor(LIGHT.switchOnTrack),
+    );
     expect(app.viewStyle("id:planner-resource-initial-four")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.switchOnTrack),
     );
@@ -438,16 +516,23 @@ test(
     await app.clear("planner-resource-dust-budget");
     await app.type("planner-resource-dust-budget", "3");
     await app.press("id:planner-resource-progress");
-    await app.waitFor("id:planner-resource-progress-5");
+    await app.waitFor("id:planner-resource-progress-5", { timeout: 12000 });
     await app.press("id:planner-resource-progress-5");
     await app.press("id:planner-resource-stage");
-    await app.waitFor("id:planner-resource-stage-2");
+    await app.waitFor("id:planner-resource-stage-2", { timeout: 12000 });
     await app.press("id:planner-resource-stage-2");
+    await waitForText(app, "5/6 → 6/6 · 触发 4 次保底");
     expect(
       app.texts().some((text) => text.includes("5/6 → 6/6 · 触发 4 次保底")),
     ).toBe(true);
     await app.press("id:planner-resource-save");
-    await app.waitUntil(() => app.texts().includes("试算值"));
+    await app.waitUntil(() => app.texts().includes("试算值"), { timeout: 12000 });
+    await app.waitUntil(
+      () =>
+        app.value("planner-resource-elixir-budget") === "5" &&
+        app.value("planner-resource-dust-budget") === "3",
+      { timeout: 12000 },
+    );
     expect(app.value("planner-resource-elixir-budget")).toBe("5");
     expect(app.value("planner-resource-dust-budget")).toBe("3");
     expect(
@@ -456,13 +541,13 @@ test(
 
     expect(app.shows("id:planner-resource-farm-content")).toBe(false);
     await app.press("id:planner-resource-farm-title");
-    await app.waitFor("id:planner-resource-farm-content");
+    await app.waitFor("id:planner-resource-farm-content", { timeout: 12000 });
     await app.clear("planner-resource-farm-days");
     await app.type("planner-resource-farm-days", "2");
     await app.clear("planner-resource-farm-resin");
     await app.type("planner-resource-farm-resin", "40");
     await app.press("id:planner-resource-farm-start");
-    await app.waitFor("id:planner-resource-farm-result");
+    await app.waitFor("id:planner-resource-farm-result", { timeout: 12000 });
     expect(app.shows("id:planner-resource-farm-natural-gain")).toBe(true);
     expect(app.shows("id:planner-resource-farm-slot-flower")).toBe(true);
     expect(app.shows("id:planner-resource-farm-slot-flower-icon")).toBe(true);
@@ -476,10 +561,12 @@ test(
     await app.clear("planner-resource-farm-days");
     await app.type("planner-resource-farm-days", "365000");
     await app.press("id:planner-resource-farm-start");
-    await app.waitFor("id:planner-resource-farm-cancel");
-    await app.wait(150);
+    await app.waitFor("id:planner-resource-farm-cancel", { timeout: 12000 });
+    await app.waitFor("id:planner-resource-farm-progress-text", {
+      timeout: 12000,
+    });
     await app.press("id:planner-resource-farm-cancel");
-    await app.waitFor("id:planner-resource-farm-cancelled");
+    await app.waitFor("id:planner-resource-farm-cancelled", { timeout: 12000 });
     expect(app.texts()).toContain("已取消长期刷本对照");
   },
   90000,
@@ -488,21 +575,25 @@ test(
 test(
   "projects growth stock gaps and returns from material detail with edits intact",
   async () => {
-    const app = await open("./ProfileApp.tsx", {
+    const app = await openProfileApp({
       width: 1200,
       height: 1100,
       colorScheme: "light",
     });
-    await app.press("id:nav-profile");
-    await app.press("id:profile-tab-growth");
+    await openProfilePage(app);
+    await pressWhenReady(app, "id:profile-tab-growth");
+    await app.waitFor("id:growth-picker", { timeout: 12000 });
     expect(app.viewStyle("id:growth-picker")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
     );
     await app.type("growth-search", "安柏");
+    await app.waitFor("id:growth-picker >> text:搜索角色", { timeout: 12000 });
     expect(app.shows("id:growth-picker >> text:搜索角色")).toBe(true);
-    await app.waitFor("id:growth-search-icon-10000021");
+    await app.waitFor("id:growth-search-icon-10000021", { timeout: 12000 });
     expect(app.shows("id:growth-search-icon-10000021")).toBe(true);
     await app.press("id:growth-search-item-10000021");
+    await app.waitFor("id:profile-growth-editor", { timeout: 12000 });
+    await waitForText(app, "安柏的养成计划");
     expect(app.viewStyle("id:profile-growth-editor")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
     );
@@ -521,8 +612,9 @@ test(
     );
     await app.clear("growth-target-level");
     await app.type("growth-target-level", "2");
-    await app.waitUntil(() =>
-      app.texts().some((text) => text.includes("经验书折算 · 需求 1000 · 缺口 0")),
+    await app.waitUntil(
+      () => app.texts().some((text) => text.includes("经验书折算 · 需求 1000 · 缺口 0")),
+      { timeout: 12000 },
     );
     expect(app.texts()).toContain("摩拉");
     expect(
@@ -533,14 +625,25 @@ test(
     await app.type("growth-target-level", "21");
     await app.clear("growth-target-phase");
     await app.type("growth-target-phase", "1");
-    await app.waitUntil(() =>
-      app.texts().some((text) => text.includes("需求 3 · 库存 0 · 缺口 3")),
+    await app.waitUntil(
+      () => app.texts().some((text) => text.includes("需求 3 · 库存 0 · 缺口 3")),
+      { timeout: 12000 },
     );
+    await app.waitFor("id:growth-material-100055 >> text:小灯草", {
+      timeout: 12000,
+    });
     expect(app.shows("id:growth-material-100055 >> text:小灯草")).toBe(true);
-    await app.press("id:growth-material-link-100055");
+    await pressWhenReady(app, "id:growth-material-link-100055");
+    await app.waitFor("id:encyclopedia-detail-materials-smalllampgrass", {
+      timeout: 12000,
+    });
     expect(app.shows("id:encyclopedia-detail-materials-smalllampgrass")).toBe(true);
     expect(app.texts()).toContain("材料 小灯草");
     await app.press("id:encyclopedia-detail-back");
+    await app.waitFor("id:launcher-page-title >> text:已拥有角色", {
+      timeout: 12000,
+    });
+    await app.waitFor("id:profile-growth-panel", { timeout: 12000 });
     expect(app.shows("id:launcher-page-title >> text:已拥有角色")).toBe(true);
     expect(app.shows("id:profile-growth-panel")).toBe(true);
     expect(app.texts()).toContain("安柏的养成计划");

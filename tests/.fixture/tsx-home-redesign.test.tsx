@@ -3,25 +3,19 @@
 // topbar session notification center.
 import { expect, open, test } from "nsh/test";
 import { platform } from "process";
+import {
+  closeNotificationCenter,
+  confirmDirectory,
+  openAccountPage,
+  openHomePage,
+  openNotificationCenter,
+  pressWhenReady,
+  waitForText,
+} from "./ui-test-helpers";
 
 const windowsTest = platform === "windows" ? test : test.skip;
 
 type TestApp = Awaited<ReturnType<typeof open>>;
-
-async function openNotificationCenter(app: TestApp) {
-  if (!app.shows("id:launcher-notification-center")) {
-    await app.press("id:launcher-notifications-toggle");
-  }
-  await app.waitFor("id:launcher-notification-center");
-}
-
-async function closeNotificationCenter(app: TestApp) {
-  if (app.shows("id:launcher-notification-center")) {
-    await app.wait(500);
-    await app.keyboard.press("escape");
-    await app.waitFor("id:launcher-notification-center", { state: "gone" });
-  }
-}
 
 function requiredLayout(app: TestApp, selector: string) {
   const layout = app.layout(selector);
@@ -29,15 +23,10 @@ function requiredLayout(app: TestApp, selector: string) {
   return layout;
 }
 
-async function confirmDirectory(app: TestApp, path = "D:/原神") {
-  await app.press(`选择：${path}`);
-  await app.press("确认保存目录");
-  await app.waitFor("id:launcher-ordinary-launch");
-}
-
 test("renders the text launch bar and a 2x2 quadrant grid without any banner image", async () => {
   const app = await open(".", { width: 1920, height: 1280, colorScheme: "light" });
   expect(app.shows("id:home-launch-bar")).toBe(true);
+  await app.waitFor("id:home-launch-bar");
   expect(app.shows("id:home-launch-info")).toBe(true);
   expect(app.shows("id:launcher-home-hero")).toBe(false);
   expect(app.shows("id:launcher-home-landscape")).toBe(false);
@@ -73,8 +62,8 @@ test("renders the text launch bar and a 2x2 quadrant grid without any banner ima
 
   await app.press("id:home-playtime-summary");
   await app.waitFor("id:launcher-page-title >> text:游戏管理");
-  await app.press("id:nav-home");
-  await app.press("id:home-library");
+  await openHomePage(app);
+  await pressWhenReady(app, "id:home-library");
   await app.waitFor("id:launcher-page-title >> text:游戏资料库");
 });
 
@@ -93,13 +82,13 @@ test("collapses the 2x2 quadrant grid into one column in the minimum width", asy
 test("shows deterministic task progress, home sign-in quick action and empty states", async () => {
   const app = await open(".", { width: 1440, height: 1000 });
   // Empty home keeps clear reasons and one next action per card.
-  expect(app.shows("id:home-signin-unbound >> text:尚未绑定米哈游账号")).toBe(true);
+  await app.waitFor("id:home-signin-unbound >> text:尚未绑定米哈游账号");
   expect(app.shows("id:home-signin-bind >> text:前往扫码绑定")).toBe(true);
   expect(app.shows("id:home-current-space-empty >> text:尚未选择游戏 UID")).toBe(true);
   expect(app.shows("id:home-space-select-uid >> text:创建或选择 UID")).toBe(true);
   await app.press("id:home-signin-bind");
   await app.waitFor("id:launcher-page-title >> text:账号管理");
-  await app.press("id:nav-home");
+  await openHomePage(app);
 
   await confirmDirectory(app);
   await app.press("id:nav-game");
@@ -107,11 +96,11 @@ test("shows deterministic task progress, home sign-in quick action and empty sta
   await app.press("id:game-install-fresh-toggle");
   await app.waitFor("id:game-install-fresh-content");
   await app.press("选择安装位置");
-  await app.waitFor("开始下载");
+  await app.waitFor("开始下载", { timeout: 12000 });
   await app.press("开始下载");
-  await app.press("id:nav-home");
+  await openHomePage(app);
   await app.waitFor("id:home-task-summary");
-  await app.waitFor("已写入 1%（1 B / 100 B）");
+  await app.waitFor("已写入 1%（1 B / 100 B）", { timeout: 12000 });
   expect(app.accessibility("id:home-task-summary-progress-bar")?.role).toBe("progressbar");
   expect(app.shows("id:home-task-summary-progress-bar-fill")).toBe(true);
   expect(app.texts()).toContain("已写入 1%（1 B / 100 B）");
@@ -119,33 +108,51 @@ test("shows deterministic task progress, home sign-in quick action and empty sta
 
   // Bind an account, disable automatic game sign-in and cross a day so Home
   // offers the one-click manual sign-in action in place.
-  await app.press("id:nav-account");
+  await openAccountPage(app);
   await app.press("模拟扫码确认");
-  await app.press("id:account-empty-scan");
-  await app.waitFor("今日已签到");
-  await app.press("id:game-sign-in-auto-switch");
+  await pressWhenReady(app, "id:account-empty-scan");
+  await app.waitFor("id:account-scan-dialog");
+  await waitForText(app, "今日已签到", 15000);
+  await pressWhenReady(app, "id:game-sign-in-auto-switch");
+  await app.waitFor("id:game-sign-in-card-auto-row >> text:已关闭", {
+    timeout: 12000,
+  });
   await app.press("模拟签到跨日");
-  await app.waitUntil(() => app.texts().includes("签到请求次数：2"));
-  await app.waitFor("社区签到：已签到");
-  await app.press("id:nav-home");
-  await app.waitFor("id:home-signin-game-quick");
+  await app.waitUntil(() => app.texts().includes("签到请求次数：2"), {
+    timeout: 12000,
+  });
+  await app.waitFor("社区签到：已签到", { timeout: 12000 });
+  await openHomePage(app);
+  await app.waitFor("id:home-signin-game-quick", { timeout: 12000 });
   expect(app.shows("id:home-signin-game-quick >> text:立即游戏签到")).toBe(true);
   await app.press("id:home-signin-game-quick");
-  await app.waitUntil(() => app.texts().includes("游戏签到请求次数：2"));
-  await app.waitFor("id:home-signin-badge >> text:双项已签到");
+  await app.waitUntil(() => app.texts().includes("游戏签到请求次数：2"), {
+    timeout: 12000,
+  });
+  await app.waitFor("id:home-signin-badge >> text:双项已签到", {
+    timeout: 12000,
+  });
   // A signed game row keeps the community failure retry available on Home.
-  await app.press("id:nav-account");
+  await openAccountPage(app);
   await app.press("模拟签到网络失败");
   await app.press("模拟签到跨日");
-  await app.waitFor("社区签到：失败，无法连接米游社");
-  await app.press("首页");
-  await app.waitFor("id:home-signin-badge >> text:签到异常");
-  await app.waitFor("id:home-signin-community-quick >> text:重试社区签到");
+  await app.waitFor("社区签到：失败，无法连接米游社", { timeout: 12000 });
+  await openHomePage(app);
+  await app.waitFor("id:home-signin-badge >> text:签到异常", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:home-signin-community-quick >> text:重试社区签到", {
+    timeout: 12000,
+  });
   await app.press("模拟签到状态已确认领取");
   await app.press("id:home-signin-community-quick");
-  await app.waitFor("id:home-signin-badge >> text:部分已签到");
+  await app.waitFor("id:home-signin-badge >> text:部分已签到", {
+    timeout: 12000,
+  });
   await app.press("id:home-signin-game-quick");
-  await app.waitFor("id:home-signin-badge >> text:双项已签到");
+  await app.waitFor("id:home-signin-badge >> text:双项已签到", {
+    timeout: 12000,
+  });
 });
 
 windowsTest("projects live UID counts into the data space quadrant and routes four quick tiles", async () => {
@@ -158,26 +165,36 @@ windowsTest("projects live UID counts into the data space quadrant and routes fo
   await app.waitUntil(() => app.texts().some(line => line.includes("四类已收齐，本次同步已结束")));
   await closeNotificationCenter(app);
 
-  await app.waitFor("id:home-current-space-title");
+  await app.waitFor("id:home-current-space-title", { timeout: 12000 });
   expect(app.accessibility("id:home-current-space-title")?.name).toBe("UID 800000001");
-  expect(app.shows("id:home-current-space-badge >> text:1 个本地空间")).toBe(true);
-  expect(app.shows("id:home-space-tile-profile >> text:3 名")).toBe(true);
-  expect(app.shows("id:home-space-tile-wishes >> text:0 抽")).toBe(true);
-  expect(app.shows("id:home-space-tile-inventory >> text:10 件")).toBe(true);
-  expect(app.shows("id:home-space-tile-achievements >> text:3 项")).toBe(true);
+  await app.waitFor("id:home-current-space-badge >> text:1 个本地空间", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:home-space-tile-profile >> text:3 名", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:home-space-tile-wishes >> text:0 抽", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:home-space-tile-inventory >> text:10 件", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:home-space-tile-achievements >> text:3 项", {
+    timeout: 12000,
+  });
 
-  await app.press("id:home-space-tile-profile");
+  await pressWhenReady(app, "id:home-space-tile-profile");
   await app.waitFor("id:launcher-page-title >> text:已拥有角色");
-  await app.press("id:nav-home");
-  await app.press("id:home-space-tile-wishes");
+  await openHomePage(app);
+  await pressWhenReady(app, "id:home-space-tile-wishes");
   await app.waitFor("id:launcher-page-title >> text:祈愿分析");
-  await app.press("id:nav-home");
-  await app.press("id:home-space-tile-inventory");
+  await openHomePage(app);
+  await pressWhenReady(app, "id:home-space-tile-inventory");
   await app.waitFor("id:launcher-page-title >> text:背包仓库");
-  await app.press("id:nav-home");
-  await app.press("id:home-space-tile-achievements");
+  await openHomePage(app);
+  await pressWhenReady(app, "id:home-space-tile-achievements");
   await app.waitFor("id:launcher-page-title >> text:成就管理");
-  await app.press("id:nav-home");
+  await openHomePage(app);
 });
 
 windowsTest("launch lights the topbar badge and toast without auto-opening the notification center", async () => {
@@ -202,14 +219,25 @@ windowsTest("launch lights the topbar badge and toast without auto-opening the n
   await app.press("id:home-launch-toast-open");
   await app.waitFor("id:launcher-notification-center");
   expect(app.shows("id:home-launch-toast")).toBe(false);
-  await app.waitUntil(() =>
-    app.shows("id:notification-center-live >> text:游戏已启动 · 内置抓包同步中"),
+  await app.waitUntil(
+    () => app.shows("id:notification-center-live >> text:游戏已启动 · 内置抓包同步中"),
+    { timeout: 12000 },
   );
-  expect(app.shows("id:notification-sync-chip-uid >> text:UID 已识别")).toBe(true);
-  expect(app.shows("id:notification-sync-chip-inventory >> text:背包仓库")).toBe(true);
-  expect(app.shows("id:notification-sync-chip-roster >> text:已拥有角色")).toBe(true);
-  expect(app.shows("id:notification-sync-chip-achievements >> text:成就进度")).toBe(true);
-  expect(app.shows("id:notification-center-cancel-sync >> text:取消本次同步")).toBe(true);
+  await app.waitFor("id:notification-sync-chip-uid >> text:UID 已识别", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:notification-sync-chip-inventory >> text:背包仓库", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:notification-sync-chip-roster >> text:已拥有角色", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:notification-sync-chip-achievements >> text:成就进度", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:notification-center-cancel-sync >> text:取消本次同步", {
+    timeout: 12000,
+  });
   expect(app.shows("id:launcher-notifications-badge")).toBe(true);
 
   // Switch pages: the shell subscription keeps the live badge and panel usable.
@@ -219,16 +247,18 @@ windowsTest("launch lights the topbar badge and toast without auto-opening the n
   expect(app.shows("id:launcher-notifications-badge")).toBe(true);
   await app.press("id:launcher-notifications-toggle");
   await app.waitFor("id:launcher-notification-center");
-  expect(app.shows("id:notification-center-live")).toBe(true);
-  expect(app.shows("id:notification-center-cancel-sync")).toBe(true);
+  await app.waitFor("id:notification-center-live");
+  await app.waitFor("id:notification-center-cancel-sync");
 
   await app.press("id:notification-center-cancel-sync");
-  await app.waitUntil(() => app.texts().some(line => line.includes("已取消本次同步")));
-  expect(app.shows("id:notification-center-live")).toBe(false);
+  await app.waitUntil(() => app.texts().some(line => line.includes("已取消本次同步")), {
+    timeout: 12000,
+  });
+  await app.waitFor("id:notification-center-live", { state: "gone" });
   await app.press("id:notification-center-mark-read");
-  expect(app.shows("id:launcher-notifications-badge")).toBe(false);
+  await app.waitFor("id:launcher-notifications-badge", { state: "gone" });
   await app.press("id:notification-center-clear");
-  expect(app.shows("id:notification-center-empty >> text:暂无新通知")).toBe(true);
+  await app.waitFor("id:notification-center-empty >> text:暂无新通知");
 
   // Escape closes the panel and returns focus to the bell trigger.
   await app.keyboard.press("escape");
@@ -247,11 +277,19 @@ windowsTest("collects launch and capture failures as danger notifications withou
   await app.press("id:launcher-ordinary-launch");
   expect(app.shows("id:launcher-home >> text:已改为直接启动游戏")).toBe(false);
   await openNotificationCenter(app);
-  await app.waitUntil(() =>
-    app.texts().some(line => line.includes("内置抓包监听未启动：已取消内置抓包管理员权限请求")),
+  await app.waitUntil(
+    () =>
+      app
+        .texts()
+        .some(line => line.includes("内置抓包监听未启动：已取消内置抓包管理员权限请求")),
+    { timeout: 12000 },
   );
-  await app.waitUntil(() => app.texts().includes("已请求启动游戏"));
-  expect(app.shows("id:notification-center-live >> text:上次启动与同步异常")).toBe(true);
-  expect(app.shows("id:launcher-notifications-badge")).toBe(true);
+  await app.waitUntil(() => app.texts().includes("已请求启动游戏"), {
+    timeout: 12000,
+  });
+  await app.waitFor("id:notification-center-live >> text:上次启动与同步异常", {
+    timeout: 12000,
+  });
+  await app.waitFor("id:launcher-notifications-badge", { timeout: 12000 });
   await closeNotificationCenter(app);
 });

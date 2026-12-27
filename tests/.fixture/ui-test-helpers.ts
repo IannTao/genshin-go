@@ -1,0 +1,147 @@
+// Shared condition-driven waits for the isolated TSX/TSX fixture tests.
+// Every helper waits for an observable state instead of sleeping a fixed time.
+import { open, type App, type OpenOptions } from "nsh/test";
+
+export const DEFAULT_WAIT_TIMEOUT = 8000;
+
+export async function openProfileApp(options?: OpenOptions | null): Promise<App> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await open("./ProfileApp.tsx", options);
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      const message = String((error as { message?: string } | null)?.message ?? "");
+      if (attempt === 0 && code === "ETIMEDOUT" && message.includes("rendered nothing")) {
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
+export async function waitForText(
+  app: App,
+  text: string,
+  timeout = DEFAULT_WAIT_TIMEOUT,
+): Promise<void> {
+  await app.waitUntil(
+    () => app.texts().some((line) => line.includes(text)),
+    { timeout },
+  );
+}
+
+export async function waitForExactText(
+  app: App,
+  text: string,
+  timeout = DEFAULT_WAIT_TIMEOUT,
+): Promise<void> {
+  await app.waitUntil(() => app.texts().includes(text), { timeout });
+}
+
+export async function waitForGone(
+  app: App,
+  selector: string,
+  timeout = DEFAULT_WAIT_TIMEOUT,
+): Promise<void> {
+  await app.waitFor(selector, { state: "gone", timeout });
+}
+
+export async function waitForBackground(
+  app: App,
+  selector: string,
+  color: string,
+  timeout = DEFAULT_WAIT_TIMEOUT,
+): Promise<void> {
+  const expected = color.toLowerCase();
+  await app.waitUntil(
+    () => app.viewStyle(selector)?.backgroundColor?.toLowerCase() === expected,
+    { timeout },
+  );
+}
+
+export async function waitForChecked(
+  app: App,
+  selector: string,
+  checked: boolean,
+  timeout = DEFAULT_WAIT_TIMEOUT,
+): Promise<void> {
+  const expected = String(checked);
+  await app.waitUntil(
+    () => String(app.accessibility(selector)?.checked ?? "").toLowerCase() === expected,
+    { timeout },
+  );
+}
+
+export async function pressWhenReady(
+  app: App,
+  selector: string,
+  timeout = DEFAULT_WAIT_TIMEOUT,
+): Promise<void> {
+  await app.waitFor(selector, { timeout });
+  await app.press(selector);
+}
+
+export async function openNotificationCenter(app: App): Promise<void> {
+  if (!app.shows("id:launcher-notification-center")) {
+    await pressWhenReady(app, "id:launcher-notifications-toggle");
+  }
+  await app.waitFor("id:launcher-notification-center");
+}
+
+export async function closeNotificationCenter(app: App): Promise<void> {
+  if (app.shows("id:launcher-notification-center")) {
+    await app.keyboard.press("escape");
+    await waitForGone(app, "id:launcher-notification-center");
+  }
+}
+
+export async function dismissLaunchToast(app: App): Promise<void> {
+  await pressWhenReady(app, "id:home-launch-toast-dismiss");
+  await waitForGone(app, "id:home-launch-toast");
+}
+
+export async function confirmDirectory(app: App, path = "D:/原神"): Promise<void> {
+  await pressWhenReady(app, `选择：${path}`);
+  await app.waitUntil(() => app.enabled("确认保存目录"), {
+    timeout: DEFAULT_WAIT_TIMEOUT,
+  });
+  await app.press("确认保存目录");
+  await app.waitFor("id:launcher-ordinary-launch", { timeout: DEFAULT_WAIT_TIMEOUT });
+}
+
+export async function openHomePage(app: App): Promise<void> {
+  await app.press("id:nav-home");
+  await app.waitFor("id:launcher-home", { timeout: DEFAULT_WAIT_TIMEOUT });
+}
+
+export async function openAccountPage(app: App): Promise<void> {
+  await app.press("id:nav-account");
+  await app.waitFor("id:launcher-page-title >> text:账号管理", {
+    timeout: DEFAULT_WAIT_TIMEOUT,
+  });
+  await waitForGone(app, "id:account-loading");
+}
+
+export async function openPluginsPage(app: App): Promise<void> {
+  await app.press("id:nav-plugins");
+  await app.waitFor("id:launcher-page-title >> text:插件管理", {
+    timeout: DEFAULT_WAIT_TIMEOUT,
+  });
+  await app.waitFor("id:plugins-injection-switch", {
+    timeout: DEFAULT_WAIT_TIMEOUT,
+  });
+}
+
+export async function openInventoryPage(app: App): Promise<void> {
+  await app.press("id:nav-inventory");
+  await app.waitFor("id:launcher-page-title >> text:背包仓库", {
+    timeout: DEFAULT_WAIT_TIMEOUT,
+  });
+}
+
+export async function openProfilePage(app: App): Promise<void> {
+  await app.press("id:nav-profile");
+  await app.waitFor("id:launcher-page-title >> text:已拥有角色", {
+    timeout: DEFAULT_WAIT_TIMEOUT,
+  });
+}

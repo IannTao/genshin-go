@@ -398,18 +398,17 @@ TS/TSX changes skip Rust Clippy/unit tests and run static checks plus NSH stages
 Rust, Cargo, bridge, fixture changes or unknown scope fall back to the full gate.
 `-Changed -PlanOnly` prints the plan without building. Run the explicit full script
 (without `-Changed`) once locally before merging; CI uses the same full command.
-Optionally pass `-ParallelNsh` (for example
-`./scripts/check-windows.ps1 -OnlyNsh -ParallelNsh`) to run the root NSH
-`check`/`test` stage and the isolated fixture NSH `check`/`test` stage concurrently
-in separate child processes, each with its own working directory, environment,
-temporary `APPDATA` directory and log files; the script replays both logs, checks
-both exit codes, and removes child processes, temporary directories and the
-loopback HTTP fixture on both success and failure. The default remains serial;
-`-Fast` skips all NSH stages so `-ParallelNsh` does not apply, and `-Filter` only
-runs the root project's `nsh test` and never parallelizes with the fixture. When
-`tests/.fixture/target/` does not exist yet and the run is serial without a user
-`CARGO_TARGET_DIR`, the fixture stage reuses the root `target/` compile cache;
-`-ParallelNsh` keeps separate target directories to avoid Cargo build locks.
+When `tests/.fixture/target/` does not exist and `CARGO_TARGET_DIR` is unset, the
+fixture stage reuses the root `target/` compile cache; otherwise it keeps its own
+target directory. By default (and with explicit `-ParallelNsh`, kept for compatibility)
+the root NSH `check`/`test` stage and the isolated fixture NSH `check`/`test`
+stage run concurrently in separate child processes, each with its own working
+directory, environment, temporary `APPDATA` directory and log files; the script
+replays both logs, checks both exit codes, and removes child processes, temporary
+directories and the loopback HTTP fixture on both success and failure. Pass
+`-SerialNsh` to force the strict serial path. `-Fast` skips all NSH stages so
+parallel NSH options do not apply, and `-Filter` only runs the root project's
+`nsh test` and never parallelizes with the fixture.
 Optional local tools degrade gracefully: `cargo-nextest`, `sccache` and `lld-link`
 are detected and shown but never required; `-UseSccache` opts into an installed
 `sccache` explicitly (absent tools make that flag fail with installation guidance),

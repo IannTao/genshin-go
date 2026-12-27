@@ -14,8 +14,12 @@
 
     -Changed 按 git 改动面分级后端到端缩小门禁范围（纯文档/脚本只跑静态与脚本
     自测，纯 ui/ TS/TSX 跳过 Rust Clippy/单测，Rust/Cargo/夹具或未知范围回退全量）。
-    串行且未设置 CARGO_TARGET_DIR、tests/.fixture/target 尚不存在时，隔离夹具复用
-    根项目 target/ 编译缓存（冷工作区实测更省时）；-ParallelNsh 保持各用独立 target/。
+    未传 -Filter 且未指定 -SerialNsh 时，默认用两个独立子进程并行运行 NSH 根项目与
+    隔离夹具的检查及测试（各用独立 cwd、环境变量、临时隔离 APPDATA 与日志文件）；
+    -SerialNsh 可回退串行；-ParallelNsh 保留为显式并行兼容开关。串行或并行且未设置
+    CARGO_TARGET_DIR、tests/.fixture/target 尚不存在时，隔离夹具复用根项目 target/
+    编译缓存（并行时由 Cargo 构建锁协调并避免重复占用磁盘），已有独立 target/
+    时保持各自独立 target/。
     cargo-nextest/sccache/lld-link 仅按存在性探测并优雅降级：cargo test 保持默认
     （nextest 在本仓库进程开销更慢），sccache 通过 -UseSccache 显式启用，lld-link
     不自动启用（切换链接器会改变 Cargo 指纹导致热 target 重建），CI 行为不变。
@@ -32,12 +36,17 @@
     带 -Filter 时只运行根项目 nsh test 且跳过隔离夹具，不启用 -ParallelNsh 并行。
 
 .PARAMETER ParallelNsh
-    可选并行开关（默认仍串行）：未传 -Filter 时，用两个独立子进程同时运行
-    「NSH 根项目 nsh check / nsh test」与「NSH 隔离夹具 nsh check / nsh test」。
-    两段各自使用独立工作目录、环境变量、临时隔离 APPDATA（NSH 宿主日志/
-    数据）与独立日志文件，结束后统一回放日志、判定退出码并汇总失败信息，
-    同时清理子进程、临时目录和回环 HTTP 夹具服务。-Fast 跳过全部 NSH 阶段，
-    因此不适用 -ParallelNsh；带 -Filter 时只跑根项目，同样不并行。
+    显式并行开关（兼容旧调用；未传 -SerialNsh 时已是默认行为）：未传 -Filter 时，
+    用两个独立子进程同时运行「NSH 根项目 nsh check / nsh test」与「NSH 隔离夹具
+    nsh check / nsh test」。两段各自使用独立工作目录、环境变量、临时隔离 APPDATA
+    （NSH 宿主日志/数据）与独立日志文件，结束后统一回放日志、判定退出码并汇总失败
+    信息，同时清理子进程、临时目录和回环 HTTP 夹具服务；隔离夹具尚无独立 target/
+    且未设置 CARGO_TARGET_DIR 时夹具复用根 target/ 编译缓存（由 Cargo 构建锁协调）。-Fast
+    跳过全部 NSH 阶段，因此不适用本开关；带 -Filter 时只跑根项目，同样不并行。
+
+.PARAMETER SerialNsh
+    强制 NSH 根项目与隔离夹具按串行方式运行（关闭默认并行），用于排查并发问题或
+    需要严格串行日志的场合；与 -ParallelNsh 互斥。带 -Filter 时本就只跑根项目。
 
 .PARAMETER Changed
     增量模式：根据 git 工作树与分支改动自动缩小门禁范围，与 -Fast、-OnlyNsh
@@ -71,6 +80,7 @@ param(
     [switch]$Fast,
     [string]$Filter,
     [switch]$ParallelNsh,
+    [switch]$SerialNsh,
     [switch]$Changed,
     [string]$BaseRef,
     [switch]$PlanOnly,
@@ -86,6 +96,9 @@ if ($Fast -and $OnlyNsh) {
 }
 if ($Fast -and -not [string]::IsNullOrWhiteSpace($Filter)) {
     throw '参数 -Fast 与 -Filter 不能同用：-Filter 只作用于根项目 nsh test，而 -Fast 会跳过 nsh test'
+}
+if ($ParallelNsh -and $SerialNsh) {
+    throw '参数 -ParallelNsh 与 -SerialNsh 互斥：默认已并行运行 NSH 两段，请只保留其中一个或都不传'
 }
 if ($Changed -and $Fast) {
     throw '参数 -Changed 与 -Fast 互斥：-Fast 固定运行 Rust Clippy/单测，-Changed 会按改动面决定是否运行这些阶段'
@@ -1004,9 +1017,9 @@ try {
         throw '未找到 nsh（预期位于 PATH，如 %LOCALAPPDATA%\nsh\bin）；若当前在受限环境运行，请确认外部工具访问权限后重试'
     }
 
-    $useParallelNsh = $ParallelNsh -and [string]::IsNullOrWhiteSpace($Filter)
+    $useParallelNsh = (-not $SerialNsh) -and [string]::IsNullOrWhiteSpace($Filter)
     if ($ParallelNsh -and -not $useParallelNsh) {
-        Write-Host '参数 -ParallelNsh 与 -Filter 同用：带 -Filter 时只运行根项目并跳过隔离夹具，因此不并行，按串行执行'
+        Write-Host '参数 -ParallelNsh 与 -Filter 同用：带 -Filter 时只运行根项目并跳过隔离夹具，因此不并行，按单路径串行执行'
     }
 
     if ($useParallelNsh) {
@@ -1030,6 +1043,13 @@ try {
             $parallelLogDir = New-CheckTempDirectory 'genshin-go-check-logs-'
             $parallelFixtureServer = [GenshinGoLoopbackFixture]::new($fixtureBodies.Encyclopedia, $fixtureBodies.Updates, $fixtureBodies.Asset, $fixtureBodies.Beta)
             $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+            $projectTargetDir = Join-Path $repositoryRoot 'target'
+            $fixtureOwnTargetDir = Join-Path $repositoryRoot 'tests/.fixture/target'
+            $sharedFixtureTarget = $false
+            if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR) -and
+                -not (Test-Path -LiteralPath $fixtureOwnTargetDir -PathType Container)) {
+                $sharedFixtureTarget = $true
+            }
             $rootEnvironment = [ordered]@{
                 APPDATA = $parallelRootRoamingDir
                 GENSHIN_GO_DATA_DIR = $parallelRootDataDir
@@ -1053,7 +1073,13 @@ try {
                 GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
                 GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
             }
-            Write-Host '并行 NSH 模式（-ParallelNsh）：同时运行 NSH 根项目与隔离夹具的检查及测试'
+            if ($sharedFixtureTarget) {
+                $fixtureEnvironment.CARGO_TARGET_DIR = $projectTargetDir
+            }
+            Write-Host '并行 NSH 模式（默认；可用 -SerialNsh 强制串行）：同时运行 NSH 根项目与隔离夹具的检查及测试'
+            if ($sharedFixtureTarget) {
+                Write-Host '  隔离夹具复用根项目 target/ 编译缓存（未创建 tests/.fixture/target；Cargo 构建锁协调编译，测试并行执行）'
+            }
             Write-Host "  根项目日志：$parallelLogDir\root.stdout.log / root.stderr.log"
             Write-Host "  隔离夹具日志：$parallelLogDir\fixture.stdout.log / fixture.stderr.log"
             $rootWorker = Start-IsolatedNshWorker -Name 'root' -Segment 'Root' -WorkingDirectory $repositoryRoot -Environment $rootEnvironment -RemoveEnvironment @('GENSHIN_GO_ENCYCLOPEDIA') -LogDirectory $parallelLogDir
@@ -1084,6 +1110,13 @@ try {
             }
             if ($importedFixture -eq 0 -and $null -ne $fixtureWorker) {
                 Add-StageResult -Name 'NSH 隔离夹具（并行）' -Seconds $fixtureWorker.Duration.TotalSeconds -Status $(if ($fixtureWorker.ExitCode -eq 0) { 'passed' } else { 'failed' })
+            }
+            if ($sharedFixtureTarget) {
+                foreach ($row in $stageResults) {
+                    if ($row.Name -like 'NSH 隔离夹具*' -and [string]::IsNullOrWhiteSpace($row.Note)) {
+                        $row.Note = '复用根项目 target/ 编译缓存'
+                    }
+                }
             }
             $failedStages = [Collections.Generic.List[string]]::new()
             if ($rootWorker.ExitCode -eq 0) {
@@ -1152,7 +1185,7 @@ try {
         if ($null -ne $parallelFailure) {
             throw $parallelFailure
         }
-        Write-Host '并行 NSH 检查及测试全部通过'
+        Write-Host '并行 NSH 检查及测试全部通过（可用 -SerialNsh 强制串行）'
     } else {
         Write-Host 'NSH 根项目检查及测试'
         $fixtureServer = $null
@@ -1256,7 +1289,6 @@ try {
             $fixtureOwnTargetDir = Join-Path $repositoryRoot 'tests/.fixture/target'
             $sharedFixtureTarget = $false
             if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR) -and
-                (Test-Path -LiteralPath $projectTargetDir -PathType Container) -and
                 -not (Test-Path -LiteralPath $fixtureOwnTargetDir -PathType Container)) {
                 $sharedFixtureTarget = $true
             }
@@ -1264,7 +1296,7 @@ try {
             Push-Location tests/.fixture
             try {
                 if ($sharedFixtureTarget) {
-                    Write-Host 'NSH 隔离夹具检查及测试（复用根项目 target/ 编译缓存，未启用 -ParallelNsh 时无并发构建锁）'
+                    Write-Host 'NSH 隔离夹具检查及测试（复用根项目 target/ 编译缓存，串行模式无并发构建锁）'
                     $env:CARGO_TARGET_DIR = $projectTargetDir
                 } else {
                     Write-Host 'NSH 隔离夹具检查及测试'

@@ -38,15 +38,19 @@ async function openAccountSpaces(app: TestApp) {
   if (!app.shows("id:launcher-page-title >> text:账号管理")) {
     await app.press("id:nav-account");
   }
+  await app.waitFor("id:launcher-page-title >> text:账号管理", { timeout: 12000 });
+  await app.waitFor("id:account-loading", { state: "gone", timeout: 12000 });
   if (app.shows("id:account-overview-empty")) {
     if (!app.shows("id:game-uid")) {
       await app.press("id:account-empty-create");
+      await app.waitFor("id:game-uid", { timeout: 8000 });
     }
     return;
   }
   if (!app.shows("id:account-spaces-panel")) {
+    await app.waitFor("id:account-uid-switcher-toggle", { timeout: 12000 });
     await app.press("id:account-uid-switcher-toggle");
-    await app.waitFor("id:account-spaces-panel");
+    await app.waitFor("id:account-spaces-panel", { timeout: 12000 });
   }
 }
 
@@ -59,7 +63,6 @@ async function openReceipts(app: TestApp) {
 
 async function closeReceipts(app: TestApp) {
   if (app.shows("id:launcher-notification-center")) {
-    await app.wait(500);
     await app.keyboard.press("escape");
     await app.waitFor("id:launcher-notification-center", { state: "gone" });
   }

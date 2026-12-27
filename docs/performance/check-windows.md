@@ -37,16 +37,17 @@
 隔离夹具会再次编译共享依赖；两次冷工作区构建后本机 `target/` 为 14.98 GiB、
 `tests/.fixture/target/` 为 10.53 GiB。
 
-结论：**串行模式下在安全条件内复用根项目 `target/`**，并行模式保持独立：
+结论：**在安全条件内复用根项目 `target/`**（默认并行与 `-SerialNsh` 串行均适用）：
 
-- 仅当未设置 `CARGO_TARGET_DIR`、根项目 `target/` 已存在、且 `tests/.fixture/target/` 尚不存在
-  （全新工作区或一直走复用的工作区）时，脚本在隔离夹具阶段把 `CARGO_TARGET_DIR` 指向根项目
-  `target/`，结束后恢复；阶段汇总带「复用根项目 target/ 编译缓存」备注。
-- 一旦 `tests/.fixture/target/` 已存在（例如已有热缓存的工作区、或使用过 `-ParallelNsh`），继续
+- 仅当未设置 `CARGO_TARGET_DIR` 且 `tests/.fixture/target/` 尚不存在（全新工作区或一直走
+  复用的工作区）时，脚本在隔离夹具阶段把 `CARGO_TARGET_DIR` 指向根项目 `target/`，结束后
+  恢复；阶段汇总带「复用根项目 target/ 编译缓存」备注。
+- 一旦 `tests/.fixture/target/` 已存在（例如已有热缓存的工作区、或冷启动并行时曾各自编译），继续
   沿用独立 `target/`，不破坏已有热缓存与旧工具链路径。
-- `-ParallelNsh` 下不启用复用，避免两个子进程争用同一个 Cargo 构建目录锁；各自保持独立
-  `target/` 并发推进。`tests/.fixture/target/` 仍被 `.gitignore` 忽略，`scripts/target-usage.ps1`
-  与 `scripts/clean-targets.ps1` 的既有清理对象不变。
+- 默认并行 NSH 模式下，若满足上述安全条件则夹具子进程同样复用根项目 `target/`：两段的
+  Cargo 构建由构建目录锁自然协调，NSH 测试运行仍并行推进；不满足时各自保持独立 `target/`
+  并发推进，避免争用同一 Cargo 构建目录锁。`tests/.fixture/target/` 仍被 `.gitignore` 忽略，
+  `scripts/target-usage.ps1` 与 `scripts/clean-targets.ps1` 的既有清理对象不变。
 
 实测（同一次冷工作区构建后，在临时隔离目录内删除 `tests/.fixture/target/` 并仅对夹具阶段
 设置共享 `CARGO_TARGET_DIR`）：
@@ -176,13 +177,63 @@
 ./scripts/check-windows.ps1 -Changed -PlanOnly
 ./scripts/check-windows.ps1 -Changed -BaseRef origin/main
 
-# NSH 两段并行（各自独立 target/ 与临时 APPDATA）
-./scripts/check-windows.ps1 -OnlyNsh -ParallelNsh
+# 强制串行运行 NSH 两段（默认已并行；-ParallelNsh 保留为兼容显式开关）
+./scripts/check-windows.ps1 -OnlyNsh -SerialNsh
 
 # 显式启用可选工具（仅在有需要且已安装时）
 ./scripts/check-windows.ps1 -UseSccache
 ./scripts/with-sccache.ps1 clippy -p genshin-go-workbench --all-targets
 
-# 合并前全量（默认模式，CI 使用同一命令）
+# 合并前全量（默认模式，CI 使用同一命令；默认并行 NSH，-SerialNsh 可回退）
 ./scripts/check-windows.ps1
 ```
+
+## 2026-12-27 隔离夹具时序修复与默认并行 NSH（效率复盘 C）
+
+修复前通宵队列记录（同仓库与机器，基线 `66e507f`）：
+
+- 首次完整门禁（`full305`）13m18.5s，隔离夹具 `nsh test` 失败 5 项：`capture.test.ts`、`plugins-launch.test.ts`、
+  `tsx-home-redesign.test.tsx`、`tsx-inventory.test.tsx`、`tsx-profile.test.tsx`，集中在页面/扫码/筛选等待时序；
+  同代码二跑（`full305b`）120/120 通过，热目标全量墙钟 5m35.8s（根项目 `nsh test` 2m44.3s、夹具 `nsh test` 1m53.6s，
+  两者串行合计 4m37.9s）。
+- 根因：测试在异步原生桥接调用或重开壳后立即断言（页面订阅/弹窗/回归状态尚未来得及送达）、
+  `dismissLaunchToast` 固定 80ms 轮询、`closeNotificationCenter` 固定等待 500ms、扫码等待只给 5s
+  （夹具二维码轮询 2s + 签到 1s 及负载余量不足）、`tsx-profile` 的筛选等待条件在操作前已成立导致假阳性、
+  并行引擎冷启动首个绘制在 5s 超时。另将二维码/库存/档案相关等待全部改为条件驱动并隔离打开超时重试。
+
+修复内容：
+
+- 新增 `tests/.fixture/ui-test-helpers.ts` 统一公共等待辅助：`waitForText`/`waitForGone`/`waitForChecked`/
+  `waitForBackground`/`pressWhenReady` 条件等待，`confirmDirectory` 等待确认按钮可用与启动按钮就绪，
+  `openNotificationCenter`/`closeNotificationCenter` 改为 Escape 后等待面板消失、`dismissLaunchToast` 等待气泡出现并消失，
+  各页面打开辅助等待标题/加载结束；不再使用固定 500ms/80ms/150ms sleep。
+- 5 个夹具测试均改用上述条件等待（保留并在关键处增强断言：启动计数、关闭计数、注入顺序、筛选结果、
+  预设编辑与穿戴回执）；`tsx-profile` 选择器过滤等待改为等待目标条目消失后再断言；`tsx-inventory` 增加
+  `ProfileApp` 首帧 `ETIMEDOUT` 重试一次（不改断言）。
+- 根/夹具 `App.test.tsx` 的 `closeNotificationCenter`/`closeReceipts` 同步去掉固定 500ms 等待，并把根组件测试
+  `openAccountSpaces` 改为等待账号页标题与加载结束、等待 UID 输入/空间面板出现后再操作（并行负载下
+  消除切页后立即点开关的时序竞态）；夹具 `nsh test` 热态从 1m53.6s 降至约 1m27–1m52s（含机器波动，120/120 各轮通过）。
+- `check-windows.ps1` 默认在未传 `-Filter` 且未传 `-SerialNsh` 时并行运行根项目与隔离夹具 NSH 阶段；
+  `-SerialNsh` 强制串行，`-ParallelNsh` 保留为兼容显式开关。并行夹具在 `tests/.fixture/target/` 不存在且
+  未设置 `CARGO_TARGET_DIR` 时复用根项目 `target/` 编译缓存（由 Cargo 构建锁协调，不重复占用磁盘），
+  已有独立 `target/` 时仍各自独立；隔离 APPDATA、临时数据目录、工作目录、日志与回环 HTTP 夹具不变。
+
+实测（同一 worktree，热目标，2026-12-27）：
+
+| 场景 | 轮次 | 墙钟/夹具耗时 | 结果 |
+| --- | --- | ---: | --- |
+| 夹具 `nsh test`（单独，修复后） | 1 | 1m27s | 120/120 通过 |
+| `-OnlyNsh` 默认并行 | 3 | 2m09.5s / 2m59.2s / 2m36.6s（平均 2m35.1s） | 3/3 全绿；根 2m00.6s–2m30.4s，夹具 1m32.4s–2m02.6s 重叠 |
+| `-OnlyNsh -SerialNsh` | 1 | 4m36.4s（根 2m30.5s + 夹具 1m51.6s） | 全绿；并行平均节省约 2m01s（−43.9%） |
+| `-Fast` | 1 | 1m41.6s（Clippy 29.2s + Rust 单测 1m11.9s） | 通过 |
+| 默认全量（默认并行，外部并发编译负载） | 1 | 3m39.5s（汇总 3m32.8s；根 `nsh test` 1m53.2s、夹具 `nsh test` 1m29.9s） | 通过 |
+| 默认全量（默认并行，提交后安静窗口） | 1 | 2m20.6s（汇总；根 `nsh test` 1m44.8s、夹具 `nsh test` 1m27.3s） | 通过；较修复前热态全量 5m35.8s 节省 3m15.2s（−58.0%，含机器负载差异） |
+
+稳定性证据：修复后夹具 `nsh test` 共 7 轮全量 120/120 通过（单独 1 轮 + 默认并行 3 轮 + 串行 1 轮 +
+默认全量 2 轮通过），5 个原抖动测试用例在每轮均通过；`-OnlyNsh` 默认并行 3/3 通过且临时目录/子进程无残留。
+残余限制：外部多任务长时间占用全部核心时，既有夹具 `edits plugin settings inline ...`（`App.test.tsx` 插件配置
+逐键异步保存偶发丢最后一字，issue-218 记录）曾偶发 1 次；交付最终安静窗口全量通过，本轮未改动插件设置组件。
+
+提交后最终默认全量 `./scripts/check-windows.ps1` 实测：退出码 0，墙钟 141.1s（2m20.6s），静态检查 16.6s、
+Clippy 1.1s、Rust 单测 11.1s、脚本离线自测约 2.3s、根 `nsh check` 3.6s / `nsh test` 1m44.8s、
+夹具 `nsh check` 3.2s / `nsh test` 1m27.3s（夹具复用根 `target/`）。
