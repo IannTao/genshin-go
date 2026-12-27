@@ -8,7 +8,7 @@
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia, EntryRef};
 use crate::error_text::{Notice, danger, local_db, tone_key};
 use crate::game_proxy::{EquippedSlot, GameProxyAccess, GameProxyStatus, protocol::ArtifactSlot};
-use crate::image_cache::{ImageCache, ImageCategory, Placeholder};
+use crate::image_cache::{ImageCache, ImageCategory, ImageOutcome, Placeholder};
 use crate::inventory::{ArtifactEntry, artifact_warehouse, equipped_artifacts, stat_label};
 use crate::local_db::LocalDb;
 use crate::presets::{
@@ -2471,6 +2471,174 @@ pub(crate) fn mount_notifications() {
     });
 }
 
+struct ProfileIconTarget {
+    cache: ImageCache,
+    url: String,
+    placeholder: Placeholder,
+}
+
+fn resolve_profile_icon(request: &Value) -> Result<ProfileIconTarget, &'static str> {
+    let bridge = current_bridge().ok_or("unavailable")?;
+    let encyclopedia = bridge.0.encyclopedia.as_ref().ok_or("unavailable")?.clone();
+    let data = encyclopedia.data().map_err(|_| "unavailable")?;
+    let cache = bridge.0.image_cache.as_ref().ok_or("unavailable")?.clone();
+    let (url, placeholder) = resolve_profile_icon_asset(&data, request).ok_or("unresolved")?;
+    Ok(ProfileIconTarget {
+        cache,
+        url,
+        placeholder,
+    })
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one icon resolver keeps every profile icon kind together"
+)]
+fn resolve_profile_icon_asset(data: &Data, request: &Value) -> Option<(String, Placeholder)> {
+    let kind = request
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let (url, placeholder) = match kind {
+        "character" => {
+            let key = request.get("key").and_then(Value::as_str)?;
+            let entry = data
+                .by_good_key(key)
+                .filter(|entry| entry.category() == EncyclopediaCategory::Characters)?;
+            let config_id = request.get("configId").and_then(Value::as_str);
+            let url = crate::item_icon::character_icon_url(data, entry, config_id)?;
+            let placeholder = crate::item_icon::placeholder_for_entry(data, entry);
+            (url, placeholder)
+        }
+        "gacha" => {
+            let key = request.get("key").and_then(Value::as_str)?;
+            let entry = data
+                .by_good_key(key)
+                .filter(|entry| entry.category() == EncyclopediaCategory::Characters)?;
+            let config_id = request.get("configId").and_then(Value::as_str);
+            let url = crate::item_icon::gacha_icon_url(data, entry, config_id)?;
+            let placeholder = crate::item_icon::placeholder_for_entry(data, entry);
+            (url, placeholder)
+        }
+        "weapon" => {
+            let key = request.get("key").and_then(Value::as_str)?;
+            let entry =
+                crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Weapons, key)?;
+            let url = crate::item_icon::entry_icon_url(data, entry)?;
+            let placeholder = crate::item_icon::placeholder_for_entry(data, entry);
+            (url, placeholder)
+        }
+        "item" => {
+            let key = request.get("key").and_then(Value::as_str)?;
+            let entry =
+                crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Materials, key)?;
+            let url = crate::item_icon::entry_icon_url(data, entry)?;
+            let placeholder = crate::item_icon::placeholder_for_entry(data, entry);
+            (url, placeholder)
+        }
+        "skill" | "passive" | "constellation" => {
+            let key = request.get("key").and_then(Value::as_str)?;
+            let entry =
+                crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Characters, key)?;
+            let character = data.character(entry)?;
+            let element = request.get("element").and_then(Value::as_str);
+            let depot = data_skill_depot(character, element)?;
+            let icon_name = match kind {
+                "skill" => match request.get("slot").and_then(Value::as_str) {
+                    Some("normalAttack") => depot.normal_attack.icon_name.as_str(),
+                    Some("elementalSkill") => depot.elemental_skill.icon_name.as_str(),
+                    Some("elementalBurst") => depot.elemental_burst.icon_name.as_str(),
+                    _ => return None,
+                },
+                "passive" => {
+                    let index = request
+                        .get("index")
+                        .and_then(Value::as_str)
+                        .and_then(|value| value.parse::<usize>().ok())?;
+                    depot.passives.get(index)?.icon_name.as_str()
+                }
+                _ => {
+                    let level = request.get("level").and_then(Value::as_u64).or_else(|| {
+                        request.get("index").and_then(|value| {
+                            value.as_u64().or_else(|| {
+                                value.as_str().and_then(|text| text.parse::<u64>().ok())
+                            })
+                        })
+                    })?;
+                    let level = u8::try_from(level).ok()?;
+                    depot
+                        .constellations
+                        .iter()
+                        .find(|row| row.level == level)?
+                        .icon_name
+                        .as_str()
+                }
+            };
+            let url = crate::item_icon::ability_icon_url(
+                data,
+                entry,
+                icon_name,
+                request.get("configId").and_then(Value::as_str),
+                element,
+            )?;
+            let rarity = request
+                .get("rarity")
+                .and_then(Value::as_u64)
+                .and_then(|value| u8::try_from(value).ok())
+                .unwrap_or(5);
+            let placeholder = Placeholder::new(ImageCategory::Character).with_rarity(rarity);
+            (url, placeholder)
+        }
+        "artifact" => {
+            let set_key = request.get("setKey").and_then(Value::as_str)?;
+            let slot = request.get("slot").and_then(Value::as_str)?;
+            let rarity = request
+                .get("rarity")
+                .and_then(Value::as_u64)
+                .and_then(|value| u8::try_from(value).ok())
+                .unwrap_or(5);
+            let entry = crate::item_icon::resolve_item_entry(
+                data,
+                EncyclopediaCategory::ArtifactSets,
+                set_key,
+            );
+            let placeholder = entry.map_or_else(
+                || Placeholder::new(ImageCategory::Artifact).with_rarity(rarity),
+                |entry| crate::item_icon::placeholder_for_entry(data, entry),
+            );
+            let url = entry.and_then(|entry| {
+                crate::item_icon::entry_icon_url_for_slot(data, entry, Some(slot))
+            })?;
+            (url, placeholder)
+        }
+        _ => return None,
+    };
+    Some((url, placeholder))
+}
+
+fn profile_icon_outcome_json(outcome: ImageOutcome) -> Value {
+    match outcome {
+        ImageOutcome::Cached(path) => json!({
+            "status": "ready",
+            "path": path.to_string_lossy().into_owned(),
+            "reason": Value::Null,
+        }),
+        ImageOutcome::Placeholder { failure, .. } => json!({
+            "status": "failed",
+            "path": Value::Null,
+            "reason": failure.code(),
+        }),
+    }
+}
+
+fn profile_icon_missing_json(reason: &'static str) -> Value {
+    json!({
+        "status": "missing",
+        "path": Value::Null,
+        "reason": reason,
+    })
+}
+
 /// Native owned-character roster and growth-plan service.
 #[module]
 pub struct NativeProfile;
@@ -2510,148 +2678,14 @@ impl NativeProfile {
         });
     }
 
-    /// Loads and caches one official character or artifact icon.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one icon dispatcher keeps every profile icon kind together"
-    )]
-    pub(crate) async fn icon(request: Value) -> Option<String> {
-        let bridge = current_bridge()?;
-        let encyclopedia = bridge.0.encyclopedia.as_ref()?.clone();
-        let data = encyclopedia.data().ok()?;
-        let cache = bridge.0.image_cache.as_ref()?.clone();
-        let kind = request
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let (url, placeholder) = match kind {
-            "character" => {
-                let key = request.get("key").and_then(Value::as_str)?;
-                let entry = data
-                    .by_good_key(key)
-                    .filter(|entry| entry.category() == EncyclopediaCategory::Characters)?;
-                let config_id = request.get("configId").and_then(Value::as_str);
-                let url = crate::item_icon::character_icon_url(&data, entry, config_id)?;
-                let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
-                (url, placeholder)
+    /// Loads one official character or artifact icon and returns its status.
+    pub(crate) async fn icon(request: Value) -> Value {
+        match resolve_profile_icon(&request) {
+            Ok(target) => {
+                profile_icon_outcome_json(target.cache.load(&target.url, target.placeholder).await)
             }
-            "gacha" => {
-                let key = request.get("key").and_then(Value::as_str)?;
-                let entry = data
-                    .by_good_key(key)
-                    .filter(|entry| entry.category() == EncyclopediaCategory::Characters)?;
-                let config_id = request.get("configId").and_then(Value::as_str);
-                let url = crate::item_icon::gacha_icon_url(&data, entry, config_id)?;
-                let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
-                (url, placeholder)
-            }
-            "weapon" => {
-                let key = request.get("key").and_then(Value::as_str)?;
-                let entry = crate::item_icon::resolve_item_entry(
-                    &data,
-                    EncyclopediaCategory::Weapons,
-                    key,
-                )?;
-                let url = crate::item_icon::entry_icon_url(&data, entry)?;
-                let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
-                (url, placeholder)
-            }
-            "item" => {
-                let key = request.get("key").and_then(Value::as_str)?;
-                let entry = crate::item_icon::resolve_item_entry(
-                    &data,
-                    EncyclopediaCategory::Materials,
-                    key,
-                )?;
-                let url = crate::item_icon::entry_icon_url(&data, entry)?;
-                let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
-                (url, placeholder)
-            }
-            "skill" | "passive" | "constellation" => {
-                let key = request.get("key").and_then(Value::as_str)?;
-                let entry = crate::item_icon::resolve_item_entry(
-                    &data,
-                    EncyclopediaCategory::Characters,
-                    key,
-                )?;
-                let character = data.character(entry)?;
-                let element = request.get("element").and_then(Value::as_str);
-                let depot = data_skill_depot(character, element)?;
-                let icon_name = match kind {
-                    "skill" => match request.get("slot").and_then(Value::as_str) {
-                        Some("normalAttack") => depot.normal_attack.icon_name.as_str(),
-                        Some("elementalSkill") => depot.elemental_skill.icon_name.as_str(),
-                        Some("elementalBurst") => depot.elemental_burst.icon_name.as_str(),
-                        _ => return None,
-                    },
-                    "passive" => {
-                        let index = request
-                            .get("index")
-                            .and_then(Value::as_str)
-                            .and_then(|value| value.parse::<usize>().ok())?;
-                        depot.passives.get(index)?.icon_name.as_str()
-                    }
-                    _ => {
-                        let level = request.get("level").and_then(Value::as_u64).or_else(|| {
-                            request.get("index").and_then(|value| {
-                                value.as_u64().or_else(|| {
-                                    value.as_str().and_then(|text| text.parse::<u64>().ok())
-                                })
-                            })
-                        })?;
-                        let level = u8::try_from(level).ok()?;
-                        depot
-                            .constellations
-                            .iter()
-                            .find(|row| row.level == level)?
-                            .icon_name
-                            .as_str()
-                    }
-                };
-                let url = crate::item_icon::ability_icon_url(
-                    &data,
-                    entry,
-                    icon_name,
-                    request.get("configId").and_then(Value::as_str),
-                    element,
-                )?;
-                let rarity = request
-                    .get("rarity")
-                    .and_then(Value::as_u64)
-                    .and_then(|value| u8::try_from(value).ok())
-                    .unwrap_or(5);
-                let placeholder = Placeholder::new(ImageCategory::Character).with_rarity(rarity);
-                (url, placeholder)
-            }
-            "artifact" => {
-                let set_key = request.get("setKey").and_then(Value::as_str)?;
-                let slot = request.get("slot").and_then(Value::as_str)?;
-                let rarity = request
-                    .get("rarity")
-                    .and_then(Value::as_u64)
-                    .and_then(|value| u8::try_from(value).ok())
-                    .unwrap_or(5);
-                let entry = crate::item_icon::resolve_item_entry(
-                    &data,
-                    EncyclopediaCategory::ArtifactSets,
-                    set_key,
-                );
-                let placeholder = entry.map_or_else(
-                    || Placeholder::new(ImageCategory::Artifact).with_rarity(rarity),
-                    |entry| crate::item_icon::placeholder_for_entry(&data, entry),
-                );
-                let url = entry.and_then(|entry| {
-                    crate::item_icon::entry_icon_url_for_slot(&data, entry, Some(slot))
-                })?;
-                (url, placeholder)
-            }
-            _ => return None,
-        };
-        cache
-            .load(&url, placeholder)
-            .await
-            .cached_path()
-            .map(|path| path.to_string_lossy().into_owned())
+            Err(reason) => profile_icon_missing_json(reason),
+        }
     }
 
     /// Selects one roster character and opens its detail view.
@@ -4081,7 +4115,7 @@ mod tests {
     use crate::inventory::archive::{Artifact, Inventory, Substat, Weapon};
     use crate::local_db::TempDb;
     use crate::roster::{self, Character, Talent};
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, path::PathBuf};
 
     fn data() -> Result<Data, String> {
         Data::parse(&bundled_bytes()?)
@@ -4262,5 +4296,83 @@ mod tests {
             "rarity": 5,
         });
         assert_eq!(gacha["kind"], "gacha");
+    }
+
+    #[test]
+    fn icon_bridge_reports_ready_missing_and_classified_failure_statuses() {
+        let ready =
+            profile_icon_outcome_json(ImageOutcome::Cached(PathBuf::from("C:\\cache\\a.png")));
+        assert_eq!(ready["status"], "ready");
+        assert!(ready["path"].as_str().is_some());
+        assert!(ready["reason"].is_null());
+
+        let missing = profile_icon_missing_json("unresolved");
+        assert_eq!(missing["status"], "missing");
+        assert!(missing["path"].is_null());
+        assert_eq!(missing["reason"], "unresolved");
+
+        let failed = profile_icon_outcome_json(ImageOutcome::Placeholder {
+            svg: String::new(),
+            failure: crate::image_cache::ImageFailure::HttpStatus(404),
+        });
+        assert_eq!(failed["status"], "failed");
+        assert!(failed["path"].is_null());
+        assert_eq!(failed["reason"], "not_found");
+
+        let offline = profile_icon_outcome_json(ImageOutcome::Placeholder {
+            svg: String::new(),
+            failure: crate::image_cache::ImageFailure::Offline,
+        });
+        assert_eq!(offline["reason"], "offline");
+    }
+
+    #[test]
+    fn icon_resolver_keeps_override_and_index_only_constellation_semantics() -> Result<(), String> {
+        let data = data()?;
+        let character_request = json!({
+            "kind": "character",
+            "key": "KamisatoAyaka",
+            "configId": "10000002",
+        });
+        let (character_url, _) =
+            resolve_profile_icon_asset(&data, &character_request).ok_or("missing character url")?;
+        assert!(character_url.ends_with("/character_icon/UI_AvatarIcon_Ayaka.png"));
+
+        let gacha_request = json!({
+            "kind": "gacha",
+            "key": "KamisatoAyaka",
+            "configId": "10000002",
+        });
+        let (gacha_url, _) =
+            resolve_profile_icon_asset(&data, &gacha_request).ok_or("missing gacha url")?;
+        assert_eq!(gacha_url, character_url);
+        assert!(!gacha_url.contains("UI_Gacha_AvatarImg_"));
+
+        let skill_request = json!({
+            "kind": "skill",
+            "key": "KamisatoAyaka",
+            "slot": "elementalSkill",
+            "element": "Cryo",
+            "configId": "10000002",
+            "rarity": 5,
+        });
+        let (skill_url, _) =
+            resolve_profile_icon_asset(&data, &skill_request).ok_or("missing skill url")?;
+        assert!(crate::item_icon::trusted_https_url(&skill_url).is_some());
+        assert!(!skill_url.contains("/equip/"));
+
+        let constellation_request = json!({
+            "kind": "constellation",
+            "key": "KamisatoAyaka",
+            "element": "Cryo",
+            "configId": "10000002",
+            "index": "1",
+            "rarity": 5,
+        });
+        let (constellation_url, _) = resolve_profile_icon_asset(&data, &constellation_request)
+            .ok_or("missing index-only constellation url")?;
+        assert!(crate::item_icon::trusted_https_url(&constellation_url).is_some());
+        assert!(!constellation_url.contains("/equip/"));
+        Ok(())
     }
 }

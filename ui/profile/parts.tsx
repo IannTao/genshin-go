@@ -81,10 +81,13 @@ export function ProfileIcon(props: {
     if (!ref) return;
     let active = true;
     loadProfileIcon(ref)
-      .then((path) => {
-        if (active && path) cached.set(path);
+      .then((result) => {
+        if (!active) return;
+        cached.set(result.status === "ready" ? result.path : null);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) cached.set(null);
+      });
     return () => {
       active = false;
     };
@@ -125,10 +128,13 @@ export function ProfileAvatar(props: {
     if (!ref) return;
     let active = true;
     loadProfileIcon(ref)
-      .then((path) => {
-        if (active && path) cached.set(path);
+      .then((result) => {
+        if (!active) return;
+        cached.set(result.status === "ready" ? result.path : null);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) cached.set(null);
+      });
     return () => {
       active = false;
     };

@@ -2,9 +2,10 @@
 //!
 //! Only HTTPS images on trusted `MiHoYo` CDN hosts are fetched. Tests may point
 //! `GENSHIN_GO_IMAGE_CACHE_ORIGIN` at a loopback origin, which replaces the
-//! production whitelist. Every failure (unsupported URL, network error, bad
-//! payload or cache write) silently becomes an inline SVG placeholder so the
-//! interface never shows cache or loading internals.
+//! production whitelist. Failures become inline SVG placeholders with a
+//! classified failure reason, short-lived negative cache entries, and bounded
+//! concurrent fetches deduplicated per URL. Cache hits update the index in
+//! memory and only persist on a batch interval, explicit flush, or exit.
 
 #![expect(dead_code, reason = "游戏资料库与系统设置任务将依次接入该图片缓存服务")]
 
@@ -14,16 +15,25 @@ use nsh_core::element::ImageSrc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     future::Future,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use tokio::sync::{Semaphore, watch};
 use url::Url;
 
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_CONCURRENT_FETCHES: usize = 6;
+const MAX_NEGATIVE_ENTRIES: usize = 4096;
+const NEGATIVE_TTL_NOT_FOUND_SECS: u64 = 300;
+const NEGATIVE_TTL_NETWORK_SECS: u64 = 30;
+const NEGATIVE_TTL_HTTP_SECS: u64 = 120;
+const NEGATIVE_TTL_DECODE_SECS: u64 = 300;
+const HIT_BATCH_LIMIT: u32 = 32;
+const HIT_FLUSH_INTERVAL: Duration = Duration::from_secs(30);
 const INDEX_FILE: &str = "index.json";
 const OBJECTS_DIR: &str = "objects";
 const TRUSTED_HOST_SUFFIXES: [&str; 5] = [
@@ -312,11 +322,78 @@ const fn rarity_palette(rarity: Option<u8>) -> (&'static str, &'static str) {
     }
 }
 
+/// Classifies why an image could not be loaded, for diagnostics and short negative caching.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ImageFailure {
+    InvalidUrl,
+    OriginRejected,
+    OriginDisabled,
+    Offline,
+    Timeout,
+    HttpStatus(u16),
+    TooLarge,
+    Response,
+    Client,
+    Unsupported,
+    Decode,
+    CacheWrite,
+}
+
+impl ImageFailure {
+    /// Returns the stable machine-readable reason code exposed to bridges.
+    pub(crate) const fn code(self) -> &'static str {
+        match self {
+            Self::InvalidUrl => "invalid_url",
+            Self::OriginRejected => "origin_rejected",
+            Self::OriginDisabled => "origin_disabled",
+            Self::Offline => "offline",
+            Self::Timeout => "timeout",
+            Self::HttpStatus(404 | 410) => "not_found",
+            Self::HttpStatus(_) => "http_status",
+            Self::TooLarge => "too_large",
+            Self::Response => "response_failed",
+            Self::Client => "client_unavailable",
+            Self::Unsupported => "unsupported",
+            Self::Decode => "decode_failed",
+            Self::CacheWrite => "cache_write_failed",
+        }
+    }
+
+    /// Returns the short negative-cache lifetime in seconds, or `None` when not cacheable.
+    const fn negative_ttl(self) -> Option<u64> {
+        match self {
+            Self::HttpStatus(404 | 410) => Some(NEGATIVE_TTL_NOT_FOUND_SECS),
+            Self::HttpStatus(_) => Some(NEGATIVE_TTL_HTTP_SECS),
+            Self::Timeout | Self::Offline | Self::Response | Self::Client => {
+                Some(NEGATIVE_TTL_NETWORK_SECS)
+            }
+            Self::Decode | Self::TooLarge => Some(NEGATIVE_TTL_DECODE_SECS),
+            Self::InvalidUrl
+            | Self::OriginRejected
+            | Self::OriginDisabled
+            | Self::Unsupported
+            | Self::CacheWrite => None,
+        }
+    }
+
+    const fn from_http(error: HttpError) -> Self {
+        match error {
+            HttpError::Timeout => Self::Timeout,
+            HttpError::Connect => Self::Offline,
+            HttpError::Status(status) => Self::HttpStatus(status),
+            HttpError::TooLarge { .. } => Self::TooLarge,
+            HttpError::Response => Self::Response,
+            HttpError::Client => Self::Client,
+            HttpError::Unsupported => Self::Unsupported,
+        }
+    }
+}
+
 /// Represents a loaded image: either a file in the disk cache or an inline placeholder.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ImageOutcome {
     Cached(PathBuf),
-    Placeholder(String),
+    Placeholder { svg: String, failure: ImageFailure },
 }
 
 impl ImageOutcome {
@@ -324,7 +401,7 @@ impl ImageOutcome {
     pub(crate) fn into_src(self) -> ImageSrc {
         match self {
             Self::Cached(path) => ImageSrc::from(path.to_string_lossy().into_owned()),
-            Self::Placeholder(svg) => ImageSrc::svg_markup(&svg),
+            Self::Placeholder { svg, .. } => ImageSrc::svg_markup(&svg),
         }
     }
 
@@ -332,13 +409,21 @@ impl ImageOutcome {
     pub(crate) fn cached_path(&self) -> Option<&Path> {
         match self {
             Self::Cached(path) => Some(path),
-            Self::Placeholder(_) => None,
+            Self::Placeholder { .. } => None,
         }
     }
 
     /// Reports whether the outcome is the inline placeholder.
     pub(crate) fn is_placeholder(&self) -> bool {
-        matches!(self, Self::Placeholder(_))
+        matches!(self, Self::Placeholder { .. })
+    }
+
+    /// Returns the classified failure when the outcome is an inline placeholder.
+    pub(crate) const fn failure(&self) -> Option<ImageFailure> {
+        match self {
+            Self::Placeholder { failure, .. } => Some(*failure),
+            Self::Cached(_) => None,
+        }
     }
 }
 
@@ -348,11 +433,35 @@ pub(crate) struct ImageCache {
     inner: Arc<Inner>,
 }
 
+type InflightSignal = Result<(), ImageFailure>;
+type InflightReceiver = watch::Receiver<Option<InflightSignal>>;
+type InflightSender = watch::Sender<Option<InflightSignal>>;
+type InflightMap = HashMap<String, InflightReceiver>;
+
 struct Inner {
     objects: PathBuf,
     index_path: PathBuf,
     origin: OriginPolicy,
-    state: Mutex<IndexFile>,
+    state: Mutex<IndexState>,
+    negative: Mutex<HashMap<String, NegativeEntry>>,
+    inflight: Mutex<InflightMap>,
+    semaphore: Semaphore,
+    http: Client,
+    #[cfg(test)]
+    persist_writes: std::sync::atomic::AtomicUsize,
+}
+
+struct IndexState {
+    index: IndexFile,
+    dirty: bool,
+    hits_since_persist: u32,
+    dirty_since: Option<Instant>,
+}
+
+#[derive(Clone, Copy)]
+struct NegativeEntry {
+    failure: ImageFailure,
+    expires_at: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -456,6 +565,15 @@ impl ImageCache {
     }
 
     fn open_with(root: &Path, origin: OriginPolicy, limit_bytes: Option<u64>) -> Self {
+        Self::open_with_client(root, origin, limit_bytes, default_http_client())
+    }
+
+    fn open_with_client(
+        root: &Path,
+        origin: OriginPolicy,
+        limit_bytes: Option<u64>,
+        http: Client,
+    ) -> Self {
         let index_path = root.join(INDEX_FILE);
         let objects = root.join(OBJECTS_DIR);
         let mut index = read_index(&index_path);
@@ -476,7 +594,18 @@ impl ImageCache {
                 objects,
                 index_path,
                 origin,
-                state: Mutex::new(index),
+                state: Mutex::new(IndexState {
+                    index,
+                    dirty: false,
+                    hits_since_persist: 0,
+                    dirty_since: None,
+                }),
+                negative: Mutex::new(HashMap::new()),
+                inflight: Mutex::new(HashMap::new()),
+                semaphore: Semaphore::new(MAX_CONCURRENT_FETCHES),
+                http,
+                #[cfg(test)]
+                persist_writes: std::sync::atomic::AtomicUsize::new(0),
             }),
         };
         remove_files(&removed);
@@ -485,8 +614,17 @@ impl ImageCache {
 
     /// Loads `url`, returning a cached file or an inline SVG placeholder.
     pub(crate) async fn load(&self, url: &str, placeholder: Placeholder) -> ImageOutcome {
-        self.load_with(url, placeholder, unix_now(), fetch_url)
-            .await
+        let client = self.inner.http.clone();
+        self.load_with(url, placeholder, unix_now(), move |url| async move {
+            let bytes = client.get(&url, MAX_IMAGE_BYTES).await?;
+            if bytes.len() > MAX_IMAGE_BYTES {
+                return Err(HttpError::TooLarge {
+                    limit: MAX_IMAGE_BYTES,
+                });
+            }
+            Ok(bytes)
+        })
+        .await
     }
 
     async fn load_with<F, Fut>(
@@ -501,40 +639,109 @@ impl ImageCache {
         Fut: Future<Output = Result<Vec<u8>, HttpError>>,
     {
         let Ok(parsed) = Url::parse(url) else {
-            log::warn!("图片地址无效，改用占位图：{url}");
-            return placeholder_outcome(placeholder);
+            log::warn!("图片地址无效[invalid_url]，已使用占位图：{url}");
+            return placeholder_outcome(placeholder, ImageFailure::InvalidUrl);
         };
         if !self.inner.allows(&parsed) {
-            log::warn!("图片地址不在官方白名单内，已跳过：{url}");
-            return placeholder_outcome(placeholder);
+            let failure = match self.inner.origin {
+                OriginPolicy::Disabled => ImageFailure::OriginDisabled,
+                OriginPolicy::Production | OriginPolicy::Loopback(_) => {
+                    ImageFailure::OriginRejected
+                }
+            };
+            log::warn!("图片地址不在允许来源内[{}]，已跳过：{url}", failure.code());
+            return placeholder_outcome(placeholder, failure);
         }
         if let Some(path) = self.cache_hit(url, now) {
             return ImageOutcome::Cached(path);
         }
-        let limit_bytes = self.limit_bytes();
+        if let Some(failure) = self.negative_hit(url, now) {
+            log::debug!("图片负缓存命中[{}]，继续使用占位图：{url}", failure.code());
+            return placeholder_outcome(placeholder, failure);
+        }
+        let Ok(permit) = self.inner.semaphore.acquire().await else {
+            return placeholder_outcome(placeholder, ImageFailure::Response);
+        };
+        if let Some(path) = self.cache_hit(url, now) {
+            return ImageOutcome::Cached(path);
+        }
+        if let Some(failure) = self.negative_hit(url, now) {
+            log::debug!("图片负缓存命中[{}]，继续使用占位图：{url}", failure.code());
+            return placeholder_outcome(placeholder, failure);
+        }
+        match self.begin_fetch(url) {
+            FetchRole::Follower(rx) => {
+                drop(permit);
+                let signal = wait_for_inflight(rx).await;
+                if let Some(path) = self.cache_hit(url, now) {
+                    return ImageOutcome::Cached(path);
+                }
+                let failure = match signal {
+                    Ok(()) => self
+                        .negative_hit(url, now)
+                        .unwrap_or(ImageFailure::CacheWrite),
+                    Err(failure) => failure,
+                };
+                placeholder_outcome(placeholder, failure)
+            }
+            FetchRole::Leader(tx) => {
+                let outcome = self.fetch_and_store(url, placeholder, now, fetch).await;
+                let signal = match &outcome {
+                    ImageOutcome::Cached(_) => Ok(()),
+                    ImageOutcome::Placeholder { failure, .. } => Err(*failure),
+                };
+                self.finish_fetch(url, tx, signal);
+                outcome
+            }
+        }
+    }
+
+    async fn fetch_and_store<F, Fut>(
+        &self,
+        url: &str,
+        placeholder: Placeholder,
+        now: u64,
+        fetch: F,
+    ) -> ImageOutcome
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: Future<Output = Result<Vec<u8>, HttpError>>,
+    {
         let bytes = match fetch(url.to_owned()).await {
             Ok(bytes) => bytes,
             Err(error) => {
-                log::warn!("图片加载失败（{error}），改用占位图：{url}");
-                return placeholder_outcome(placeholder);
+                let failure = ImageFailure::from_http(error);
+                self.remember_negative(url, failure, now);
+                log::warn!(
+                    "图片加载失败[{}]（{error}），已使用占位图：{url}",
+                    failure.code()
+                );
+                return placeholder_outcome(placeholder, failure);
             }
         };
         let Some(extension) = image_extension(&bytes) else {
-            log::warn!("图片内容无法识别，改用占位图：{url}");
-            return placeholder_outcome(placeholder);
+            let failure = ImageFailure::Decode;
+            self.remember_negative(url, failure, now);
+            log::warn!("图片内容无法识别[decode_failed]，已使用占位图：{url}");
+            return placeholder_outcome(placeholder, failure);
         };
+        let limit_bytes = self.limit_bytes();
         if bytes.len() as u64 > limit_bytes {
-            log::warn!("图片超过缓存容量上限，改用占位图：{url}");
-            return placeholder_outcome(placeholder);
+            let failure = ImageFailure::TooLarge;
+            self.remember_negative(url, failure, now);
+            log::warn!("图片超过缓存容量上限[too_large]，已使用占位图：{url}");
+            return placeholder_outcome(placeholder, failure);
         }
         if let Some(path) = self.cache_hit(url, now) {
+            self.clear_negative(url);
             return ImageOutcome::Cached(path);
         }
         if let Some(path) = self.store(url, &bytes, extension, now) {
+            self.clear_negative(url);
             ImageOutcome::Cached(path)
         } else {
-            log::warn!("图片无法写入缓存，改用占位图：{url}");
-            placeholder_outcome(placeholder)
+            log::warn!("图片无法写入缓存[cache_write_failed]，已使用占位图：{url}");
+            placeholder_outcome(placeholder, ImageFailure::CacheWrite)
         }
     }
 
@@ -545,12 +752,31 @@ impl ImageCache {
         self.store(url, bytes, extension, unix_now())
     }
 
+    /// Persists pending cache-hit access timestamps immediately.
+    pub(crate) fn flush(&self) -> Result<(), String> {
+        let mut state = self
+            .inner
+            .state
+            .lock()
+            .map_err(|_| "图片缓存暂不可用".to_owned())?;
+        if !state.dirty {
+            return Ok(());
+        }
+        self.inner
+            .persist(&state.index)
+            .map_err(|_| "无法保存图片缓存索引".to_owned())?;
+        state.dirty = false;
+        state.hits_since_persist = 0;
+        state.dirty_since = None;
+        Ok(())
+    }
+
     /// Returns the bytes used by cached images.
     pub(crate) fn used_bytes(&self) -> u64 {
         let Ok(state) = self.inner.state.lock() else {
             return 0;
         };
-        total_bytes(&state)
+        total_bytes(&state.index)
     }
 
     /// Returns the active capacity limit.
@@ -558,7 +784,7 @@ impl ImageCache {
         let Ok(state) = self.inner.state.lock() else {
             return CacheLimit::DEFAULT;
         };
-        CacheLimit::from_bytes(state.limit_bytes).unwrap_or(CacheLimit::DEFAULT)
+        CacheLimit::from_bytes(state.index.limit_bytes).unwrap_or(CacheLimit::DEFAULT)
     }
 
     /// Persists a new capacity limit and evicts until the cache fits.
@@ -572,7 +798,7 @@ impl ImageCache {
             .state
             .lock()
             .map_err(|_| "图片设置暂时不可用".to_owned())?;
-        let mut candidate = state.clone();
+        let mut candidate = state.index.clone();
         candidate.limit_bytes = limit_bytes;
         let removed = evict_entries(&self.inner.objects, &mut candidate, limit_bytes, None);
         self.commit(&mut state, candidate)
@@ -589,38 +815,64 @@ impl ImageCache {
             .state
             .lock()
             .map_err(|_| "图片设置暂时不可用".to_owned())?;
-        let mut candidate = state.clone();
+        let mut candidate = state.index.clone();
         candidate.entries.clear();
         let removed = object_files(&self.inner.objects);
         self.commit(&mut state, candidate)
             .map_err(|_| "无法清理图片".to_owned())?;
         drop(state);
+        self.clear_all_negative();
         remove_files(&removed);
         Ok(())
     }
 
-    fn commit(&self, state: &mut IndexFile, candidate: IndexFile) -> Result<(), String> {
-        persist(&self.inner.index_path, &candidate)?;
-        *state = candidate;
+    fn commit(&self, state: &mut IndexState, candidate: IndexFile) -> Result<(), String> {
+        self.inner.persist(&candidate)?;
+        state.index = candidate;
+        state.dirty = false;
+        state.hits_since_persist = 0;
+        state.dirty_since = None;
         Ok(())
     }
 
     fn cache_hit(&self, url: &str, now: u64) -> Option<PathBuf> {
         let mut state = self.inner.state.lock().ok()?;
-        let entry = state.entries.get(url)?;
+        let entry = state.index.entries.get(url)?;
         let path = self.inner.objects.join(entry.file_name());
         let valid = fs::metadata(&path)
             .is_ok_and(|metadata| metadata.is_file() && metadata.len() == entry.bytes);
         if !valid {
-            state.entries.remove(url);
-            let _ = persist(&self.inner.index_path, &state);
+            state.index.entries.remove(url);
+            if self.inner.persist(&state.index).is_ok() {
+                state.dirty = false;
+                state.hits_since_persist = 0;
+                state.dirty_since = None;
+            } else {
+                state.dirty = true;
+            }
             let _ = fs::remove_file(&path);
             return None;
         }
-        if let Some(entry) = state.entries.get_mut(url) {
+        if let Some(entry) = state.index.entries.get_mut(url) {
             entry.last_accessed = now;
         }
-        let _ = persist(&self.inner.index_path, &state);
+        state.dirty = true;
+        state.hits_since_persist = state.hits_since_persist.saturating_add(1);
+        state.dirty_since.get_or_insert_with(Instant::now);
+        let should_flush = state.hits_since_persist >= HIT_BATCH_LIMIT
+            || state
+                .dirty_since
+                .is_some_and(|since| since.elapsed() >= HIT_FLUSH_INTERVAL);
+        if should_flush {
+            match self.inner.persist(&state.index) {
+                Ok(()) => {
+                    state.dirty = false;
+                    state.hits_since_persist = 0;
+                    state.dirty_since = None;
+                }
+                Err(error) => log::warn!("写入图片缓存索引失败：{error}"),
+            }
+        }
         Some(path)
     }
 
@@ -630,7 +882,7 @@ impl ImageCache {
         // image decoder reads it can fail on Windows. If a concurrent load
         // already stored this URL, reuse that object instead of rewriting it.
         let mut state = self.inner.state.lock().ok()?;
-        if let Some(existing) = state.entries.get(url) {
+        if let Some(existing) = state.index.entries.get(url) {
             let existing_path = self.inner.objects.join(existing.file_name());
             if existing.bytes == bytes.len() as u64
                 && fs::metadata(&existing_path)
@@ -650,7 +902,7 @@ impl ImageCache {
         if atomic_write(&path, bytes).is_err() {
             return None;
         }
-        let mut candidate = state.clone();
+        let mut candidate = state.index.clone();
         let previous = candidate.entries.insert(url.to_owned(), entry);
         let limit = candidate.limit_bytes;
         let removed = evict_entries(&self.inner.objects, &mut candidate, limit, Some(url));
@@ -674,13 +926,137 @@ impl ImageCache {
     }
 
     fn limit_bytes(&self) -> u64 {
-        self.inner.state.lock().map_or(0, |state| state.limit_bytes)
+        self.inner
+            .state
+            .lock()
+            .map_or(0, |state| state.index.limit_bytes)
+    }
+
+    fn negative_hit(&self, url: &str, now: u64) -> Option<ImageFailure> {
+        let mut negative = match self.inner.negative.lock() {
+            Ok(negative) => negative,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let entry = *negative.get(url)?;
+        if entry.expires_at <= now {
+            negative.remove(url);
+            return None;
+        }
+        Some(entry.failure)
+    }
+
+    fn remember_negative(&self, url: &str, failure: ImageFailure, now: u64) {
+        let Some(ttl) = failure.negative_ttl() else {
+            return;
+        };
+        let expires_at = now.saturating_add(ttl);
+        let mut negative = match self.inner.negative.lock() {
+            Ok(negative) => negative,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        negative.retain(|_, entry| entry.expires_at > now);
+        if !negative.contains_key(url)
+            && negative.len() >= MAX_NEGATIVE_ENTRIES
+            && let Some(oldest) = negative
+                .iter()
+                .min_by_key(|(_, entry)| entry.expires_at)
+                .map(|(key, _)| key.clone())
+        {
+            negative.remove(&oldest);
+        }
+        negative.insert(
+            url.to_owned(),
+            NegativeEntry {
+                failure,
+                expires_at,
+            },
+        );
+    }
+
+    fn clear_negative(&self, url: &str) {
+        let mut negative = match self.inner.negative.lock() {
+            Ok(negative) => negative,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        negative.remove(url);
+    }
+
+    fn clear_all_negative(&self) {
+        let mut negative = match self.inner.negative.lock() {
+            Ok(negative) => negative,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        negative.clear();
+    }
+
+    fn begin_fetch(&self, url: &str) -> FetchRole {
+        let mut inflight = match self.inner.inflight.lock() {
+            Ok(inflight) => inflight,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(rx) = inflight.get(url) {
+            if rx.has_changed().is_err() {
+                inflight.remove(url);
+            } else {
+                return FetchRole::Follower(rx.clone());
+            }
+        }
+        let (tx, rx) = watch::channel(None);
+        inflight.insert(url.to_owned(), rx);
+        FetchRole::Leader(tx)
+    }
+
+    fn finish_fetch(&self, url: &str, tx: InflightSender, signal: InflightSignal) {
+        let _ = tx.send(Some(signal));
+        drop(tx);
+        let mut inflight = match self.inner.inflight.lock() {
+            Ok(inflight) => inflight,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        inflight.remove(url);
+    }
+}
+
+enum FetchRole {
+    Leader(InflightSender),
+    Follower(InflightReceiver),
+}
+
+async fn wait_for_inflight(mut rx: InflightReceiver) -> InflightSignal {
+    loop {
+        let current = *rx.borrow();
+        if let Some(result) = current {
+            return result;
+        }
+        if rx.changed().await.is_err() {
+            return Err(ImageFailure::Response);
+        }
     }
 }
 
 impl Inner {
     fn allows(&self, url: &Url) -> bool {
         self.origin.allows(url)
+    }
+
+    fn persist(&self, index: &IndexFile) -> Result<(), String> {
+        #[cfg(test)]
+        self.persist_writes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        persist(&self.index_path, index)
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        let Ok(state) = self.state.lock() else {
+            return;
+        };
+        if state.dirty
+            && let Err(error) = self.persist(&state.index)
+        {
+            log::warn!("退出时保存图片缓存索引失败：{error}");
+        }
     }
 }
 
@@ -708,8 +1084,11 @@ fn policy_from_value(value: &str) -> OriginPolicy {
     TrustedOrigin::from_origin_str(value).map_or(OriginPolicy::Disabled, OriginPolicy::Loopback)
 }
 
-fn placeholder_outcome(placeholder: Placeholder) -> ImageOutcome {
-    ImageOutcome::Placeholder(placeholder.svg())
+fn placeholder_outcome(placeholder: Placeholder, failure: ImageFailure) -> ImageOutcome {
+    ImageOutcome::Placeholder {
+        svg: placeholder.svg(),
+        failure,
+    }
 }
 
 const fn megabyte() -> u64 {
@@ -826,20 +1205,15 @@ fn unix_now() -> u64 {
         .map_or(0, |duration| duration.as_secs())
 }
 
-async fn fetch_url(url: String) -> Result<Vec<u8>, HttpError> {
-    let client = Client::new(HttpConfig {
+fn default_http_client() -> Client {
+    Client::new(HttpConfig {
         user_agent: "Genshin-Go".to_owned(),
         redirect_limit: 0,
-        connect_timeout: std::time::Duration::from_secs(8),
-        timeout: Some(std::time::Duration::from_secs(15)),
-    });
-    let bytes = client.get(&url, MAX_IMAGE_BYTES).await?;
-    if bytes.len() > MAX_IMAGE_BYTES {
-        return Err(HttpError::TooLarge {
-            limit: MAX_IMAGE_BYTES,
-        });
-    }
-    Ok(bytes)
+        connect_timeout: Duration::from_secs(5),
+        timeout: Some(Duration::from_secs(10)),
+        proxy: None,
+        proxy_fallback: true,
+    })
 }
 
 #[cfg(all(test, target_os = "windows"))]

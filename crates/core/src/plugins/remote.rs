@@ -144,6 +144,7 @@ fn catalog_client() -> Client {
         redirect_limit: 5,
         connect_timeout: Duration::from_secs(8),
         timeout: Some(Duration::from_secs(30)),
+        ..HttpConfig::default()
     })
 }
 
@@ -153,6 +154,7 @@ fn archive_client() -> Client {
         redirect_limit: 5,
         connect_timeout: Duration::from_secs(8),
         timeout: None,
+        ..HttpConfig::default()
     })
 }
 

@@ -31,8 +31,30 @@ export function unsubscribeProfile(token: number): void {
   NativeProfile.unsubscribe(token);
 }
 
-export function loadProfileIcon(ref: IconRef): Promise<string | null> {
-  return NativeProfile.icon(ref) as Promise<string | null>;
+export type ProfileIconStatus = "ready" | "missing" | "failed";
+
+export interface ProfileIconResult {
+  status: ProfileIconStatus;
+  path: string | null;
+  reason: string | null;
+}
+
+export async function loadProfileIcon(ref: IconRef): Promise<ProfileIconResult> {
+  const value = await (NativeProfile.icon(ref) as Promise<unknown>);
+  if (typeof value === "string") {
+    return { status: "ready", path: value, reason: null };
+  }
+  if (value && typeof value === "object") {
+    const record = value as { status?: unknown; path?: unknown; reason?: unknown };
+    if (record.status === "ready" || record.status === "missing" || record.status === "failed") {
+      return {
+        status: record.status,
+        path: typeof record.path === "string" ? record.path : null,
+        reason: typeof record.reason === "string" ? record.reason : null,
+      };
+    }
+  }
+  return { status: "failed", path: null, reason: "unavailable" };
 }
 
 export function selectProfileCharacter(identity: string): Promise<ProfileSnapshot> {

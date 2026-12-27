@@ -1101,6 +1101,7 @@ impl AppUpdateService {
             redirect_limit: 5,
             connect_timeout: CONNECT_TIMEOUT,
             timeout: Some(MANIFEST_TIMEOUT),
+            ..HttpConfig::default()
         })
     }
 
@@ -1110,6 +1111,7 @@ impl AppUpdateService {
             redirect_limit: 5,
             connect_timeout: CONNECT_TIMEOUT,
             timeout: None,
+            ..HttpConfig::default()
         })
     }
 

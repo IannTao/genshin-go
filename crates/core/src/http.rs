@@ -4,7 +4,7 @@
 //! adapter classifies every failure into [`Error`]; both connect/read timeouts
 //! and HTTP `408`/`504` collapse into [`Error::Timeout`].
 
-use std::{fmt, future::Future, time::Duration};
+use std::{fmt, future::Future, sync::Arc, time::Duration};
 
 /// Client settings shared by every bounded download.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -18,6 +18,10 @@ pub struct Config {
     /// Whole-request timeout; `None` leaves long streaming transfers to their
     /// caller's idle timeout while still bounding the connect phase.
     pub timeout: Option<Duration>,
+    /// Optional explicit proxy URL; `None` keeps the environment/system proxy.
+    pub proxy: Option<String>,
+    /// Retries a failed proxied connection directly without any proxy when enabled.
+    pub proxy_fallback: bool,
 }
 
 impl Default for Config {
@@ -27,6 +31,8 @@ impl Default for Config {
             redirect_limit: 5,
             connect_timeout: Duration::from_secs(8),
             timeout: Some(Duration::from_secs(30)),
+            proxy: None,
+            proxy_fallback: false,
         }
     }
 }
@@ -134,20 +140,56 @@ pub trait StreamTransport {
 }
 
 /// Reqwest-backed transport adapter.
-#[derive(Clone, Debug, Default)]
+///
+/// Clones share one lazily built reqwest client (and its connection pool), so
+/// callers reuse connections instead of rebuilding a client per fetch.
+#[derive(Clone)]
 pub struct Client {
+    inner: Arc<ClientInner>,
+}
+
+struct ClientInner {
     config: Config,
+    #[cfg(target_os = "windows")]
+    clients: std::sync::OnceLock<Result<BuiltClients, Error>>,
+}
+
+impl fmt::Debug for Client {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Client")
+            .field("config", &self.inner.config)
+            .finish()
+    }
+}
+
+impl Default for Client {
+    fn default() -> Self {
+        Self::new(Config::default())
+    }
 }
 
 impl Client {
     /// Creates one adapter with explicit client settings.
     pub fn new(config: Config) -> Self {
-        Self { config }
+        Self {
+            inner: Arc::new(ClientInner {
+                config,
+                #[cfg(target_os = "windows")]
+                clients: std::sync::OnceLock::new(),
+            }),
+        }
     }
 }
 
 #[cfg(target_os = "windows")]
-fn build_client(config: &Config) -> Result<reqwest::Client, Error> {
+struct BuiltClients {
+    primary: reqwest::Client,
+    direct: Option<reqwest::Client>,
+}
+
+#[cfg(target_os = "windows")]
+fn build_client(config: &Config, direct: bool) -> Result<reqwest::Client, Error> {
     let mut builder = reqwest::Client::builder()
         .user_agent(config.user_agent.as_str())
         .redirect(reqwest::redirect::Policy::limited(config.redirect_limit))
@@ -155,9 +197,184 @@ fn build_client(config: &Config) -> Result<reqwest::Client, Error> {
     if let Some(timeout) = config.timeout {
         builder = builder.timeout(timeout);
     }
+    if direct {
+        builder = builder.no_proxy();
+    } else if let Some(proxy) = config
+        .proxy
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let proxy = reqwest::Proxy::all(proxy).map_err(|error| {
+            log::warn!("配置网络代理失败：{error}");
+            Error::Client
+        })?;
+        builder = builder.proxy(proxy);
+    }
     builder.build().map_err(|error| {
         log::warn!("创建网络客户端失败：{error}");
         Error::Client
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn build_clients(config: &Config) -> Result<BuiltClients, Error> {
+    let primary = build_client(config, false)?;
+    let direct = if config.proxy_fallback {
+        Some(build_client(config, true)?)
+    } else {
+        None
+    };
+    Ok(BuiltClients { primary, direct })
+}
+
+#[cfg(target_os = "windows")]
+impl Client {
+    fn clients(&self) -> Result<&BuiltClients, Error> {
+        match self
+            .inner
+            .clients
+            .get_or_init(|| build_clients(&self.inner.config))
+        {
+            Ok(clients) => Ok(clients),
+            Err(error) => Err(*error),
+        }
+    }
+
+    fn proxy_configured(&self) -> bool {
+        self.inner
+            .config
+            .proxy
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty())
+            || [
+                "HTTPS_PROXY",
+                "https_proxy",
+                "HTTP_PROXY",
+                "http_proxy",
+                "ALL_PROXY",
+                "all_proxy",
+            ]
+            .into_iter()
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    }
+
+    fn should_fallback(&self, error: Error) -> bool {
+        self.inner.config.proxy_fallback && matches!(error, Error::Connect | Error::Timeout)
+    }
+
+    async fn with_fallback<T, F, Fut>(&self, send: F) -> Result<T, Error>
+    where
+        F: Fn(reqwest::Client) -> Fut + Send,
+        Fut: Future<Output = Result<T, Error>> + Send,
+    {
+        let clients = self.clients()?;
+        match send(clients.primary.clone()).await {
+            Err(error) if self.should_fallback(error) => {
+                let Some(direct) = clients.direct.as_ref() else {
+                    return Err(error);
+                };
+                if self.proxy_configured() {
+                    log::warn!("网络请求经代理失败（{error}），改用 no_proxy 直连重试");
+                } else {
+                    log::warn!("网络连接失败（{error}），改用 no_proxy 直连重试");
+                }
+                send(direct.clone()).await.inspect_err(|direct_error| {
+                    log::warn!("no_proxy 直连重试失败（{direct_error}）");
+                })
+            }
+            result => result,
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+async fn get_bytes(
+    client: &reqwest::Client,
+    url: &str,
+    max_bytes: usize,
+) -> Result<Vec<u8>, Error> {
+    use futures_util::StreamExt as _;
+
+    let response = client.get(url).send().await.map_err(classify)?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(Error::from_status(status));
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes as u64)
+    {
+        return Err(Error::TooLarge { limit: max_bytes });
+    }
+    let mut stream = response.bytes_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(classify)?;
+        if bytes.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(Error::TooLarge { limit: max_bytes });
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+#[cfg(target_os = "windows")]
+async fn open_response(
+    client: &reqwest::Client,
+    url: &str,
+    range_start: Option<u64>,
+    max_bytes: usize,
+) -> Result<Response, Error> {
+    use futures_util::StreamExt as _;
+
+    let mut request = client.get(url);
+    if let Some(offset) = range_start {
+        request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
+    }
+    let response = request.send().await.map_err(classify)?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(Error::from_status(status));
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes as u64)
+    {
+        return Err(Error::TooLarge { limit: max_bytes });
+    }
+    let content_length = response.content_length();
+    let content_range_start = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(content_range_start);
+    let chunks = response
+        .bytes_stream()
+        .map(|chunk| match chunk {
+            Ok(chunk) => Ok(chunk.to_vec()),
+            Err(error) => Err(classify(error)),
+        })
+        .scan(0_usize, move |seen, chunk| {
+            let next = match chunk {
+                Ok(bytes) => {
+                    if seen.saturating_add(bytes.len()) > max_bytes {
+                        Some(Err(Error::TooLarge { limit: max_bytes }))
+                    } else {
+                        *seen = seen.saturating_add(bytes.len());
+                        Some(Ok(bytes))
+                    }
+                }
+                Err(error) => Some(Err(error)),
+            };
+            std::future::ready(next)
+        })
+        .boxed();
+    Ok(Response {
+        status,
+        content_range_start,
+        content_length,
+        chunks,
     })
 }
 
@@ -168,33 +385,15 @@ impl Transport for Client {
         url: &str,
         max_bytes: usize,
     ) -> impl Future<Output = Result<Vec<u8>, Error>> + Send {
-        use futures_util::StreamExt as _;
-
-        let config = self.config.clone();
+        let client = self.clone();
         let url = url.to_owned();
         async move {
-            let client = build_client(&config)?;
-            let response = client.get(&url).send().await.map_err(classify)?;
-            let status = response.status().as_u16();
-            if !(200..300).contains(&status) {
-                return Err(Error::from_status(status));
-            }
-            if response
-                .content_length()
-                .is_some_and(|length| length > max_bytes as u64)
-            {
-                return Err(Error::TooLarge { limit: max_bytes });
-            }
-            let mut stream = response.bytes_stream();
-            let mut bytes = Vec::new();
-            while let Some(chunk) = stream.next().await {
-                let chunk = chunk.map_err(classify)?;
-                if bytes.len().saturating_add(chunk.len()) > max_bytes {
-                    return Err(Error::TooLarge { limit: max_bytes });
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            Ok(bytes)
+            client
+                .with_fallback(|http| {
+                    let url = url.clone();
+                    async move { get_bytes(&http, &url, max_bytes).await }
+                })
+                .await
         }
     }
 }
@@ -207,60 +406,15 @@ impl StreamTransport for Client {
         range_start: Option<u64>,
         max_bytes: usize,
     ) -> impl Future<Output = Result<Response, Error>> + Send {
-        use futures_util::StreamExt as _;
-
-        let config = self.config.clone();
+        let client = self.clone();
         let url = url.to_owned();
         async move {
-            let client = build_client(&config)?;
-            let mut request = client.get(&url);
-            if let Some(offset) = range_start {
-                request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
-            }
-            let response = request.send().await.map_err(classify)?;
-            let status = response.status().as_u16();
-            if !(200..300).contains(&status) {
-                return Err(Error::from_status(status));
-            }
-            if response
-                .content_length()
-                .is_some_and(|length| length > max_bytes as u64)
-            {
-                return Err(Error::TooLarge { limit: max_bytes });
-            }
-            let content_length = response.content_length();
-            let content_range_start = response
-                .headers()
-                .get(reqwest::header::CONTENT_RANGE)
-                .and_then(|value| value.to_str().ok())
-                .and_then(content_range_start);
-            let chunks = response
-                .bytes_stream()
-                .map(|chunk| match chunk {
-                    Ok(chunk) => Ok(chunk.to_vec()),
-                    Err(error) => Err(classify(error)),
+            client
+                .with_fallback(|http| {
+                    let url = url.clone();
+                    async move { open_response(&http, &url, range_start, max_bytes).await }
                 })
-                .scan(0_usize, move |seen, chunk| {
-                    let next = match chunk {
-                        Ok(bytes) => {
-                            if seen.saturating_add(bytes.len()) > max_bytes {
-                                Some(Err(Error::TooLarge { limit: max_bytes }))
-                            } else {
-                                *seen = seen.saturating_add(bytes.len());
-                                Some(Ok(bytes))
-                            }
-                        }
-                        Err(error) => Some(Err(error)),
-                    };
-                    std::future::ready(next)
-                })
-                .boxed();
-            Ok(Response {
-                status,
-                content_range_start,
-                content_length,
-                chunks,
-            })
+                .await
         }
     }
 }
@@ -382,5 +536,98 @@ mod tests {
         assert_eq!(Error::from_status(408), Error::Timeout);
         assert_eq!(Error::from_status(504), Error::Timeout);
         assert_eq!(Error::from_status(503), Error::Status(503));
+    }
+
+    #[test]
+    fn default_config_keeps_proxy_fallback_opt_in() {
+        let config = Config::default();
+        assert!(config.proxy.is_none());
+        assert!(!config.proxy_fallback);
+    }
+
+    #[test]
+    fn cloned_clients_share_one_underlying_adapter() {
+        let client = Client::new(Config::default());
+        let clone = client.clone();
+        assert!(Arc::ptr_eq(&client.inner, &clone.inner));
+    }
+
+    #[cfg(target_os = "windows")]
+    async fn serve_once(
+        payload: &'static [u8],
+    ) -> Result<(std::net::SocketAddr, tokio::task::JoinHandle<()>), String> {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .map_err(|error| error.to_string())?;
+        let address = listener.local_addr().map_err(|error| error.to_string())?;
+        let server = tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = [0_u8; 2048];
+                let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut request).await;
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, header.as_bytes()).await;
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, payload).await;
+                let _ = tokio::io::AsyncWriteExt::shutdown(&mut socket).await;
+            }
+        });
+        Ok((address, server))
+    }
+
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    async fn proxy_connect_failure_falls_back_to_direct_request() -> Result<(), String> {
+        let (address, server) = serve_once(b"image-bytes").await?;
+        let dead_proxy = {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .map_err(|error| error.to_string())?;
+            listener.local_addr().map_err(|error| error.to_string())?
+        };
+        let client = Client::new(Config {
+            proxy: Some(format!("http://{dead_proxy}")),
+            proxy_fallback: true,
+            connect_timeout: Duration::from_secs(2),
+            timeout: Some(Duration::from_secs(3)),
+            ..Config::default()
+        });
+        let body = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get(&format!("http://{address}/probe"), 1024),
+        )
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+        server.await.map_err(|error| error.to_string())?;
+        assert_eq!(body, b"image-bytes");
+        Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    async fn proxy_connect_failure_without_fallback_reports_connect_error() -> Result<(), String> {
+        let dead_proxy = {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .map_err(|error| error.to_string())?;
+            listener.local_addr().map_err(|error| error.to_string())?
+        };
+        let client = Client::new(Config {
+            proxy: Some(format!("http://{dead_proxy}")),
+            proxy_fallback: false,
+            connect_timeout: Duration::from_secs(2),
+            timeout: Some(Duration::from_secs(3)),
+            ..Config::default()
+        });
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get("http://127.0.0.1:9/never", 1024),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        assert!(matches!(result, Err(Error::Connect | Error::Timeout)));
+        Ok(())
     }
 }
