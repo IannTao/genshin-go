@@ -1,0 +1,225 @@
+// Real Windows wide-desktop contract for the achievements Plan A v2 redesign:
+// three-part catalogue workbench, official iconography, structured commission
+// filter and always-confirmed UIAF imports with a keyboard-safe safety dialog.
+import { expect, open, test } from "nsh/test";
+import { LIGHT } from "../ui/design/tokens";
+
+type TestApp = Awaited<ReturnType<typeof open>>;
+
+async function createUidSpace(app: TestApp, uid: string) {
+  await app.press("id:nav-account");
+  if (app.shows("id:account-overview-empty")) {
+    if (!app.shows("id:game-uid")) {
+      await app.press("id:account-empty-create");
+    }
+  } else if (!app.shows("id:account-spaces-panel")) {
+    await app.press("id:account-uid-switcher-toggle");
+  }
+  await app.clear("game-uid");
+  await app.type("game-uid", uid);
+  await app.press("id:account-create-uid");
+  await app.waitUntil(() => app.shows(`id:account-active-uid >> text:UID ${uid}`));
+}
+
+async function openImportFileDialog(app: TestApp) {
+  if (app.shows("id:achievement-import-file-dialog")) return;
+  if (app.shows("id:achievement-uiaf-import")) {
+    await app.press("id:achievement-uiaf-import");
+  } else {
+    await app.press("id:achievements-no-records-cta");
+  }
+  await app.waitFor("id:achievement-import-file-dialog");
+}
+
+async function startImport(app: TestApp, path: string) {
+  await openImportFileDialog(app);
+  await app.clear("uiaf-file");
+  await app.type("uiaf-file", path);
+  await app.press("id:achievement-uiaf-read");
+  await app.waitFor("id:uiaf-import-dialog");
+}
+
+function checked(app: TestApp, id: number): boolean {
+  return app.accessibility(`id:achievement-row-toggle-${id}`)?.checked === "true";
+}
+
+test("keeps the achievements Plan A v2 redesign contracts in a real Windows window", async () => {
+  const app = await open("../App.tsx", {
+    width: 1920,
+    height: 1280,
+    colorScheme: "light",
+  });
+  await createUidSpace(app, "123450305");
+  await app.press("id:nav-achievements");
+  await app.waitFor("id:achievements-no-records-empty");
+  expect(app.shows("id:uiaf-file")).toBe(false);
+  expect(app.texts()).toContain("暂无成就进度");
+  expect(app.shows("id:achievements-no-records-cta >> text:导入 UIAF")).toBe(true);
+  expect(app.shows("id:achievements-no-records-capture")).toBe(true);
+
+  // Path selection is a modal, never a persistent page path bar.
+  await app.press("id:achievements-no-records-cta");
+  await app.waitFor("id:achievement-import-file-dialog");
+  expect(app.shows("id:uiaf-file-label >> text:UIAF 文件路径")).toBe(true);
+  await app.press("id:achievement-import-file-cancel");
+  await app.waitFor("id:achievement-import-file-dialog", { state: "gone" });
+  expect(app.shows("id:uiaf-file")).toBe(false);
+
+  // Every UIAF import opens the safety dialog with diff counts and backup notice.
+  await startImport(app, "tests/data/uiaf-v1.1-declared-123450305.json");
+  expect(app.shows("id:uiaf-import-dialog")).toBe(true);
+  expect(app.texts()).toContain("导入前会自动备份 UID 123450305 的当前成就进度。");
+  expect(app.shows("id:uiaf-import-added >> text:2")).toBe(true);
+  expect(app.shows("id:uiaf-import-updated >> text:0")).toBe(true);
+  expect(app.shows("id:uiaf-import-conflicts >> text:0")).toBe(true);
+  expect(app.shows("id:uiaf-import-unchanged >> text:0")).toBe(true);
+
+  // Default focus is Cancel: Enter cancels without writing or creating a receipt.
+  await app.keyboard.press("enter");
+  await app.waitFor("id:uiaf-import-dialog", { state: "gone" });
+  expect(app.shows("id:achievements-no-records-empty")).toBe(true);
+  expect(app.texts().join("\n")).not.toContain("导入前备份：");
+
+  // Escape also cancels; Tab moves to 备份并导入 and imports.
+  await startImport(app, "tests/data/uiaf-v1.1-declared-123450305.json");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:uiaf-import-dialog", { state: "gone" });
+  expect(app.shows("id:achievements-no-records-empty")).toBe(true);
+  await startImport(app, "tests/data/uiaf-v1.1-declared-123450305.json");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:uiaf-import-dialog", { state: "gone" });
+  await app.waitUntil(() => app.shows("id:achievement-workbench"));
+
+  // Header actions are deduplicated into the PageHeader: one solid primary import.
+  expect(app.shows("id:achievement-uiaf-import")).toBe(true);
+  expect(app.shows("id:achievement-uiaf-export")).toBe(true);
+  expect(app.shows("id:achievement-uiaf-spec")).toBe(true);
+  expect(app.shows("id:uiaf-file")).toBe(false);
+  expect(
+    app.viewStyle("id:achievement-uiaf-import")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${LIGHT.primaryBg.toLowerCase()}ff`);
+  expect(
+    app.viewStyle("id:achievement-uiaf-export")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${LIGHT.subtleBadgeBg.toLowerCase()}ff`);
+  expect(app.shows("id:achievement-import-message")).toBe(false);
+  expect(app.shows("id:achievement-operation-message")).toBe(false);
+  expect(app.shows("id:achievement-progress-message")).toBe(false);
+  expect(app.shows("id:achievement-page-alert")).toBe(false);
+  expect(app.texts()).not.toContain("数据空间");
+  expect(app.texts()).not.toContain("进度未记录");
+
+  // Three-part workbench geometry: 296px directory, 88px-class KPI strip, bounded search.
+  const sidebar = app.layout("id:achievement-collection-sidebar");
+  const kpi = app.layout("id:achievement-kpi-strip");
+  const toolbar = app.layout("id:achievement-toolbar");
+  const collectionScroll = app.layout("id:achievement-collection-scroll");
+  const search = app.layout("id:achievement-search");
+  if (!sidebar || !kpi || !toolbar || !collectionScroll || !search) {
+    throw new Error("achievements workbench geometry missing");
+  }
+  expect(sidebar.width).toBe(296);
+  expect(kpi.height).toBeGreaterThanOrEqual(80);
+  expect(kpi.height).toBeLessThanOrEqual(112);
+  expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(
+    app.layout("id:launcher-page-shell")!.x +
+      app.layout("id:launcher-page-shell")!.width +
+      0.5,
+  );
+  expect(collectionScroll.height).toBeGreaterThan(240);
+  expect(search.width).toBeLessThanOrEqual(300.5);
+  expect(app.shows("id:achievement-collection-0")).toBe(true);
+  expect(app.shows("id:achievement-collection-74")).toBe(true);
+  expect(app.shows("id:achievement-collection-all")).toBe(true);
+  expect(app.shows("id:achievement-collection-kind-all >> text:全部 75")).toBe(true);
+  expect(app.shows("id:achievement-collection-kind-incomplete >> text:未满 75")).toBe(true);
+  expect(app.shows("id:achievement-collection-kind-region >> text:地区 34")).toBe(true);
+  expect(app.shows("id:achievement-collection-kind-challenge >> text:挑战 21")).toBe(true);
+  expect(app.shows("id:achievement-collection-switch")).toBe(false);
+  expect(app.shows("id:achievement-kpi-progress >> text:已完成 1 项")).toBe(true);
+  expect(app.shows("id:achievement-kpi-hidden >> text:0/1046")).toBe(true);
+  expect(app.shows("id:achievement-kpi-earned-value-icon")).toBe(true);
+
+  // Structured commission-only filter: 81 commission achievements, stackable and one-click reset.
+  await app.press("id:achievement-commission-filter");
+  expect(app.shows("id:achievement-list-summary >> text:显示 81 项")).toBe(true);
+  expect(app.accessibility("id:achievement-filtered-remaining")?.name).toBe("原石 405");
+  expect(app.shows("id:achievement-reset-filters")).toBe(true);
+  await app.type("achievement-search", "委托");
+  expect(app.shows("id:achievement-list-summary >> text:显示 1 项")).toBe(true);
+  expect(app.shows("id:achievement-row-commission-84503 >> text:委托任务")).toBe(true);
+  await app.press("id:achievement-row-84503");
+  await app.waitFor("id:achievement-detail-drawer");
+  const drawer = app.layout("id:achievement-detail-drawer");
+  expect(drawer?.width).toBe(368);
+  expect(app.shows("id:achievement-detail-commission >> text:委托任务")).toBe(true);
+  expect(app.shows("id:achievement-detail-drawer >> text:v1.0")).toBe(true);
+  expect(app.shows("id:achievement-detail-done")).toBe(false);
+  await app.press("id:achievement-detail-close");
+  await app.waitFor("id:achievement-detail-drawer", { state: "gone" });
+  await app.press("id:achievement-reset-filters");
+  await app.waitUntil(() => app.shows("id:achievement-reset-filters") === false);
+  expect(app.accessibility("id:achievement-commission-filter")?.selected).toBe(false);
+  expect(app.shows("id:achievement-list-summary >> text:显示 1923 项")).toBe(true);
+
+  // Directory selection, reward namecard summary, completed neutral row and row rewards.
+  await app.type("achievement-collection-search", "尘世巡游·第一辑");
+  await app.waitFor("id:achievement-collection-1");
+  await app.press("id:achievement-collection-1");
+  await app.clear("achievement-collection-search");
+  expect(app.shows("id:achievement-collection-1 >> text:尘世巡游·第一辑")).toBe(true);
+  expect(app.shows("id:achievement-collection-reward-icon")).toBe(true);
+  expect(app.shows("id:achievement-collection-reward >> text:成就·游遍")).toBe(true);
+  expect(app.shows("id:achievement-collection-reward-name")).toBe(true);
+  expect(app.shows("id:achievement-kpi-progress >> text:已完成 1 项")).toBe(true);
+  expect(app.shows("id:achievement-kpi-progress >> text:共 6 项 · 16%")).toBe(true);
+  expect(app.shows("id:achievement-list-summary >> text:显示 6 项")).toBe(true);
+  expect(app.shows("id:achievement-row-80001 >> text:v1.0")).toBe(true);
+  expect(
+    app.viewStyle("id:achievement-row-surface-80001")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${LIGHT.subtleCellBg.toLowerCase()}ff`);
+  expect(
+    app.viewStyle("id:achievement-row-surface-80002")?.backgroundColor?.toLowerCase(),
+  ).not.toBe(`${LIGHT.subtleCellBg.toLowerCase()}ff`);
+  expect(app.shows("id:achievement-row-reward-icon-80001")).toBe(true);
+  expect(app.shows("id:achievement-row-reward-80001 >> text:5")).toBe(true);
+  expect(checked(app, 80001)).toBe(true);
+  expect(checked(app, 80002)).toBe(false);
+  expect(app.shows("id:achievement-row-80001 >> text:来源：UIAF 导入 · 2020-09-24 00:00:00 (UTC+8)")).toBe(true);
+
+  // Multi-stage group: stage pills, tri-state cascade, collapse/expand and drawer linkage.
+  await app.press("id:achievement-collection-all");
+  await app.type("achievement-search", "寒冬的冒险家·其二");
+  expect(app.shows("id:achievement-group-86102")).toBe(true);
+  expect(app.shows("id:achievement-stage-pill-86102-1 >> text:I")).toBe(true);
+  expect(app.shows("id:achievement-stage-pill-86102-2 >> text:II")).toBe(true);
+  expect(app.shows("id:achievement-stage-pill-86102-3 >> text:III")).toBe(true);
+  expect(app.shows("id:achievement-row-86102")).toBe(true);
+  expect(app.accessibility("id:achievement-group-toggle-86102")?.checked).toBe("false");
+  await app.press("标记完成：寒冬的冒险家·其二 · 第 2 阶段");
+  await app.waitUntil(() => checked(app, 86103));
+  expect(checked(app, 86102)).toBe(true);
+  expect(checked(app, 86104)).toBe(false);
+  expect(app.accessibility("id:achievement-group-toggle-86102")?.checked).toBe("mixed");
+  await app.press("id:achievement-group-toggle-86102");
+  await app.waitUntil(
+    () => app.accessibility("id:achievement-group-toggle-86102")?.checked === "true",
+  );
+  await app.waitUntil(() => app.shows("id:achievement-row-86102") === false);
+  await app.press("id:achievement-group-expand-86102");
+  await app.waitFor("id:achievement-row-86102");
+  await app.press("id:achievement-row-86102");
+  await app.waitFor("id:achievement-detail-drawer");
+  expect(app.shows("id:achievement-detail-drawer >> text:寒冬的冒险家·其二 · 第 1 阶段")).toBe(true);
+  expect(app.shows("id:achievement-detail-stage-86103")).toBe(true);
+  await app.press("id:achievement-detail-stage-86103");
+  expect(app.shows("id:achievement-detail-drawer >> text:寒冬的冒险家·其二 · 第 2 阶段")).toBe(true);
+  expect(app.shows("id:achievement-detail-source >> text:手动标记")).toBe(true);
+  await app.press("id:achievement-detail-close");
+
+  // Dark theme keeps the same workbench contract.
+  await app.setColorScheme("dark");
+  await app.wait(120);
+  expect(app.shows("id:achievement-workbench")).toBe(true);
+  expect(app.shows("id:achievement-kpi-strip")).toBe(true);
+}, 90000);

@@ -752,6 +752,7 @@ export function AppShell() {
                   active={() => page() === "achievements"}
                   uid={() => uid()}
                   onOpenAccount={() => navigate("account")}
+                  onOpenCapture={() => navigate("home")}
                 />
               </View>
               <If when={page() === "encyclopedia"}>

@@ -335,6 +335,7 @@ fn achievement() -> Achievement {
         version: "1.5".to_owned(),
         reward: 10,
         hidden: false,
+        commission: true,
         stage: AchievementStage::new(860_001, 1, 1),
         stage_ids: vec![860_001, 860_002],
         sort_order: 1_669,
@@ -746,6 +747,24 @@ fn achievement_and_group_round_trip() {
     round_trip(&achievement);
     assert_eq!(achievement.stage_ids, vec![860_001, 860_002]);
     assert_eq!(achievement.stage.number, 1);
+    assert!(achievement.commission);
+    let legacy: Achievement = serde_json::from_value(serde_json::json!({
+        "id": 860_001,
+        "name": "旧数据",
+        "title": "旧数据",
+        "description": "",
+        "group": 18,
+        "version": "1.0",
+        "reward": 5,
+        "hidden": false,
+        "stage": { "firstId": 860_001, "number": 1, "target": 1 },
+        "stageIds": [860_001],
+        "sortOrder": 1,
+        "iconName": "",
+        "iconUrl": null
+    }))
+    .expect("legacy achievement without commission parses");
+    assert!(!legacy.commission);
 
     let group = achievement_group();
     round_trip(&group);

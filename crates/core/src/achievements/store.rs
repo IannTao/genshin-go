@@ -18,6 +18,31 @@ pub struct Preview {
 }
 
 impl Preview {
+    /// Returns the number of newly added records.
+    pub fn additions(&self) -> usize {
+        self.additions
+    }
+
+    /// Returns the number of changed existing records.
+    pub fn updates(&self) -> usize {
+        self.changes.len() - self.additions
+    }
+
+    /// Returns the number of unchanged records.
+    pub const fn unchanged(&self) -> usize {
+        self.unchanged
+    }
+
+    /// Returns the number of duplicate incoming records.
+    pub const fn duplicates(&self) -> usize {
+        self.duplicates
+    }
+
+    /// Returns the number of conflicting incoming records merged automatically.
+    pub const fn conflicts(&self) -> usize {
+        self.conflicts
+    }
+
     pub fn summary(&self) -> String {
         format!(
             "导入至 UID {}：新增 {}，更新 {}，无变化 {}",

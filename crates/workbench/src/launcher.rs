@@ -985,6 +985,7 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
             db: local_db.clone(),
             revision: revisions.achievements,
             encyclopedia: encyclopedia.clone(),
+            image_cache: image_cache.clone(),
         });
     }
     #[cfg(target_os = "windows")]

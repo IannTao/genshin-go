@@ -8,6 +8,7 @@ use super::{
     archive::{Archive, Record},
     store,
 };
+use crate::image_cache::ImageCache;
 use crate::tone::Tone;
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data},
@@ -25,7 +26,8 @@ use std::{
 
 const PAGE_SIZE: usize = 30;
 const MAX_PAGE_SIZE: usize = 60;
-const COLLECTION_PAGE_SIZE: usize = 20;
+const PRIMOGEM_MATERIAL_ID: u32 = 201;
+const PRIMOGEM_PER_PULL: u32 = 160;
 
 /// Runtime services shared by the TSX achievements page and the Rust bridge.
 #[derive(Clone)]
@@ -33,6 +35,7 @@ pub(crate) struct BridgeServices {
     pub(crate) db: Result<LocalDb, String>,
     pub(crate) revision: Signal<u64>,
     pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    pub(crate) image_cache: Option<ImageCache>,
 }
 
 struct PendingUiaf {
@@ -45,6 +48,7 @@ struct AchievementsState {
     db: Result<LocalDb, String>,
     revision: Option<Signal<u64>>,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    image_cache: Option<ImageCache>,
     next_token: Rc<Cell<u64>>,
     pending: Rc<RefCell<Option<PendingUiaf>>>,
 }
@@ -59,6 +63,7 @@ pub(crate) fn install(services: BridgeServices) {
         db: services.db,
         revision: Some(services.revision),
         encyclopedia: services.encyclopedia,
+        image_cache: services.image_cache,
         next_token: Rc::new(Cell::new(1)),
         pending: Rc::new(RefCell::new(None)),
     };
@@ -74,6 +79,7 @@ fn bridge() -> AchievementsState {
             db: Err("成就数据服务尚未就绪".to_owned()),
             revision: None,
             encyclopedia: None,
+            image_cache: None,
             next_token: Rc::new(Cell::new(1)),
             pending: Rc::new(RefCell::new(None)),
         })
@@ -103,9 +109,19 @@ struct Catalog {
 }
 
 #[derive(Clone)]
+struct CatalogReward {
+    id: u32,
+    name: String,
+    key: String,
+    icon_name: String,
+}
+
+#[derive(Clone)]
 struct CatalogCategory {
     id: u32,
     name: String,
+    icon_name: String,
+    reward: Option<CatalogReward>,
 }
 
 #[derive(Clone)]
@@ -117,6 +133,7 @@ struct CatalogEntry {
     version: String,
     reward: u32,
     hidden: bool,
+    commission: bool,
     stage: Option<Stage>,
 }
 
@@ -130,6 +147,20 @@ struct Stage {
 impl Catalog {
     fn from_encyclopedia(data: &Data) -> Result<Self, String> {
         let catalog = data.catalog();
+        let materials = catalog
+            .materials
+            .iter()
+            .map(|material| {
+                (
+                    material.id.get(),
+                    (
+                        material.key.as_str().to_owned(),
+                        material.name.clone(),
+                        material.icon.icon_name.clone(),
+                    ),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
         let mut groups = BTreeMap::<u32, usize>::new();
         for achievement in &catalog.achievements {
             *groups.entry(achievement.stage.first_id).or_default() += 1;
@@ -138,11 +169,27 @@ impl Catalog {
             .achievement_groups
             .iter()
             .map(|group| {
+                let reward = group.reward.as_ref().and_then(|item| {
+                    let id = item.id.get();
+                    let (key, material_name, icon_name) = materials.get(&id)?;
+                    Some(CatalogReward {
+                        id,
+                        name: if item.name.trim().is_empty() {
+                            material_name.clone()
+                        } else {
+                            item.name.clone()
+                        },
+                        key: key.clone(),
+                        icon_name: icon_name.clone(),
+                    })
+                });
                 Ok((
                     u64::from(group.sort_order),
                     CatalogCategory {
                         id: group.id.get(),
                         name: group.name.clone(),
+                        icon_name: group.icon.icon_name.clone(),
+                        reward,
                     },
                 ))
             })
@@ -167,6 +214,7 @@ impl Catalog {
                         version: achievement.version.clone(),
                         reward: achievement.reward,
                         hidden: achievement.hidden,
+                        commission: achievement.commission,
                         stage: multi_stage.then_some(Stage {
                             first_id: achievement.stage.first_id,
                             number: achievement.stage.number,
@@ -207,12 +255,43 @@ enum Category {
     Outside,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Sort {
+    #[default]
+    Catalog,
+    IncompleteFirst,
+    RewardDesc,
+    VersionDesc,
+}
+
+impl Sort {
+    fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("incomplete") => Self::IncompleteFirst,
+            Some("rewardDesc") => Self::RewardDesc,
+            Some("versionDesc") => Self::VersionDesc,
+            _ => Self::Catalog,
+        }
+    }
+
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Catalog => "catalog",
+            Self::IncompleteFirst => "incomplete",
+            Self::RewardDesc => "rewardDesc",
+            Self::VersionDesc => "versionDesc",
+        }
+    }
+}
+
 #[derive(Clone, Default, PartialEq, Eq)]
 struct Filters {
     category: Category,
     version: Option<String>,
     completed: Option<bool>,
     hidden_only: bool,
+    commission_only: bool,
+    sort: Sort,
 }
 
 struct SearchQuery {
@@ -249,6 +328,10 @@ impl Row {
         self.entry(catalog).is_some_and(|entry| entry.hidden)
     }
 
+    fn commission(self, catalog: &Catalog) -> bool {
+        self.entry(catalog).is_some_and(|entry| entry.commission)
+    }
+
     fn stage_number(self, catalog: &Catalog) -> u32 {
         self.entry(catalog)
             .and_then(|entry| entry.stage)
@@ -267,6 +350,7 @@ impl Row {
                 .as_deref()
                 .is_none_or(|version| entry.is_some_and(|entry| entry.version == version))
             && (!filters.hidden_only || self.hidden(catalog))
+            && (!filters.commission_only || self.commission(catalog))
     }
 
     fn matches_search(self, catalog: &Catalog, search: &SearchQuery) -> bool {
@@ -312,11 +396,16 @@ impl Stats {
             .and_then(|value| value.checked_div(self.total))
             .unwrap_or(0)
     }
+
+    const fn remaining_reward(self) -> u32 {
+        self.total_reward.saturating_sub(self.earned_reward)
+    }
 }
 
 struct Entries {
     catalog: Rc<Catalog>,
     groups: BTreeMap<u32, Vec<Row>>,
+    group_order: Vec<u32>,
     counts: BTreeMap<Category, Stats>,
 }
 
@@ -328,6 +417,7 @@ impl Entries {
             .collect();
         let mut entries = Self {
             groups: BTreeMap::new(),
+            group_order: Vec::new(),
             counts: BTreeMap::new(),
             catalog,
         };
@@ -353,6 +443,9 @@ impl Entries {
     }
 
     fn add(&mut self, group: u32, row: Row) {
+        if !self.groups.contains_key(&group) {
+            self.group_order.push(group);
+        }
         self.groups.entry(group).or_default().push(row);
         let category = row.category(&self.catalog);
         self.counts
@@ -399,7 +492,10 @@ impl Scope {
         let mut stats = Stats::default();
         let mut shown = Stats::default();
         let mut groups = Vec::new();
-        for (&id, rows) in &entries.groups {
+        for id in &entries.group_order {
+            let Some(rows) = entries.groups.get(id) else {
+                continue;
+            };
             let mut matching = Vec::new();
             for &row in rows {
                 if !row.matches_scope(&entries.catalog, filters, search) {
@@ -415,7 +511,38 @@ impl Scope {
                 }
             }
             if !matching.is_empty() {
-                groups.push((id, matching));
+                groups.push((*id, matching));
+            }
+        }
+        let catalog = &entries.catalog;
+        match filters.sort {
+            Sort::Catalog => {}
+            Sort::IncompleteFirst => {
+                groups.sort_by_key(|(_, rows)| rows.iter().all(|row| row.completed()));
+            }
+            Sort::RewardDesc => {
+                groups.sort_by(|left, right| {
+                    let left_reward: u32 = left.1.iter().map(|row| row.reward(catalog)).sum();
+                    let right_reward: u32 = right.1.iter().map(|row| row.reward(catalog)).sum();
+                    right_reward.cmp(&left_reward)
+                });
+            }
+            Sort::VersionDesc => {
+                groups.sort_by(|left, right| {
+                    let left_version = left
+                        .1
+                        .iter()
+                        .filter_map(|row| row.entry(catalog).map(|entry| entry.version.as_str()))
+                        .max_by(|a, b| compare_versions(a, b))
+                        .unwrap_or("");
+                    let right_version = right
+                        .1
+                        .iter()
+                        .filter_map(|row| row.entry(catalog).map(|entry| entry.version.as_str()))
+                        .max_by(|a, b| compare_versions(a, b))
+                        .unwrap_or("");
+                    compare_versions(right_version, left_version)
+                });
             }
         }
         Self {
@@ -424,6 +551,17 @@ impl Scope {
             groups,
         }
     }
+}
+
+fn version_key(version: &str) -> Vec<u32> {
+    version
+        .split('.')
+        .filter_map(|part| part.parse::<u32>().ok())
+        .collect()
+}
+
+fn compare_versions(left: &str, right: &str) -> std::cmp::Ordering {
+    version_key(left).cmp(&version_key(right))
 }
 
 fn parse_filters(value: Option<&Value>) -> Filters {
@@ -450,6 +588,11 @@ fn parse_filters(value: Option<&Value>) -> Filters {
         .get("hiddenOnly")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    filters.commission_only = object
+        .get("commissionOnly")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    filters.sort = Sort::parse(object.get("sort").and_then(Value::as_str));
     filters
 }
 
@@ -503,37 +646,33 @@ fn link_json(data: Option<&Data>, id: u32, prefix: &str) -> Option<Value> {
     }))
 }
 
-fn row_display(
-    entries: &Entries,
-    row: Row,
-    show_version: bool,
-) -> (String, String, Option<String>) {
-    match row.entry(&entries.catalog) {
-        Some(entry) => {
-            let title = entry.title.clone();
-            let name = entry.stage.map_or_else(
-                || title.clone(),
-                |stage| format!("{title} · 第 {} 阶段", stage.number),
-            );
-            let mut parts = Vec::new();
-            if let Some(stage) = entry.stage {
-                parts.push(format!("第 {} 阶段 · 目标 {}", stage.number, stage.target));
-            }
-            if show_version {
-                parts.push(format!("v{}", entry.version));
-            }
-            if let Some(record) = row.record {
-                parts.push(record.progress_label());
-            }
-            let meta_line = (!parts.is_empty()).then(|| parts.join(" · "));
-            (title, name, meta_line)
-        }
-        None => (
+fn row_display(entries: &Entries, row: Row) -> (String, String, Option<String>) {
+    let Some(entry) = row.entry(&entries.catalog) else {
+        let progress = row.record.and_then(|record| {
+            (record.current() > 0).then(|| format!("进度 {}", record.current()))
+        });
+        return (
             "未识别的成就".to_owned(),
             "未识别的成就".to_owned(),
-            row.record.map(Record::progress_label),
-        ),
+            progress,
+        );
+    };
+    let title = entry.title.clone();
+    let name = entry.stage.map_or_else(
+        || title.clone(),
+        |stage| format!("{title} · 第 {} 阶段", stage.number),
+    );
+    let mut parts = Vec::new();
+    if let Some(stage) = entry.stage {
+        parts.push(format!("第 {} 阶段 · 目标 {}", stage.number, stage.target));
     }
+    if let Some(record) = row.record
+        && record.current() > 0
+    {
+        parts.push(format!("进度 {}", record.current()));
+    }
+    let meta_line = (!parts.is_empty()).then(|| parts.join(" · "));
+    (title, name, meta_line)
 }
 
 fn toggle_ids(entries: &Entries, row: Row, stages: Option<&[Row]>) -> Vec<u32> {
@@ -558,16 +697,10 @@ fn toggle_ids(entries: &Entries, row: Row, stages: Option<&[Row]>) -> Vec<u32> {
     )
 }
 
-fn row_json(
-    entries: &Entries,
-    row: Row,
-    stages: Option<&[Row]>,
-    show_version: bool,
-    data: Option<&Data>,
-) -> Value {
+fn row_json(entries: &Entries, row: Row, stages: Option<&[Row]>, data: Option<&Data>) -> Value {
     let completed = row.completed();
     let entry = row.entry(&entries.catalog);
-    let (title, name, meta_line) = row_display(entries, row, show_version);
+    let (title, name, meta_line) = row_display(entries, row);
     let action = if completed {
         "取消完成"
     } else {
@@ -582,6 +715,21 @@ fn row_json(
         .and_then(|entry| entry.stage)
         .map(|stage| stage.number);
     let link = link_json(data, row.id, "achievement-row-link-");
+    let completion_details = row.record.and_then(Record::completion_details);
+    let completion_time = row.record.and_then(Record::completion_time_label);
+    let completion_source = if completed {
+        Some(
+            row.record
+                .and_then(Record::completion_source_label)
+                .unwrap_or("未知")
+                .to_owned(),
+        )
+    } else {
+        None
+    };
+    let progress_label = row
+        .record
+        .and_then(|record| (record.current() > 0).then(|| format!("进度 {}", record.current())));
     json!({
         "id": row.id,
         "title": title,
@@ -589,12 +737,15 @@ fn row_json(
         "description": entry.map(|entry| entry.description.clone()),
         "completed": completed,
         "badgeLabel": badge_label,
-        "progressLabel": row.record.map(Record::progress_label),
+        "progressLabel": progress_label,
         "metaLine": meta_line,
-        "completionDetails": row.record.and_then(Record::completion_details),
+        "completionDetails": completion_details,
+        "completionTime": completion_time,
+        "completionSource": completion_source,
         "stageNumber": stage_number,
         "stageBadge": stage_number.map(stage_badge),
         "hidden": entry.is_some_and(|entry| entry.hidden),
+        "commission": entry.is_some_and(|entry| entry.commission),
         "reward": entry.map(|entry| entry.reward),
         "version": entry.map(|entry| entry.version.clone()),
         "toggleTestId": format!("achievement-row-toggle-{}", row.id),
@@ -606,46 +757,109 @@ fn row_json(
     })
 }
 
-fn collections_json(entries: &Entries, filters: &Filters, page: usize, prefix: &str) -> Value {
-    let listed = entries
+fn collection_kind(name: &str) -> &'static str {
+    if [
+        "挑战者",
+        "对决者",
+        "秘境与深境螺旋",
+        "幻想真境剧诗",
+        "神射手",
+        "元素专家",
+        "七圣召唤",
+        "千音雅集",
+    ]
+    .iter()
+    .any(|keyword| name.contains(keyword))
+    {
+        "challenge"
+    } else if [
+        "蒙德",
+        "璃月",
+        "稻妻",
+        "须弥",
+        "枫丹",
+        "纳塔",
+        "挪德卡莱",
+        "至冬",
+        "雪山",
+        "沉玉",
+        "古海",
+        "岩窟",
+        "白昼",
+        "佑灵",
+        "圣山",
+        "岩灰",
+        "魔山",
+        "无束",
+        "浮涌",
+        "洞天",
+        "雾海纪行",
+        "岩港往事",
+    ]
+    .iter()
+    .any(|keyword| name.contains(keyword))
+    {
+        "region"
+    } else {
+        "other"
+    }
+}
+
+fn collections_json(entries: &Entries, filters: &Filters) -> Value {
+    let mut quick = BTreeMap::<&'static str, usize>::new();
+    let items = entries
         .catalog
         .categories
         .iter()
-        .map(|category| (Category::Catalog(category.id), category.id))
-        .collect::<Vec<_>>();
-    let page_count = listed.len().div_ceil(COLLECTION_PAGE_SIZE).max(1);
-    let page = page.min(page_count - 1);
-    let start = page * COLLECTION_PAGE_SIZE;
-    let end = (start + COLLECTION_PAGE_SIZE).min(listed.len());
-    let items = listed
-        .get(start..end)
-        .unwrap_or(&[])
-        .iter()
-        .map(|&(category, id)| {
+        .map(|category| {
+            let category_key = Category::Catalog(category.id);
+            let stats = entries.stats(category_key);
+            let kind = collection_kind(&category.name);
+            *quick.entry("all").or_default() += 1;
+            if stats.completed < stats.total {
+                *quick.entry("incomplete").or_default() += 1;
+            }
+            if kind != "other" {
+                *quick.entry(kind).or_default() += 1;
+            }
             json!({
-                "key": id.to_string(),
-                "id": id,
-                "name": category_name(entries, category),
-                "meta": collection_meta(entries, category),
-                "selected": filters.category == category,
-                "testId": format!("achievement-collection-{id}"),
+                "key": category.id.to_string(),
+                "id": category.id,
+                "name": category.name.clone(),
+                "meta": collection_meta(entries, category_key),
+                "completed": stats.completed,
+                "total": stats.total,
+                "percent": stats.percentage(),
+                "earnedReward": stats.earned_reward,
+                "totalReward": stats.total_reward,
+                "remainingReward": stats.remaining_reward(),
+                "iconName": category.icon_name.clone(),
+                "reward": category.reward.as_ref().map(|reward| json!({
+                    "id": reward.id,
+                    "name": reward.name.clone(),
+                    "key": reward.key.clone(),
+                    "iconName": reward.icon_name.clone(),
+                })),
+                "kind": kind,
+                "selected": filters.category == category_key,
+                "testId": format!("achievement-collection-{}", category.id),
             })
         })
         .collect::<Vec<_>>();
     let outside = entries.stats(Category::Outside);
+    let all_stats = entries.stats(Category::All);
     json!({
-        "page": page,
-        "pageCount": page_count,
-        "pageSize": COLLECTION_PAGE_SIZE,
-        "total": listed.len(),
-        "status": format!("第 {} / {} 页", page + 1, page_count),
-        "statusTestId": format!("{prefix}-page-status"),
-        "prevTestId": format!("{prefix}-prev"),
-        "nextTestId": format!("{prefix}-next"),
+        "total": items.len(),
         "all": {
             "key": "all",
             "name": "全部成就",
             "meta": collection_meta(entries, Category::All),
+            "completed": all_stats.completed,
+            "total": all_stats.total,
+            "percent": all_stats.percentage(),
+            "earnedReward": all_stats.earned_reward,
+            "totalReward": all_stats.total_reward,
+            "remainingReward": all_stats.remaining_reward(),
             "selected": filters.category == Category::All,
             "testId": "achievement-collection-all",
         },
@@ -654,19 +868,25 @@ fn collections_json(entries: &Entries, filters: &Filters, page: usize, prefix: &
             "key": "outside",
             "name": "目录外成就",
             "meta": collection_meta(entries, Category::Outside),
+            "completed": outside.completed,
+            "total": outside.total,
+            "percent": outside.percentage(),
+            "earnedReward": outside.earned_reward,
+            "totalReward": outside.total_reward,
+            "remainingReward": outside.remaining_reward(),
             "selected": filters.category == Category::Outside,
             "testId": "achievement-collection-outside",
         })),
+        "quickGroups": [
+            { "key": "all", "count": quick.get("all").copied().unwrap_or(0) },
+            { "key": "incomplete", "count": quick.get("incomplete").copied().unwrap_or(0) },
+            { "key": "region", "count": quick.get("region").copied().unwrap_or(0) },
+            { "key": "challenge", "count": quick.get("challenge").copied().unwrap_or(0) },
+        ],
     })
 }
 
-fn group_json(
-    entries: &Entries,
-    id: u32,
-    matching: &[Row],
-    show_version: bool,
-    data: Option<&Data>,
-) -> Value {
+fn group_json(entries: &Entries, id: u32, matching: &[Row], data: Option<&Data>) -> Value {
     let all_rows = entries.groups.get(&id).map_or(&[][..], Vec::as_slice);
     let multi_stage = all_rows
         .first()
@@ -679,7 +899,7 @@ fn group_json(
             "multiStage": false,
             "rows": matching
                 .iter()
-                .map(|&row| row_json(entries, row, None, show_version, data))
+                .map(|&row| row_json(entries, row, None, data))
                 .collect::<Vec<_>>(),
         });
     }
@@ -695,6 +915,7 @@ fn group_json(
         .map(|row| row.reward(&entries.catalog))
         .sum();
     let hidden = all_rows.iter().any(|row| row.hidden(&entries.catalog));
+    let commission = all_rows.iter().any(|row| row.commission(&entries.catalog));
     let toggle_label = if all_completed {
         format!("取消整组完成：{title}")
     } else {
@@ -720,6 +941,7 @@ fn group_json(
         "totalReward": total_reward,
         "allCompleted": all_completed,
         "hidden": hidden,
+        "commission": commission,
         "checked": checked,
         "toggleLabel": toggle_label,
         "toggleTestId": format!("achievement-group-toggle-{id}"),
@@ -728,7 +950,11 @@ fn group_json(
         "groupTestId": format!("achievement-group-{id}"),
         "rows": matching
             .iter()
-            .map(|&row| row_json(entries, row, Some(all_rows), show_version, data))
+            .map(|&row| row_json(entries, row, Some(all_rows), data))
+            .collect::<Vec<_>>(),
+        "stageRows": all_rows
+            .iter()
+            .map(|&row| row_json(entries, row, Some(all_rows), data))
             .collect::<Vec<_>>(),
     })
 }
@@ -739,11 +965,17 @@ fn page_window(total: usize, per_page: usize, page: usize) -> (usize, usize) {
     (page, pages)
 }
 
-fn heading_json(uid: &str, version: &str) -> Value {
+fn catalog_json(
+    version: &str,
+    total_achievements: usize,
+    total_groups: usize,
+    last_sync: Option<&str>,
+) -> Value {
     json!({
-        "uid": uid,
-        "title": format!("UID {uid} 的成就合辑"),
-        "catalogText": format!("成就目录 · 原神 {version}"),
+        "version": version,
+        "totalAchievements": total_achievements,
+        "totalGroups": total_groups,
+        "lastSync": last_sync,
     })
 }
 
@@ -818,6 +1050,16 @@ impl AchievementsBridge {
             }
         };
         let has_records = !records.is_empty();
+        let last_sync = records
+            .iter()
+            .filter_map(|record| record.completion_time_label())
+            .max()
+            .map(|label| label.replace(" (UTC+8)", ""))
+            .map(|label| {
+                let mut chars = label.chars();
+                let prefix: String = chars.by_ref().take(16).collect();
+                prefix
+            });
         let entries = Entries::new(catalog, records);
         let filters = parse_filters(request.get("filters"));
         let query_text = request
@@ -835,7 +1077,6 @@ impl AchievementsBridge {
         let overview_stats = entries.stats(category);
         let scope_stats = scope.stats;
         let shown_stats = scope.shown;
-        let show_version = filters.version.is_some();
         let catalog_version = entries.catalog.version.clone();
         let requested_page = request
             .get("page")
@@ -856,9 +1097,7 @@ impl AchievementsBridge {
             .get(start..end)
             .unwrap_or(&[])
             .iter()
-            .map(|(id, matching)| {
-                group_json(&entries, *id, matching, show_version, Some(data.as_ref()))
-            })
+            .map(|(id, matching)| group_json(&entries, *id, matching, Some(data.as_ref())))
             .collect::<Vec<_>>();
         let has_groups = !scope.groups.is_empty();
         let page_status = has_groups.then(|| {
@@ -885,26 +1124,24 @@ impl AchievementsBridge {
                 "toggleTestId": "achievement-batch-toggle",
             })
         });
-        let collection_page = request
-            .get("collectionPage")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0);
-        let selector_page = request
-            .get("selectorPage")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0);
         let versions = entries
             .catalog
             .versions
             .iter()
             .map(|version| json!({ "value": version, "label": format!("v{version}") }))
             .collect::<Vec<_>>();
+        let hidden_percent = (overview_stats.hidden_completed * 100)
+            .checked_div(overview_stats.hidden_total)
+            .unwrap_or(0);
         json!({
             "available": true,
             "uid": uid,
-            "heading": heading_json(&uid, &catalog_version),
+            "catalog": catalog_json(
+                &catalog_version,
+                entries.catalog.entries.len(),
+                entries.catalog.categories.len(),
+                last_sync.as_deref(),
+            ),
             "hasRecords": has_records,
             "overview": {
                 "category": match category { Category::All => "all".to_owned(), Category::Outside => "outside".to_owned(), Category::Catalog(id) => id.to_string() },
@@ -914,8 +1151,11 @@ impl AchievementsBridge {
                 "percent": overview_stats.percentage(),
                 "earnedReward": overview_stats.earned_reward,
                 "totalReward": overview_stats.total_reward,
+                "remainingReward": overview_stats.remaining_reward(),
+                "pulls": overview_stats.remaining_reward() / PRIMOGEM_PER_PULL,
                 "hiddenCompleted": overview_stats.hidden_completed,
                 "hiddenTotal": overview_stats.hidden_total,
+                "hiddenPercent": hidden_percent,
                 "allCompleted": all_completed,
             },
             "filters": {
@@ -926,9 +1166,19 @@ impl AchievementsBridge {
                     "incomplete": incomplete,
                 },
                 "hiddenOnly": filters.hidden_only,
+                "commissionOnly": filters.commission_only,
                 "version": filters.version,
                 "versionLabel": version_label(filters.version.as_deref()),
                 "versions": versions,
+                "sort": filters.sort.as_str(),
+            },
+            "filtered": {
+                "total": shown_stats.total,
+                "completed": shown_stats.completed,
+                "totalReward": shown_stats.total_reward,
+                "earnedReward": shown_stats.earned_reward,
+                "remainingReward": shown_stats.remaining_reward(),
+                "pulls": shown_stats.remaining_reward() / PRIMOGEM_PER_PULL,
             },
             "batch": batch,
             "page": {
@@ -949,9 +1199,34 @@ impl AchievementsBridge {
                 "completed": shown_stats.completed,
                 "total": shown_stats.total,
             },
-            "collections": collections_json(&entries, &filters, collection_page, "achievement-collection"),
-            "selector": collections_json(&entries, &filters, selector_page, "achievement-selector"),
+            "collections": collections_json(&entries, &filters),
+            "primogem": {
+                "id": PRIMOGEM_MATERIAL_ID,
+                "iconName": "UI_ItemIcon_201",
+            },
         })
+    }
+
+    /// Loads and caches one official achievement group or reward item icon.
+    pub async fn icon(request: Value) -> Option<String> {
+        let state = bridge();
+        let data = state.encyclopedia.as_ref()?.data().ok()?;
+        let cache = state.image_cache.as_ref()?.clone();
+        let kind = request.get("kind").and_then(Value::as_str)?;
+        let id = i64::try_from(request.get("id").and_then(Value::as_u64)?).ok()?;
+        let category = match kind {
+            "group" => EncyclopediaCategory::AchievementGroups,
+            "item" => EncyclopediaCategory::Materials,
+            _ => return None,
+        };
+        let entry = data.by_internal_id(category, id)?;
+        let url = crate::item_icon::entry_icon_url(&data, entry)?;
+        let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
+        cache
+            .load(&url, placeholder)
+            .await
+            .cached_path()
+            .map(|path| path.to_string_lossy().into_owned())
     }
 
     /// Applies one manual or cascaded achievement completion change.
@@ -1087,6 +1362,11 @@ impl AchievementsBridge {
                 "summary": preview.summary(),
                 "overlap": preview.overlap(),
                 "hasChanges": preview.has_changes(),
+                "added": preview.additions(),
+                "updated": preview.updates(),
+                "unchanged": preview.unchanged(),
+                "duplicates": preview.duplicates(),
+                "conflicts": preview.conflicts(),
             }),
             Err(error) => json!({
                 "ok": false,
@@ -1220,5 +1500,251 @@ impl AchievementsBridge {
             let notice = Notice::warning("无法打开浏览器，请检查默认浏览器设置后重试。");
             json!({ "ok": false, "message": notice_json(&notice) })
         }
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "bridge projection tests fail fast with their fixture context"
+)]
+mod tests {
+    use super::*;
+
+    fn fixture_entries() -> Entries {
+        let bytes = crate::encyclopedia::bundled_bytes().expect("bundled pack bytes");
+        let data = Data::parse(&bytes).expect("bundled pack parses");
+        let catalog = Rc::new(Catalog::from_encyclopedia(&data).expect("catalog builds"));
+        Entries::new(catalog, Vec::new())
+    }
+
+    #[test]
+    fn catalog_marks_explicit_commission_ids_without_description_heuristics() {
+        let entries = fixture_entries();
+        let catalog = &entries.catalog;
+        let commission: BTreeSet<u32> = catalog
+            .entries
+            .iter()
+            .filter(|entry| entry.commission)
+            .map(|entry| entry.id)
+            .collect();
+        assert_eq!(commission.len(), 81);
+        for id in [
+            8_400, 8_450, 8_454, 8_484, 8_501, 8_507, 8_508, 8_584, 8_585, 80_126, 80_141, 80_159,
+            81_213, 84_000, 84_015, 84_053,
+        ] {
+            // Determine expected membership from the maintained structured ID list.
+            let expected = (84_501..=84_584).contains(&id) || id == 84_054;
+            let entry = catalog.entries.iter().find(|entry| entry.id == id);
+            if let Some(entry) = entry {
+                assert_eq!(entry.commission, expected, "{id}");
+            }
+        }
+        assert!(commission.contains(&84_054), "84054 安娜冒险记");
+        assert!(commission.contains(&84_501));
+        assert!(commission.contains(&84_584));
+        assert!(!commission.contains(&80_126), "description false positive");
+        assert!(!commission.contains(&80_141), "description false positive");
+        assert!(!commission.contains(&80_159), "description false positive");
+        assert!(!commission.contains(&81_213), "description false positive");
+        assert!(!commission.contains(&84_015), "description false positive");
+        assert!(!commission.contains(&84_053));
+        assert!(!commission.contains(&84_055));
+        assert!(!commission.contains(&84_585));
+    }
+
+    #[test]
+    fn commission_and_hidden_filters_stack_and_expose_structured_rows() {
+        let entries = fixture_entries();
+        let catalog = &entries.catalog;
+        let commission_entries: Vec<&CatalogEntry> = catalog
+            .entries
+            .iter()
+            .filter(|entry| entry.commission)
+            .collect();
+        let group_counts =
+            commission_entries
+                .iter()
+                .fold(BTreeMap::<u32, usize>::new(), |mut counts, entry| {
+                    *counts.entry(entry.category).or_default() += 1;
+                    counts
+                });
+        assert_eq!(
+            group_counts.get(&0),
+            Some(&74),
+            "73 main-range 天地万象 commissions plus 84054"
+        );
+        assert_eq!(group_counts.get(&10), Some(&2));
+        assert_eq!(group_counts.get(&11), Some(&2));
+        assert_eq!(group_counts.get(&12), Some(&3));
+        assert_eq!(group_counts.values().sum::<usize>(), 81);
+
+        let filters = parse_filters(Some(&json!({
+            "category": "all",
+            "commissionOnly": true,
+            "hiddenOnly": false,
+            "sort": "catalog"
+        })));
+        assert_eq!(filters.sort, Sort::Catalog);
+        assert!(filters.commission_only);
+        let search = SearchQuery {
+            id: None,
+            text: String::new(),
+        };
+        let commission_scope = Scope::build(&entries, &filters, &search);
+        assert_eq!(commission_scope.stats.total, 81);
+        assert_eq!(commission_scope.shown.total, 81);
+        assert_eq!(group_counts.len(), 4);
+
+        let hidden_filters = parse_filters(Some(&json!({
+            "commissionOnly": true,
+            "hiddenOnly": true
+        })));
+        let hidden_scope = Scope::build(&entries, &hidden_filters, &search);
+        let expected_hidden = commission_entries
+            .iter()
+            .filter(|entry| entry.hidden)
+            .count();
+        assert_eq!(hidden_scope.stats.total, expected_hidden);
+        assert!(hidden_scope.stats.total > 0);
+        assert!(hidden_scope.stats.total < 81);
+        for (_, rows) in &hidden_scope.groups {
+            for &row in rows {
+                assert!(row.commission(catalog));
+                assert!(row.hidden(catalog));
+            }
+        }
+
+        let row = Row {
+            entry: catalog.entries.iter().position(|entry| entry.id == 84_054),
+            id: 84_054,
+            record: None,
+        };
+        let json = row_json(&entries, row, None, None);
+        assert_eq!(json["commission"], true);
+        assert_eq!(json["hidden"], true);
+        assert_eq!(json["version"], "2.4");
+        assert!(json.get("progressLabel").is_some_and(Value::is_null));
+        let false_positive = Row {
+            entry: catalog.entries.iter().position(|entry| entry.id == 80_126),
+            id: 80_126,
+            record: None,
+        };
+        assert!(!false_positive.matches_filters(catalog, &filters));
+        assert_eq!(
+            row_json(&entries, false_positive, None, None)["commission"],
+            false
+        );
+    }
+
+    #[test]
+    fn collections_expose_all_75_icons_rewards_and_no_paging() {
+        let entries = fixture_entries();
+        let filters = parse_filters(Some(&json!({ "category": "all" })));
+        let collections = collections_json(&entries, &filters);
+        assert!(collections.get("page").is_none());
+        assert!(collections.get("pageCount").is_none());
+        assert_eq!(collections["total"], 75);
+        let items = collections["items"].as_array().expect("items");
+        assert_eq!(items.len(), 75);
+        assert!(items.iter().all(|item| {
+            item["iconName"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("UI_AchievementIcon_"))
+        }));
+        let first = items
+            .iter()
+            .find(|item| item["id"] == 1)
+            .expect("collection 1");
+        assert_eq!(first["iconName"], "UI_AchievementIcon_A001");
+        assert_eq!(first["reward"]["name"], "成就·游遍");
+        assert_eq!(first["reward"]["key"], "AchievementExplorer");
+        assert_eq!(first["reward"]["iconName"], "UI_NameCardIcon_Csxy1");
+        assert_eq!(first["meta"], "已完成 0/6 · 原石 0/30");
+        let rewarded = items
+            .iter()
+            .filter(|item| !item["reward"].is_null())
+            .count();
+        assert_eq!(rewarded, 73);
+        let quick = collections["quickGroups"].as_array().expect("quick groups");
+        assert_eq!(quick.len(), 4);
+        assert_eq!(quick[0]["key"], "all");
+        assert_eq!(quick[0]["count"], 75);
+        assert_eq!(quick[1]["count"], 75);
+        assert!(quick[2]["count"].as_u64().expect("region count") > 0);
+        assert!(quick[3]["count"].as_u64().expect("challenge count") > 0);
+    }
+
+    #[test]
+    fn group_stage_rows_stay_complete_for_drawer_stage_linkage() {
+        let entries = fixture_entries();
+        let catalog = &entries.catalog;
+        let group_id = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.stage.is_some_and(|stage| stage.number == 1))
+            .and_then(|entry| entry.stage)
+            .map(|stage| stage.first_id)
+            .expect("multi-stage fixture");
+        let id = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.stage.is_some_and(|stage| stage.first_id == group_id))
+            .map(|entry| entry.id)
+            .expect("stage id");
+        let rows = entries.groups.get(&group_id).expect("group rows");
+        let matching = vec![rows[0]];
+        let group = group_json(&entries, group_id, &matching, None);
+        assert_eq!(group["multiStage"], true);
+        assert_eq!(group["rows"].as_array().expect("matching rows").len(), 1);
+        let stage_rows = group["stageRows"].as_array().expect("stage rows");
+        assert_eq!(stage_rows.len(), rows.len());
+        assert!(stage_rows.iter().any(|row| row["id"] == id));
+        assert!(stage_rows.iter().all(|row| row.get("commission").is_some()));
+    }
+
+    #[test]
+    fn sorting_reorders_groups_by_reward_and_version() {
+        let entries = fixture_entries();
+        let search = SearchQuery {
+            id: None,
+            text: String::new(),
+        };
+        let reward_filters = parse_filters(Some(&json!({
+            "category": "all",
+            "sort": "rewardDesc"
+        })));
+        let reward_scope = Scope::build(&entries, &reward_filters, &search);
+        let rewards: Vec<u32> = reward_scope
+            .groups
+            .iter()
+            .map(|(_, rows)| rows.iter().map(|row| row.reward(&entries.catalog)).sum())
+            .collect();
+        assert!(rewards.windows(2).all(|pair| pair[0] >= pair[1]));
+
+        let version_filters = parse_filters(Some(&json!({
+            "category": "all",
+            "sort": "versionDesc"
+        })));
+        let version_scope = Scope::build(&entries, &version_filters, &search);
+        let versions: Vec<String> = version_scope
+            .groups
+            .iter()
+            .map(|(_, rows)| {
+                rows.iter()
+                    .filter_map(|row| {
+                        row.entry(&entries.catalog)
+                            .map(|entry| entry.version.clone())
+                    })
+                    .max_by(|a, b| compare_versions(a, b))
+                    .unwrap_or_default()
+            })
+            .collect();
+        assert!(
+            versions
+                .windows(2)
+                .all(|pair| compare_versions(&pair[0], &pair[1]) != std::cmp::Ordering::Less),
+            "versions should be descending"
+        );
     }
 }

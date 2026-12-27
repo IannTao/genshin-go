@@ -314,7 +314,8 @@ pub(crate) fn convert(bundle: &SourceBundle) -> Result<Converted, GenError> {
     )?;
     let domains = build_domains(&domain_records, &enemy_records, &mut warnings)?;
     let enemies = build_enemies(&enemy_records, &mut warnings)?;
-    let achievement_groups = build_achievement_groups(&group_records, &mut warnings)?;
+    let achievement_groups =
+        build_achievement_groups(&group_records, &material_names, &mut warnings)?;
     let achievements = build_achievements(&achievement_records, &mut warnings)?;
     let foods = build_foods(&food_records, &mut warnings)?;
     let crafts = build_crafts(&craft_records, &material_names, &mut warnings)?;
@@ -2244,6 +2245,25 @@ fn build_enemies(
     Ok(enemies)
 }
 
+/// Main ID range of daily commission achievements (`84501–84584`).
+const COMMISSION_ACHIEVEMENT_RANGE: std::ops::RangeInclusive<u32> = 84_501..=84_584;
+
+/// Cross-range daily commission achievements outside the main format range.
+///
+/// `84054 安娜冒险记` belongs to the Mondstadt daily commission series but
+/// sits in `天地万象` instead of the `84_5xx` commission block.
+const COMMISSION_ACHIEVEMENT_EXCEPTIONS: &[u32] = &[84_054];
+
+/// Returns whether an achievement is explicitly linked to daily commissions.
+///
+/// `genshin-data-gen` has no `DailyTaskExcelConfigData` source in its offline
+/// bundle, so the structured contract uses the maintained achievement ID table
+/// instead of heuristics over localized descriptions.
+#[must_use]
+pub(crate) fn is_commission_achievement(id: u32) -> bool {
+    COMMISSION_ACHIEVEMENT_RANGE.contains(&id) || COMMISSION_ACHIEVEMENT_EXCEPTIONS.contains(&id)
+}
+
 fn build_achievements(
     records: &[MergedRecord],
     warnings: &mut Vec<CoverageWarning>,
@@ -2304,6 +2324,7 @@ fn build_achievements(
             version,
             reward: record.u32(&["reward"]).unwrap_or(0),
             hidden: record.boolean(&["hidden"]).unwrap_or(false),
+            commission: is_commission_achievement(record.id),
             stage: AchievementStage::new(first_id, number, target),
             stage_ids,
             sort_order: record
@@ -2324,6 +2345,7 @@ fn build_achievements(
 
 fn build_achievement_groups(
     records: &[MergedRecord],
+    material_names: &BTreeMap<u32, String>,
     warnings: &mut Vec<CoverageWarning>,
 ) -> Result<Vec<AchievementGroup>, GenError> {
     let mut groups = Vec::with_capacity(records.len());
@@ -2334,10 +2356,16 @@ fn build_achievement_groups(
             if id == 0 {
                 return None;
             }
-            let name = reward
+            let stored = reward
                 .get("name")
                 .and_then(Value::as_str)
-                .unwrap_or_default();
+                .unwrap_or_default()
+                .trim();
+            let name = if stored.is_empty() {
+                material_names.get(&id).cloned().unwrap_or_default()
+            } else {
+                stored.to_owned()
+            };
             Some(ItemRef::new(InternalId::new(id), name))
         });
         if reward.is_none() {
@@ -3864,6 +3892,54 @@ mod tests {
         assert_eq!(
             GrowthRule::QuestMilestone.quest_levels(),
             Some(STARFANG_SWORD_LEVELS.as_slice())
+        );
+    }
+
+    #[test]
+    fn commission_achievements_use_explicit_id_table_not_description_keywords() {
+        for id in 84_501..=84_584 {
+            assert!(is_commission_achievement(id), "{id} should be a commission");
+        }
+        assert!(is_commission_achievement(84_054), "84054 安娜冒险记");
+        for id in [
+            0_u32, 8_001, 80_126, 80_141, 80_159, 81_213, 84_000, 84_015, 84_053, 84_055, 84_500,
+            84_585, 99_999,
+        ] {
+            assert!(
+                !is_commission_achievement(id),
+                "{id} must not be a commission"
+            );
+        }
+    }
+
+    #[test]
+    fn achievement_group_reward_name_falls_back_to_material_name() {
+        let record = MergedRecord {
+            id: 1,
+            fields: BTreeMap::from([
+                (
+                    "name".to_owned(),
+                    crate::input::FieldValue::Text("尘世巡游·第一辑".to_owned()),
+                ),
+                (
+                    "reward".to_owned(),
+                    crate::input::FieldValue::Json(json!({
+                        "id": 210_021,
+                        "name": ""
+                    })),
+                ),
+            ]),
+            sources: BTreeMap::new(),
+            first_source: SourceName::GenshinDb,
+            origin: "fixture".to_owned(),
+        };
+        let names = BTreeMap::from([(210_021_u32, "成就·游遍".to_owned())]);
+        let mut warnings = Vec::new();
+        let groups = build_achievement_groups(&[record], &names, &mut warnings)
+            .expect("builds group with material reward name");
+        assert_eq!(
+            groups[0].reward.as_ref().map(|reward| reward.name.as_str()),
+            Some("成就·游遍")
         );
     }
 

@@ -1523,6 +1523,9 @@ pub struct Achievement {
     pub reward: u32,
     /// Whether the achievement is hidden until unlocked.
     pub hidden: bool,
+    /// Whether the achievement is a daily commission achievement.
+    #[serde(default)]
+    pub commission: bool,
     /// Stage definition.
     pub stage: AchievementStage,
     /// Every stage ID owned by this achievement.

@@ -11,6 +11,11 @@ import type {
   AchievementReadImportResponse,
 } from "./types";
 
+export interface AchievementIconRequest {
+  kind: "group" | "item";
+  id: number;
+}
+
 export interface AchievementBrowseRequest {
   query: string;
   filters: {
@@ -18,17 +23,21 @@ export interface AchievementBrowseRequest {
     version: string | null;
     completed: boolean | null;
     hiddenOnly: boolean;
+    commissionOnly: boolean;
+    sort: "catalog" | "incomplete" | "rewardDesc" | "versionDesc";
   };
   page: number;
   pageSize?: number;
-  collectionPage: number;
-  selectorPage: number;
 }
 
 export function browseAchievements(
   request: AchievementBrowseRequest,
 ): AchievementBrowseResponse {
   return AchievementsBridge.browse(request) as AchievementBrowseResponse;
+}
+
+export function loadAchievementIcon(request: AchievementIconRequest): Promise<string | null> {
+  return AchievementsBridge.icon(request) as Promise<string | null>;
 }
 
 export function toggleAchievements(

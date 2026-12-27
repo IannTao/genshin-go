@@ -41,7 +41,7 @@ const ORIGIN = 'https://upload-os-bbs.mihoyo.com/game_record/genshin';
 const WIKI_API = 'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi';
 const TRUSTED_HOST_SUFFIXES = ['mihoyo.com', 'miyoushe.com', 'hoyoverse.com', 'hoyolab.com', 'yuanshen.com'];
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
-const SECTIONS = ['characters', 'weapons', 'artifactSets', 'materials'];
+const SECTIONS = ['characters', 'weapons', 'artifactSets', 'materials', 'achievementGroups'];
 const wikiHeaders = {
   'x-rpc-language': 'zh-cn',
   'x-rpc-wiki_app': 'genshin',
@@ -281,6 +281,7 @@ const packWeapons = new Map(enc.weapons.map((weapon) => [weapon.key, weapon]));
 const packArtifactSets = new Map(enc.artifactSets.map((set) => [set.key, set]));
 const packMaterials = new Map(enc.materials.map((material) => [material.key, material]));
 const packMaterialById = new Map(enc.materials.map((material) => [material.id, material]));
+const packGroups = new Map(enc.achievementGroups.map((group) => [String(group.id), group]));
 const validArtifactSlots = new Set(['flower', 'plume', 'sands', 'goblet', 'circlet', 'set']);
 const slotIconUrlField = {
   flower: 'flowerIconUrl',
@@ -302,6 +303,10 @@ function overrideKeyStillRelevant(section, key) {
   if (section === 'materials') {
     const material = packMaterials.get(key);
     return Boolean(material) && !nonEmpty(material.iconUrl) && nonEmpty(material.iconName);
+  }
+  if (section === 'achievementGroups') {
+    const group = packGroups.get(key);
+    return Boolean(group) && !nonEmpty(group.iconUrl) && nonEmpty(group.iconName);
   }
   const separator = key.lastIndexOf(':');
   if (separator <= 0) return false;
@@ -522,6 +527,29 @@ async function searchWorker() {
 }
 await Promise.all(Array.from({ length: 6 }, searchWorker));
 
+for (const group of enc.achievementGroups) {
+  if (nonEmpty(group.iconUrl) || !nonEmpty(group.iconName)) continue;
+  const key = String(group.id);
+  try {
+    const response = await requestJson(
+      `${WIKI_API}/search?keyword=${encodeURIComponent(group.name.trim())}&lang=zh-cn&size=10`,
+      { headers: wikiHeaders },
+    );
+    const exact = (response.data?.list || []).filter((item) => norm(item.name) === norm(group.name));
+    const match =
+      exact.find((item) => item.menu && item.menu.id === '52') ||
+      exact.find((item) => item.menu && item.menu.name === '达成成就') ||
+      exact[0];
+    if (!match || !match.icon_url) {
+      gaps.push({ context: `achievementGroup ${group.name}`, key });
+    } else {
+      put('achievementGroups', key, match.icon_url, `achievementGroup ${group.name}`);
+    }
+  } catch (error) {
+    gaps.push({ context: `achievementGroup ${group.name}`, key, reason: `wiki search failed: ${error.message}` });
+  }
+}
+
 const merged = Object.fromEntries(SECTIONS.map((section) => [section, {}]));
 const removedBeforeProbe = [];
 for (const section of SECTIONS) {
@@ -578,6 +606,7 @@ const document = {
   weapons: sortMap(merged.weapons),
   artifactSets: sortMap(merged.artifactSets),
   materials: sortMap(merged.materials),
+  achievementGroups: sortMap(merged.achievementGroups),
 };
 
 const changes = { added: 0, updated: 0, retained: 0, removed: 0 };
@@ -601,13 +630,14 @@ for (const section of SECTIONS) {
 }
 
 const counts = Object.fromEntries(SECTIONS.map((section) => [section, Object.keys(document[section]).length]));
-const gapCounts = { characters: 0, weapons: 0, artifactSets: 0, materials: 0, other: 0 };
+const gapCounts = { characters: 0, weapons: 0, artifactSets: 0, materials: 0, achievementGroups: 0, other: 0 };
 for (const gap of gaps) {
   const context = String(gap.context || '');
   if (context.startsWith('character ') || context.startsWith('characters/')) gapCounts.characters++;
   else if (context.startsWith('weapon ') || context.startsWith('weapons/')) gapCounts.weapons++;
   else if (context.startsWith('artifact') || context.startsWith('artifactSets/')) gapCounts.artifactSets++;
   else if (context.startsWith('material')) gapCounts.materials++;
+  else if (context.startsWith('achievementGroup') || context.startsWith('achievementGroups/')) gapCounts.achievementGroups++;
   else gapCounts.other++;
 }
 

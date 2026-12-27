@@ -1,49 +1,42 @@
-//! TSX achievement management page: offline Simplified Chinese catalog,
-//! collection progress, multi-stage groups, manual marks and UIAF exchange.
+//! TSX achievement workbench: master-detail collection directory, 4-cell KPI
+//! strip, single-row toolbar with hidden/commission filters, collapsible
+//! multi-stage groups and an on-demand 368px detail drawer.
 
-import { Scroll, Text, View, computed, linkedSignal, signal } from "nsh";
 import type { ViewRef } from "nsh";
+import { Scroll, Text, View, computed, linkedSignal, signal, windowSize } from "nsh";
 import {
   AlertBanner,
   Button,
   Card,
-  CardHeading,
-  Checkbox,
   CompactField,
   ConfirmDialog,
   EmptyState,
   FilterChip,
   FormRow,
-  Icon,
+  Hairline,
   ModalDialog,
-  NoticeBanner,
   PageHeader,
+  PageToolbar,
   Pagination,
-  PillBadge,
-  ProgressBar,
-  QuietLink,
-  SelectableButton,
-  StatusChip,
+  SegmentedControl,
+  SelectControl,
+  SubtleCell,
   TextInput,
 } from "../design/components";
 import {
-  ICON_CHEVRON_DOWN,
-  ICON_TROPHY,
-} from "../design/icons";
-import {
   CONTENT_WIDE_MAX_WIDTH,
   NARROW_CONTENT_WIDTH,
-  RADIUS_CONTROL,
   SPACE_1,
   SPACE_2,
   SPACE_3,
-  SPACE_4,
   SPACE_7,
 } from "../design/spacing";
+import { ICON_HEART } from "../design/icons";
 import { p } from "../design/tokens";
-import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
+import { BODY, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { LinkRef } from "../encyclopedia/types";
+import { pushNotification } from "../shell/notifications";
 import {
   browseAchievements,
   cancelAchievementsImport,
@@ -55,19 +48,29 @@ import {
   readAchievementsImport,
   toggleAchievements,
 } from "./bridge";
+import {
+  AchievementDrawer,
+  AchievementGroupView,
+  AchievementIcon,
+  CollectionSidebar,
+  CollectionSwitch,
+  KpiStrip,
+  PrimogemAmount,
+  type CollectionQuickKind,
+} from "./parts";
 import type {
   AchievementBrowseResponse,
-  AchievementCollectionItem,
-  AchievementCollectionsProjection,
   AchievementGroupProjection,
   AchievementNotice,
   AchievementRowProjection,
+  AchievementCollectionItem,
 } from "./types";
 
 export interface AchievementsPageProps {
   active: () => boolean;
   uid: () => string | null;
   onOpenAccount: () => void;
+  onOpenCapture?: () => void;
 }
 
 interface FilterState {
@@ -75,665 +78,84 @@ interface FilterState {
   version: string | null;
   completed: boolean | null;
   hiddenOnly: boolean;
+  commissionOnly: boolean;
+  sort: "catalog" | "incomplete" | "rewardDesc" | "versionDesc";
 }
 
-interface PendingChoice {
-  token: number;
-  declaredUid: string | null;
-  recordCount: number;
-  uids: string[];
-  declaredMissing: boolean;
-  previews: {
-    uid: string;
-    summary?: string;
-    overlap?: string;
-    error?: string;
-  }[];
-}
-
-interface NoticeRecord {
-  uid: string;
-  notice: AchievementNotice;
-}
+const DEFAULT_FILTERS: FilterState = {
+  category: "all",
+  version: null,
+  completed: null,
+  hiddenOnly: false,
+  commissionOnly: false,
+  sort: "catalog",
+};
 
 const PAGE_SIZE = 30;
 
-function AchievementRow(props: {
-  row: () => AchievementRowProjection;
-  onToggle: (ids: number[], completed: boolean) => void;
-  onOpenDetail: (link: LinkRef) => void;
-}) {
-  const row = () => props.row();
-  return (
-    <View
-      testID={row().rowTestId}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        paddingVertical: SPACE_2,
-        gap: SPACE_1,
-      }}
-    >
-      <View
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: SPACE_2,
-        }}
-      >
-        <View
-          style={{
-            flex: 1,
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_2,
-          }}
-        >
-          <Checkbox
-            testID={row().toggleTestId}
-            accessibilityLabel={row().toggleLabel}
-            checked={row().completed}
-            onChange={() => props.onToggle(row().toggleIds, !row().completed)}
-          />
-          <Text
-            style={{
-              fontSize: CONTROL,
-              fontWeight: "600",
-              color: p().ink,
-              minWidth: 0,
-            }}
-          >
-            {row().title}
-          </Text>
-          <If when={row().completed}>
-            <StatusChip label={row().badgeLabel ?? "已完成"} status="done" />
-          </If>
-          <If when={row().stageBadge != null}>
-            <PillBadge label={row().stageBadge ?? ""} tone="neutral" />
-          </If>
-          <If when={row().hidden}>
-            <PillBadge label="隐藏" tone="highlight" />
-          </If>
-        </View>
-        <If when={row().reward != null}>
-          <Text
-            style={{
-              fontSize: META,
-              color: p().mutedInk,
-              fontVariant: ["tabular-nums"],
-              flexShrink: 0,
-            }}
-          >
-            {`原石 ${row().reward ?? 0}`}
-          </Text>
-        </If>
-      </View>
-      <If when={row().description != null}>
-        <Text style={{ width: "100%", minWidth: 0, fontSize: BODY, color: p().mutedInk }}>
-          {row().description ?? ""}
-        </Text>
-      </If>
-      <If when={row().metaLine != null}>
-        <Text
-          style={{
-            width: "100%",
-            minWidth: 0,
-            fontSize: META,
-            color: p().mutedInk,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {row().metaLine ?? ""}
-        </Text>
-      </If>
-      <If when={row().completionDetails != null}>
-        <Text
-          style={{
-            width: "100%",
-            minWidth: 0,
-            fontSize: META,
-            color: p().mutedInk,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {row().completionDetails ?? ""}
-        </Text>
-      </If>
-      <If
-        when={row().link}
-        else={
-          <If when={row().missingText != null}>
-            <Text style={{ fontSize: META, color: p().mutedInk }}>{row().missingText ?? ""}</Text>
-          </If>
-        }
-      >
-        {(link) => (
-          <QuietLink
-            testID={link().testId}
-            label="查看资料"
-            onPress={() => props.onOpenDetail(link())}
-          />
-        )}
-      </If>
-    </View>
-  );
+const SORT_OPTIONS = [
+  { value: "catalog", label: "目录序" },
+  { value: "incomplete", label: "未完成优先" },
+  { value: "rewardDesc", label: "原石从高到低" },
+  { value: "versionDesc", label: "版本从新到旧" },
+] as const;
+
+const STATUS_OPTIONS = [
+  { value: "all", label: "全部" },
+  { value: "incomplete", label: "未完成" },
+  { value: "complete", label: "已完成" },
+] as const;
+
+interface ImportPreview {
+  uid: string;
+  summary?: string;
+  overlap?: string;
+  error?: string;
+  added?: number;
+  updated?: number;
+  unchanged?: number;
+  duplicates?: number;
+  conflicts?: number;
+  hasChanges?: boolean;
 }
 
-function AchievementGroup(props: {
-  group: () => AchievementGroupProjection;
-  onToggle: (ids: number[], completed: boolean) => void;
-  onOpenDetail: (link: LinkRef) => void;
-}) {
-  const group = () => props.group();
-  return (
-    <If
-      when={group().multiStage}
-      else={
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-          <Each of={group().rows} key={(row) => row.id}>
-            {(row, index) => (
-              <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-                <If when={index() > 0}>
-                  <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />
-                </If>
-                <AchievementRow row={() => row()} onToggle={props.onToggle} onOpenDetail={props.onOpenDetail} />
-              </View>
-            )}
-          </Each>
-        </View>
-      }
-    >
-      <View
-        testID={group().groupTestId}
-        style={{
-          width: "100%",
-          minWidth: 0,
-          padding: SPACE_3,
-          borderRadius: RADIUS_CONTROL,
-          backgroundColor: p().control,
-          gap: SPACE_2,
-        }}
-      >
-        <View
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_2,
-          }}
-        >
-          <Checkbox
-            testID={group().toggleTestId ?? `achievement-group-toggle-${group().id}`}
-            accessibilityLabel={group().toggleLabel ?? ""}
-            checked={
-              group().checked === "true"
-                ? true
-                : group().checked === "mixed"
-                  ? "mixed"
-                  : false
-            }
-            onChange={() =>
-              props.onToggle(group().toggleIds ?? [], group().toggleCompleted ?? !group().allCompleted)
-            }
-          />
-          <Text
-            style={{
-              flex: 1,
-              minWidth: 0,
-              fontSize: CONTROL,
-              fontWeight: "500",
-              color: p().ink,
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {group().headerText ?? ""}
-          </Text>
-          <If when={group().hidden}>
-            <PillBadge label="隐藏" tone="highlight" />
-          </If>
-        </View>
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-          <Each of={group().rows} key={(row) => row.id}>
-            {(row, index) => (
-              <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-                <If when={index() > 0}>
-                  <View style={{ width: "100%", height: 1, backgroundColor: p().border }} />
-                </If>
-                <AchievementRow row={() => row()} onToggle={props.onToggle} onOpenDetail={props.onOpenDetail} />
-              </View>
-            )}
-          </Each>
-        </View>
-      </View>
-    </If>
-  );
+interface PendingImport {
+  token: number;
+  recordCount: number;
+  declaredUid: string | null;
+  declaredMissing: boolean;
+  uids: string[];
+  previews: ImportPreview[];
+  selectedUid: string | null;
 }
 
-function CollectionButton(props: {
-  item: () => AchievementCollectionItem;
-  onSelect: () => void;
-}) {
-  const item = () => props.item();
-  return (
-    <SelectableButton
-      testID={item().testId}
-      label={item().name}
-      meta={item().meta}
-      accessibilityLabel={`${item().name} · ${item().meta}`}
-      selected={item().selected}
-      fullWidth
-      align="start"
-      style={{ borderColor: "transparent" }}
-      onPress={props.onSelect}
-    />
-  );
+function pushReceipt(
+  notice: AchievementNotice,
+  successTitle: string,
+  failureTitle: string,
+  testID: string,
+) {
+  pushNotification({
+    tone: notice.tone,
+    title:
+      notice.tone === "danger" || notice.tone === "warning"
+        ? failureTitle
+        : successTitle,
+    message: notice.message,
+    source: "achievements",
+    testID,
+  });
 }
 
-function CollectionPager(props: {
-  collection: () => AchievementCollectionsProjection | undefined;
-  onPage: (page: number) => void;
-}) {
-  const collection = () => props.collection();
-  const page = () => collection()?.page ?? 0;
-  const pages = () => collection()?.pageCount ?? 1;
-  const prefix = () =>
-    collection()?.statusTestId?.replace(/-page-status$/, "") ?? "achievement-collection";
-  return (
-    <If when={pages() > 1}>
-      <Pagination
-        testID={`${prefix()}-pager`}
-        page={page()}
-        pageCount={pages()}
-        status={collection()?.status ?? ""}
-        statusTestID={collection()?.statusTestId ?? "achievement-collection-page-status"}
-        prevTestID={collection()?.prevTestId ?? "achievement-collection-prev"}
-        nextTestID={collection()?.nextTestId ?? "achievement-collection-next"}
-        prevLabel="上一页合辑"
-        nextLabel="下一页合辑"
-        hideDisabled
-        onChange={props.onPage}
-      />
-    </If>
-  );
-}
-
-function CollectionSidebar(props: {
-  collection: () => AchievementCollectionsProjection | undefined;
-  onSelect: (category: "all" | "outside" | number) => void;
-  onPage: (page: number) => void;
-}) {
-  const collection = () => props.collection();
-  return (
-    <View
-      testID="achievement-collection-sidebar"
-      style={{
-        width: 268,
-        flexShrink: 0,
-        minWidth: 0,
-        gap: SPACE_2,
-        alignItems: "stretch",
-      }}
-    >
-      <CardHeading>成就合辑</CardHeading>
-      <If when={collection()?.all}>
-        {(all) => (
-          <CollectionButton
-            item={() => collection()?.all ?? all()}
-            onSelect={() => props.onSelect("all")}
-          />
-        )}
-      </If>
-      <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-        <Each of={collection()?.items ?? []} key={(item) => item.key}>
-          {(item) => (
-            <CollectionButton
-              item={() => item()}
-              onSelect={() =>
-                props.onSelect(
-                  item().key === "all"
-                    ? "all"
-                    : item().key === "outside"
-                      ? "outside"
-                      : Number(item().key),
-                )
-              }
-            />
-          )}
-        </Each>
-      </View>
-      <If when={collection()?.outside}>
-        {(outside) => (
-          <CollectionButton
-            item={() => collection()?.outside ?? outside()}
-            onSelect={() => props.onSelect("outside")}
-          />
-        )}
-      </If>
-      <CollectionPager collection={collection} onPage={props.onPage} />
-    </View>
-  );
-}
-
-function CollectionSwitch(props: {
-  deciding: () => AchievementBrowseResponse | null;
-  collection: () => AchievementCollectionsProjection | undefined;
-  open: boolean;
-  onToggle: () => void;
-  onSelect: (category: "all" | "outside" | number) => void;
-  onPage: (page: number) => void;
-}) {
-  const collection = () => props.collection();
-  return (
-    <Card
-      testID="achievement-collection-switch"
-      style={{
-        width: "100%",
-        minWidth: 0,
-        padding: SPACE_3,
-        gap: SPACE_2,
-        alignItems: "stretch",
-      }}
-    >
-      <Button
-        testID="achievement-collection-switch-toggle"
-        label={`当前合辑 · ${props.deciding()?.overview?.categoryName ?? ""}`}
-        variant="secondary"
-        trailingIcon={ICON_CHEVRON_DOWN}
-        expanded={props.open}
-        accessibilityLabel="切换合集"
-        onPress={props.onToggle}
-        style={{ width: "100%", minWidth: 0, justifyContent: "space-between" }}
-      />
-      <If when={props.open}>
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <View
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: SPACE_1,
-            }}
-          >
-              <If when={collection()?.all}>
-                {(all) => (
-                  <CollectionButton
-                    item={() => collection()?.all ?? all()}
-                    onSelect={() => props.onSelect("all")}
-                  />
-                )}
-              </If>
-              <Each of={collection()?.items ?? []} key={(item) => item.key}>
-                {(item) => (
-                  <CollectionButton
-                    item={() => item()}
-                    onSelect={() =>
-                      props.onSelect(
-                        item().key === "all"
-                          ? "all"
-                          : item().key === "outside"
-                            ? "outside"
-                            : Number(item().key),
-                      )
-                    }
-                  />
-                )}
-              </Each>
-              <If when={collection()?.outside}>
-                {(outside) => (
-                  <CollectionButton
-                    item={() => collection()?.outside ?? outside()}
-                    onSelect={() => props.onSelect("outside")}
-                  />
-                )}
-              </If>
-          </View>
-          <CollectionPager collection={collection} onPage={props.onPage} />
-        </View>
-      </If>
-    </Card>
-  );
-}
-
-function OperationBar(props: {
-  uid: () => string | null;
-  hasRecords: boolean;
-  path: () => string;
-  onPathChange: (value: string) => void;
-  onPick: () => void;
-  onImport: () => void;
-  importButtonRef?: (node: ViewRef | null) => void;
-  onSpec: () => void;
-  onExport: () => void;
-  importMessage: () => AchievementNotice | null;
-  operationNotice: () => NoticeRecord | null;
-  progressMessage: () => AchievementNotice | null;
-}) {
-  return (
-    <>
-      <Card
-        testID="achievement-operation-bar"
-        style={{
-          width: "100%",
-          minWidth: 0,
-          padding: SPACE_4,
-          gap: SPACE_3,
-          alignItems: "stretch",
-        }}
-      >
-        <View
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: SPACE_2,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: CONTROL,
-              color: p().ink,
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {props.uid()
-              ? `当前游戏 UID：${props.uid() ?? ""}`
-              : "尚未选择游戏 UID"}
-          </Text>
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: SPACE_2,
-            }}
-          >
-            <Button
-              testID="achievement-uiaf-spec"
-              label="UIAF 规范"
-              variant="secondary"
-              onPress={props.onSpec}
-            />
-            <Button
-              testID="achievement-uiaf-export"
-              label="导出 UIAF"
-              variant="secondary"
-              onPress={props.onExport}
-            />
-          </View>
-        </View>
-        <View
-          testID="achievement-import-group"
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_2,
-          }}
-        >
-          <View
-            testID="achievement-uiaf-path"
-            style={{
-              flex: 1,
-              minWidth: 180,
-              maxWidth: 520,
-            }}
-          >
-            <FormRow
-              label="UIAF 文件路径"
-              testID="uiaf-file-field"
-              labelTestID="uiaf-file-label"
-            >
-              <TextInput
-                testID="uiaf-file"
-                accessibilityLabel="UIAF 文件路径"
-                placeholder="选择或输入 UIAF 文件路径"
-                value={props.path()}
-                onChange={({ value }) => props.onPathChange(value)}
-              />
-            </FormRow>
-          </View>
-          <Button
-            testID="achievement-uiaf-pick"
-            label="选择文件…"
-            variant="secondary"
-            onPress={props.onPick}
-          />
-          <Button
-            testID="achievement-uiaf-import"
-            label="导入 UIAF"
-            variant={props.hasRecords ? "primary" : "secondary"}
-            controlRef={props.importButtonRef}
-            onPress={props.onImport}
-          />
-        </View>
-      </Card>
-
-      <If when={props.importMessage() != null}>
-        <View testID="achievement-import-message" style={{ width: "100%", minWidth: 0 }}>
-          <NoticeBanner notice={props.importMessage()} />
-        </View>
-      </If>
-      <If
-        when={
-          props.operationNotice() != null &&
-          (props.operationNotice()?.uid === (props.uid() ?? "") ||
-            props.operationNotice()?.uid === "")
-        }
-      >
-        <View testID="achievement-operation-message" style={{ width: "100%", minWidth: 0 }}>
-          <NoticeBanner notice={props.operationNotice()?.notice} />
-        </View>
-      </If>
-      <If when={props.progressMessage() != null}>
-        <View testID="achievement-progress-message" style={{ width: "100%", minWidth: 0 }}>
-          <NoticeBanner notice={props.progressMessage()} />
-        </View>
-      </If>
-    </>
-  );
-}
-
-function UiafDialog(props: {
-  pending: () => PendingChoice | null;
-  restoreFocus: () => void;
-  onCancel: () => void;
-  onImport: (token: number, uid: string) => void;
-  onOpenAccount: () => void;
-}) {
-  const pending = () => props.pending();
-  return (
-    <ModalDialog
-      open={pending() != null}
-      title="导入 UIAF"
-      testID="uiaf-import-dialog"
-      cardTestID="uiaf-import-card"
-      cancelTestID="uiaf-import-cancel"
-      cancelLabel="取消"
-      restoreFocus={props.restoreFocus}
-      onCancel={props.onCancel}
-    >
-      <If when={pending()}>
-        {(current) => (
-          <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-            <Text style={{ fontSize: BODY, color: p().ink }}>
-              {`已读取 ${current().recordCount} 项成就`}
-            </Text>
-            <If when={current().declaredMissing}>
-              <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                {`文件声明的 UID 为 ${current().declaredUid ?? ""}，请先在账号管理中创建该数据空间`}
-              </Text>
-            </If>
-            <If when={current().declaredUid == null && current().uids.length === 0}>
-              <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                文件未声明 UID，请先在账号管理中创建 UID 数据空间
-              </Text>
-            </If>
-            <If when={current().declaredUid == null && current().uids.length > 0}>
-              <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                文件未声明 UID，请选择导入目标
-              </Text>
-            </If>
-            <If when={current().previews.length > 0}>
-              <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-                <Each of={current().previews} key={(preview) => preview.uid}>
-                  {(preview) => (
-                    <View style={{ width: "100%", minWidth: 0, gap: SPACE_1, alignItems: "flex-start" }}>
-                      <Button
-                        testID={`achievement-import-target-${preview().uid}`}
-                        label={`导入至 UID ${preview().uid}`}
-                        variant="secondary"
-                        onPress={() => props.onImport(current().token, preview().uid)}
-                      />
-                      <If when={preview().summary != null}>
-                        <Text
-                          style={{
-                            fontSize: META,
-                            color: p().mutedInk,
-                            fontVariant: ["tabular-nums"],
-                          }}
-                        >
-                          {`${preview().summary ?? ""} · ${preview().overlap ?? ""}`}
-                        </Text>
-                      </If>
-                      <If when={preview().error != null}>
-                        <Text style={{ fontSize: META, color: p().dangerInk }}>
-                          {preview().error ?? ""}
-                        </Text>
-                      </If>
-                    </View>
-                  )}
-                </Each>
-              </View>
-            </If>
-            <If when={current().declaredMissing || (current().declaredUid == null && current().uids.length === 0)}>
-              <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                <Button
-                  testID="uiaf-import-open-account"
-                  label="前往账号管理"
-                  variant="secondary"
-                  onPress={props.onOpenAccount}
-                />
-              </View>
-            </If>
-          </View>
-        )}
-      </If>
-    </ModalDialog>
-  );
+function collectionItemMatches(
+  item: AchievementCollectionItem,
+  query: string,
+  kind: CollectionQuickKind,
+): boolean {
+  if (query !== "" && !item.name.toLowerCase().includes(query)) return false;
+  if (kind === "all") return true;
+  if (kind === "incomplete") return (item.completed ?? 0) < (item.total ?? 0);
+  return item.kind === kind;
 }
 
 export function AchievementsPage(props: AchievementsPageProps) {
@@ -745,39 +167,53 @@ export function AchievementsPage(props: AchievementsPageProps) {
   });
   const filters = linkedSignal<FilterState>(() => {
     props.uid();
-    return { category: "all", version: null, completed: null, hiddenOnly: false };
+    return { ...DEFAULT_FILTERS };
   });
   const page = linkedSignal(() => {
     props.uid();
     return 0;
   });
-  const collectionPage = linkedSignal(() => {
+  const collectionSearch = linkedSignal(() => {
     props.uid();
-    return 0;
+    return "";
   });
-  const selectorPage = linkedSignal(() => {
+  const collectionKind = linkedSignal<CollectionQuickKind>(() => {
     props.uid();
-    return 0;
+    return "all";
   });
   const selectorOpen = linkedSignal(() => {
     props.uid();
     return false;
   });
-  const versionOpen = linkedSignal(() => {
+  const expandedOverrides = linkedSignal<Record<number, boolean>>(() => {
+    props.uid();
+    return {};
+  });
+  const selectedRowId = linkedSignal<number | null>(() => {
+    props.uid();
+    return null;
+  });
+  const revision = signal(0);
+  const importOpen = linkedSignal(() => {
     props.uid();
     return false;
   });
-  const revision = signal(0);
-  const importPath = signal("");
-  const importMessage = signal<AchievementNotice | null>(null);
-  const operationNotice = signal<NoticeRecord | null>(null);
-  const progressMessage = signal<AchievementNotice | null>(null);
-  const pendingChoice = signal<PendingChoice | null>(null);
-  const pendingBatch = signal<{
+  const importPath = linkedSignal(() => {
+    props.uid();
+    return "";
+  });
+  const pendingImport = linkedSignal<PendingImport | null>(() => {
+    props.uid();
+    return null;
+  });
+  const pendingBatch = linkedSignal<{
     name: string;
     completed: boolean;
     targets: number[];
-  } | null>(null);
+  } | null>(() => {
+    props.uid();
+    return null;
+  });
   let importButton: ViewRef | null = null;
   let batchTrigger: ViewRef | null = null;
 
@@ -790,77 +226,118 @@ export function AchievementsPage(props: AchievementsPageProps) {
       filters: filters(),
       page: page(),
       pageSize: PAGE_SIZE,
-      collectionPage: collectionPage(),
-      selectorPage: selectorPage(),
     });
   });
 
   const resetPaging = () => {
     page.set(0);
-    collectionPage.set(0);
-    selectorPage.set(0);
   };
 
-  const clearFilters = () => {
-    query.set("");
-    filters.set({ category: "all", version: null, completed: null, hiddenOnly: false });
-    resetPaging();
-    selectorOpen.set(false);
-    versionOpen.set(false);
+  const clearSelection = () => {
+    selectedRowId.set(null);
   };
 
   const changeFilter = (update: (current: FilterState) => FilterState) => {
     filters.update((current) => update(current));
     resetPaging();
     selectorOpen.set(false);
-    versionOpen.set(false);
+    expandedOverrides.set({});
+    clearSelection();
+  };
+
+  const resetAllFilters = () => {
+    query.set("");
+    filters.set({ ...DEFAULT_FILTERS, category: filters().category });
+    resetPaging();
+    selectorOpen.set(false);
+    expandedOverrides.set({});
+    clearSelection();
   };
 
   const selectCategory = (category: "all" | "outside" | number) => {
     changeFilter((current) => ({ ...current, category }));
+    selectorOpen.set(false);
   };
 
   const applyToggle = (ids: number[], completed: boolean) => {
     toggleAchievements(ids.map((id) => ({ id, completed })))
       .then((response) => {
         if (!response.ok) {
-          progressMessage.set(response.message ?? null);
+          pushReceipt(
+            response.message ?? { tone: "danger", message: "保存成就失败" },
+            "成就进度已保存",
+            "保存成就失败",
+            "notification-achievement-toggle",
+          );
           return;
         }
-        progressMessage.set(null);
         revision.update((value) => value + 1);
       })
-      .catch(() => {});
+      .catch(() => {
+        pushReceipt(
+          { tone: "danger", message: "保存成就失败" },
+          "成就进度已保存",
+          "保存成就失败",
+          "notification-achievement-toggle",
+        );
+      });
   };
 
-  const applyImport = (token: number, uid: string) => {
-    commitAchievementsImport(token, uid)
+  const openImportModal = () => {
+    pendingImport.set(null);
+    cancelAchievementsImport();
+    importPath.set("");
+    importOpen.set(true);
+  };
+
+  const closeImportModal = () => {
+    importOpen.set(false);
+    importButton?.focus();
+  };
+
+  const applyImport = (pending: PendingImport) => {
+    const uid = pending.selectedUid;
+    if (!uid) return;
+    commitAchievementsImport(pending.token, uid)
       .then((response) => {
-        pendingChoice.set(null);
+        pendingImport.set(null);
         if (response.message) {
-          importMessage.set(response.message);
+          pushReceipt(
+            response.message,
+            "成就进度已导入",
+            "导入 UIAF 失败",
+            "notification-achievement-import",
+          );
         }
         if (response.ok && response.changed) {
           revision.update((value) => value + 1);
         }
       })
       .catch(() => {
-        pendingChoice.set(null);
+        pendingImport.set(null);
+        pushReceipt(
+          { tone: "danger", message: "导入 UIAF 失败" },
+          "成就进度已导入",
+          "导入 UIAF 失败",
+          "notification-achievement-import",
+        );
       });
   };
 
   const loadFile = (path: string) => {
-    importMessage.set(null);
+    pendingImport.set(null);
     const response = readAchievementsImport(path);
     if (!response.ok || response.token == null) {
-      importMessage.set(response.message ?? null);
+      const notice = response.message ?? { tone: "danger", message: "读取 UIAF 文件失败" };
+      pushReceipt(
+        notice,
+        "已读取 UIAF 文件",
+        "读取 UIAF 文件失败",
+        "notification-achievement-import-read",
+      );
       return;
     }
     const token = response.token;
-    if (response.autoTarget) {
-      applyImport(token, response.autoTarget);
-      return;
-    }
     const uids = response.uids ?? [];
     const declaredUid = response.uid ?? null;
     const declaredMissing = response.declaredMissing ?? false;
@@ -872,16 +349,26 @@ export function AchievementsPage(props: AchievementsPageProps) {
             uid,
             summary: preview.summary,
             overlap: preview.overlap,
+            added: preview.added,
+            updated: preview.updated,
+            unchanged: preview.unchanged,
+            duplicates: preview.duplicates,
+            conflicts: preview.conflicts,
+            hasChanges: preview.hasChanges,
             error: preview.ok ? undefined : preview.message?.message,
           };
         });
-    pendingChoice.set({
+    const selectedUid =
+      declaredUid != null && uids.includes(declaredUid) ? declaredUid : null;
+    importOpen.set(false);
+    pendingImport.set({
       token,
-      declaredUid,
       recordCount: response.recordCount ?? 0,
-      uids,
+      declaredUid,
       declaredMissing,
+      uids,
       previews,
+      selectedUid,
     });
   };
 
@@ -889,49 +376,73 @@ export function AchievementsPage(props: AchievementsPageProps) {
     pickAchievementsFile()
       .then((response) => {
         if (response.error) {
-          importMessage.set({ tone: "danger", message: response.error });
+          pushReceipt(
+            { tone: "danger", message: response.error },
+            "已选择 UIAF 文件",
+            "选择 UIAF 文件失败",
+            "notification-achievement-import-pick",
+          );
           return;
         }
         if (!response.path) return;
         importPath.set(response.path);
-        loadFile(response.path);
       })
       .catch(() => {});
   };
 
-  const triggerImport = () => {
+  const triggerRead = () => {
     const path = importPath().trim().replace(/^"+|"+$/g, "");
     if (!path) {
-      importMessage.set({ tone: "warning", message: "请先选择 UIAF 文件" });
+      pushReceipt(
+        { tone: "warning", message: "请先选择 UIAF 文件" },
+        "已读取 UIAF 文件",
+        "读取 UIAF 文件失败",
+        "notification-achievement-import-read",
+      );
       return;
     }
     loadFile(path);
   };
 
-  const cancelChoice = () => {
+  const cancelPendingImport = () => {
     cancelAchievementsImport();
-    pendingChoice.set(null);
+    pendingImport.set(null);
+    importButton?.focus();
   };
 
   const exportUiaf = () => {
     const uid = data()?.uid;
     if (!uid) {
-      operationNotice.set({
-        uid: "",
-        notice: { tone: "danger", message: "请先选择游戏 UID" },
-      });
+      pushReceipt(
+        { tone: "danger", message: "请先选择游戏 UID" },
+        "UIAF 已导出",
+        "导出 UIAF 失败",
+        "notification-achievement-export",
+      );
       return;
     }
     const response = exportAchievementsUiaf(uid);
     if (response.message) {
-      operationNotice.set({ uid, notice: response.message });
+      pushReceipt(
+        response.message,
+        "UIAF 已导出",
+        "导出 UIAF 失败",
+        "notification-achievement-export",
+      );
     }
   };
 
-  const copySpec = () => {
+  const openSpec = () => {
     openUiafSpec()
       .then((response) => {
-        if (!response.ok && response.message) importMessage.set(response.message);
+        if (!response.ok && response.message) {
+          pushReceipt(
+            response.message,
+            "已打开 UIAF 规范",
+            "无法打开 UIAF 规范",
+            "notification-achievement-spec",
+          );
+        }
       })
       .catch(() => {});
   };
@@ -943,16 +454,140 @@ export function AchievementsPage(props: AchievementsPageProps) {
     );
   };
 
+  const selectImportTarget = (uid: string) => {
+    pendingImport.update((pending) =>
+      pending ? { ...pending, selectedUid: uid } : pending,
+    );
+  };
+
+  const importPreview = () => {
+    const pending = pendingImport();
+    if (!pending || pending.selectedUid == null) return null;
+    return pending.previews.find((preview) => preview.uid === pending.selectedUid) ?? null;
+  };
+
+  const confirmDisabled = () => {
+    const pending = pendingImport();
+    if (!pending) return true;
+    if (pending.declaredMissing || pending.selectedUid == null) return true;
+    const preview = importPreview();
+    return preview == null || preview.error != null;
+  };
+
+  const confirmDescription = () => {
+    const pending = pendingImport();
+    if (!pending?.selectedUid) return undefined;
+    return `导入前会自动备份 UID ${pending.selectedUid} 的当前成就进度。`;
+  };
+
+  const filteredPreviewError = () => {
+    const preview = importPreview();
+    return preview?.error ?? null;
+  };
+
+  const collectionItems = () => {
+    const collections = data()?.collections;
+    if (!collections) return [];
+    const text = collectionSearch().trim().toLowerCase();
+    const kind = collectionKind();
+    return collections.items.filter((item) => collectionItemMatches(item, text, kind));
+  };
+
+  const selectedCollection = () => {
+    const collections = data()?.collections;
+    if (!collections) return null;
+    if (collections.all.selected) return collections.all;
+    if (collections.outside?.selected) return collections.outside;
+    return collections.items.find((item) => item.selected) ?? null;
+  };
+
+  const selectedRow = () => {
+    const id = selectedRowId();
+    if (id == null) return null;
+    for (const group of data()?.groups ?? []) {
+      const rows = group.stageRows ?? group.rows;
+      const row = rows.find((candidate) => candidate.id === id);
+      if (row) return { row, group };
+    }
+    return null;
+  };
+
+  const groupExpanded = (group: AchievementGroupProjection) => {
+    const override = expandedOverrides()[group.id];
+    if (override !== undefined) return override;
+    return !(group.allCompleted ?? false);
+  };
+
+  const toggleGroupExpand = (group: AchievementGroupProjection) => {
+    expandedOverrides.update((current) => ({
+      ...current,
+      [group.id]: !groupExpanded(group),
+    }));
+  };
+
+  const statusValue = () =>
+    filters().completed === null
+      ? "all"
+      : filters().completed
+        ? "complete"
+        : "incomplete";
+
+  const setStatus = (value: string) => {
+    changeFilter((current) => ({
+      ...current,
+      completed: value === "complete" ? true : value === "incomplete" ? false : null,
+    }));
+  };
+
+  const versionOptions = () => [
+    { value: "all", label: "全部版本" },
+    ...(data()?.filters?.versions ?? []).map((item) => ({
+      value: item.value,
+      label: item.label,
+    })),
+  ];
+
+  const headerMeta = () => {
+    const catalog = data()?.catalog;
+    if (!catalog) return "";
+    const parts = [`原神 ${catalog.version}`, `共 ${catalog.totalAchievements} 项`];
+    if (catalog.lastSync) parts.push(`最近同步 ${catalog.lastSync}`);
+    return parts.join(" · ");
+  };
+
+  const hasActiveFilters = () => {
+    const current = filters();
+    return (
+      query().trim() !== "" ||
+      current.version != null ||
+      current.completed != null ||
+      current.hiddenOnly ||
+      current.commissionOnly ||
+      current.sort !== "catalog"
+    );
+  };
+
+  const headerImportVariant = computed(() => {
+    if (
+      importOpen() ||
+      pendingImport() != null ||
+      data()?.hasRecords === false
+    ) {
+      return "secondary" as const;
+    }
+    return "primary" as const;
+  });
+
   const shellPadding = () => (narrow() ? SPACE_3 : SPACE_7);
-  const currentFilter = () => filters();
+  const workspaceHeight = () => Math.max(360, windowSize().height - 330);
   const currentData = () => data();
   const currentOverview = () => data()?.overview;
   const currentFilters = () => data()?.filters;
+  const currentFiltered = () => data()?.filtered;
   const currentPage = () => data()?.page;
   const currentCollections = () => data()?.collections;
-  const currentSelector = () => data()?.selector;
+  const currentGroups = () => data()?.groups ?? [];
   const currentBatch = () => data()?.batch ?? null;
-  const currentUid = () => data()?.uid ?? null;
 
   return (
     <>
@@ -976,441 +611,696 @@ export function AchievementsPage(props: AchievementsPageProps) {
               gap: SPACE_3,
             }}
           >
-            <PageHeader title="成就管理" />
-
-            <If when={currentData()?.available === true && currentData()?.uid != null}>
-              <OperationBar
-                uid={currentUid}
-                hasRecords={currentData()?.hasRecords === true}
-                path={importPath}
-                onPathChange={(value) => {
-                  importPath.set(value);
-                  importMessage.set(null);
-                  if (pendingChoice() != null) cancelChoice();
-                }}
-                onPick={pickFile}
-                onImport={triggerImport}
-                importButtonRef={(node) => {
-                  importButton = node;
-                }}
-                onSpec={copySpec}
-                onExport={exportUiaf}
-                importMessage={importMessage}
-                operationNotice={operationNotice}
-                progressMessage={progressMessage}
-              />
-            </If>
+            <PageHeader
+              title="成就管理"
+              meta={headerMeta()}
+              metaTestID="achievement-header-meta"
+              actions={
+                currentData()?.available === true &&
+                currentData()?.uid != null &&
+                currentData()?.hasRecords === true ? (
+                  <>
+                    <Button
+                      testID="achievement-uiaf-import"
+                      label="导入 UIAF"
+                      variant={headerImportVariant()}
+                      controlRef={(node) => {
+                        importButton = node;
+                      }}
+                      onPress={openImportModal}
+                    />
+                    <Button
+                      testID="achievement-uiaf-export"
+                      label="导出 UIAF"
+                      variant="secondary"
+                      onPress={exportUiaf}
+                    />
+                    <Button
+                      testID="achievement-uiaf-spec"
+                      label="UIAF 规范"
+                      variant="ghost"
+                      onPress={openSpec}
+                    />
+                  </>
+                ) : undefined
+              }
+            />
 
             <If when={currentData()?.available === false}>
-                      <If
-                        when={currentData()?.warning != null}
-                        else={
-                          <AlertBanner
-                            tone="danger"
-                            message={currentData()?.error ?? "无法读取成就数据"}
-                          />
-                        }
-                      >
-                        <AlertBanner tone="warning" message={currentData()?.warning ?? ""} />
-                      </If>
+              <If
+                when={currentData()?.warning != null}
+                else={
+                  <AlertBanner
+                    testID="achievement-page-alert"
+                    tone="danger"
+                    message={currentData()?.error ?? "无法读取成就数据"}
+                  />
+                }
+              >
+                <AlertBanner
+                  testID="achievement-page-alert"
+                  tone="warning"
+                  message={currentData()?.warning ?? ""}
+                />
+              </If>
             </If>
 
             <If when={currentData()?.available === true && currentData()?.uid == null}>
-                  <EmptyState
-                    testID="achievements-empty-state"
-                    title="尚未选择游戏 UID"
-                    action={
-                      <Button
-                        testID="achievements-empty-cta"
-                        label="前往账号管理"
-                        variant="primary"
-                        onPress={props.onOpenAccount}
-                      />
-                    }
+              <EmptyState
+                testID="achievements-empty-state"
+                centered
+                title="尚未选择游戏 UID"
+                action={
+                  <Button
+                    testID="achievements-empty-cta"
+                    label="前往账号管理"
+                    variant="primary"
+                    onPress={props.onOpenAccount}
                   />
+                }
+              />
             </If>
 
-            <If when={currentData()?.available === true && currentData()?.uid != null}>
-              <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+            <If
+              when={
+                currentData()?.available === true &&
+                currentData()?.uid != null &&
+                currentData()?.hasRecords === false
+              }
+            >
+              <EmptyState
+                testID="achievements-no-records-empty"
+                centered
+                title="暂无成就进度"
+                action={
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: SPACE_2,
+                    }}
+                  >
+                    <Button
+                      testID="achievements-no-records-cta"
+                      label="导入 UIAF"
+                      variant="primary"
+                      onPress={openImportModal}
+                    />
+                    <Button
+                      testID="achievements-no-records-capture"
+                      label="前往抓包"
+                      variant="secondary"
+                      onPress={() => {
+                        if (props.onOpenCapture) props.onOpenCapture();
+                        else props.onOpenAccount();
+                      }}
+                    />
+                  </View>
+                }
+              />
+            </If>
+
+            <If
+              when={
+                currentData()?.available === true &&
+                currentData()?.uid != null &&
+                currentData()?.hasRecords === true
+              }
+            >
+              <If when={narrow()}>
+                <CollectionSwitch
+                  collection={currentCollections}
+                  open={selectorOpen()}
+                  onToggle={() => selectorOpen.update((open) => !open)}
+                  onSelect={selectCategory}
+                />
+              </If>
+              <View
+                testID="achievement-workbench"
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  flexDirection: narrow() ? "column" : "row",
+                  alignItems: "stretch",
+                  gap: SPACE_3,
+                  height: narrow() ? undefined : workspaceHeight(),
+                  position: "relative",
+                }}
+              >
+                <If when={!narrow()}>
+                  <CollectionSidebar
+                    collection={currentCollections}
+                    items={collectionItems}
+                    query={collectionSearch}
+                    onQueryChange={(value) => collectionSearch.set(value)}
+                    kind={collectionKind}
+                    onKindChange={(kind) => collectionKind.set(kind)}
+                    onSelect={selectCategory}
+                  />
+                </If>
+                <View
+                  testID="achievement-main"
+                  style={{
+                    flex: 1,
+                    width: narrow() ? "100%" : undefined,
+                    minWidth: 0,
+                    minHeight: 0,
+                    height: narrow() ? undefined : "100%",
+                    gap: SPACE_3,
+                  }}
+                >
+                  <KpiStrip overview={currentOverview} />
+
+                  <PageToolbar testID="achievement-toolbar">
+                    <SegmentedControl
+                      label="完成状态筛选"
+                      testID="achievement-status-filter"
+                      options={STATUS_OPTIONS}
+                      value={statusValue()}
+                      onChange={setStatus}
+                    />
+                    <FilterChip
+                      testID="achievement-hide-filter"
+                      label="仅隐藏"
+                      accessibilityLabel="仅隐藏成就"
+                      selected={currentFilters()?.hiddenOnly ?? false}
+                      onPress={() =>
+                        changeFilter((current) => ({
+                          ...current,
+                          hiddenOnly: !current.hiddenOnly,
+                        }))
+                      }
+                    />
+                    <FilterChip
+                      testID="achievement-commission-filter"
+                      label="仅委托任务"
+                      selected={currentFilters()?.commissionOnly ?? false}
+                      onPress={() =>
+                        changeFilter((current) => ({
+                          ...current,
+                          commissionOnly: !current.commissionOnly,
+                        }))
+                      }
+                    />
+                    <CompactField
+                      label="版本"
+                      testID="achievement-version-field"
+                      labelTestID="achievement-version-label"
+                    >
+                      <SelectControl
+                        label="版本筛选"
+                        testID="achievement-version-select"
+                        value={currentFilters()?.version ?? "all"}
+                        options={versionOptions()}
+                        onChange={(value) =>
+                          changeFilter((current) => ({
+                            ...current,
+                            version: value === "all" ? null : value,
+                          }))
+                        }
+                        style={{ width: 128 }}
+                      />
+                    </CompactField>
+                    <CompactField
+                      label="排序"
+                      testID="achievement-sort-field"
+                      labelTestID="achievement-sort-label"
+                    >
+                      <SelectControl
+                        label="成就排序"
+                        testID="achievement-sort-select"
+                        value={currentFilters()?.sort ?? "catalog"}
+                        options={SORT_OPTIONS}
+                        onChange={(value) =>
+                          changeFilter((current) => ({
+                            ...current,
+                            sort: value as FilterState["sort"],
+                          }))
+                        }
+                        style={{ width: 148 }}
+                      />
+                    </CompactField>
+                    <View style={{ flex: 1, minWidth: 0 }} />
+                    <CompactField
+                      label="搜索成就"
+                      testID="achievement-search-field"
+                      labelTestID="achievement-search-label"
+                      style={{ width: 220, maxWidth: 280 }}
+                    >
+                      <TextInput
+                        testID="achievement-search"
+                        accessibilityLabel="搜索成就"
+                        placeholder="搜索成就名称或描述"
+                        value={query()}
+                        onChange={({ value }) => {
+                          query.set(value);
+                          resetPaging();
+                          clearSelection();
+                        }}
+                        style={{ width: "100%" }}
+                      />
+                    </CompactField>
+                    <If when={hasActiveFilters()}>
+                      <Button
+                        testID="achievement-reset-filters"
+                        label="重置"
+                        variant="secondary"
+                        onPress={resetAllFilters}
+                      />
+                    </If>
+                  </PageToolbar>
+
+                  <Card
+                    testID="achievement-list-card"
+                    style={{
+                      flex: narrow() ? undefined : 1,
+                      height: narrow() ? 480 : undefined,
+                      width: "100%",
+                      minWidth: 0,
+                      minHeight: 0,
+                      padding: 0,
+                      gap: 0,
+                      alignItems: "stretch",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <View
+                      testID="achievement-list-summary"
+                      style={{
+                        width: "100%",
+                        minWidth: 0,
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        gap: SPACE_2,
+                        paddingHorizontal: SPACE_3,
+                        paddingVertical: SPACE_2,
+                        borderBottomWidth: 1,
+                        borderBottomColor: p().border,
+                      }}
+                    >
+                      <Text
+                        testID="achievement-list-count"
+                        style={{
+                          fontSize: BODY,
+                          fontWeight: "500",
+                          color: p().ink,
+                          fontVariant: ["tabular-nums"],
+                        }}
+                      >
+                        {`显示 ${currentFiltered()?.total ?? 0} 项`}
+                      </Text>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: SPACE_1,
+                        }}
+                      >
+                        <Text style={{ fontSize: META, color: p().mutedInk }}>
+                          待领原石
+                        </Text>
+                        <PrimogemAmount
+                          testID="achievement-filtered-remaining"
+                          value={() => currentFiltered()?.remainingReward ?? 0}
+                          size={16}
+                        />
+                      </View>
+                      <If when={selectedCollection()?.reward}>
+                        {(reward) => (
                           <View
-                            testID="achievement-heading"
-                            style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
+                            testID="achievement-collection-reward"
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: SPACE_1,
+                            }}
                           >
+                            <Text style={{ fontSize: META, color: p().mutedInk }}>合辑奖励</Text>
+                            <AchievementIcon
+                              kind="item"
+                              id={() => reward().id}
+                              testId="achievement-collection-reward-icon"
+                              size={24}
+                              placeholder={ICON_HEART}
+                              accessibilityLabel={`${reward().name}图标`}
+                            />
                             <Text
+                              testID="achievement-collection-reward-name"
                               style={{
-                                fontSize: CARD_HEADING,
-                                fontWeight: "600",
+                                fontSize: BODY,
+                                fontWeight: "500",
                                 color: p().ink,
                                 fontVariant: ["tabular-nums"],
                               }}
                             >
-                              {currentData()?.heading?.title ?? ""}
-                            </Text>
-                            <Text
-                              style={{
-                                fontSize: META,
-                                color: p().mutedInk,
-                                fontVariant: ["tabular-nums"],
-                              }}
-                            >
-                              {currentData()?.heading?.catalogText ?? ""}
+                              {reward().name}
                             </Text>
                           </View>
-                          <If when={currentData()?.hasRecords === false}>
-                            <EmptyState
-                              testID="achievements-no-records-empty"
-                              title="暂无成就进度"
-                              action={
-                                <Button
-                                  testID="achievements-no-records-cta"
-                                  label="选择 UIAF 文件"
-                                  variant="primary"
-                                  onPress={pickFile}
-                                />
-                              }
-                            />
-                          </If>
-                          <View
-                            testID="achievement-workspace"
-                            style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
-                          >
-                            <If when={narrow()}>
-                              <CollectionSwitch
-                                deciding={currentData}
-                                collection={currentSelector}
-                                open={selectorOpen()}
-                                onToggle={() => selectorOpen.update((open) => !open)}
-                                onSelect={selectCategory}
-                                onPage={(next) => selectorPage.set(next)}
+                        )}
+                      </If>
+                      <View style={{ flex: 1, minWidth: 0 }} />
+                      <If when={currentBatch()}>
+                        {(batch) => (
+                          <Button
+                            testID={batch().toggleTestId}
+                            label={batch().label}
+                            variant="secondary"
+                            controlRef={(node) => {
+                              batchTrigger = node;
+                            }}
+                            onPress={() => pendingBatch.set(currentBatch())}
+                          />
+                        )}
+                      </If>
+                    </View>
+                    <Scroll
+                      testID="achievement-list-scroll"
+                      style={{ flex: 1, minWidth: 0, minHeight: 0 }}
+                      contentStyle={{ padding: SPACE_2, gap: SPACE_1 }}
+                    >
+                      <If
+                        when={currentPage()?.hasGroups ?? false}
+                        else={
+                          <EmptyState
+                            testID="achievement-empty-results"
+                            centered
+                            title="未找到匹配的成就"
+                            action={
+                              <Button
+                                testID="achievement-clear-filters"
+                                label="重置筛选"
+                                variant="secondary"
+                                onPress={resetAllFilters}
                               />
-                            </If>
-                            <View
-                              style={{
-                                width: "100%",
-                                minWidth: 0,
-                                flexDirection: narrow() ? "column" : "row",
-                                alignItems: "flex-start",
-                                gap: SPACE_3,
-                              }}
-                            >
-                              <If when={!narrow()}>
-                                <CollectionSidebar
-                                  collection={currentCollections}
-                                  onSelect={selectCategory}
-                                  onPage={(next) => collectionPage.set(next)}
+                            }
+                          />
+                        }
+                      >
+                        <View
+                          testID="achievement-list"
+                          style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
+                        >
+                          <Each of={currentGroups()} key={(group) => group.id}>
+                            {(group, index) => (
+                              <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+                                <If when={index() > 0}>
+                                  <Hairline />
+                                </If>
+                                <AchievementGroupView
+                                  group={() => group()}
+                                  expanded={groupExpanded}
+                                  onToggleExpand={toggleGroupExpand}
+                                  onToggle={applyToggle}
+                                  onOpen={(id) => selectedRowId.set(id)}
                                 />
-                              </If>
-                              <View style={{ flex: 1, width: narrow() ? "100%" : undefined, minWidth: 0, gap: SPACE_3 }}>
-                                <Card
-                                  testID="achievement-overview"
-                                  style={{
-                                    width: "100%",
-                                    minWidth: 0,
-                                    padding: SPACE_4,
-                                    gap: SPACE_2,
-                                    alignItems: "stretch",
-                                  }}
-                                >
-                                  <View
-                                    style={{
-                                      width: "100%",
-                                      minWidth: 0,
-                                      flexDirection: "row",
-                                      alignItems: "center",
-                                      gap: SPACE_3,
-                                    }}
-                                  >
-                                    <Icon markup={ICON_TROPHY} color={p().mutedInk} size={24} />
-                                    <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
-                                      <Text
-                                        style={{
-                                          fontSize: CARD_HEADING,
-                                          fontWeight: "600",
-                                          color: p().ink,
-                                          minWidth: 0,
-                                        }}
-                                      >
-                                        {currentOverview()?.categoryName ?? ""}
-                                      </Text>
-                                      <Text
-                                        style={{
-                                          fontSize: CONTROL,
-                                          color: p().ink,
-                                          fontVariant: ["tabular-nums"],
-                                        }}
-                                      >
-                                        {`已完成 ${currentOverview()?.completed ?? 0}/${currentOverview()?.total ?? 0} · ${currentOverview()?.percent ?? 0}%`}
-                                      </Text>
-                                    </View>
-                                  </View>
-                                  <View
-                                    testID="achievement-overview-badges"
-                                    style={{
-                                      width: "100%",
-                                      minWidth: 0,
-                                      flexDirection: "row",
-                                      flexWrap: "wrap",
-                                      alignItems: "center",
-                                      gap: SPACE_2,
-                                    }}
-                                  >
-                                    <PillBadge
-                                      label={`原石 ${currentOverview()?.earnedReward ?? 0}/${currentOverview()?.totalReward ?? 0}`}
-                                      tone="info"
-                                    />
-                                  </View>
-                                  <ProgressBar
-                                    testID="achievement-progress"
-                                    title="总进度"
-                                    valueLabel={`${currentOverview()?.percent ?? 0}%`}
-                                    value={
-                                      (currentOverview()?.total ?? 0) > 0
-                                        ? (currentOverview()?.completed ?? 0) /
-                                          (currentOverview()?.total ?? 1)
-                                        : 0
-                                    }
-                                  />
-                                  <ProgressBar
-                                    testID="achievement-hidden-progress"
-                                    title="隐藏成就"
-                                    valueLabel={`${currentOverview()?.hiddenCompleted ?? 0}/${currentOverview()?.hiddenTotal ?? 0}`}
-                                    tone="muted"
-                                    value={
-                                      (currentOverview()?.hiddenTotal ?? 0) > 0
-                                        ? (currentOverview()?.hiddenCompleted ?? 0) /
-                                          (currentOverview()?.hiddenTotal ?? 1)
-                                        : 0
-                                    }
-                                  />
-                                </Card>
-
-                                <Card
-                                  testID="achievement-filter-card"
-                                  style={{
-                                    width: "100%",
-                                    minWidth: 0,
-                                    padding: SPACE_3,
-                                    gap: SPACE_2,
-                                    alignItems: "stretch",
-                                  }}
-                                >
-                                  <View
-                                    style={{
-                                      width: "100%",
-                                      minWidth: 0,
-                                      flexDirection: "row",
-                                      flexWrap: "wrap",
-                                      alignItems: "flex-start",
-                                      justifyContent: "space-between",
-                                      gap: SPACE_2,
-                                    }}
-                                  >
-                                    <View
-                                      style={{
-                                        flex: 1,
-                                        minWidth: 0,
-                                        flexDirection: "row",
-                                        flexWrap: "wrap",
-                                        alignItems: "center",
-                                        gap: SPACE_2,
-                                      }}
-                                    >
-                                      <FilterChip
-                                        testID="achievement-status-all"
-                                        label={`全部 (${currentFilters()?.counts.total ?? 0})`}
-                                        selected={currentFilters()?.selected === "all"}
-                                        onPress={() =>
-                                          changeFilter((current) => ({ ...current, completed: null }))
-                                        }
-                                      />
-                                      <FilterChip
-                                        testID="achievement-status-incomplete"
-                                        label={`未完成 (${currentFilters()?.counts.incomplete ?? 0})`}
-                                        selected={currentFilters()?.selected === "incomplete"}
-                                        onPress={() =>
-                                          changeFilter((current) => ({ ...current, completed: false }))
-                                        }
-                                      />
-                                      <FilterChip
-                                        testID="achievement-status-complete"
-                                        label={`已完成 (${currentFilters()?.counts.completed ?? 0})`}
-                                        selected={currentFilters()?.selected === "complete"}
-                                        onPress={() =>
-                                          changeFilter((current) => ({ ...current, completed: true }))
-                                        }
-                                      />
-                                      <FilterChip
-                                        testID="achievement-hide-filter"
-                                        label="仅隐藏成就"
-                                        selected={currentFilters()?.hiddenOnly ?? false}
-                                        onPress={() =>
-                                          changeFilter((current) => ({
-                                            ...current,
-                                            hiddenOnly: !current.hiddenOnly,
-                                          }))
-                                        }
-                                      />
-                                      <FilterChip
-                                        testID="achievement-version-toggle"
-                                        label={`版本：${currentFilters()?.versionLabel ?? "全部版本"}`}
-                                        selected={
-                                          versionOpen() ||
-                                          currentFilter().version != null
-                                        }
-                                        onPress={() => versionOpen.update((open) => !open)}
-                                      />
-                                    </View>
-                                    <If when={currentBatch()}>
-                                      {(batch) => (
-                                        <Button
-                                          testID={batch().toggleTestId}
-                                          label={batch().label}
-                                          variant="secondary"
-                                          controlRef={(node) => {
-                                            batchTrigger = node;
-                                          }}
-                                          onPress={() => pendingBatch.set(currentBatch())}
-                                        />
-                                      )}
-                                    </If>
-                                  </View>
-
-                                  <CompactField
-                                    label="搜索成就"
-                                    testID="achievement-search-field"
-                                    labelTestID="achievement-search-label"
-                                    style={{ width: "100%", maxWidth: 320 }}
-                                  >
-                                    <TextInput
-                                      testID="achievement-search"
-                                      accessibilityLabel="搜索成就"
-                                      placeholder="搜索成就名称或描述"
-                                      value={query()}
-                                      onChange={({ value }) => {
-                                        query.set(value);
-                                        resetPaging();
-                                      }}
-                                    />
-                                  </CompactField>
-
-                                  <If when={versionOpen()}>
-                                    <View
-                                      testID="achievement-version-menu"
-                                      style={{
-                                        width: "100%",
-                                        minWidth: 0,
-                                        flexDirection: "row",
-                                        flexWrap: "wrap",
-                                        alignItems: "center",
-                                        gap: SPACE_2,
-                                      }}
-                                    >
-                                      <FilterChip
-                                        testID="achievement-version-all"
-                                        label="全部版本"
-                                        selected={currentFilter().version == null}
-                                        onPress={() =>
-                                          changeFilter((current) => ({ ...current, version: null }))
-                                        }
-                                      />
-                                      <Each
-                                        of={currentFilters()?.versions ?? []}
-                                        key={(version) => version.value}
-                                      >
-                                        {(version) => (
-                                          <FilterChip
-                                            testID={`achievement-version-${version().value}`}
-                                            label={version().label}
-                                            selected={currentFilter().version === version().value}
-                                            onPress={() =>
-                                              changeFilter((current) => ({
-                                                ...current,
-                                                version: version().value,
-                                              }))
-                                            }
-                                          />
-                                        )}
-                                      </Each>
-                                    </View>
-                                  </If>
-                                </Card>
-
-                                <Card
-                                  testID="achievement-list-card"
-                                  style={{
-                                    width: "100%",
-                                    minWidth: 0,
-                                    padding: SPACE_3,
-                                    gap: SPACE_2,
-                                    alignItems: "stretch",
-                                  }}
-                                >
-                                  <If
-                                    when={currentPage()?.hasGroups ?? false}
-                                    else={
-                                      <EmptyState
-                                        testID="achievement-empty-results"
-                                        title="未找到匹配的成就"
-                                        action={
-                                          <Button
-                                            testID="achievement-clear-filters"
-                                            label="清除筛选"
-                                            variant="primary"
-                                            onPress={clearFilters}
-                                          />
-                                        }
-                                      />
-                                    }
-                                  >
-                                    <Each of={currentData()?.groups ?? []} key={(group) => group.id}>
-                                      {(group) => (
-                                        <AchievementGroup
-                                          group={() => group()}
-                                          onToggle={applyToggle}
-                                          onOpenDetail={openDetail}
-                                        />
-                                      )}
-                                    </Each>
-                                    <Pagination
-                                      testID="achievement-pager"
-                                      page={currentPage()?.page ?? 0}
-                                      pageCount={currentPage()?.pageCount ?? 1}
-                                      status={currentPage()?.status ?? ""}
-                                      statusTestID={
-                                        currentPage()?.statusTestId ?? "achievement-page-status"
-                                      }
-                                      prevTestID={
-                                        currentPage()?.prevTestId ?? "achievement-page-prev"
-                                      }
-                                      nextTestID={
-                                        currentPage()?.nextTestId ?? "achievement-page-next"
-                                      }
-                                      hideDisabled
-                                      onChange={(next) => page.set(next)}
-                                    />
-                                  </If>
-                                </Card>
                               </View>
-                            </View>
-                          </View>
+                            )}
+                          </Each>
+                        </View>
+                      </If>
+                    </Scroll>
+                    <If when={currentPage()?.hasGroups ?? false}>
+                      <View
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          paddingHorizontal: SPACE_3,
+                          paddingVertical: SPACE_2,
+                          borderTopWidth: 1,
+                          borderTopColor: p().border,
+                        }}
+                      >
+                        <Pagination
+                          testID="achievement-pager"
+                          page={currentPage()?.page ?? 0}
+                          pageCount={currentPage()?.pageCount ?? 1}
+                          status={currentPage()?.status ?? ""}
+                          statusTestID={
+                            currentPage()?.statusTestId ?? "achievement-page-status"
+                          }
+                          prevTestID={
+                            currentPage()?.prevTestId ?? "achievement-page-prev"
+                          }
+                          nextTestID={
+                            currentPage()?.nextTestId ?? "achievement-page-next"
+                          }
+                          hideDisabled
+                          onChange={(next) => {
+                            page.set(next);
+                            clearSelection();
+                          }}
+                        />
+                      </View>
+                    </If>
+                  </Card>
+                </View>
+
+                <If when={selectedRow()}>
+                  {(selection) => (
+                    <AchievementDrawer
+                      row={() => selectedRow()?.row ?? selection().row}
+                      group={() => selectedRow()?.group ?? selection().group}
+                      onClose={() => selectedRowId.set(null)}
+                      onSelectStage={(row: AchievementRowProjection) =>
+                        selectedRowId.set(row.id)
+                      }
+                      onOpenLink={openDetail}
+                    />
+                  )}
+                </If>
               </View>
             </If>
           </View>
         </View>
       </Scroll>
 
-      <If when={pendingChoice() != null}>
-        <UiafDialog
-          pending={pendingChoice}
-          restoreFocus={() => importButton?.focus()}
-          onCancel={cancelChoice}
-          onImport={applyImport}
-          onOpenAccount={() => {
-            cancelChoice();
-            props.onOpenAccount();
+      <ModalDialog
+        open={importOpen()}
+        title="选择 UIAF 文件"
+        testID="achievement-import-file-dialog"
+        cardTestID="achievement-import-file-card"
+        cancelLabel="取消"
+        cancelTestID="achievement-import-file-cancel"
+        maxWidth={600}
+        restoreFocus={() => importButton?.focus()}
+        onCancel={closeImportModal}
+        footer={
+          <Button
+            testID="achievement-uiaf-read"
+            label="读取文件"
+            variant="primary"
+            onPress={triggerRead}
+          />
+        }
+      >
+        <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
+          <FormRow
+            label="UIAF 文件路径"
+            testID="uiaf-file-field"
+            labelTestID="uiaf-file-label"
+          >
+            <TextInput
+              testID="uiaf-file"
+              accessibilityLabel="UIAF 文件路径"
+              placeholder="UIAF 文件路径"
+              value={importPath()}
+              onChange={({ value }) => importPath.set(value)}
+              style={{ maxWidth: 520 }}
+            />
+          </FormRow>
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: SPACE_2,
+            }}
+          >
+            <Button
+              testID="achievement-uiaf-pick"
+              label="选择文件…"
+              variant="secondary"
+              onPress={pickFile}
+            />
+          </View>
+        </View>
+      </ModalDialog>
+
+      <ConfirmDialog
+        open={pendingImport() != null}
+        testID="uiaf-import-dialog"
+        cardTestID="uiaf-import-card"
+        cancelTestID="uiaf-import-cancel"
+        confirmTestID="uiaf-import-confirm"
+        title="导入 UIAF"
+        description={confirmDescription()}
+        cancelLabel="取消"
+        confirmLabel="备份并导入"
+        destructive={false}
+        width={560}
+        confirmDisabled={confirmDisabled()}
+        restoreFocus={() => importButton?.focus()}
+        onCancel={cancelPendingImport}
+        onConfirm={() => {
+          const pending = pendingImport();
+          if (pending) applyImport(pending);
+        }}
+      >
+        <If when={pendingImport() != null}>
+          {() => {
+            const pending = () => pendingImport()!;
+            const preview = () => importPreview();
+            return (
+              <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+                <Text
+                  testID="uiaf-import-record-count"
+                  style={{
+                    fontSize: BODY,
+                    color: p().ink,
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {`已读取 ${pending().recordCount} 项成就`}
+                </Text>
+                <If when={pending().declaredMissing}>
+                  <Text
+                    testID="uiaf-import-declared-missing"
+                    style={{ fontSize: BODY, color: p().mutedInk }}
+                  >
+                    {`文件声明的 UID 为 ${pending().declaredUid ?? ""}，请先在账号管理中创建该 UID`}
+                  </Text>
+                </If>
+                <If
+                  when={
+                    pending().declaredUid == null &&
+                    pending().uids.length === 0
+                  }
+                >
+                  <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                    文件未声明 UID，请先在账号管理中创建 UID
+                  </Text>
+                </If>
+                <If
+                  when={
+                    pending().declaredUid == null &&
+                    pending().uids.length > 0
+                  }
+                >
+                  <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+                    <Text style={{ fontSize: BODY, color: p().mutedInk }}>
+                      文件未声明 UID，请选择导入目标
+                    </Text>
+                    <Scroll
+                      testID="uiaf-import-targets-scroll"
+                      style={{ width: "100%", minWidth: 0, maxHeight: 144 }}
+                    >
+                      <View
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          gap: SPACE_2,
+                        }}
+                      >
+                        <Each of={pending().uids} key={(uid) => uid}>
+                          {(uid) => (
+                            <FilterChip
+                              testID={`achievement-import-target-${uid()}`}
+                              label={
+                                pending().selectedUid === uid()
+                                  ? `已选 UID ${uid()}`
+                                  : `导入至 UID ${uid()}`
+                              }
+                              selected={pending().selectedUid === uid()}
+                              onPress={() => selectImportTarget(uid())}
+                            />
+                          )}
+                        </Each>
+                      </View>
+                    </Scroll>
+                  </View>
+                </If>
+                <If
+                  when={
+                    pending().declaredMissing ||
+                    (pending().declaredUid == null && pending().uids.length === 0)
+                  }
+                >
+                  <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                    <Button
+                      testID="uiaf-import-open-account"
+                      label="前往账号管理"
+                      variant="secondary"
+                      onPress={() => {
+                        cancelPendingImport();
+                        props.onOpenAccount();
+                      }}
+                    />
+                  </View>
+                </If>
+                <If when={pending().selectedUid != null}>
+                  <Text
+                    testID="uiaf-import-target-label"
+                    style={{
+                      fontSize: BODY,
+                      color: p().bodyInk,
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
+                    {`导入至 UID ${pending().selectedUid ?? ""}`}
+                  </Text>
+                </If>
+                <If when={preview() != null && preview()?.error == null}>
+                  <View
+                    testID="uiaf-import-counts"
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      display: "grid",
+                      gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                      gap: SPACE_2,
+                    }}
+                  >
+                    <SubtleCell
+                      testID="uiaf-import-added"
+                      label="新增"
+                      value={`${preview()?.added ?? 0}`}
+                    />
+                    <SubtleCell
+                      testID="uiaf-import-updated"
+                      label="更新"
+                      value={`${preview()?.updated ?? 0}`}
+                    />
+                    <SubtleCell
+                      testID="uiaf-import-conflicts"
+                      label="冲突合并"
+                      value={`${preview()?.conflicts ?? 0}`}
+                    />
+                    <SubtleCell
+                      testID="uiaf-import-unchanged"
+                      label="无变化"
+                      value={`${preview()?.unchanged ?? 0}`}
+                    />
+                  </View>
+                </If>
+                <If when={filteredPreviewError() != null}>
+                  <Text
+                    testID="uiaf-import-preview-error"
+                    style={{ fontSize: BODY, color: p().dangerInk }}
+                  >
+                    {filteredPreviewError() ?? ""}
+                  </Text>
+                </If>
+              </View>
+            );
           }}
-        />
-      </If>
+        </If>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={pendingBatch() != null}
@@ -1420,7 +1310,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
         title={`${pendingBatch()?.completed ? "全选本合辑" : "取消全选本合辑"}？`}
         description={
           pendingBatch()
-            ? `UID ${currentUid() ?? ""} · 合辑「${pendingBatch()?.name ?? ""}」将变更 ${pendingBatch()?.targets.length ?? 0} 项成就。${
+            ? `UID ${data()?.uid ?? ""} · 合辑「${pendingBatch()?.name ?? ""}」将变更 ${pendingBatch()?.targets.length ?? 0} 项成就。${
                 pendingBatch()?.completed
                   ? "已完成项的进度数值与完成时间会保留。"
                   : "进度数值会保留，完成时间与来源将清除。"

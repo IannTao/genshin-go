@@ -190,6 +190,28 @@ impl Record {
         self.fields.status >= Status::Finished
     }
 
+    /// Returns the recorded numeric progress value.
+    pub fn current(self) -> u32 {
+        self.fields.current
+    }
+
+    /// Returns the localized completion time, when one was recorded.
+    pub fn completion_time_label(self) -> Option<String> {
+        self.fields
+            .completion_time()
+            .map(|time| format!("{} (UTC+8)", time.format("%Y-%m-%d %H:%M:%S")))
+    }
+
+    /// Returns the localized completion source label, when one is known.
+    pub fn completion_source_label(self) -> Option<&'static str> {
+        match self.effective_completion_source() {
+            Some(CompletionSource::Manual) => Some("手动标记"),
+            Some(CompletionSource::Uiaf) => Some("UIAF 导入"),
+            Some(CompletionSource::Capture) => Some("内置抓包"),
+            None => None,
+        }
+    }
+
     pub fn completion_details(self) -> Option<String> {
         if !self.completed() {
             return None;
@@ -199,12 +221,7 @@ impl Record {
             Some(time) => format!("完成时间：{} (UTC+8)", time.format("%Y-%m-%d %H:%M:%S")),
             None => "完成时间未知".into(),
         };
-        let source = match self.effective_completion_source() {
-            Some(CompletionSource::Manual) => "手动标记",
-            Some(CompletionSource::Uiaf) => "UIAF 导入",
-            Some(CompletionSource::Capture) => "内置抓包",
-            None => "未知",
-        };
+        let source = self.completion_source_label().unwrap_or("未知");
         Some(format!("{label} · 来源：{source}"))
     }
 

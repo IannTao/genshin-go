@@ -74,6 +74,78 @@ fn official_icon_url_maps_verified_categories_and_rejects_unsafe_or_unmapped() {
 }
 
 #[test]
+fn bundled_achievement_groups_primogem_and_reward_namecards_resolve_official_icons()
+-> Result<(), String> {
+    let data = data()?;
+    let overrides = icon_overrides();
+    let mut groups = 0_usize;
+    for &entry in data.entries(Category::AchievementGroups) {
+        let group = data
+            .achievement_group(entry)
+            .ok_or("achievement group entry missing")?;
+        let key = group.id.get().to_string();
+        let expected = overrides
+            .achievement_groups
+            .get(&key)
+            .ok_or_else(|| format!("missing achievement group override {key}"))?;
+        let url = entry_icon_url(&data, entry)
+            .ok_or_else(|| format!("achievement group {key} has no icon URL"))?;
+        assert_eq!(&url, expected, "achievement group {key}");
+        assert!(
+            url.starts_with("https://"),
+            "group {key} icon must be HTTPS"
+        );
+        groups += 1;
+    }
+    assert_eq!(
+        groups, 75,
+        "all 75 achievement groups must have official icons"
+    );
+
+    let primogem = data
+        .by_internal_id(Category::Materials, 201)
+        .ok_or("missing primogem material 201")?;
+    let primogem_material = data.material(primogem).ok_or("primogem entry")?;
+    assert_eq!(primogem_material.icon.icon_name, "UI_ItemIcon_201");
+    assert_eq!(
+        entry_icon_url(&data, primogem).as_deref(),
+        Some(format!("{ORIGIN}/equip/UI_ItemIcon_201.png").as_str())
+    );
+
+    let mut namecards = 0_usize;
+    let catalog = data.catalog();
+    for group in &catalog.achievement_groups {
+        let Some(reward) = &group.reward else {
+            continue;
+        };
+        let entry = data
+            .by_internal_id(Category::Materials, i64::from(reward.id.get()))
+            .ok_or_else(|| format!("missing reward material {}", reward.id.get()))?;
+        let material = data.material(entry).ok_or("reward material entry")?;
+        let url = entry_icon_url(&data, entry)
+            .ok_or_else(|| format!("reward material {} has no icon URL", reward.id.get()))?;
+        assert!(
+            url.starts_with("https://"),
+            "reward material {} must resolve official icon",
+            reward.id.get()
+        );
+        assert!(
+            material.icon.icon_name.starts_with("UI_NameCardIcon_"),
+            "reward material {} is unexpected icon {}",
+            reward.id.get(),
+            material.icon.icon_name
+        );
+        assert_eq!(reward.name.as_str(), material.name.as_str());
+        namecards += 1;
+    }
+    assert_eq!(
+        namecards, 73,
+        "all 73 rewarded groups must expose namecards"
+    );
+    Ok(())
+}
+
+#[test]
 fn bundled_icons_cover_characters_weapons_artifacts_slots_and_materials() -> Result<(), String> {
     let data = data()?;
     let overrides = icon_overrides();
@@ -186,6 +258,7 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
     assert!(overrides.weapons.len() >= 90);
     assert!(overrides.artifact_sets.len() >= 90);
     assert!(overrides.materials.len() >= 3_400);
+    assert_eq!(overrides.achievement_groups.len(), 75);
 
     let character_keys: std::collections::BTreeSet<&str> = data
         .entries(Category::Characters)
@@ -225,6 +298,20 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
         .iter()
         .filter_map(|&entry| data.artifact_set(entry).map(|set| set.key.as_str()))
         .collect();
+    let achievement_group_keys: std::collections::BTreeSet<String> = data
+        .entries(Category::AchievementGroups)
+        .iter()
+        .filter_map(|&entry| {
+            data.achievement_group(entry)
+                .map(|group| group.id.get().to_string())
+        })
+        .collect();
+    for key in overrides.achievement_groups.keys() {
+        assert!(
+            achievement_group_keys.contains(key),
+            "stale achievement group key {key}"
+        );
+    }
     let valid_slots = ["flower", "plume", "sands", "goblet", "circlet", "set"];
     for key in overrides.artifact_sets.keys() {
         let (set_key, slot) = key
@@ -239,6 +326,7 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
         ("weapons", &overrides.weapons),
         ("artifactSets", &overrides.artifact_sets),
         ("materials", &overrides.materials),
+        ("achievementGroups", &overrides.achievement_groups),
     ] {
         for (key, url) in map {
             let parsed =

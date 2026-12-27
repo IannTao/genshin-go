@@ -25,9 +25,12 @@ export interface AchievementRowProjection {
   progressLabel: string | null;
   metaLine: string | null;
   completionDetails: string | null;
+  completionTime: string | null;
+  completionSource: string | null;
   stageNumber: number | null;
   stageBadge: string | null;
   hidden: boolean;
+  commission: boolean;
   reward: number | null;
   version: string | null;
   toggleTestId: string;
@@ -48,6 +51,7 @@ export interface AchievementGroupProjection {
   totalReward?: number;
   allCompleted?: boolean;
   hidden?: boolean;
+  commission?: boolean;
   checked?: "true" | "false" | "mixed";
   toggleLabel?: string;
   toggleTestId?: string;
@@ -55,15 +59,18 @@ export interface AchievementGroupProjection {
   toggleCompleted?: boolean;
   groupTestId?: string;
   rows: AchievementRowProjection[];
+  stageRows?: AchievementRowProjection[];
 }
 
 export interface AchievementFilterProjection {
   selected: "all" | "incomplete" | "complete";
   counts: { total: number; completed: number; incomplete: number };
   hiddenOnly: boolean;
+  commissionOnly: boolean;
   version: string | null;
   versionLabel: string;
   versions: { value: string; label: string }[];
+  sort: "catalog" | "incomplete" | "rewardDesc" | "versionDesc";
 }
 
 export interface AchievementOverviewProjection {
@@ -74,9 +81,28 @@ export interface AchievementOverviewProjection {
   percent: number;
   earnedReward: number;
   totalReward: number;
+  remainingReward: number;
+  pulls: number;
   hiddenCompleted: number;
   hiddenTotal: number;
+  hiddenPercent: number;
   allCompleted: boolean;
+}
+
+export interface AchievementFilteredProjection {
+  total: number;
+  completed: number;
+  totalReward: number;
+  earnedReward: number;
+  remainingReward: number;
+  pulls: number;
+}
+
+export interface AchievementCatalogProjection {
+  version: string;
+  totalAchievements: number;
+  totalGroups: number;
+  lastSync: string | null;
 }
 
 export interface AchievementBatchProjection {
@@ -102,6 +128,13 @@ export interface AchievementPageProjection {
   hasGroups: boolean;
 }
 
+export interface AchievementCollectionReward {
+  id: number;
+  name: string;
+  key: string;
+  iconName: string;
+}
+
 export interface AchievementCollectionItem {
   key: string;
   id?: number;
@@ -109,20 +142,23 @@ export interface AchievementCollectionItem {
   meta: string;
   selected: boolean;
   testId: string;
+  completed?: number;
+  total?: number;
+  percent?: number;
+  earnedReward?: number;
+  totalReward?: number;
+  remainingReward?: number;
+  iconName?: string;
+  reward?: AchievementCollectionReward | null;
+  kind?: "region" | "challenge" | "other";
 }
 
 export interface AchievementCollectionsProjection {
-  page: number;
-  pageCount: number;
-  pageSize: number;
   total: number;
-  status: string;
-  statusTestId: string;
-  prevTestId: string;
-  nextTestId: string;
   all: AchievementCollectionItem;
   items: AchievementCollectionItem[];
   outside: AchievementCollectionItem | null;
+  quickGroups: { key: "all" | "incomplete" | "region" | "challenge"; count: number }[];
 }
 
 export interface AchievementBrowseResponse {
@@ -130,16 +166,17 @@ export interface AchievementBrowseResponse {
   uid?: string | null;
   error?: string;
   warning?: string;
-  heading?: { uid: string; title: string; catalogText: string };
+  catalog?: AchievementCatalogProjection;
   hasRecords?: boolean;
   overview?: AchievementOverviewProjection;
   filters?: AchievementFilterProjection;
+  filtered?: AchievementFilteredProjection;
   batch?: AchievementBatchProjection | null;
   page?: AchievementPageProjection;
   groups?: AchievementGroupProjection[];
   listStats?: { completed: number; total: number };
   collections?: AchievementCollectionsProjection;
-  selector?: AchievementCollectionsProjection;
+  primogem?: { id: number; iconName: string };
 }
 
 export interface AchievementReadImportResponse {
@@ -159,6 +196,11 @@ export interface AchievementPreviewImportResponse {
   summary?: string;
   overlap?: string;
   hasChanges?: boolean;
+  added?: number;
+  updated?: number;
+  unchanged?: number;
+  duplicates?: number;
+  conflicts?: number;
   message?: AchievementNotice | null;
 }
 

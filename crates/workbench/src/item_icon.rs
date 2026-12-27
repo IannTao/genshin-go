@@ -29,6 +29,8 @@ struct IconOverrides {
     artifact_sets: BTreeMap<String, String>,
     #[serde(default)]
     materials: BTreeMap<String, String>,
+    #[serde(default)]
+    achievement_groups: BTreeMap<String, String>,
 }
 
 static ICON_OVERRIDES: OnceLock<IconOverrides> = OnceLock::new();
@@ -67,6 +69,7 @@ fn override_url(
             }
         }
         Category::Materials => overrides.materials.get(key),
+        Category::AchievementGroups => overrides.achievement_groups.get(key),
         _ => None,
     }?;
     is_https_url(url).then(|| url.clone())
@@ -160,7 +163,6 @@ pub(crate) fn entry_icon_url_for_slot(
     {
         return artifact_slot_url(set, slot);
     }
-    let key = entry_good_key(data, entry);
     let icon = match category {
         Category::Characters => data.character(entry).map(|item| &item.icon),
         Category::Weapons => data.weapon(entry).map(|item| &item.icon),
@@ -173,9 +175,15 @@ pub(crate) fn entry_icon_url_for_slot(
         Category::Foods => data.food(entry).map(|item| &item.icon),
         Category::Crafts => data.craft(entry).map(|item| &item.icon),
     }?;
+    let key = if category == Category::AchievementGroups {
+        data.achievement_group(entry)
+            .map(|group| group.id.get().to_string())
+    } else {
+        entry_good_key(data, entry).map(str::to_owned)
+    };
     icon_url_from_parts(
         category,
-        key,
+        key.as_deref(),
         None,
         category == Category::ArtifactSets,
         &icon.icon_name,
