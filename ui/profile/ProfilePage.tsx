@@ -1,6 +1,6 @@
 //! TSX owned-character page: my characters, growth plans, artifact presets and wear.
 
-import { Text, View } from "nsh";
+import { View } from "nsh";
 import { effect, Scroll, cleanup, signal, windowSize } from "nsh";
 import {
   AlertBanner,
@@ -21,7 +21,7 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p } from "../design/tokens";
-import { BODY, META } from "../design/typography";
+import { ICON_REFRESH } from "../design/icons";
 import type { PageKey } from "../shell/navigation";
 import { selectProfileCharacter, subscribeProfile, unsubscribeProfile } from "./bridge";
 import { GrowthPanel } from "./GrowthPanel";
@@ -30,12 +30,6 @@ import { RosterPanel } from "./RosterPanel";
 import { emptyProfileSnapshot, type ProfileSnapshot } from "./types";
 
 type ProfileTab = "roster" | "growth" | "planner";
-
-const PROFILE_TABS = [
-  { value: "roster", label: "我的角色" },
-  { value: "growth", label: "养成计划" },
-  { value: "planner", label: "圣遗物预设与配装" },
-] as const;
 
 export interface ProfilePageProps {
   collapsed: boolean;
@@ -129,14 +123,31 @@ export function ProfilePage(props: ProfilePageProps) {
     };
   };
 
-  const headerActions = (
+  const profileTabs = () => [
+    {
+      value: "roster",
+      label: "我的角色",
+      count: snapshot().roster.cards.length,
+    },
+    {
+      value: "growth",
+      label: "养成计划",
+      count: snapshot().counts.growth,
+    },
+    {
+      value: "planner",
+      label: "圣遗物预设与配装",
+      count: snapshot().counts.presets,
+    },
+  ];
+
+  const headerStatus = (
     <View
-      testID="profile-header-actions"
+      testID="profile-header-status"
       style={{
         flexDirection: "row",
         flexWrap: "wrap",
         alignItems: "center",
-        justifyContent: "flex-end",
         gap: SPACE_2,
         minWidth: 0,
       }}
@@ -164,36 +175,16 @@ export function ProfilePage(props: ProfilePageProps) {
           >
             <If
               when={status()?.known}
-              else={
-                <Text style={{ fontSize: META, color: p().mutedInk }}>
-                  上次采集 未知
-                </Text>
-              }
+              else={<PillBadge label="上次采集 未知" tone="neutral" />}
             >
-              <Text style={{ fontSize: META, color: p().mutedInk }}>
-                上次采集
-              </Text>
-              <Text
-                style={{
-                  fontSize: META,
-                  color: p().bodyInk,
-                  fontVariant: ["tabular-nums"],
-                }}
-              >
-                {status()?.display ?? ""}
-              </Text>
-              <Text
-                style={{
-                  fontSize: META,
-                  color: p().mutedInk,
-                  fontVariant: ["tabular-nums"],
-                }}
-              >
-                {status()?.relative ?? ""}
-              </Text>
-            </If>
-            <If when={status()?.staleLabel || null}>
-              {(label) => <PillBadge label={label()} tone="warning" />}
+              {() => (
+                <PillBadge
+                  label={`已同步 · ${status()?.display ?? ""}${
+                    status()?.staleLabel ? ` · ${status()?.staleLabel}` : ""
+                  }`}
+                  tone={status()?.stale ? "warning" : "positive"}
+                />
+              )}
             </If>
           </View>
         )}
@@ -201,14 +192,30 @@ export function ProfilePage(props: ProfilePageProps) {
       <If when={activeUid()}>
         <PillBadge
           testID="profile-proxy-status"
-          label={`代理 ${proxy().label}`}
+          label={proxy().writable ? "代理已连接" : `代理 ${proxy().label}`}
           tone={proxy().writable ? "positive" : "warning"}
         />
       </If>
+    </View>
+  );
+
+  const headerActions = (
+    <View
+      testID="profile-header-actions"
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "flex-end",
+        gap: SPACE_2,
+        minWidth: 0,
+      }}
+    >
       <If when={activeUid()}>
         <Button
           testID="profile-header-resync"
           label="重新同步"
+          icon={ICON_REFRESH}
           variant="secondary"
           onPress={() => props.onNavigate("home")}
         />
@@ -249,6 +256,7 @@ export function ProfilePage(props: ProfilePageProps) {
         >
           <PageHeader
             title="已拥有角色"
+            metaControl={headerStatus}
             actions={headerActions}
           />
           <If when={alert()}>
@@ -292,7 +300,7 @@ export function ProfilePage(props: ProfilePageProps) {
                   label="已拥有角色页签"
                   testIDPrefix="profile-tab"
                   value={tab()}
-                  options={PROFILE_TABS}
+                  options={profileTabs()}
                   onChange={(value) => tab.set(value as ProfileTab)}
                 />
                 <View

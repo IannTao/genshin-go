@@ -14,14 +14,32 @@ test("redesigns my characters roster with search, pure element icons and rich de
   await app.press("id:nav-profile");
   await app.waitFor("id:roster-character-open-Traveler-Anemo");
   expect(app.shows("id:profile-header-actions")).toBe(true);
+  expect(app.shows("id:profile-header-status")).toBe(true);
   expect(app.shows("id:profile-uid-strip")).toBe(false);
-  expect(app.texts()).toContain("我的角色");
-  expect(app.texts()).toContain("养成计划");
-  expect(app.texts()).toContain("圣遗物预设与配装");
+  expect(app.shows("id:profile-tab-roster >> text:我的角色")).toBe(true);
+  expect(app.shows("id:profile-tab-roster-count >> text:2")).toBe(true);
+  expect(app.shows("id:profile-tab-growth >> text:养成计划")).toBe(true);
+  expect(app.shows("id:profile-tab-growth-count >> text:0")).toBe(true);
+  expect(app.shows("id:profile-tab-planner >> text:圣遗物预设与配装")).toBe(true);
+  expect(app.shows("id:profile-tab-planner-count >> text:1")).toBe(true);
   expect(app.texts()).not.toContain("持有名单");
+  expect(app.texts().some((text) => text.includes("已同步 ·"))).toBe(true);
+  expect(app.shows("id:profile-proxy-status >> text:代理已连接")).toBe(true);
+  expect(app.shows("id:profile-proxy-alert")).toBe(false);
   expect(app.shows("id:roster-search")).toBe(true);
   expect(app.shows("id:roster-filter-weapon")).toBe(true);
   expect(app.shows("id:roster-sort")).toBe(true);
+  expect(app.shows("id:roster-search-icon")).toBe(true);
+  expect(app.shows("id:roster-search-label >> text:搜索")).toBe(true);
+  expect(app.shows("id:roster-weapon-label >> text:武器")).toBe(true);
+  expect(app.shows("id:roster-sort-label >> text:排序")).toBe(true);
+  expect(app.texts()).toContain("共 2 / 2 名角色 · 点击卡片进入角色详情");
+  await app.press("id:roster-sort");
+  await app.waitFor("id:roster-sort-talent");
+  expect(app.shows("id:roster-sort-talent >> text:天赋总和")).toBe(true);
+  await app.press("id:roster-sort-talent");
+  await app.waitFor("id:roster-character-open-Traveler-Anemo");
+  expect(app.shows("id:roster-sort >> text:天赋总和")).toBe(true);
   for (const key of ["pyro", "hydro", "anemo", "electro", "dendro", "cryo", "geo"]) {
     expect(app.shows(`id:roster-element-${key}`)).toBe(true);
     expect(app.shows(`id:roster-element-${key} >> text:火`)).toBe(false);
@@ -31,46 +49,156 @@ test("redesigns my characters roster with search, pure element icons and rich de
   expect(app.shows("id:roster-character-icon-Traveler-Anemo")).toBe(true);
   expect(app.shows("id:roster-level-Traveler-Anemo")).toBe(true);
   expect(app.shows("id:roster-element-icon-Traveler-Anemo")).toBe(true);
+  expect(app.layout("id:roster-element-icon-Traveler-Anemo")?.width).toBe(17);
+  expect(app.viewStyle("id:roster-element-icon-Traveler-Anemo")?.borderWidths?.[0] ?? 0).toBe(0);
+  expect(app.shows("id:roster-weapon-Traveler-Anemo")).toBe(true);
   expect(app.shows("id:roster-weapon-icon-Traveler-Anemo")).toBe(true);
+  expect(app.shows("id:roster-artifact-Traveler-Anemo")).toBe(true);
   expect(app.shows("id:roster-artifact-icon-Traveler-Anemo")).toBe(true);
+  expect(app.shows("id:roster-constellation-Traveler-Anemo >> text:4命")).toBe(true);
+  expect(
+    app.texts().some((text) => text.includes("精炼3阶 80级")),
+  ).toBe(true);
+  expect(
+    app.texts().some((text) => text.includes("圣遗物套装：")),
+  ).toBe(true);
+  expect(app.texts()).toContain("天赋：6、7、8");
 
   await app.type("roster-search", "安柏");
   await app.waitFor("id:roster-character-open-Amber-Pyro");
   expect(app.shows("id:roster-character-open-Traveler-Anemo")).toBe(false);
+  expect(app.texts()).toContain("共 1 / 2 名角色 · 点击卡片进入角色详情");
   await app.clear("roster-search");
   await app.press("id:roster-element-pyro");
   await app.waitFor("id:roster-character-open-Amber-Pyro");
   expect(app.shows("id:roster-character-open-Traveler-Anemo")).toBe(false);
   await app.press("id:roster-element-all");
+  await app.press("id:roster-element-geo");
+  await app.waitFor("id:roster-filter-empty");
+  expect(app.texts()).toContain("没有符合当前筛选条件的角色");
+  await app.press("id:roster-filter-clear");
+  await app.waitFor("id:roster-character-open-Traveler-Anemo");
 
   await app.press("id:roster-character-open-Traveler-Anemo");
   await app.waitFor("id:profile-character-detail");
   expect(app.shows("id:profile-character-detail-avatar-strip")).toBe(true);
+  expect(app.layout("id:detail-avatar-image-1001")?.width).toBe(44);
+  expect(app.layout("id:detail-avatar-image-1001")?.height).toBe(44);
+  expect(app.shows("id:detail-avatar-dot-1001")).toBe(true);
   expect(app.shows("id:profile-character-detail-gacha")).toBe(true);
+  expect(app.layout("id:profile-character-detail-gacha")?.height).toBeGreaterThanOrEqual(500);
+  const hero = app.layout("id:profile-character-detail-summary");
+  const portrait = app.layout("id:profile-character-detail-gacha");
+  expect(hero && portrait).toBeTruthy();
+  expect((hero as { height: number }).height).toBeGreaterThanOrEqual(
+    (portrait as { height: number }).height + 80,
+  );
+  expect(app.shows("id:profile-character-detail-foot")).toBe(true);
+  expect(app.shows("id:profile-character-detail-element >> text:单手剑 · 5 星")).toBe(true);
+  expect(app.shows("id:profile-character-detail-constellation >> text:4命")).toBe(true);
+  expect(app.shows("id:profile-character-detail-level >> text:Lv.80")).toBe(true);
+  expect(
+    app.shows("id:profile-character-detail-talents >> text:突破 5 · 天赋 6/7/8"),
+  ).toBe(true);
+  expect(app.shows("id:profile-character-detail-library-link")).toBe(true);
+  expect(app.shows("id:profile-character-detail-library-link >> text:资料库")).toBe(true);
+  expect(app.shows("id:profile-character-detail-back")).toBe(true);
+  expect(app.shows("id:profile-character-detail-back >> text:全部角色 · 2")).toBe(true);
+
   expect(app.shows("id:profile-character-detail-weapon")).toBe(true);
+  expect(app.shows("id:profile-character-detail-weapon >> text:单手剑")).toBe(true);
   expect(app.shows("id:profile-character-detail-weapon-icon")).toBe(true);
+  expect(app.layout("id:profile-character-detail-weapon-icon")?.width).toBe(68);
+  expect(app.layout("id:profile-character-detail-weapon-icon")?.height).toBe(68);
   expect(app.shows("id:profile-character-detail-weapon-attack")).toBe(true);
+  expect(app.shows("id:profile-character-detail-weapon-refinement-badge >> text:精3")).toBe(true);
+  const weaponCard = app.layout("id:profile-character-detail-weapon");
+  const weaponIcon = app.layout("id:profile-character-detail-weapon-icon");
+  expect(weaponCard && weaponIcon).toBeTruthy();
+  expect((weaponIcon as { x: number }).x).toBeGreaterThan(
+    (weaponCard as { x: number }).x + (weaponCard as { width: number }).width / 2,
+  );
+
+  expect(app.shows("id:profile-character-detail-weapon-icon")).toBe(true);
   expect(app.shows("id:profile-character-detail-talent-normalAttack-icon")).toBe(true);
   expect(app.shows("id:profile-character-detail-talent-elementalSkill-icon")).toBe(true);
   expect(app.shows("id:profile-character-detail-talent-elementalBurst-icon")).toBe(true);
   expect(app.shows("id:profile-character-detail-passives")).toBe(true);
+  expect(app.shows("id:profile-character-detail-plan-talents")).toBe(true);
+  const passives = app.layout("id:profile-character-detail-passives");
+  const planTalents = app.layout("id:profile-character-detail-plan-talents");
+  expect(passives && planTalents).toBeTruthy();
+  expect((passives as { x: number }).x).toBeLessThan((planTalents as { x: number }).x);
+  expect(
+    app.viewStyle("id:profile-character-detail-talent-normalAttack")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.subtleCellBg));
+  expect(
+    app.viewStyle("id:profile-character-detail-talent-normalAttack")?.borderWidths?.[0],
+  ).toBe(1);
+  expect(app.texts()).toContain("普通攻击 Lv.6");
+  expect(app.texts()).toContain("元素战技 Lv.7");
+  expect(app.texts()).toContain("元素爆发 Lv.8");
+
   expect(app.shows("id:profile-character-detail-artifact-columns")).toBe(true);
+  expect(app.shows("id:profile-character-detail-artifacts >> text:圣遗物")).toBe(true);
+  expect(app.shows("id:profile-character-detail-artifact-count >> text:5 / 5")).toBe(true);
+  expect(
+    app.texts().some((text) =>
+      text.includes("未识别的圣遗物 5 件 · 最近抓包快照"),
+    ),
+  ).toBe(true);
+  expect(app.viewStyle("id:profile-character-detail-manage-presets")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.primaryBg),
+  );
+  expect(app.texts()).toContain("管理预设与穿戴（1）");
   for (const slot of ["flower", "plume", "sands", "goblet", "circlet"]) {
     expect(app.shows(`id:profile-character-detail-artifact-${slot}`)).toBe(true);
     expect(app.shows(`id:profile-character-detail-artifact-icon-${slot}`)).toBe(true);
     expect(app.shows(`id:profile-character-detail-artifact-${slot}-level`)).toBe(true);
     expect(app.shows(`id:profile-character-detail-artifact-${slot}-main-stat`)).toBe(true);
     expect(app.shows(`id:profile-character-detail-artifact-${slot}-substats`)).toBe(true);
+    expect(
+      app.viewStyle(`id:profile-character-detail-artifact-${slot}`)?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.subtleCellBg));
+    expect(app.viewStyle(`id:profile-character-detail-artifact-${slot}`)?.borderWidths?.[0]).toBe(1);
   }
+  const slotLayouts = ["flower", "plume", "sands", "goblet", "circlet"].map((slot) => {
+    const box = app.layout(`id:profile-character-detail-artifact-${slot}`);
+    if (!box) throw new Error(`missing artifact slot ${slot}`);
+    return box;
+  });
+  expect(slotLayouts.every((slot) => Math.abs(slot.y - slotLayouts[0].y) <= 1.5)).toBe(true);
+  expect(
+    app.shows("id:profile-character-detail-artifact-plume-substat-critRate_-rolls >> text:×3"),
+  ).toBe(true);
   expect(app.shows("id:profile-character-detail-artifact-set-effects")).toBe(true);
   expect(
-    app.texts().some((text) =>
-      text.includes("基础 + 武器 + 圣遗物词条静态汇总，不含组队与武器特效等战斗临时加成"),
-    ),
-  ).toBe(true);
+    app.viewStyle("id:profile-character-detail-artifact-set-effects")?.borderWidths?.[0],
+  ).toBe(1);
+
+  expect(app.shows("id:profile-character-detail-stats-summary >> text:基础 + 武器 + 圣遗物词条汇总")).toBe(true);
+  expect(app.texts()).toContain("生命值上限");
+  expect(app.texts()).toContain("暴击率 / 暴击伤害");
+  expect(app.shows("id:profile-character-detail-stat-crit-pair")).toBe(true);
+  expect(app.shows("id:profile-character-detail-stats-disclaimer")).toBe(false);
+  expect(app.texts().some((text) => text.includes("不含组队与武器特效"))).toBe(false);
   expect(app.shows("id:profile-character-detail-constellation-grid")).toBe(true);
   expect(app.shows("id:profile-character-detail-constellation-1")).toBe(true);
   expect(app.shows("id:profile-character-detail-constellation-6")).toBe(true);
+  expect(app.shows("id:profile-character-detail-constellation-count >> text:4 / 6")).toBe(true);
+  for (const [level, label] of [
+    [1, "第一层"],
+    [2, "第二层"],
+    [3, "第三层"],
+    [4, "第四层"],
+    [5, "第五层"],
+    [6, "第六层"],
+  ] as const) {
+    expect(app.shows(`id:profile-character-detail-constellation-level-${level} >> text:${label}`)).toBe(true);
+  }
+  expect(app.viewStyle("id:profile-character-detail-constellation-1")?.opacity).toBe(1);
+  const lockedOpacity = app.viewStyle("id:profile-character-detail-constellation-5")?.opacity ?? 0;
+  expect(Math.abs(lockedOpacity - 0.65) < 0.01).toBe(true);
 
   await app.press("id:detail-avatar-1002");
   await app.waitFor("id:profile-character-detail-name >> text:安柏");

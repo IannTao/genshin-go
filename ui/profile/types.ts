@@ -112,6 +112,7 @@ export interface ArtifactSubstatRow {
   label: string;
   value: string;
   raw: number;
+  rolls: number;
 }
 
 export interface ArtifactSlotRow {
@@ -512,7 +513,7 @@ export interface DetailStatRow {
 }
 
 export interface DetailStats {
-  disclaimer: string;
+  summary: string;
   rows: DetailStatRow[];
 }
 
@@ -932,11 +933,17 @@ export function emptyPlannerSnapshot(): PlannerSnapshot {
   };
 }
 
+export interface ProfileCounts {
+  growth: number;
+  presets: number;
+}
+
 export interface ProfileSnapshot {
   loadError: string | null;
   activeUid: string | null;
   proxy: ProfileProxyState;
   roleData: ProfileRoleData;
+  counts: ProfileCounts;
   roster: RosterSnapshot;
   detail: CharacterDetail | null;
   planner: PlannerSnapshot;
@@ -953,6 +960,7 @@ export function emptyProfileSnapshot(): ProfileSnapshot {
     activeUid: null,
     proxy: { writable: false, label: "离线", detail: "", readOnlyHint: null },
     roleData: { roster: 0, growth: 0, inventory: 0 },
+    counts: { growth: 0, presets: 0 },
     roster: { state: "noUid", cards: [] },
     detail: null,
     planner: emptyPlannerSnapshot(),

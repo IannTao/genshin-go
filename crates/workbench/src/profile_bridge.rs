@@ -134,6 +134,18 @@ struct GrowthDashboardCache {
     value: Value,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct ProfileCountsKey {
+    uid: String,
+    growth_revision: u64,
+    presets_revision: u64,
+}
+
+struct ProfileCountsCache {
+    key: ProfileCountsKey,
+    value: Value,
+}
+
 #[derive(Default)]
 struct ProfileCache {
     roster_source: Option<RosterSourceCache>,
@@ -141,6 +153,7 @@ struct ProfileCache {
     roster_json: Option<RosterJsonCache>,
     planner: Option<PlannerCache>,
     growth_dashboard: Option<GrowthDashboardCache>,
+    counts: Option<ProfileCountsCache>,
 }
 
 impl ProfileCache {
@@ -495,7 +508,7 @@ impl ProfileBridge {
         let inventory_revision = self.0.revisions.inventory.get();
         let proxy_status = self.0.game_proxy.status();
         let _ = self.0.game_proxy.event_revision();
-        let _ = self.0.auto_wear.presets_revision().get();
+        let presets_revision = self.0.auto_wear.presets_revision().get();
         let role_data = json!({
             "roster": roster_revision,
             "growth": growth_revision,
@@ -551,15 +564,66 @@ impl ProfileBridge {
             "detail": proxy_status.detail(),
             "readOnlyHint": proxy_status.read_only_hint(),
         });
+        let counts = self.counts_json_cached(uid.as_deref(), growth_revision, presets_revision);
         json!({
             "loadError": load_error,
             "activeUid": uid,
             "proxy": proxy,
             "roleData": role_data,
+            "counts": counts,
             "roster": roster,
             "detail": detail,
             "planner": planner,
         })
+    }
+
+    fn counts_json_cached(
+        &self,
+        uid: Option<&str>,
+        growth_revision: u64,
+        presets_revision: u64,
+    ) -> Value {
+        let Some(uid_value) = uid else {
+            return json!({ "growth": 0, "presets": 0 });
+        };
+        let key = ProfileCountsKey {
+            uid: uid_value.to_owned(),
+            growth_revision,
+            presets_revision,
+        };
+        {
+            let cache = self.0.cache.borrow();
+            if let Some(entry) = cache.counts.as_ref()
+                && entry.key == key
+            {
+                return entry.value.clone();
+            }
+        }
+        let empty = json!({ "growth": 0, "presets": 0 });
+        let value = match self.0.db.as_ref() {
+            Ok(db) => db
+                .read(|tx| {
+                    let (growth, presets) = tx.query_row(
+                        "SELECT
+                            (SELECT COUNT(*) FROM character_growth_plans WHERE uid = ?1) +
+                            (SELECT COUNT(*) FROM weapon_growth_plans WHERE uid = ?1),
+                            (SELECT COUNT(*) FROM artifact_presets WHERE uid = ?1)",
+                        [uid_value],
+                        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+                    )?;
+                    Ok((growth.max(0), presets.max(0)))
+                })
+                .map_or_else(
+                    |_| empty.clone(),
+                    |(growth, presets)| json!({ "growth": growth, "presets": presets }),
+                ),
+            Err(_) => empty,
+        };
+        self.0.cache.borrow_mut().counts = Some(ProfileCountsCache {
+            key,
+            value: value.clone(),
+        });
+        value
     }
 
     fn planner_json_cached(
@@ -707,7 +771,7 @@ impl ProfileBridge {
                     "category": entry.category().key(),
                     "slug": view.data.map_or_else(String::new, |data| data.slug(entry)),
                     "name": name,
-                    "label": format!("查看{name}资料"),
+                    "label": "资料库",
                     "testId": "profile-character-detail-library-link",
                 })
             });
@@ -1235,7 +1299,7 @@ fn roster_card_json(
             character.level, character.ascension, character.constellation
         ),
         "talentLine": format!(
-            "天赋 {}/{}/{}",
+            "天赋：{}、{}、{}",
             character.talent.auto, character.talent.skill, character.talent.burst
         ),
         "talents": [character.talent.auto, character.talent.skill, character.talent.burst],
@@ -1547,6 +1611,7 @@ fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>)
                             "label": stat_label(&stat.key),
                             "value": format_good_stat(&stat.key, stat.value),
                             "raw": stat.value,
+                            "rolls": stat.rolls.len(),
                         })
                     })
                     .collect();
@@ -1924,14 +1989,13 @@ fn static_stats_json(view: &DetailView<'_>, artifacts: &Value) -> Value {
     let final_attack = attack * (1.0 + attack_pct);
     let final_defense = defense * (1.0 + defense_pct);
     json!({
-        "disclaimer": "基础 + 武器 + 圣遗物词条静态汇总，不含组队与武器特效等战斗临时加成",
+        "summary": "基础 + 武器 + 圣遗物词条汇总",
         "rows": [
-            {"label": "生命值", "value": format!("{final_hp:.0}"), "testId": "profile-character-detail-stat-hp"},
+            {"label": "生命值上限", "value": format!("{final_hp:.0}"), "testId": "profile-character-detail-stat-hp"},
             {"label": "攻击力", "value": format!("{final_attack:.0}"), "testId": "profile-character-detail-stat-attack"},
             {"label": "防御力", "value": format!("{final_defense:.0}"), "testId": "profile-character-detail-stat-defense"},
-            {"label": "暴击率", "value": format!("{:.1}%", crit_rate * 100.0), "testId": "profile-character-detail-stat-crit-rate"},
-            {"label": "暴击伤害", "value": format!("{:.1}%", crit_damage * 100.0), "testId": "profile-character-detail-stat-crit-damage"},
             {"label": "元素精通", "value": format!("{elemental_mastery:.0}"), "testId": "profile-character-detail-stat-elemental-mastery"},
+            {"label": "暴击率 / 暴击伤害", "value": format!("{:.1}% / {:.1}%", crit_rate * 100.0, crit_damage * 100.0), "testId": "profile-character-detail-stat-crit-pair"},
             {"label": "元素充能效率", "value": format!("{:.1}%", (1.0 + energy_recharge) * 100.0), "testId": "profile-character-detail-stat-energy-recharge"},
         ],
     })
@@ -3228,6 +3292,7 @@ fn empty_snapshot() -> Value {
         "loadError": null,
         "activeUid": null,
         "roleData": { "roster": 0, "growth": 0, "inventory": 0 },
+        "counts": { "growth": 0, "presets": 0 },
         "roster": { "state": "noUid", "cards": [] },
         "detail": null,
         "planner": crate::planner::empty_snapshot_json(),
@@ -3753,6 +3818,7 @@ impl NativeProfile {
             };
             match result {
                 Ok(()) => {
+                    bridge.0.auto_wear.notify_preset_automation_changed();
                     *bridge.0.editor.borrow_mut() = None;
                     bridge.0.name.borrow_mut().clear();
                     *bridge.0.error.borrow_mut() = None;
@@ -3805,6 +3871,7 @@ impl NativeProfile {
                     if *bridge.0.auto_config.borrow() == Some(id) {
                         *bridge.0.auto_config.borrow_mut() = None;
                     }
+                    bridge.0.auto_wear.notify_preset_automation_changed();
                     *bridge.0.error.borrow_mut() = None;
                 }
                 Err(error) => {
@@ -4465,6 +4532,7 @@ impl NativeProfile {
                 result,
                 false,
             );
+            bridge.0.auto_wear.notify_preset_automation_changed();
         })
     }
 
@@ -4495,6 +4563,7 @@ impl NativeProfile {
                 result,
                 false,
             );
+            bridge.0.auto_wear.notify_preset_automation_changed();
         })
     }
 
@@ -4987,8 +5056,8 @@ mod tests {
                     substats: vec![Substat {
                         key: "critRate_".to_owned(),
                         value: 6.6,
-                        initial_value: None,
-                        rolls: Vec::new(),
+                        initial_value: Some(3.3),
+                        rolls: vec![3.3, 3.3],
                         extra: BTreeMap::new(),
                     }],
                     unactivated_substats: Vec::new(),
@@ -5040,6 +5109,7 @@ mod tests {
         assert_eq!(card["weapon"]["icon"]["kind"], "weapon");
         assert_eq!(card["artifactSet"]["setKey"], "BlizzardStrayer");
         assert_eq!(card["growthKey"], "10000002");
+        assert_eq!(card["talentLine"], "天赋：9、10、10");
         assert_eq!(card["gachaIcon"]["kind"], "gacha");
 
         let view = DetailView {
@@ -5060,13 +5130,15 @@ mod tests {
         assert_eq!(artifacts["slots"][0]["hasArtifact"], true);
         assert_eq!(artifacts["slots"][0]["mainStatValue"], "4780");
         assert_eq!(artifacts["slots"][0]["substats"][0]["label"], "暴击率");
+        assert_eq!(artifacts["slots"][0]["substats"][0]["rolls"], 2);
         assert_eq!(artifacts["setEffects"][0]["setKey"], "BlizzardStrayer");
         let stats = static_stats_json(&view, &artifacts);
-        assert_eq!(stats["rows"].as_array().map(Vec::len), Some(7));
-        assert!(
-            stats["disclaimer"]
-                .as_str()
-                .is_some_and(|text| text.contains("不含组队与武器特效"))
+        assert_eq!(stats["rows"].as_array().map(Vec::len), Some(6));
+        assert_eq!(stats["summary"], "基础 + 武器 + 圣遗物词条汇总");
+        assert_eq!(stats["rows"][4]["label"], "暴击率 / 暴击伤害");
+        assert_eq!(
+            stats["rows"][4]["testId"],
+            "profile-character-detail-stat-crit-pair"
         );
 
         let entry = data

@@ -196,6 +196,8 @@ pub struct ArtifactSubstat {
     pub key: String,
     /// Stat value.
     pub value: f64,
+    /// Individual substat roll values, empty when the snapshot lacked roll detail.
+    pub rolls: Vec<f64>,
 }
 
 /// One artifact from the latest artifact snapshot, identified for preset binding.

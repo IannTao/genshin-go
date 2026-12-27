@@ -19,6 +19,8 @@ export function QuietLink(props: {
   testID?: string;
   accessibilityLabel?: string;
   size?: "compact" | "regular";
+  icon?: string;
+  hideChevron?: boolean;
 }) {
   const compact = props.size !== "regular";
   const hovered = signal(false);
@@ -48,6 +50,13 @@ export function QuietLink(props: {
       activeStyle={{ backgroundColor: p().navActiveBg }}
       focusVisibleStyle={focusRing()}
     >
+      {props.icon ? (
+        <Icon
+          markup={props.icon}
+          color={hovered() ? p().navActiveInk : p().mutedInk}
+          size={ICON_SMALL}
+        />
+      ) : null}
       <Text
         style={{
           fontSize: META,
@@ -58,11 +67,13 @@ export function QuietLink(props: {
       >
         {props.label}
       </Text>
-      <Icon
-        markup={ICON_CHEVRON_RIGHT}
-        color={hovered() ? p().navActiveInk : p().mutedInk}
-        size={ICON_SMALL}
-      />
+      {props.hideChevron ? null : (
+        <Icon
+          markup={ICON_CHEVRON_RIGHT}
+          color={hovered() ? p().navActiveInk : p().mutedInk}
+          size={ICON_SMALL}
+        />
+      )}
     </BaseButton>
   );
 }

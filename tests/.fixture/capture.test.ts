@@ -72,11 +72,11 @@ windowsTest(
     await reopenLauncher(app);
     await pressWhenReady(app, "id:nav-profile");
     await app.waitFor("id:launcher-page-title >> text:已拥有角色", { timeout: 12000 });
-    await app.waitFor("id:profile-header-sync >> text:上次采集", { timeout: 12000 });
+    await waitForText(app, "已同步 · ", 12000);
     await app.waitFor("id:roster-character-open-Jean-none", { timeout: 12000 });
     expect(app.texts()).toContain("UID 800000001");
     expect(app.texts()).not.toContain("条目");
-    expect(app.texts()).toContain("上次采集");
+    expect(app.texts().some((line) => line.includes("已同步 · "))).toBe(true);
     expect(app.shows("id:profile-header-sync")).toBe(true);
     expect(app.shows("id:roster-character-open-Jean-none")).toBe(true);
     expect(app.shows("id:profile-character-detail-avatar-strip")).toBe(false);
@@ -85,14 +85,14 @@ windowsTest(
     await app.waitFor("id:profile-character-detail-name >> text:琴", { timeout: 12000 });
     expect(app.shows("id:profile-character-detail")).toBe(true);
     expect(app.shows("id:profile-character-detail-name >> text:琴")).toBe(true);
-    expect(app.shows("id:profile-character-detail-element >> text:元素")).toBe(true);
-    expect(app.shows("id:profile-character-detail-element >> text:风 · 稀有度：5 星")).toBe(true);
-    expect(app.shows("id:profile-character-detail-level >> text:等级")).toBe(true);
-    expect(app.shows("id:profile-character-detail-level >> text:90 · 突破 6")).toBe(true);
-    expect(app.shows("id:profile-character-detail-constellation >> text:命座")).toBe(true);
-    expect(app.shows("id:profile-character-detail-constellation >> text:3")).toBe(true);
-    expect(app.shows("id:profile-character-detail-talents >> text:天赋")).toBe(true);
-    expect(app.shows("id:profile-character-detail-talents >> text:9/8/7")).toBe(true);
+    expect(app.shows("id:profile-character-detail-level >> text:Lv.90")).toBe(true);
+    expect(app.shows("id:profile-character-detail-constellation >> text:3命")).toBe(true);
+    expect(
+      app.shows("id:profile-character-detail-talents >> text:突破 6 · 天赋 9/8/7"),
+    ).toBe(true);
+    expect(
+      app.shows("id:profile-character-detail-element >> text:单手剑 · 5 星"),
+    ).toBe(true);
     expect(app.shows("id:profile-character-detail-artifact-goblet >> text:空之杯")).toBe(true);
     expect(app.shows("id:profile-character-detail-artifact-goblet >> text:深林的记忆")).toBe(true);
     expect(app.shows("id:profile-character-detail-artifact-flower >> text:空位")).toBe(true);
@@ -108,7 +108,7 @@ windowsTest(
     await app.waitFor("id:profile-roster-panel", { timeout: 12000 });
     expect(app.shows("id:profile-roster-panel")).toBe(true);
     expect(app.texts()).toContain("UID 800000001");
-    expect(app.texts()).toContain("上次采集");
+    expect(app.texts().some((line) => line.includes("已同步 · "))).toBe(true);
     expect(app.texts()).not.toContain("条目");
     await pressWhenReady(app, "id:nav-inventory");
     await waitForText(app, "武器 · 共 5 项 · 第 1/1 页 · 品质", 15000);
@@ -258,8 +258,8 @@ windowsTest(
 
     await reopenLauncher(app);
     await pressWhenReady(app, "id:nav-profile");
-    await waitForText(app, "上次采集", 12000);
-    expect(app.texts()).toContain("上次采集");
+    await waitForText(app, "已同步", 12000);
+    expect(app.texts().some((line) => line.includes("已同步 · "))).toBe(true);
     expect(app.texts()).not.toContain("条目");
     await pressWhenReady(app, "id:nav-inventory");
     await waitForText(app, "武器 · 共 5 项 · 第 1/1 页 · 品质", 15000);
@@ -365,10 +365,10 @@ windowsTest(
 
     await reopenLauncher(app);
     await pressWhenReady(app, "id:nav-profile");
-    await waitForText(app, "上次采集", 12000);
+    await waitForText(app, "已同步 · ", 12000);
     await waitForText(app, "UID 800000001", 12000);
     expect(app.texts()).toContain("UID 800000001");
-    expect(app.texts()).toContain("上次采集");
+    expect(app.texts().some((line) => line.includes("已同步 · "))).toBe(true);
     expect(app.texts()).not.toContain("条目");
     await pressWhenReady(app, "id:nav-inventory");
     await waitForText(app, "武器 · 共 5 项 · 第 1/1 页 · 品质", 15000);

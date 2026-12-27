@@ -48,7 +48,7 @@ function syntheticCard(index: number): RosterCard {
     weaponTypeKey: "sword",
     weaponTypeLabel: "单手剑",
     levelLine: "Lv.80",
-    talentLine: "天赋 6/7/8",
+    talentLine: "天赋：6、7、8",
     talents: [6, 7, 8],
     growthKey: `growth-${index}`,
     weapon: {

@@ -1,7 +1,7 @@
 //! Shared presentation primitives for the TSX owned-character page.
 
 import type { JSX, StyleProp, ViewStyle } from "nsh";
-import { Text, View, effect, signal } from "nsh";
+import { Image, Text, View, effect, signal } from "nsh";
 import {
   Avatar,
   Card,
@@ -24,7 +24,7 @@ import {
   ICON_USER,
 } from "../design/icons";
 import { RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
-import { p } from "../design/tokens";
+import { p, rarityIconColors } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import { peekProfileIcon, profileIconRefKey, requestProfileIcon } from "./icon_cache";
 import type { IconRef } from "./types";
@@ -91,6 +91,7 @@ export function ProfileIcon(props: {
   width?: number;
   height?: number;
   artifact?: boolean;
+  circle?: boolean;
   accessibilityLabel?: string;
 }) {
   const cached = useProfileIconPath(props.icon);
@@ -108,7 +109,75 @@ export function ProfileIcon(props: {
       imageTestID={`${props.testId}-image`}
       placeholderTestID={`${props.testId}-placeholder`}
       accessibilityLabel={props.accessibilityLabel}
+      circle={props.circle}
     />
+  );
+}
+
+/**
+ * Tall flexible portrait art slot for the character detail hero column.
+ * Reuses the shared official gacha/avatar cache and keeps a rarity-tinted
+ * placeholder only while the real image is unavailable.
+ */
+export function ProfilePortrait(props: {
+  icon: () => IconRef | null;
+  testId: string;
+  minHeight?: number;
+  accessibilityLabel?: string;
+}) {
+  const cached = useProfileIconPath(props.icon);
+  const rarity = () => props.icon()?.rarity ?? null;
+  const kind = () => props.icon()?.kind ?? "missing";
+  const colors = () => rarityIconColors(p(), rarity());
+  const label = () => props.accessibilityLabel ?? "角色立绘";
+  return (
+    <View
+      testID={props.testId}
+      accessibilityLabel={label()}
+      style={{
+        flex: 1,
+        width: "100%",
+        minWidth: 0,
+        minHeight: props.minHeight ?? 500,
+        alignItems: "center",
+        justifyContent: "center",
+        position: "relative",
+        overflow: "hidden",
+        backgroundColor: colors().background,
+        borderBottomWidth: 1,
+        borderBottomColor: p().border,
+      }}
+    >
+      <If
+        when={cached()}
+        else={
+          <View
+            testID={`${props.testId}-placeholder`}
+            style={{
+              width: "100%",
+              flex: 1,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: colors().background,
+            }}
+          >
+            <Icon
+              markup={placeholderFor(kind(), false)}
+              color={colors().foreground}
+              size={56}
+            />
+          </View>
+        }
+      >
+        {(src) => (
+          <Image
+            src={src()}
+            testID={`${props.testId}-image`}
+            style={{ width: "100%", height: "100%", objectFit: "contain" }}
+          />
+        )}
+      </If>
+    </View>
   );
 }
 
@@ -118,12 +187,16 @@ export function ProfileAvatar(props: {
   size?: number;
   testID?: string;
   accessibilityLabel?: string;
+  selected?: boolean;
 }) {
   const cached = useProfileIconPath(props.icon);
+  const rarity = () => props.icon()?.rarity ?? null;
   return (
     <Avatar
       size={props.size ?? 40}
       src={cached()}
+      selected={props.selected}
+      background={rarityIconColors(p(), rarity()).background}
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
     />
@@ -162,6 +235,7 @@ export function ProfileSectionCard(props: {
   title?: string;
   titleTestID?: string;
   leading?: JSX.Element;
+  titleMeta?: JSX.Element;
   actions?: JSX.Element;
   gap?: number;
   style?: StyleProp<ViewStyle>;
@@ -197,12 +271,14 @@ export function ProfileSectionCard(props: {
               flex: 1,
               minWidth: 0,
               flexDirection: "row",
+              flexWrap: "wrap",
               alignItems: "center",
               gap: SPACE_2,
             }}
           >
             {props.leading}
             <CardHeading testID={props.titleTestID}>{props.title}</CardHeading>
+            {props.titleMeta}
           </View>
           {props.actions}
         </View>

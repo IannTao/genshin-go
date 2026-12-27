@@ -5,7 +5,14 @@ import { RADIUS_CAPSULE } from "../spacing";
 import { p } from "../tokens";
 
 /** Circular shared avatar primitive (the only place besides pills a capsule radius is allowed). */
-export function Avatar(props: { size?: number; src?: string | null; testID?: string; accessibilityLabel?: string }) {
+export function Avatar(props: {
+  size?: number;
+  src?: string | null;
+  testID?: string;
+  accessibilityLabel?: string;
+  selected?: boolean;
+  background?: string;
+}) {
   const size = props.size ?? 32;
   return (
     <View
@@ -19,9 +26,9 @@ export function Avatar(props: { size?: number; src?: string | null; testID?: str
         justifyContent: "center",
         overflow: "hidden",
         borderRadius: RADIUS_CAPSULE,
-        backgroundColor: p().control,
-        borderWidth: 1,
-        borderColor: p().border,
+        backgroundColor: props.background ?? p().control,
+        borderWidth: props.selected ? 2 : 1,
+        borderColor: props.selected ? p().accent : p().border,
       }}
     >
       {props.src ? (

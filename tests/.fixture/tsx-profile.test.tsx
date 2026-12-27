@@ -60,14 +60,13 @@ test(
     expect(app.shows("id:profile-character-detail")).toBe(true);
     expect(app.shows("id:profile-character-detail-name >> text:空")).toBe(true);
     expect(app.shows("id:profile-character-detail-avatar-strip")).toBe(true);
-    expectText(app, "profile-character-detail-element", "元素");
-    expectText(app, "profile-character-detail-element", "风 · 稀有度：5 星");
-    expectText(app, "profile-character-detail-level", "等级");
-    expectText(app, "profile-character-detail-level", "80 · 突破 5");
-    expectText(app, "profile-character-detail-constellation", "命座");
-    expectText(app, "profile-character-detail-constellation", "4");
-    expectText(app, "profile-character-detail-talents", "天赋");
-    expectText(app, "profile-character-detail-talents", "6/7/8");
+    expectText(app, "profile-character-detail-element", "单手剑 · 5 星");
+    expectText(app, "profile-character-detail-level", "Lv.80");
+    expectText(app, "profile-character-detail-constellation", "4命");
+    expectText(app, "profile-character-detail-talents", "突破 5 · 天赋 6/7/8");
+    expectText(app, "profile-character-detail-library-link", "资料库");
+    expect(app.shows("id:profile-character-detail-artifact-count >> text:5 / 5")).toBe(true);
+    expect(app.texts()).toContain("管理预设与穿戴（1）");
     expectText(app, "profile-character-detail-artifact-flower", "未识别的圣遗物");
     expectText(app, "profile-character-detail-artifact-flower-main-stat", "生命值");
     expect(app.shows("id:profile-character-detail-artifact-plume")).toBe(true);
@@ -84,8 +83,10 @@ test(
       resolvedColor(LIGHT.card),
     );
     expect(
-      app.viewStyle("id:profile-character-detail-artifact-list")?.backgroundColor?.toLowerCase(),
+      app.viewStyle("id:profile-character-detail-artifact-flower")?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(LIGHT.subtleCellBg));
+    expect(app.viewStyle("id:profile-character-detail-artifact-flower")?.borderWidths?.[0]).toBe(1);
+    expect(app.shows("id:profile-character-detail-artifact-empty")).toBe(false);
 
     await app.press("id:profile-character-detail-manage-presets");
     await app.waitFor("id:preset-selected-wear", { timeout: 12000 });

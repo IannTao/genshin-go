@@ -1,7 +1,7 @@
 import { Text, View, reduceMotion } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { focusRing } from "./internal";
-import { RADIUS_CONTROL, RADIUS_INDICATOR, SPACE_2, SPACE_3, SPACE_4 } from "../spacing";
+import { RADIUS_CONTROL, RADIUS_INDICATOR, SPACE_1, SPACE_2, SPACE_3, SPACE_4 } from "../spacing";
 import { p } from "../tokens";
 import { CONTROL } from "../typography";
 import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
@@ -11,12 +11,13 @@ import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
  * box): the active tab shows a 2px ACCENT indicator directly above a single
  * bottom hairline, switching instantly (`0ms`) for high-frequency navigation
  * and staying clearly distinct from the raised-thumb SegmentedControl.
+ * Optional `count` renders a muted tabular numeral beside the label.
  */
 export function PageTabs(props: {
   label: string;
   testIDPrefix: string;
   value: string;
-  options: readonly { value: string; label: string }[];
+  options: readonly { value: string; label: string; count?: number }[];
   onChange: (value: string) => void;
 }) {
   return (
@@ -50,16 +51,41 @@ export function PageTabs(props: {
               hoverStyle={{ backgroundColor: p().control }}
               focusVisibleStyle={focusRing()}
             >
-              <Text
+              <View
                 style={{
                   paddingHorizontal: SPACE_3,
-                  fontSize: CONTROL,
-                  fontWeight: selected ? "500" : "400",
-                  color: selected ? p().ink : p().mutedInk,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: SPACE_1,
                 }}
               >
-                {item.label}
-              </Text>
+                <Text
+                  style={{
+                    fontSize: CONTROL,
+                    fontWeight: selected ? "500" : "400",
+                    color: selected ? p().ink : p().mutedInk,
+                  }}
+                >
+                  {item.label}
+                </Text>
+                {item.count == null ? null : (
+                  <View
+                    testID={`${props.testIDPrefix}-${item.value}-count`}
+                    style={{ alignItems: "center", justifyContent: "center" }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: CONTROL,
+                        fontWeight: "400",
+                        color: p().mutedInk,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      {String(item.count)}
+                    </Text>
+                  </View>
+                )}
+              </View>
               <View
                 testID={`${props.testIDPrefix}-indicator-${item.value}`}
                 style={{

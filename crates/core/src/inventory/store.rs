@@ -598,6 +598,7 @@ fn artifact_entries(artifacts: &[Artifact]) -> Vec<ArtifactEntry> {
                 .map(|stat| ArtifactSubstat {
                     key: stat.key.clone(),
                     value: stat.value,
+                    rolls: stat.rolls.clone(),
                 })
                 .collect(),
             location: artifact.location.clone(),

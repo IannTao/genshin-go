@@ -426,7 +426,7 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
         let prime_bridge = perf_metrics::snapshot();
         assert_eq!(prime_bridge, (1, 1, 90, 0));
         assert_eq!(prime_store.json_decodes, 3);
-        assert!(prime_store.connections <= 8, "{prime_store:?}");
+        assert!(prime_store.connections <= 9, "{prime_store:?}");
         assert!(prime_store.rows < 64, "{prime_store:?}");
         assert!(prime_elapsed < Duration::from_secs(2), "{prime_elapsed:?}");
 
@@ -434,6 +434,8 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
             .cached_snapshot()
             .ok_or_else(|| "missing primed snapshot".to_owned())?;
         assert_eq!(primed["roster"]["cards"].as_array().map(Vec::len), Some(90));
+        assert_eq!(primed["counts"]["presets"], 1);
+        assert_eq!(primed["counts"]["growth"], 0);
         let first_card = primed["roster"]["cards"]
             .get(0)
             .ok_or_else(|| "missing first card".to_owned())?;
@@ -500,8 +502,12 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
             "artifact"
         );
         assert_eq!(
+            last["detail"]["artifacts"]["slots"][0]["substats"][0]["rolls"],
+            2
+        );
+        assert_eq!(
             last["detail"]["stats"]["rows"].as_array().map(Vec::len),
-            Some(7)
+            Some(6)
         );
         assert_eq!(
             last["detail"]["presets"]["cards"].as_array().map(Vec::len),

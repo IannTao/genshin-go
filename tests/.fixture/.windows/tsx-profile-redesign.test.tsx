@@ -27,6 +27,11 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   });
   await app.press("id:nav-profile");
   await app.waitFor("id:roster-character-open-Traveler-Anemo");
+  expect(app.shows("id:profile-tab-roster-count >> text:2")).toBe(true);
+  expect(app.shows("id:profile-tab-growth-count >> text:0")).toBe(true);
+  expect(app.shows("id:profile-tab-planner-count >> text:1")).toBe(true);
+  expect(app.texts().some((text) => text.includes("已同步 · "))).toBe(true);
+  expect(app.shows("id:profile-proxy-alert")).toBe(false);
 
   const shell = required(app, "id:launcher-page-shell");
   expect(Math.abs(shell.width - 1600)).toBeLessThanOrEqual(1);
@@ -34,14 +39,35 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   const amber = required(app, "id:roster-character-open-Amber-Pyro");
   expect(Math.abs(traveler.y - amber.y)).toBeLessThanOrEqual(1);
   expect(traveler.width).toBeLessThan(430);
+  expect(traveler.width).toBeGreaterThan(300);
+  const elementIcon = required(app, "id:roster-element-icon-Traveler-Anemo");
+  expect(Math.abs(elementIcon.width - 17)).toBeLessThanOrEqual(1);
+  expect(
+    app.viewStyle("id:roster-character-open-Traveler-Anemo")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.card));
 
   await app.press("id:roster-character-open-Traveler-Anemo");
   await app.waitFor("id:profile-character-detail");
   const hero = required(app, "id:profile-character-detail-summary");
   expect(Math.abs(hero.width - 276)).toBeLessThanOrEqual(1);
+  expect(hero.height).toBeGreaterThanOrEqual(500);
+  const portrait = required(app, "id:profile-character-detail-gacha");
+  expect(portrait.height).toBeGreaterThanOrEqual(500);
+  expect(hero.height).toBeGreaterThanOrEqual(portrait.height + 80);
+  expect(Math.abs(required(app, "id:detail-avatar-image-1001").width - 44)).toBeLessThanOrEqual(1);
+  const topbar = required(app, "id:profile-character-detail-topbar");
+  expect(topbar.width).toBeGreaterThan(1200);
   const weapon = required(app, "id:profile-character-detail-weapon");
   const talents = required(app, "id:profile-character-detail-talents-card");
   expect(talents.x).toBeGreaterThanOrEqual(weapon.x + weapon.width - 0.5);
+  const weaponIcon = required(app, "id:profile-character-detail-weapon-icon");
+  expect(Math.abs(weaponIcon.width - 68)).toBeLessThanOrEqual(1);
+  expect(Math.abs(weaponIcon.height - 68)).toBeLessThanOrEqual(1);
+  expect(weaponIcon.x).toBeGreaterThan(weapon.x + weapon.width / 2);
+  const passives = required(app, "id:profile-character-detail-passives");
+  const planTalents = required(app, "id:profile-character-detail-plan-talents");
+  expect(passives.x).toBeLessThan(planTalents.x);
+  expect(Math.abs(passives.y - planTalents.y)).toBeLessThanOrEqual(12);
   const artifacts = required(app, "id:profile-character-detail-artifacts");
   expect(artifacts.y).toBeGreaterThanOrEqual(weapon.y + weapon.height - 0.5);
   const slots = ["flower", "plume", "sands", "goblet", "circlet"].map((slot) =>
@@ -54,12 +80,16 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
       slots[index - 1].x + slots[index - 1].width - 0.5,
     );
   }
+  expect(required(app, "id:profile-character-detail-artifact-plume-substat-critRate_-rolls").width).toBeGreaterThan(0);
   const stats = required(app, "id:profile-character-detail-stats-card");
   const constellations = required(app, "id:profile-character-detail-constellations-card");
   expect(constellations.x).toBeGreaterThanOrEqual(stats.x + stats.width - 0.5);
   expect(
     app.viewStyle("id:profile-character-detail-manage-presets")?.backgroundColor?.toLowerCase(),
   ).toBe(resolvedColor(LIGHT.primaryBg));
+  expect(app.texts()).toContain("管理预设与穿戴（1）");
+  expect(app.shows("id:profile-character-detail-stats-summary >> text:基础 + 武器 + 圣遗物词条汇总")).toBe(true);
+  expect(app.shows("id:profile-character-detail-constellation-level-6 >> text:第六层")).toBe(true);
 
   await app.press("id:profile-tab-growth");
   await app.waitFor("id:profile-growth-panel");
