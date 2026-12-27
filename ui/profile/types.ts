@@ -553,6 +553,7 @@ export interface PlannerTarget {
   testId: string;
   characterKey: string;
   characterName: string;
+  icon: IconRef | null;
   purpose: string;
   purposeLabel: string;
   priority: number;
@@ -582,6 +583,7 @@ export interface PlannerSlotResult {
   label: string;
   hasArtifact: boolean;
   setName: string | null;
+  icon: IconRef | null;
   mainStatLabel: string | null;
   rarity: number | null;
   level: number | null;
@@ -598,6 +600,7 @@ export interface PlannerCharacterResult {
   targetId: string;
   testId: string;
   characterName: string;
+  icon: IconRef | null;
   purpose: string;
   purposeLabel: string;
   priority: number;
@@ -922,6 +925,7 @@ export interface GrowthSearchItem {
   key: string;
   name: string;
   label: string;
+  icon: IconRef | null;
 }
 
 export interface GrowthSearchResponse {

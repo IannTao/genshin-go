@@ -150,6 +150,31 @@ pub(crate) fn saved_plans(db: &LocalDb, data: &Data, uid: &str, kind_key: &str) 
     })
 }
 
+fn search_icon_json(data: &Data, kind: Kind, key: &str) -> Value {
+    let category = match kind {
+        Kind::Character => crate::encyclopedia::Category::Characters,
+        Kind::Weapon => crate::encyclopedia::Category::Weapons,
+    };
+    let Some(entry) = crate::item_icon::resolve_item_entry(data, category, key) else {
+        return Value::Null;
+    };
+    let Some(good_key) = crate::item_icon::entry_good_key(data, entry) else {
+        return Value::Null;
+    };
+    let icon_kind = match kind {
+        Kind::Character => "character",
+        Kind::Weapon => "weapon",
+    };
+    let rarity = data
+        .rarity(entry)
+        .map(crate::encyclopedia::entities::Rarity::value);
+    json!({
+        "kind": icon_kind,
+        "key": good_key,
+        "rarity": rarity,
+    })
+}
+
 /// Filters the catalog by keyword and returns one picker page.
 pub(crate) fn search(data: &Data, kind_key: &str, query: &str, page: usize) -> Value {
     let kind = match kind_from_key(kind_key) {
@@ -179,6 +204,7 @@ pub(crate) fn search(data: &Data, kind_key: &str, query: &str, page: usize) -> V
                 "key": item.key,
                 "name": item.name,
                 "label": format!("规划{}", item.name),
+                "icon": search_icon_json(data, kind, &item.key),
             })
         })
         .collect::<Vec<_>>();
@@ -954,6 +980,29 @@ mod tests {
         assert_eq!(row["gapAfterCraft"], 0);
         assert_eq!(row["icon"]["kind"], "item");
         assert!(row["craft"].is_object());
+        Ok(())
+    }
+
+    #[test]
+    fn search_projects_character_and_weapon_icons() -> Result<(), String> {
+        let data = data()?;
+        let character = search(&data, "character", "安柏", 0);
+        assert_eq!(character["ok"], true);
+        let amber = character["items"]
+            .as_array()
+            .and_then(|items| items.iter().find(|item| item["name"] == "安柏"))
+            .ok_or("amber search item")?;
+        assert_eq!(amber["icon"]["kind"], "character");
+        assert_eq!(amber["icon"]["key"], "Amber");
+        assert_eq!(amber["icon"]["rarity"], 4);
+        let weapon = search(&data, "weapon", "无锋剑", 0);
+        let dull = weapon["items"]
+            .as_array()
+            .and_then(|items| items.iter().find(|item| item["name"] == "无锋剑"))
+            .ok_or("dull blade search item")?;
+        assert_eq!(dull["icon"]["kind"], "weapon");
+        assert_eq!(dull["icon"]["key"], "DullBlade");
+        assert_eq!(dull["icon"]["rarity"], 1);
         Ok(())
     }
 

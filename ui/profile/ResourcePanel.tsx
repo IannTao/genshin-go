@@ -1009,7 +1009,19 @@ export function ResourcePanel(props: ResourcePanelProps) {
                               gap: SPACE_2,
                             }}
                           >
-                            <View style={{ width: 64, flexShrink: 0 }}>
+                            <ProfileIcon
+                              icon={() => ({
+                                kind: "artifact",
+                                setKey: "",
+                                slot: item().slot,
+                                rarity: 5,
+                              })}
+                              testId={`planner-resource-farm-slot-${item().slot}-icon`}
+                              size={28}
+                              artifact
+                              accessibilityLabel={item().label}
+                            />
+                            <View style={{ width: 56, flexShrink: 0 }}>
                               <Text style={{ fontSize: META, color: p().mutedInk }}>
                                 {item().label}
                               </Text>
@@ -1055,15 +1067,54 @@ export function ResourcePanel(props: ResourcePanelProps) {
                               testID={`planner-resource-farm-compare-${item().resource}`}
                               style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
                             >
-                              <Text
+                              <View
                                 style={{
-                                  fontSize: BODY,
-                                  fontWeight: "500",
-                                  color: p().ink,
+                                  width: "100%",
+                                  minWidth: 0,
+                                  flexDirection: "row",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  gap: SPACE_2,
                                 }}
                               >
-                                {`${item().resourceLabel} · ${item().slotLabel} · ${item().lockedSubstatsLabel}`}
-                              </Text>
+                                <ProfileItemImage
+                                  icon={() => ({
+                                    kind: "item",
+                                    key:
+                                      item().resource === "elixir"
+                                        ? "SanctifyingElixir"
+                                        : "DustOfEnlightenment",
+                                    rarity: 5,
+                                  })}
+                                  testId={`planner-resource-farm-compare-${item().resource}-icon`}
+                                  size={28}
+                                  rarity={5}
+                                  accessibilityLabel={item().resourceLabel}
+                                />
+                                <ProfileIcon
+                                  icon={() => ({
+                                    kind: "artifact",
+                                    setKey: "",
+                                    slot: item().slot,
+                                    rarity: 5,
+                                  })}
+                                  testId={`planner-resource-farm-compare-${item().resource}-slot-icon`}
+                                  size={28}
+                                  artifact
+                                  accessibilityLabel={item().slotLabel}
+                                />
+                                <Text
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 120,
+                                    fontSize: BODY,
+                                    fontWeight: "500",
+                                    color: p().ink,
+                                  }}
+                                >
+                                  {`${item().resourceLabel} · ${item().slotLabel} · ${item().lockedSubstatsLabel}`}
+                                </Text>
+                              </View>
                               <View
                                 style={{
                                   width: "100%",

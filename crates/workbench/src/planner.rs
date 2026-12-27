@@ -373,7 +373,25 @@ fn set_summary(data: Option<&Data>, constraint: &SetConstraint) -> String {
     }
 }
 
-fn target_json(target: &artifact_engine::BuildTarget, data: Option<&Data>) -> Value {
+fn character_icon_json(key: &str, config_id: Option<&str>, data: Option<&Data>) -> Value {
+    let rarity = data.and_then(|data| {
+        let entry = data.by_good_key(key)?;
+        data.rarity(entry)
+            .map(genshin_go_core::encyclopedia::entities::Rarity::value)
+    });
+    json!({
+        "kind": "character",
+        "key": key,
+        "configId": config_id,
+        "rarity": rarity,
+    })
+}
+
+fn target_json(
+    target: &artifact_engine::BuildTarget,
+    data: Option<&Data>,
+    characters: &[Character],
+) -> Value {
     let (set_kind, set_primary, set_secondary) = match &target.set_constraint {
         SetConstraint::Any => ("any", Value::Null, Value::Null),
         SetConstraint::FourPiece { set_key } => ("fourPiece", json!(set_key.as_str()), Value::Null),
@@ -402,11 +420,16 @@ fn target_json(target: &artifact_engine::BuildTarget, data: Option<&Data>) -> Va
             })
         })
         .collect();
+    let config_id = characters
+        .iter()
+        .find(|character| character.key == target.character_key.as_str())
+        .and_then(|character| character.config_id.as_deref());
     json!({
         "targetId": target.target_id,
         "testId": target_test_id(&target.target_id),
         "characterKey": target.character_key.as_str(),
         "characterName": character_name(data, target.character_key.as_str()),
+        "icon": character_icon_json(target.character_key.as_str(), config_id, data),
         "purpose": target.purpose,
         "purposeLabel": purpose_label(&target.purpose),
         "priority": target.priority,
@@ -926,7 +949,10 @@ fn snapshot_success_json(
         "hasRoster": !characters.is_empty(),
         "capturedText": captured_text,
         "roster": roster_json(&characters, &targets, data),
-        "targets": targets.iter().map(|target| target_json(target, data)).collect::<Vec<_>>(),
+        "targets": targets
+            .iter()
+            .map(|target| target_json(target, data, &characters))
+            .collect::<Vec<_>>(),
         "scenarios": scenarios.iter().map(scenario_json).collect::<Vec<_>>(),
         "meta": meta,
         "result": result,
@@ -1000,11 +1026,29 @@ fn slot_artifact_json(
         .borrowed_from
         .as_ref()
         .map(|owner| key_character_name(data, owner));
+    let has_artifact = slot.artifact_id.is_some();
+    let icon = if has_artifact {
+        let rarity = artifact
+            .as_ref()
+            .and_then(|item| item.get("rarity"))
+            .and_then(Value::as_u64)
+            .and_then(|value| u8::try_from(value).ok())
+            .unwrap_or(5);
+        json!({
+            "kind": "artifact",
+            "setKey": slot.set_key.as_ref().map_or("", ArtifactSetKey::as_str),
+            "slot": slot.slot.as_key(),
+            "rarity": rarity,
+        })
+    } else {
+        Value::Null
+    };
     json!({
         "slot": slot.slot.as_key(),
         "label": slot_label(slot.slot),
-        "hasArtifact": slot.artifact_id.is_some(),
+        "hasArtifact": has_artifact,
         "setName": slot.set_key.as_ref().map(|key| set_name(data, key.as_str())),
+        "icon": icon,
         "mainStatLabel": slot.main_stat.map(stat_label),
         "rarity": artifact.as_ref().and_then(|item| item.get("rarity")).cloned().unwrap_or(Value::Null),
         "level": artifact.as_ref().and_then(|item| item.get("level")).cloned().unwrap_or(Value::Null),
@@ -1079,10 +1123,18 @@ fn result_json(
             .map(|slot| slot_artifact_json(slot, run, data))
             .collect();
         let save_name = default_preset_name(&character_name, &completion.purpose);
+        let config_id = child_by_target
+            .get(completion.target_id.as_str())
+            .and_then(|character| character.config_id.as_deref());
         rows.push(json!({
             "targetId": completion.target_id,
             "testId": format!("planner-result-{}", sanitized(&completion.target_id)),
             "characterName": character_name,
+            "icon": character_icon_json(
+                completion.character_key.as_str(),
+                config_id,
+                data,
+            ),
             "purpose": completion.purpose,
             "purposeLabel": purpose_label(&completion.purpose),
             "priority": completion.priority,
@@ -2585,15 +2637,22 @@ mod tests {
         assert_eq!(snapshot["state"], "ready");
         assert_eq!(snapshot["hasSnapshot"], true);
         assert_eq!(snapshot["targets"].as_array().expect("targets").len(), 1);
+        assert_eq!(snapshot["targets"][0]["icon"]["kind"], "character");
+        assert_eq!(snapshot["targets"][0]["icon"]["key"], "HuTao");
+        assert!(snapshot["targets"][0]["icon"]["rarity"].is_number());
         let result = snapshot["result"].clone();
         assert_eq!(result["characters"][0]["status"], "solved");
-        assert_eq!(
-            result["characters"][0]["slots"]
-                .as_array()
-                .expect("slots")
-                .len(),
-            5
-        );
+        assert_eq!(result["characters"][0]["icon"]["kind"], "character");
+        assert_eq!(result["characters"][0]["icon"]["key"], "HuTao");
+        assert!(result["characters"][0]["icon"]["rarity"].is_number());
+        let slots = result["characters"][0]["slots"].as_array().expect("slots");
+        assert_eq!(slots.len(), 5);
+        for slot in slots {
+            assert_eq!(slot["icon"]["kind"], "artifact");
+            assert_eq!(slot["icon"]["slot"], slot["slot"]);
+            assert!(slot["icon"]["rarity"].is_number());
+            assert!(slot["icon"]["setKey"].is_string());
+        }
         assert!(result["slotCompletion"].is_array());
         assert_eq!(result["cancelled"], false);
 

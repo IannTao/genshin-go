@@ -70,6 +70,12 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   expect(right.x + right.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
 
   await app.type("growth-search", "安柏");
+  await app.waitFor("id:growth-search-icon-10000021");
+  const growthCandidateIcon = required(app, "id:growth-search-icon-10000021");
+  expect(growthCandidateIcon.width).toBe(32);
+  expect(growthCandidateIcon.x).toBeLessThan(
+    required(app, "id:growth-search-item-10000021").x,
+  );
   await app.press("id:growth-search-item-10000021");
   await app.waitFor("id:profile-growth-editor");
   await app.clear("growth-target-level");

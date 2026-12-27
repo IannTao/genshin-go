@@ -67,6 +67,7 @@ import type {
   GrowthKind,
   GrowthPlansResponse,
   GrowthPreviewResponse,
+  GrowthSearchItem,
   GrowthSearchResponse,
   GrowthStock,
   GrowthSummaryRow,
@@ -129,6 +130,15 @@ function emptyPlans(kind: GrowthKind): GrowthPlansResponse {
 
 function planTestId(kind: GrowthKind, key: string): string {
   return `growth-plan-${KIND_META[kind].prefix}-${key}`;
+}
+
+function growthSearchIcon(kind: GrowthKind, item: GrowthSearchItem): IconRef {
+  if (item.icon) return item.icon;
+  return {
+    kind: kind === "character" ? "character" : "weapon",
+    key: "",
+    rarity: null,
+  };
 }
 
 export function GrowthPanel(props: GrowthPanelProps) {
@@ -842,13 +852,24 @@ export function GrowthPanel(props: GrowthPanelProps) {
                         }
                       />
                       <If when={plan().kind === "character"}>
-                        <Button
-                          testID="growth-sync-roster"
-                          label="从我的角色同步当前练度"
-                          icon={ICON_REFRESH}
-                          variant="outline"
-                          onPress={syncFromRoster}
-                        />
+                        <View
+                          testID="growth-sync-roster-row"
+                          style={{
+                            width: "100%",
+                            minWidth: 0,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "flex-start",
+                          }}
+                        >
+                          <Button
+                            testID="growth-sync-roster"
+                            label="从我的角色同步当前练度"
+                            icon={ICON_REFRESH}
+                            variant="outline"
+                            onPress={syncFromRoster}
+                          />
+                        </View>
                       </If>
                     </ProfileNestedCard>
                     <If when={preview()}>
@@ -949,19 +970,36 @@ export function GrowthPanel(props: GrowthPanelProps) {
                         >
                           <Each of={search().items} key={(item) => item.key}>
                             {(item) => (
-                              <View style={{ flex: 1, minWidth: 160, minHeight: 0 }}>
-                                <SelectableButton
-                                  testID={`${meta().prefix}-search-item-${item().key}`}
-                                  label={item().name}
-                                  accessibilityLabel={item().label}
-                                  selected={
-                                    selected()?.kind === kind() &&
-                                    selected()?.key === item().key
-                                  }
-                                  fullWidth
-                                  align="start"
-                                  onPress={() => openPlan(kind(), item().key)}
+                              <View
+                                style={{
+                                  flex: 1,
+                                  minWidth: 200,
+                                  minHeight: 0,
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: SPACE_2,
+                                }}
+                              >
+                                <ProfileIcon
+                                  icon={() => growthSearchIcon(kind(), item())}
+                                  testId={`${meta().prefix}-search-icon-${item().key}`}
+                                  size={32}
+                                  accessibilityLabel={iconLabel(item().name, item().icon)}
                                 />
+                                <View style={{ flex: 1, minWidth: 0 }}>
+                                  <SelectableButton
+                                    testID={`${meta().prefix}-search-item-${item().key}`}
+                                    label={item().name}
+                                    accessibilityLabel={item().label}
+                                    selected={
+                                      selected()?.kind === kind() &&
+                                      selected()?.key === item().key
+                                    }
+                                    fullWidth
+                                    align="start"
+                                    onPress={() => openPlan(kind(), item().key)}
+                                  />
+                                </View>
                               </View>
                             )}
                           </Each>
@@ -1854,21 +1892,14 @@ function GrowthMaterialCard(props: {
               fontVariant: ["tabular-nums"],
             }}
           >
-            {`需求 ${row().needed ?? 0} · 库存 ${row().available ?? 0}`}
+            {(row().gapAfterCraft ?? 0) > 0
+              ? `需求 ${row().needed ?? 0} · 库存 ${row().available ?? 0} · 缺口 ${row().gapAfterCraft ?? 0}`
+              : craft()?.enough === true
+                ? `需求 ${row().needed ?? 0} · 库存 ${row().available ?? 0} · 合成后足够`
+                : `需求 ${row().needed ?? 0} · 库存 ${row().available ?? 0} · 充足`}
           </Text>
         </View>
       </View>
-      <Text
-        style={{
-          width: "100%",
-          minWidth: 0,
-          fontSize: META,
-          color: p().mutedInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {row().line}
-      </Text>
       <If when={row().link}>
         {(link) => <MaterialLinkButton link={link} />}
       </If>

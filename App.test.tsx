@@ -1228,7 +1228,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.clear("growth-target-normal");
   await app.type("growth-target-normal", "2");
   await app.waitFor("当前 UID 暂无可用的材料快照");
-  expect(app.texts()).toContain("小灯草 · 需求 10 · 库存 0 · 缺口 10");
+  expect(app.texts()).toContain("需求 10 · 库存 0 · 缺口 10");
   expect(app.texts()).not.toContain("使用手填库存");
   expect(app.texts()).not.toContain("使用导入库存");
   expect(app.shows("id:growth-stock-100055")).toBe(false);
@@ -1277,7 +1277,7 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await reopened.press("id:nav-profile");
   await reopened.press("养成计划");
   await reopened.press("id:growth-plan-growth-10000021");
-  expect(reopened.texts()).toContain("小灯草 · 需求 10 · 库存 0 · 缺口 10");
+  expect(reopened.texts()).toContain("需求 10 · 库存 0 · 缺口 10");
   await reopened.press("武器养成计划");
   expect(
     reopened.shows("id:growth-plan-weapon-growth-13301 >> text:等级 1 → 21"),
@@ -1299,8 +1299,8 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await app.type("weapon-growth-target-phase", "1");
   expect(app.texts()).toContain("武器经验 · 需求 60400");
   expect(app.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 60800");
-  expect(app.texts()).toContain("摩拉 · 需求 11080 · 库存 0 · 缺口 11080");
-  expect(app.texts()).toContain("孤云寒林的光砂 · 需求 2 · 库存 0 · 缺口 2");
+  expect(app.texts()).toContain("需求 11080 · 库存 0 · 缺口 11080");
+  expect(app.texts()).toContain("需求 2 · 库存 0 · 缺口 2");
   expect(app.shows("id:weapon-growth-stock-114013")).toBe(false);
   expect(app.texts()).not.toContain("使用手填库存");
   expect(app.texts()).not.toContain("使用导入库存");
@@ -1312,7 +1312,7 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await app.press("id:growth-search-item-10000021");
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "2");
-  expect(app.texts()).toContain("摩拉 · 需求 200 · 库存 0 · 缺口 200");
+  expect(app.texts()).toContain("需求 200 · 库存 0 · 缺口 200");
 
   await createUidSpace(app, "123450225");
   await app.press("id:nav-profile");
@@ -1336,14 +1336,14 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await reopened.press("id:nav-profile");
   await reopened.press("id:growth-plan-weapon-growth-13301");
   expect(reopened.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 60800");
-  expect(reopened.texts()).toContain("孤云寒林的光砂 · 需求 2 · 库存 0 · 缺口 2");
+  expect(reopened.texts()).toContain("需求 2 · 库存 0 · 缺口 2");
   await reopened.clear("weapon-growth-current-level");
   await reopened.type("weapon-growth-current-level", "20");
   await reopened.press("保存养成计划");
   await reopened.waitFor(
     "id:growth-plan-weapon-growth-13301 >> text:等级 20 → 21",
   );
-  expect(reopened.texts()).toContain("摩拉 · 需求 5720 · 库存 0 · 缺口 5720");
+  expect(reopened.texts()).toContain("需求 5720 · 库存 0 · 缺口 5720");
 
   await deleteUidHistoryOnAccount(reopened, "123450224");
   await reopened.press("id:nav-profile");
@@ -1353,7 +1353,7 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await reopened.press("id:weapon-growth-search-item-13301");
   await reopened.clear("weapon-growth-target-level");
   await reopened.type("weapon-growth-target-level", "2");
-  expect(reopened.texts()).toContain("摩拉 · 需求 40 · 库存 0 · 缺口 40");
+  expect(reopened.texts()).toContain("需求 40 · 库存 0 · 缺口 40");
   await switchUidSpace(reopened, "123450225");
   await reopened.press("id:nav-profile");
   await reopened.press("id:growth-plan-weapon-growth-13301");
@@ -1375,8 +1375,8 @@ windowsTest("applies the four ascension phases of a one-star weapon", async () =
   await app.type("weapon-growth-target-level", "60");
   await app.clear("weapon-growth-target-phase");
   await app.type("weapon-growth-target-phase", "4");
-  expect(app.texts()).toContain("高塔孤王的断片 · 需求 1 · 库存 0 · 缺口 1");
-  expect(app.texts()).toContain("摩拉 · 需求 10000 · 库存 0 · 缺口 10000");
+  expect(app.texts()).toContain("需求 1 · 库存 0 · 缺口 1");
+  expect(app.texts()).toContain("需求 10000 · 库存 0 · 缺口 10000");
   await app.clear("weapon-growth-target-level");
   await app.type("weapon-growth-target-level", "71");
   await app.waitFor("目标状态：此突破阶段的等级须为 60 至 70");
@@ -1419,7 +1419,7 @@ windowsTest("counts experience-book rounding at ascension caps", async () => {
   await app.type("growth-target-phase", "1");
   expect(app.texts()).toContain("角色经验 · 需求 151850");
   expect(app.texts()).toContain("经验书折算 · 需求 153000 · 缺口 153000");
-  expect(app.texts()).toContain("摩拉 · 需求 50600 · 库存 0 · 缺口 50600");
+  expect(app.texts()).toContain("需求 50600 · 库存 0 · 缺口 50600");
 
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "2");
@@ -1443,7 +1443,7 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await app.type("growth-target-level", "20");
   await app.clear("growth-target-phase");
   await app.type("growth-target-phase", "1");
-  expect(app.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");
+  expect(app.texts()).toContain("需求 3 · 库存 0 · 缺口 3");
   expect(app.texts()).not.toContain("使用手填库存");
   await app.press("保存养成计划");
   await app.waitFor("已保存安柏的养成计划");
@@ -1466,7 +1466,7 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await switchUidSpace(reopened, "123450221");
   await reopened.press("id:nav-profile");
   await reopened.press("id:growth-plan-growth-10000021");
-  expect(reopened.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");
+  expect(reopened.texts()).toContain("需求 3 · 库存 0 · 缺口 3");
   await reopened.clear("growth-current-level");
   await reopened.type("growth-current-level", "40");
   await reopened.clear("growth-current-phase");
@@ -1477,9 +1477,9 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await reopened.type("growth-target-phase", "2");
   await reopened.clear("growth-target-normal");
   await reopened.type("growth-target-normal", "2");
-  expect(reopened.texts()).toContain("小灯草 · 需求 10 · 库存 0 · 缺口 10");
-  expect(reopened.texts()).toContain("牢固的箭簇 · 需求 15 · 库存 0 · 缺口 15");
-  expect(reopened.texts()).toContain("摩拉 · 需求 49400 · 库存 0 · 缺口 49400");
+  expect(reopened.texts()).toContain("需求 10 · 库存 0 · 缺口 10");
+  expect(reopened.texts()).toContain("需求 15 · 库存 0 · 缺口 15");
+  expect(reopened.texts()).toContain("需求 49400 · 库存 0 · 缺口 49400");
   await reopened.press("保存养成计划");
   await reopened.waitFor(
     "id:growth-plan-growth-10000021 >> text:等级 40 → 41",
@@ -1494,7 +1494,7 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await reopened.type("growth-target-level", "20");
   await reopened.clear("growth-target-phase");
   await reopened.type("growth-target-phase", "1");
-  expect(reopened.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");
+  expect(reopened.texts()).toContain("需求 3 · 库存 0 · 缺口 3");
   await switchUidSpace(reopened, "123450222");
   await reopened.press("id:nav-profile");
   await reopened.press("id:growth-plan-growth-10000021");
@@ -1513,7 +1513,7 @@ windowsTest("opens material details from a growth plan and returns with edits in
   await app.type("growth-target-level", "21");
   await app.clear("growth-target-phase");
   await app.type("growth-target-phase", "1");
-  await app.waitFor("小灯草 · 需求 3 · 库存 0 · 缺口 3");
+  await app.waitFor("需求 3 · 库存 0 · 缺口 3");
   await app.press("id:growth-material-link-100055");
   expect(app.shows("id:encyclopedia-detail-materials-smalllampgrass")).toBe(true);
   expect(app.texts().join("\n")).toContain("材料 小灯草");
@@ -1523,7 +1523,7 @@ windowsTest("opens material details from a growth plan and returns with edits in
   expect(app.shows("id:launcher-page-title >> text:已拥有角色")).toBe(true);
   expect(app.shows("id:profile-growth-panel")).toBe(true);
   expect(app.texts()).toContain("安柏的养成计划");
-  expect(app.texts()).toContain("小灯草 · 需求 3 · 库存 0 · 缺口 3");
+  expect(app.texts()).toContain("需求 3 · 库存 0 · 缺口 3");
 }, 60000);
 
 windowsTest("shows artifact tier details, triage suggestions, settings persistence and merged farm rules", async () => {

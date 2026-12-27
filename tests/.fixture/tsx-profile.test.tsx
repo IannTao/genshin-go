@@ -184,6 +184,14 @@ test(
     );
 
     await app.press("id:profile-character-detail-preset-0-wear");
+    expect(app.shows("id:profile-character-detail-preset-0-actions")).toBe(true);
+    expect(
+      app.viewStyle("id:profile-character-detail-preset-0-wear")?.backgroundColor?.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.primaryBg));
+    const wearBox = app.layout("id:profile-character-detail-preset-0-wear");
+    const editBox = app.layout("id:profile-character-detail-preset-0-edit");
+    expect(wearBox && editBox).toBeTruthy();
+    expect(Math.abs((wearBox as { y: number }).y - (editBox as { y: number }).y)).toBeLessThanOrEqual(1.5);
     expect(app.shows("id:profile-character-detail-preset-0-wear-picker")).toBe(true);
     expect(
       app.viewStyle("id:profile-character-detail-preset-0-wear-picker")?.backgroundColor?.toLowerCase(),
@@ -200,6 +208,13 @@ test(
     ).toBe(true);
     expect(
       app.texts().some((text) => text.includes("将从其他角色拆下：安柏")),
+    ).toBe(true);
+    expect(app.shows("id:profile-preset-wear-dialog-body")).toBe(true);
+    expect(
+      app.texts().some((text) => text.startsWith("生之花：") && text.includes(" +20 ")),
+    ).toBe(true);
+    expect(
+      app.texts().some((text) => text.startsWith("死之羽：") && text.includes(" +20 ")),
     ).toBe(true);
     await app.press("id:profile-preset-wear-dialog-confirm");
     await app.waitFor(
@@ -271,8 +286,10 @@ test(
     // Add two roster targets with their default templates.
     await app.press("id:planner-add-target-1001");
     await app.waitUntil(() => app.shows("id:planner-target-fallback-Traveler-main-dps-name"));
+    expect(app.shows("id:planner-target-fallback-Traveler-main-dps-icon")).toBe(true);
     await app.press("id:planner-add-target-1002");
     await app.waitUntil(() => app.shows("id:planner-target-fallback-Amber-main-dps-name"));
+    expect(app.shows("id:planner-target-fallback-Amber-main-dps-icon")).toBe(true);
 
     // Reorder priorities with the up control.
     await app.press("id:planner-target-fallback-Amber-main-dps-up");
@@ -330,7 +347,19 @@ test(
     expect(app.shows("id:planner-slot-completion-circlet")).toBe(true);
     expect(app.shows("id:planner-result-fallback-Traveler-main-dps")).toBe(true);
     expect(app.shows("id:planner-result-fallback-Amber-main-dps")).toBe(true);
+    expect(app.shows("id:planner-result-fallback-Traveler-main-dps-icon")).toBe(true);
+    expect(app.shows("id:planner-result-fallback-Amber-main-dps-icon")).toBe(true);
     expect(app.shows("id:planner-result-fallback-Traveler-main-dps-slot-flower")).toBe(true);
+    for (const slot of ["flower", "plume", "sands", "goblet", "circlet"]) {
+      expect(
+        app.shows(`id:planner-result-fallback-Traveler-main-dps-slot-${slot}-icon`),
+      ).toBe(true);
+      expect(
+        app.shows(
+          `id:planner-result-fallback-Traveler-main-dps-slot-${slot}-icon-placeholder`,
+        ),
+      ).toBe(true);
+    }
     expect(app.shows("id:planner-slot-progress-flower")).toBe(true);
     expect(app.texts().some((text) => text.includes("较当前装备"))).toBe(true);
     expect(app.texts().some((text) => text.includes("平均完成度"))).toBe(true);
@@ -436,8 +465,12 @@ test(
     await app.waitFor("id:planner-resource-farm-result");
     expect(app.shows("id:planner-resource-farm-natural-gain")).toBe(true);
     expect(app.shows("id:planner-resource-farm-slot-flower")).toBe(true);
+    expect(app.shows("id:planner-resource-farm-slot-flower-icon")).toBe(true);
     expect(app.shows("id:planner-resource-farm-slot-circlet")).toBe(true);
+    expect(app.shows("id:planner-resource-farm-slot-circlet-icon")).toBe(true);
     expect(app.shows("id:planner-resource-farm-compare-elixir")).toBe(true);
+    expect(app.shows("id:planner-resource-farm-compare-elixir-icon")).toBe(true);
+    expect(app.shows("id:planner-resource-farm-compare-elixir-slot-icon")).toBe(true);
     expect(app.texts()).toContain("各部位独立统计，不相加");
 
     await app.clear("planner-resource-farm-days");
@@ -467,6 +500,8 @@ test(
     );
     await app.type("growth-search", "安柏");
     expect(app.shows("id:growth-picker >> text:搜索角色")).toBe(true);
+    await app.waitFor("id:growth-search-icon-10000021");
+    expect(app.shows("id:growth-search-icon-10000021")).toBe(true);
     await app.press("id:growth-search-item-10000021");
     expect(app.viewStyle("id:profile-growth-editor")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
@@ -478,20 +513,30 @@ test(
     );
     expectText(app, "growth-target-level-label", "目标等级");
     expect(app.shows("id:growth-target-level-field >> label:目标等级")).toBe(true);
+    const syncRow = app.layout("id:growth-sync-roster-row");
+    const syncButton = app.layout("id:growth-sync-roster");
+    expect(syncRow && syncButton).toBeTruthy();
+    expect((syncButton as { width: number }).width).toBeLessThan(
+      (syncRow as { width: number }).width - 200,
+    );
     await app.clear("growth-target-level");
     await app.type("growth-target-level", "2");
     await app.waitUntil(() =>
       app.texts().some((text) => text.includes("经验书折算 · 需求 1000 · 缺口 0")),
     );
-    expect(app.texts()).toContain("摩拉 · 需求 200 · 库存 7000000 · 缺口 0");
+    expect(app.texts()).toContain("摩拉");
+    expect(
+      app.texts().some((text) => text.includes("需求 200 · 库存 7000000 · 充足")),
+    ).toBe(true);
 
     await app.clear("growth-target-level");
     await app.type("growth-target-level", "21");
     await app.clear("growth-target-phase");
     await app.type("growth-target-phase", "1");
     await app.waitUntil(() =>
-      app.texts().some((text) => text.includes("小灯草 · 需求 3 · 库存 0 · 缺口 3")),
+      app.texts().some((text) => text.includes("需求 3 · 库存 0 · 缺口 3")),
     );
+    expect(app.shows("id:growth-material-100055 >> text:小灯草")).toBe(true);
     await app.press("id:growth-material-link-100055");
     expect(app.shows("id:encyclopedia-detail-materials-smalllampgrass")).toBe(true);
     expect(app.texts()).toContain("材料 小灯草");
@@ -500,7 +545,7 @@ test(
     expect(app.shows("id:profile-growth-panel")).toBe(true);
     expect(app.texts()).toContain("安柏的养成计划");
     expect(
-      app.texts().some((text) => text.includes("小灯草 · 需求 3 · 库存 0 · 缺口 3")),
+      app.texts().some((text) => text.includes("需求 3 · 库存 0 · 缺口 3")),
     ).toBe(true);
   },
   60000,

@@ -25,8 +25,14 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
   await app.waitFor("id:planner-targets-section");
   await app.press("id:planner-add-target-1001");
   await app.waitUntil(() => app.shows("id:planner-target-fallback-Traveler-main-dps-name"));
+  const travelerTargetIcon = required(app, "id:planner-target-fallback-Traveler-main-dps-icon");
+  expect(travelerTargetIcon.width).toBe(40);
+  expect(travelerTargetIcon.x).toBeLessThan(
+    required(app, "id:planner-target-fallback-Traveler-main-dps-name").x,
+  );
   await app.press("id:planner-add-target-1002");
   await app.waitUntil(() => app.shows("id:planner-target-fallback-Amber-main-dps-name"));
+  expect(app.shows("id:planner-target-fallback-Amber-main-dps-icon")).toBe(true);
   await app.press("id:planner-target-fallback-Traveler-main-dps-edit");
   await app.waitFor("id:planner-target-editor");
   await app.press("id:planner-edit-main-goblet-pyro_dmg_");
@@ -57,6 +63,23 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
   const rightResult = required(app, "id:planner-result-fallback-Amber-main-dps");
   expect(rightResult.x).toBeGreaterThanOrEqual(leftResult.x + leftResult.width - 0.5);
   expect(rightResult.x + rightResult.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  const resultTitleIcon = required(app, "id:planner-result-fallback-Traveler-main-dps-icon");
+  const resultTitle = required(app, "id:planner-result-fallback-Traveler-main-dps-title");
+  expect(resultTitleIcon.width).toBe(36);
+  expect(resultTitleIcon.x).toBeLessThan(resultTitle.x);
+  for (const slot of ["flower", "plume", "sands", "goblet", "circlet"]) {
+    const slotIcon = required(
+      app,
+      `id:planner-result-fallback-Traveler-main-dps-slot-${slot}-icon`,
+    );
+    expect(slotIcon.width).toBe(36);
+    const slotRow = required(
+      app,
+      `id:planner-result-fallback-Traveler-main-dps-slot-${slot}`,
+    );
+    expect(slotIcon.x).toBeGreaterThanOrEqual(slotRow.x - 0.5);
+    expect(slotIcon.x).toBeLessThan(slotRow.x + slotRow.width + 0.5);
+  }
 
   await app.press("id:planner-result-fallback-Traveler-main-dps-save");
   await app.waitUntil(() =>

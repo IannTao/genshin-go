@@ -490,7 +490,7 @@ pub(crate) fn placeholder_for_entry(data: &Data, entry: EntryRef) -> Placeholder
     placeholder
 }
 
-fn entry_good_key(data: &Data, entry: EntryRef) -> Option<&str> {
+pub(crate) fn entry_good_key(data: &Data, entry: EntryRef) -> Option<&str> {
     match entry.category() {
         Category::Characters => Some(data.character(entry)?.key.as_str()),
         Category::Weapons => Some(data.weapon(entry)?.key.as_str()),

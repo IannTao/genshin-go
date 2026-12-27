@@ -1702,6 +1702,17 @@ function PresetCardView(props: {
       })
       .catch(() => {});
   };
+  const previewDetails = () => {
+    const preview = wearPreview();
+    if (!preview) return [];
+    const lines = (preview.slots ?? []).map((slot) =>
+      slot.binding
+        ? `${slot.label}：${slot.binding} · ${slot.detail}`
+        : `${slot.label}：${slot.detail}`,
+    );
+    if (preview.affectedLine) lines.push(preview.affectedLine);
+    return lines;
+  };
   return (
     <Card
       testID={card().testId}
@@ -1844,23 +1855,46 @@ function PresetCardView(props: {
           </View>
         )}
       </If>
-      <If when={card().gateEnabled}>
-        <View
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: SPACE_2,
-          }}
-        >
-          <Button
-            testID={card().wearTestId}
-            label={card().wearLabel}
-            variant="secondary"
-            controlRef={(node) => wearTrigger.set(node)}
-            onPress={() => props.run(presetWearOpen(card().id))}
-          />
+      <If when={card().gateEnabled || card().canEdit}>
+        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+          <Hairline />
+          <View
+            testID={`${card().testId}-actions`}
+            style={{
+              width: "100%",
+              minWidth: 0,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: SPACE_2,
+            }}
+          >
+            <If when={card().gateEnabled}>
+              <Button
+                testID={card().wearTestId}
+                label={card().wearLabel}
+                variant="primary"
+                controlRef={(node) => wearTrigger.set(node)}
+                onPress={() => props.run(presetWearOpen(card().id))}
+              />
+            </If>
+            <If when={card().canEdit}>
+              <Button
+                testID={card().editTestId}
+                label={card().editLabel}
+                variant="secondary"
+                onPress={() => props.run(presetEdit(card().id))}
+              />
+            </If>
+            <If when={card().canEdit}>
+              <Button
+                testID={card().deleteTestId}
+                label={card().deleteLabel}
+                variant="dangerQuiet"
+                onPress={() => props.run(presetDeleteRequest(card().id))}
+              />
+            </If>
+          </View>
         </View>
       </If>
       <If when={card().wearPicker}>
@@ -1955,33 +1989,6 @@ function PresetCardView(props: {
           </Text>
         </View>
       </If>
-      <If when={card().canEdit}>
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-          <Hairline />
-          <View
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: SPACE_2,
-            }}
-          >
-            <Button
-              testID={card().editTestId}
-              label={card().editLabel}
-              variant="secondary"
-              onPress={() => props.run(presetEdit(card().id))}
-            />
-            <Button
-              testID={card().deleteTestId}
-              label={card().deleteLabel}
-              variant="dangerQuiet"
-              onPress={() => props.run(presetDeleteRequest(card().id))}
-            />
-          </View>
-        </View>
-      </If>
       <ConfirmDialog
         testID="profile-preset-wear-dialog"
         bodyTestID="profile-preset-wear-dialog-body"
@@ -1991,18 +1998,14 @@ function PresetCardView(props: {
         title={`确认穿戴「${card().name}」？`}
         description={
           wearPreview()
-            ? [
-                `目标角色：${wearPreview()?.targetName ?? ""}`,
-                ...(wearPreview()?.lines ?? []),
-                wearPreview()?.affectedLine ?? "",
-              ]
-                .filter((line) => line.length > 0)
-                .join("；")
+            ? `目标角色：${wearPreview()?.targetName ?? ""}`
             : ""
         }
+        details={previewDetails()}
         cancelLabel="取消"
         confirmLabel="确认穿戴"
         destructive={false}
+        width={520}
         restoreFocus={() => wearTrigger()?.focus()}
         onCancel={() => wearPreview.set(null)}
         onConfirm={confirmWear}

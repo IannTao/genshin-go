@@ -5,7 +5,7 @@ import { Button } from "./Button";
 import { Icon, ICON_MEDIUM } from "./Icon";
 import { Hairline } from "./Hairline";
 import { ICON_ALERT_TRIANGLE } from "../icons";
-import { RADIUS_CAPSULE, RADIUS_CONTROL, SPACE_2, SPACE_3, SPACE_4, SPACE_6 } from "../spacing";
+import { RADIUS_CAPSULE, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_6 } from "../spacing";
 import { p } from "../tokens";
 import { BODY, CARD_HEADING } from "../typography";
 
@@ -29,6 +29,7 @@ export function ConfirmDialog(props: {
   open: boolean;
   title: string;
   description?: string;
+  details?: string[];
   confirmLabel: string;
   cancelLabel?: string;
   destructive: boolean;
@@ -45,6 +46,13 @@ export function ConfirmDialog(props: {
   onConfirm: () => void;
 }) {
   const cancelLabel = props.cancelLabel ?? "取消";
+  const accessibilityDescription = () => {
+    const lines = [
+      props.description ?? "",
+      ...(props.details ?? []),
+    ].filter((line) => line.length > 0);
+    return lines.length > 0 ? lines.join("；") : undefined;
+  };
   const isOpen = computed(() => props.open);
   const cancelRef: Array<ViewRef | null> = [];
   const confirmRef: Array<ViewRef | null> = [];
@@ -145,9 +153,23 @@ export function ConfirmDialog(props: {
           >
             {props.title}
           </Text>
-          {props.description ? (
-            <View testID={props.bodyTestID}>
-              <Text style={{ fontSize: BODY, color: p().bodyInk }}>{props.description}</Text>
+          {props.description || (props.details?.length ?? 0) > 0 ? (
+            <View
+              testID={props.bodyTestID}
+              style={{ gap: SPACE_1, minWidth: 0 }}
+            >
+              {props.description ? (
+                <Text style={{ fontSize: BODY, color: p().bodyInk }}>
+                  {props.description}
+                </Text>
+              ) : null}
+              <Each of={props.details ?? []} key="index">
+                {(line) => (
+                  <Text style={{ fontSize: BODY, color: p().bodyInk }}>
+                    {line()}
+                  </Text>
+                )}
+              </Each>
             </View>
           ) : null}
           {props.children}
@@ -180,7 +202,7 @@ export function ConfirmDialog(props: {
       open={props.open}
       role="alertdialog"
       accessibilityLabel={props.title}
-      accessibilityDescription={props.description}
+      accessibilityDescription={accessibilityDescription()}
       closeOnEscape
       closeOnBackdropPress={false}
       autoFocus

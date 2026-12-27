@@ -561,6 +561,12 @@ export function PlannerPanel(props: PlannerPanelProps) {
                             gap: SPACE_2,
                           }}
                         >
+                          <ProfileIcon
+                            icon={() => target().icon}
+                            testId={`${target().testId}-icon`}
+                            size={40}
+                            accessibilityLabel={iconLabel(target().characterName, target().icon)}
+                          />
                           <View style={{ flex: 1, minWidth: 200, gap: SPACE_1 }}>
                             <Text
                               testID={`${target().testId}-name`}
@@ -1515,6 +1521,14 @@ function CharacterResultCard(props: {
       testID={character().testId}
       title={`${character().characterName} · ${character().purposeLabel}`}
       titleTestID={`${character().testId}-title`}
+      leading={
+        <ProfileIcon
+          icon={() => character().icon}
+          testId={`${character().testId}-icon`}
+          size={36}
+          accessibilityLabel={iconLabel(character().characterName, character().icon)}
+        />
+      }
       gap={SPACE_3}
       style={{
         alignSelf: "start",
@@ -1608,7 +1622,18 @@ function CharacterResultCard(props: {
                     gap: SPACE_2,
                   }}
                 >
-                  <View style={{ width: 56, flexShrink: 0 }}>
+                  <ProfileIcon
+                    icon={() => slot().icon}
+                    testId={`${character().testId}-slot-${slot().slot}-icon`}
+                    size={36}
+                    artifact
+                    accessibilityLabel={
+                      slot().hasArtifact
+                        ? `${slot().label} · ${slot().setName ?? "未识别的圣遗物"}`
+                        : `${slot().label} · 空位`
+                    }
+                  />
+                  <View style={{ width: 48, flexShrink: 0 }}>
                     <Text style={{ fontSize: META, color: p().mutedInk }}>
                       {slot().label}
                     </Text>

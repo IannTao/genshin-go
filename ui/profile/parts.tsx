@@ -174,6 +174,7 @@ export function ProfileSectionCard(props: {
   testID?: string;
   title?: string;
   titleTestID?: string;
+  leading?: JSX.Element;
   actions?: JSX.Element;
   gap?: number;
   style?: StyleProp<ViewStyle>;
@@ -204,7 +205,18 @@ export function ProfileSectionCard(props: {
             gap: SPACE_2,
           }}
         >
-          <CardHeading testID={props.titleTestID}>{props.title}</CardHeading>
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE_2,
+            }}
+          >
+            {props.leading}
+            <CardHeading testID={props.titleTestID}>{props.title}</CardHeading>
+          </View>
           {props.actions}
         </View>
       ) : null}

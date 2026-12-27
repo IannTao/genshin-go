@@ -92,15 +92,27 @@ test("shows growth dashboard columns, 3-to-1 craft badges and conversion popover
   expect(app.shows("id:growth-summary-card")).toBe(true);
   expect(app.shows("id:growth-summary-only-short")).toBe(true);
 
+  await app.press("武器养成计划");
+  await app.waitFor("id:weapon-growth-search");
+  await app.type("weapon-growth-search", "无锋剑");
+  await app.waitFor("id:weapon-growth-search-icon-11101");
+  expect(app.shows("id:weapon-growth-search-icon-11101")).toBe(true);
+  await app.press("角色养成计划");
+  await app.waitFor("id:growth-search");
+
   await app.type("growth-search", "安柏");
+  await app.waitFor("id:growth-search-icon-10000021");
+  expect(app.shows("id:growth-search-icon-10000021")).toBe(true);
   await app.press("id:growth-search-item-10000021");
   await app.waitFor("id:profile-growth-editor");
+  expect(app.shows("id:growth-sync-roster-row")).toBe(true);
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "40");
   await app.clear("growth-target-phase");
   await app.type("growth-target-phase", "2");
   await app.waitFor("id:growth-material-104112-craft");
   expect(app.shows("id:growth-material-104112-craft >> text:合")).toBe(true);
+  expect(app.texts().some((text) => text.includes("合成后足够"))).toBe(true);
   await app.press("id:growth-material-104112-trigger");
   await app.waitFor("id:growth-craft-popover");
   expect(
@@ -133,6 +145,13 @@ test("keeps presets wear panel, collapsed automation rules and split editor", as
   expect(app.texts()).toContain("霜尘规划");
   await app.waitFor("id:profile-character-detail-presets");
   expect(app.shows("id:preset-character-strip")).toBe(true);
+  expect(app.shows("id:profile-character-detail-preset-0-actions")).toBe(true);
+  const presetWear = app.layout("id:profile-character-detail-preset-0-wear");
+  const presetEdit = app.layout("id:profile-character-detail-preset-0-edit");
+  expect(presetWear && presetEdit).toBeTruthy();
+  expect(
+    Math.abs((presetWear as { y: number }).y - (presetEdit as { y: number }).y),
+  ).toBeLessThanOrEqual(1.5);
   expect(app.shows("id:profile-character-detail-preset-0-auto-panel")).toBe(false);
   expect(app.shows("id:profile-character-detail-preset-0-auto-config")).toBe(true);
   await app.press("id:profile-character-detail-preset-0-auto-config");
