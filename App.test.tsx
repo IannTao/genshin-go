@@ -80,6 +80,18 @@ async function waitReceiptMatching(
   await closeReceipts(app);
 }
 
+async function openPluginInjection(app: TestApp) {
+  const checked = String(app.accessibility("id:plugins-injection-switch")?.checked);
+  if (checked === "true") return;
+  const offColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
+  await app.press("id:plugins-injection-switch");
+  await app.waitFor("id:plugins-confirm-dialog");
+  await app.press("id:plugins-confirm-accept");
+  await app.waitUntil(
+    () => app.viewStyle("id:plugins-injection-switch")?.backgroundColor !== offColor,
+  );
+}
+
 async function readReceiptLine(app: TestApp, prefix: string, timeout = 8000): Promise<string> {
   await openReceipts(app);
   await app.waitUntil(
@@ -2360,15 +2372,16 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   const app = await open(".", { width: 1040, height: 800 });
   await app.press("id:nav-plugins");
   expect(app.shows("id:launcher-page-title >> text:插件管理")).toBe(true);
-  expect(app.shows("id:plugins-risk-card")).toBe(true);
-  expect(app.viewStyle("id:plugins-builtin-agent")?.backgroundColor?.toLowerCase()).toBe(
-    resolvedColor(LIGHT.card),
-  );
+  expect(app.shows("id:plugins-master-bar")).toBe(true);
+  expect(app.shows("id:plugins-list-panel")).toBe(true);
+  expect(app.shows("id:plugins-inspector")).toBe(true);
+  expect(app.shows("id:plugins-risk-card")).toBe(false);
+  expect(app.shows("id:plugins-builtin-agent")).toBe(false);
   expect(app.shows("id:plugins-management-area")).toBe(true);
-  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
-  expect(app.shows("id:plugins-get")).toBe(false);
+  expect(app.shows("id:plugins-get")).toBe(true);
   expect(app.shows("id:plugins-empty-state")).toBe(true);
-  expect(app.texts()).toContain("在游戏启动时注入插件需管理员权限，可能存在反作弊拦截或账号封禁风险，请谨慎开启。");
+  expect(app.shows("id:plugins-filter")).toBe(true);
+  expect(app.shows("id:plugins-search")).toBe(false);
 
   const offSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   expect(offSwitchColor).toBeTruthy();
@@ -2376,9 +2389,15 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   expect(app.viewStyle("id:plugin-toggle-GenshinGoAgent")?.backgroundColor).toBe(offSwitchColor);
   const copy = app.texts().join("\n");
   // 内部实现细节与规格明确禁止的旧文案；产品词由各自功能用例正向覆盖。
-  for (const forbidden of ["[General]", "plugins-state.json", "跨重启保持", "扩展"]) {
+  for (const forbidden of ["[General]", "plugins-state.json", "跨重启保持", "扩展", "插件设置"]) {
     expect(copy).not.toContain(forbidden);
   }
+
+  await app.press("id:plugins-risk-link");
+  await app.waitFor("id:plugins-risk-popover");
+  expect(app.texts().some((line) => line.includes("注入第三方插件需要管理员权限"))).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:plugins-risk-popover", { state: "gone" });
 
   await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
@@ -2387,7 +2406,6 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   await app.press("id:plugins-confirm-cancel");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
   expect(app.shows("id:plugins-management-area")).toBe(true);
-  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
   expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
   await app.wait(300);
 
@@ -2397,82 +2415,125 @@ windowsTest("confirms plugin injection toggle and persists master switch across 
   await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
   await app.press("id:plugins-confirm-accept");
-  await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
+  await app.waitUntil(
+    () => app.viewStyle("id:plugins-injection-switch")?.backgroundColor !== offSwitchColor,
+  );
   expect(app.shows("id:plugins-management-area")).toBe(true);
   expect(app.shows("id:plugins-open-folder")).toBe(true);
-  expect(app.texts()).toContain("暂未发现游戏插件");
+  expect(app.texts()).toContain("尚未安装游戏插件");
   const onSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   expect(app.viewStyle("id:plugin-toggle-GenshinGoAgent")?.backgroundColor).toBe(onSwitchColor);
 
   const reopenedOn = await open(".", { width: 1040, height: 800 });
   await reopenedOn.press("id:nav-plugins");
   await reopenedOn.waitUntil(() => reopenedOn.shows("id:plugins-management-area"));
+  expect(reopenedOn.shows("id:plugin-row-GenshinGoAgent")).toBe(true);
 
   await reopenedOn.press("id:plugins-injection-switch");
-  await reopenedOn.waitUntil(() => reopenedOn.shows("id:plugins-readonly-hint"));
+  await reopenedOn.waitUntil(
+    () => reopenedOn.viewStyle("id:plugins-injection-switch")?.backgroundColor === offSwitchColor,
+  );
   expect(reopenedOn.shows("id:plugins-management-area")).toBe(true);
   expect(reopenedOn.shows("id:plugins-confirm-dialog")).toBe(false);
 
   const reopenedOff = await open(".", { width: 1040, height: 800 });
   await reopenedOff.press("id:nav-plugins");
-  await reopenedOff.waitUntil(() => reopenedOff.shows("id:plugins-readonly-hint"));
+  await reopenedOff.waitUntil(
+    () => reopenedOff.viewStyle("id:plugins-injection-switch")?.backgroundColor === offSwitchColor,
+  );
   expect(reopenedOff.shows("id:plugins-management-area")).toBe(true);
 });
 
 windowsTest("installs plugins from the preset catalog, direct link, and local zips with safe rejection", async () => {
   const app = await open(".", { width: 1040, height: 800 });
   await app.press("id:nav-plugins");
-  await app.press("id:plugins-injection-switch");
-  await app.press("id:plugins-confirm-accept");
-  await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
+  await openPluginInjection(app);
   await app.wait(300);
 
-  // 预置仓库：夹具目录列出 .zip 资产，一键下载安装，独立开关默认开启。
-  await app.press("id:plugins-empty-cta");
+  // 预置仓库：夹具目录列出 .zip 资产、版本、体积、摘要与更新比对状态。
+  await app.press("id:plugins-get");
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
-  expect(app.shows("id:plugins-url-label >> text:直链地址")).toBe(true);
-  expect(app.shows("id:plugins-url-field >> label:直链地址")).toBe(true);
-  expect(app.shows("id:plugins-local-label >> text:本地路径")).toBe(true);
-  expect(app.shows("id:plugins-local-field >> label:本地路径")).toBe(true);
+  expect(app.shows("id:plugins-get-tab-catalog")).toBe(true);
+  expect(app.shows("id:plugins-url-input")).toBe(false);
   await app.waitUntil(() => app.shows("id:plugins-asset-0"));
   expect(app.texts()).toContain("FufuUnlockerIsland.zip");
   expect(app.texts()).toContain("FufuWrappedPlugin.zip");
+  expect(app.texts()).toContain("ConfigProbe.zip");
+  expect(app.shows("id:plugins-asset-meta-0")).toBe(true);
+  expect(app.texts().some((line) => line.includes("版本 1.0.0"))).toBe(true);
+  expect(app.shows("id:plugins-asset-summary-0")).toBe(true);
+  expect(app.texts().some((line) => line.includes("解锁帧率与画质限制"))).toBe(true);
+
+  // Three tabs switch cleanly inside the 680px dialog.
+  await app.press("id:plugins-get-tab-url");
+  expect(app.shows("id:plugins-url-label >> text:直链地址")).toBe(true);
+  expect(app.shows("id:plugins-url-field >> label:直链地址")).toBe(true);
+  expect(app.shows("id:plugins-local-input")).toBe(false);
+  await app.press("id:plugins-get-tab-local");
+  expect(app.shows("id:plugins-local-label >> text:本地路径")).toBe(true);
+  expect(app.shows("id:plugins-local-field >> label:本地路径")).toBe(true);
+  expect(app.shows("id:plugins-url-input")).toBe(false);
+  await app.press("id:plugins-get-tab-catalog");
+  await app.waitUntil(() => app.shows("id:plugins-asset-0"));
+
   await app.press("id:plugins-asset-install-0");
-  await app.waitUntil(() => app.texts().some(t => t.startsWith("已安装「UnlockerIsland」")));
+  await app.waitUntil(() => app.shows("id:plugins-asset-status-0 >> text:已安装"), {
+    timeout: 15000,
+  });
+  expect(app.shows("id:plugins-asset-install-0 >> text:重新安装")).toBe(true);
   await app.press("id:plugins-get-close");
   await app.wait(300);
-  expect(app.shows("id:plugin-card-FufuUnlockerIsland")).toBe(true);
-  expect(app.texts()).toContain("1.0.0");
+  expect(app.shows("id:plugin-row-FufuUnlockerIsland")).toBe(true);
+  expect(app.texts().some((line) => line.includes("预置仓库"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("v1.0.0"))).toBe(true);
   expect(app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor)
     .toBe(app.viewStyle("id:plugins-injection-switch")?.backgroundColor);
 
-  // 直链导入只接受 http(s) 直链，本地路径走本地导入；避免两个入口职责重叠。
+  // 直链导入先做本地格式校验，合法外部直链必须经过二次确认。
   await app.press("id:plugins-get");
+  await app.press("id:plugins-get-tab-url");
   await app.type("plugins-url-input", "tests/data/plugin-fufu-v2.zip");
   await app.press("id:plugins-url-install");
   await app.waitUntil(() => app.texts().some(t => t.includes("http(s) 直链")));
-  expect(app.texts()).not.toContain("2.0.0");
+  expect(app.shows("id:plugins-url-confirm-dialog")).toBe(false);
   await app.clear("plugins-url-input");
+  await app.type("plugins-url-input", "https://example.com/plugin.zip");
+  await app.press("id:plugins-url-install");
+  expect(app.shows("id:plugins-url-confirm-dialog")).toBe(true);
+  expect(app.texts()).toContain("下载并安装外部插件？");
+  expect(app.texts().some(t => t.includes("https://example.com/plugin.zip"))).toBe(true);
+  await app.press("id:plugins-url-confirm-cancel");
+  expect(app.shows("id:plugins-url-confirm-dialog")).toBe(false);
+  expect(app.shows("id:plugins-get-dialog")).toBe(true);
 
   // 本地导入：v2 压缩包以同名外置目录更新插件，程序文件替换为 2.0.0。
+  await app.press("id:plugins-get-tab-local");
   await app.type("plugins-local-input", "tests/data/plugin-fufu-v2.zip");
   await app.press("id:plugins-local-install");
-  await app.waitUntil(() => app.texts().some(t => t.startsWith("已更新「UnlockerIsland」")));
-  expect(app.texts()).toContain("2.0.0");
-  expect(app.texts()).not.toContain("1.0.0");
-
-  // 升级由单元测试覆盖配置值、追加节与淘汰节；此处仅验证端到端版本替换。
+  await app.press("id:plugins-get-tab-catalog");
+  await app.waitUntil(() => app.shows("id:plugins-asset-status-0 >> text:覆盖更新"), {
+    timeout: 15000,
+  });
   await app.press("id:plugins-get-close");
   await app.wait(300);
+  expect(app.shows("id:plugin-row-FufuUnlockerIsland")).toBe(true);
+  expect(app.texts().some((line) => line.includes("v2.0.0"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("本地"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("v1.0.0"))).toBe(false);
 
   // 本地导入：单层外置目录压缩包安装为独立插件。
   await app.press("id:plugins-get");
+  await app.press("id:plugins-get-tab-local");
   await app.clear("plugins-local-input");
   await app.type("plugins-local-input", "tests/data/plugin-fufu-wrapped.zip");
   await app.press("id:plugins-local-install");
-  await app.waitUntil(() => app.texts().some(t => t.startsWith("已安装「WrappedTool」")));
+  await app.press("id:plugins-get-tab-catalog");
+  await app.waitUntil(() => app.shows("id:plugins-asset-status-1 >> text:已安装"), {
+    timeout: 15000,
+  });
 
   // 非法包：缺少入口 dll、路径穿越与损坏压缩包均给出明确提示，不污染插件列表。
+  await app.press("id:plugins-get-tab-local");
   await app.clear("plugins-local-input");
   await app.type("plugins-local-input", "tests/data/plugin-fufu-broken.zip");
   await app.press("id:plugins-local-install");
@@ -2486,15 +2547,15 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
   await app.press("id:plugins-local-install");
   await app.waitUntil(() => app.texts().some(t => t.includes("已损坏")));
   await app.press("id:plugins-get-close");
-  expect(app.shows("id:plugin-card-FufuWrappedPlugin")).toBe(true);
+  expect(app.shows("id:plugin-row-FufuWrappedPlugin")).toBe(true);
   expect(app.texts()).not.toContain("plugin-fufu-broken");
   expect(app.texts()).not.toContain("CorruptPlugin");
 
   // 重启后插件列表与默认开启的独立开关保持不变。
   const reopened = await open(".", { width: 1040, height: 800 });
   await reopened.press("id:nav-plugins");
-  await reopened.waitUntil(() => reopened.shows("id:plugin-card-FufuUnlockerIsland"));
-  expect(reopened.shows("id:plugin-card-FufuWrappedPlugin")).toBe(true);
+  await reopened.waitUntil(() => reopened.shows("id:plugin-row-FufuUnlockerIsland"));
+  expect(reopened.shows("id:plugin-row-FufuWrappedPlugin")).toBe(true);
   expect(reopened.viewStyle("id:plugin-toggle-FufuWrappedPlugin")?.backgroundColor)
     .toBe(reopened.viewStyle("id:plugins-injection-switch")?.backgroundColor);
 }, 60000);
@@ -2502,41 +2563,31 @@ windowsTest("installs plugins from the preset catalog, direct link, and local zi
 windowsTest("edits and persists dynamic plugin configuration values", async () => {
   const app = await open(".", { width: 1040, height: 900 });
   await app.press("id:nav-plugins");
-  if (app.shows("id:plugins-readonly-hint")) {
-    await app.press("id:plugins-injection-switch");
-    await app.press("id:plugins-confirm-accept");
-    await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
-    await app.wait(300);
-  }
-  if (app.shows("id:plugins-get")) {
-    await app.press("id:plugins-get");
-  } else {
-    await app.press("id:plugins-empty-cta");
-  }
+  await openPluginInjection(app);
+  await app.wait(300);
+  await app.press("id:plugins-get");
   await app.waitUntil(() => app.shows("id:plugins-asset-0"), { timeout: 15000 });
+  await app.press("id:plugins-get-tab-local");
   await app.type("plugins-local-input", "tests/data/plugin-config-probe.zip");
   await app.press("id:plugins-local-install");
-  await app.waitUntil(
-    () =>
-      app
-        .texts()
-        .some(
-          (text) =>
-            text.startsWith("已安装「ConfigProbe」") ||
-            text.startsWith("已更新「ConfigProbe」"),
-        ),
-    { timeout: 15000 },
-  );
+  await app.press("id:plugins-get-tab-catalog");
+  await app.waitUntil(() => app.shows("id:plugins-asset-status-2 >> text:已安装"), {
+    timeout: 15000,
+  });
   await app.press("id:plugins-get-close");
   await app.wait(300);
-  expect(app.shows("id:plugin-card-ConfigProbe")).toBe(true);
-  expect(app.viewStyle("id:plugin-card-ConfigProbe")?.backgroundColor?.toLowerCase()).toBe(
-    resolvedColor(LIGHT.card),
-  );
+  expect(app.shows("id:plugin-row-ConfigProbe")).toBe(true);
 
-  await app.press("id:plugin-settings-toggle-ConfigProbe");
-  expect(app.shows("id:plugin-settings-panel-ConfigProbe")).toBe(true);
+  await app.press("id:plugin-row-ConfigProbe");
+  await app.waitUntil(() => app.shows("id:plugin-settings-panel-ConfigProbe"));
+  await app.waitUntil(() => app.shows("id:plugin-setting-input-ConfigProbe-0"));
   expect(app.shows("id:plugin-settings-grid-ConfigProbe")).toBe(true);
+  expect(app.shows("id:plugin-setting-description-ConfigProbe-0")).toBe(true);
+  expect(app.shows("id:plugin-setting-switch-ConfigProbe-1")).toBe(true);
+  expect(app.shows("id:plugin-setting-input-ConfigProbe-2")).toBe(true);
+  expect(app.shows("id:plugin-setting-select-ConfigProbe-3")).toBe(true);
+  expect(app.shows("id:plugin-setting-input-ConfigProbe-4")).toBe(true);
+  expect(app.shows("id:plugin-setting-input-ConfigProbe-5")).toBe(true);
   expect(app.value("plugin-setting-input-ConfigProbe-0")).toBe("1.5");
   expect(app.value("plugin-setting-input-ConfigProbe-2")).toBe("60");
   expect(app.value("plugin-setting-input-ConfigProbe-4")).toBe("F1");
@@ -2556,7 +2607,7 @@ windowsTest("edits and persists dynamic plugin configuration values", async () =
 
   // Enum options open from the trigger and persist the chosen label/value.
   const enumTrigger = app.layout("id:plugin-setting-select-ConfigProbe-3");
-  expect(enumTrigger?.width).toBeLessThanOrEqual(140.5);
+  expect(enumTrigger?.width).toBeLessThanOrEqual(220.5);
   expect(
     app.viewStyle("id:plugin-setting-select-ConfigProbe-3")?.backgroundColor?.toLowerCase(),
   ).toBe(resolvedColor(LIGHT.subtleCellBg));
@@ -2574,10 +2625,13 @@ windowsTest("edits and persists dynamic plugin configuration values", async () =
   await app.clear("plugin-setting-input-ConfigProbe-5");
   await app.type("plugin-setting-input-ConfigProbe-5", "自定义");
 
-  // Closing and reopening reloads the persisted configuration from disk.
-  await app.press("id:plugin-settings-toggle-ConfigProbe");
-  expect(app.shows("id:plugin-settings-panel-ConfigProbe")).toBe(false);
-  await app.press("id:plugin-settings-toggle-ConfigProbe");
+  // Selecting another item and returning reloads the persisted configuration from disk.
+  await app.press("id:plugin-row-GenshinGoAgent");
+  expect(app.shows("id:plugin-inspector-name")).toBe(true);
+  expect(app.texts()).toContain("游戏内代理（圣遗物穿戴）");
+  await app.press("id:plugin-row-ConfigProbe");
+  await app.waitUntil(() => app.shows("id:plugin-settings-panel-ConfigProbe"));
+  await app.waitUntil(() => app.shows("id:plugin-setting-input-ConfigProbe-0"));
   expect(app.value("plugin-setting-input-ConfigProbe-0")).toBe("2.5");
   expect(app.value("plugin-setting-input-ConfigProbe-2")).toBe("120");
   expect(app.value("plugin-setting-input-ConfigProbe-4")).toBe("F2");
@@ -2589,8 +2643,9 @@ windowsTest("edits and persists dynamic plugin configuration values", async () =
   // An invalid numeric draft is never written and reverts on reload.
   await app.clear("plugin-setting-input-ConfigProbe-2");
   await app.type("plugin-setting-input-ConfigProbe-2", "-");
-  await app.press("id:plugin-settings-toggle-ConfigProbe");
-  await app.press("id:plugin-settings-toggle-ConfigProbe");
+  await app.press("id:plugin-row-GenshinGoAgent");
+  await app.press("id:plugin-row-ConfigProbe");
+  await app.waitUntil(() => app.shows("id:plugin-setting-input-ConfigProbe-2"));
   expect(app.value("plugin-setting-input-ConfigProbe-2")).toBe("120");
 }, 60000);
 
@@ -3016,24 +3071,18 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   const app = await open(".", { width: 1040, height: 800 });
 
   await app.press("id:nav-plugins");
-  if (app.shows("id:plugins-readonly-hint")) {
-    await app.press("id:plugins-injection-switch");
-    await app.press("id:plugins-confirm-accept");
-    await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
-    await app.wait(300);
-  }
-  if (app.shows("id:plugins-get")) {
-    await app.press("id:plugins-get");
-  } else {
-    await app.press("id:plugins-empty-cta");
-  }
+  await openPluginInjection(app);
+  await app.wait(300);
+  await app.press("id:plugins-get");
   await app.waitUntil(() => app.shows("id:plugins-asset-0"), { timeout: 15000 });
   await app.press("id:plugins-asset-install-0");
-  await app.waitUntil(() => app.texts().some(t => t.includes("「UnlockerIsland」")));
+  await app.waitUntil(() => app.shows("id:plugins-asset-status-0 >> text:已安装"), {
+    timeout: 15000,
+  });
   await app.press("id:plugins-get-close");
   await app.wait(300);
-  expect(app.shows("id:plugin-card-FufuUnlockerIsland")).toBe(true);
-  const onColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
+  expect(app.shows("id:plugin-row-FufuUnlockerIsland")).toBe(true);
+  let onColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   if (app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor !== onColor) {
     await app.press("id:plugin-toggle-FufuUnlockerIsland");
   }
@@ -3046,7 +3095,9 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   await app.press("id:nav-plugins");
   await app.press("id:plugin-toggle-FufuUnlockerIsland");
   await app.press("id:plugins-injection-switch");
-  await app.waitUntil(() => app.shows("id:plugins-readonly-hint"));
+  await app.waitUntil(() => app.viewStyle("id:plugins-injection-switch")?.backgroundColor !== onColor);
+  const offColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
+  expect(offColor).not.toBe(onColor);
 
   await deleteUidHistoryOnAccount(app, "123450631");
 
@@ -3055,12 +3106,13 @@ windowsTest("keeps plugin injection state and Plugins folder independent of UID 
   expect(app.shows("id:achievement-row-80001 >> text:未完成")).toBe(false);
 
   await app.press("id:nav-plugins");
-  await app.waitUntil(() => app.shows("id:plugins-readonly-hint"));
+  await app.waitUntil(() => app.viewStyle("id:plugins-injection-switch")?.backgroundColor === offColor);
   await app.press("id:plugins-injection-switch");
   await app.press("id:plugins-confirm-accept");
-  await app.waitUntil(() => app.shows("id:plugin-card-FufuUnlockerIsland"));
-  const offColor = app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor;
-  expect(offColor).not.toBe(app.viewStyle("id:plugins-injection-switch")?.backgroundColor);
+  await app.waitUntil(() => app.shows("id:plugin-row-FufuUnlockerIsland"));
+  await app.waitUntil(() => app.viewStyle("id:plugins-injection-switch")?.backgroundColor !== offColor);
+  const offToggleColor = app.viewStyle("id:plugin-toggle-FufuUnlockerIsland")?.backgroundColor;
+  expect(offToggleColor).toBe(offColor);
 }, 60000);
 
 windowsTest("syncs wish records from the local game cache with progress, cancel, UID isolation and dedupe", async () => {

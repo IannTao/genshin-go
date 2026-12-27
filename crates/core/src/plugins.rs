@@ -7,6 +7,12 @@ pub struct PluginAsset {
     pub name: String,
     /// Direct download URL.
     pub download_url: String,
+    /// Declared plugin version, when the catalog or release metadata provides one.
+    pub version: Option<String>,
+    /// Archive size in bytes, when known.
+    pub size_bytes: Option<u64>,
+    /// Short release summary, when known.
+    pub summary: Option<String>,
 }
 
 /// Decodes percent-encoded release asset names.
@@ -32,9 +38,13 @@ pub fn percent_decode(value: &str) -> Option<String> {
 
 #[doc(hidden)]
 pub mod config;
+#[doc(hidden)]
+pub mod load_log;
 #[cfg(target_os = "windows")]
 #[doc(hidden)]
 pub mod remote;
+#[doc(hidden)]
+pub mod source;
 #[doc(hidden)]
 pub mod state;
 #[doc(hidden)]

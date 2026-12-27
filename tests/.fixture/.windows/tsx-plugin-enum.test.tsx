@@ -9,16 +9,18 @@ test("plugin EnumSetting supports full keyboard navigation and returns focus", a
     colorScheme: "light",
   });
   await app.press("id:nav-plugins");
+  const offColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   await app.press("id:plugins-injection-switch");
   await app.waitFor("id:plugins-confirm-dialog");
   await app.press("id:plugins-confirm-accept");
-  await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
+  await app.waitUntil(
+    () => app.viewStyle("id:plugins-injection-switch")?.backgroundColor !== offColor,
+  );
   await app.press("放插件");
   await app.press("重新打开启动器");
   await app.press("id:nav-plugins");
-  expect(app.shows("id:plugin-settings-toggle-AlphaTool")).toBe(true);
-  await app.press("id:plugin-settings-toggle-AlphaTool");
-  expect(app.shows("id:plugin-settings-panel-AlphaTool")).toBe(true);
+  await app.waitUntil(() => app.shows("id:plugin-settings-panel-AlphaTool"));
+  expect(app.shows("id:plugin-row-AlphaTool")).toBe(true);
 
   const trigger = app.accessibility("id:plugin-setting-select-AlphaTool-4");
   expect(trigger?.role).toBe("combobox");

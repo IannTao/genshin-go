@@ -108,6 +108,7 @@ fn main() -> Result<(), String> {
     seed_artifact_plan(&db)?;
     seed_growth_plans(&db)?;
     seed_playtime(&db)?;
+    seed_plugins(&db)?;
 
     Ok(())
 }
@@ -129,6 +130,252 @@ fn seed_growth_plans(db: &LocalDb) -> Result<(), String> {
         Ok(())
     })
     .map_err(|error| error.clone())
+}
+
+#[cfg(target_os = "windows")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "seeded screenshot fixture keeps realistic plugin configs, invalid directories, sources and load log together"
+)]
+fn seed_plugins(db: &LocalDb) -> Result<(), String> {
+    use genshin_go_core::{
+        game_proxy::{AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_FILE, BUILTIN_AGENT_NAME},
+        plugins::{
+            load_log::{PluginLoadEntry, PluginLoadLog, SkippedPluginDir, save_log},
+            source::{PluginInstallSource, set_plugin_source},
+            state::PluginState,
+        },
+    };
+
+    let root = db.app_data().plugins_root();
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+
+    let write_plugin =
+        |dir: &str, config: &str, dll: &str, dll_bytes: &[u8]| -> Result<(), String> {
+            let base = root.join(dir);
+            fs::create_dir_all(&base).map_err(|error| error.to_string())?;
+            fs::write(base.join("config.ini"), config).map_err(|error| error.to_string())?;
+            fs::write(base.join(dll), dll_bytes).map_err(|error| error.to_string())
+        };
+
+    write_plugin(
+        "AlphaTool",
+        concat!(
+            "[General]\r\n",
+            "Name=AlphaTool 工具箱\r\n",
+            "Version=2.3.0\r\n",
+            "Developer=风间千雪\r\n",
+            "Description=帧率解锁、画质增强与快捷键整合\r\n",
+            "[Enabled]\r\n",
+            "Name=启用高速渲染\r\n",
+            "Description=关闭垂直同步并启用低延迟渲染\r\n",
+            "Type=bool\r\n",
+            "Value=1\r\n",
+            "[Fps]\r\n",
+            "Name=帧率上限\r\n",
+            "Description=解锁后的最高帧率\r\n",
+            "Type=int\r\n",
+            "Value=120\r\n",
+            "[Rate]\r\n",
+            "Name=渲染倍率\r\n",
+            "Description=场景渲染分辨率缩放\r\n",
+            "Type=float\r\n",
+            "Value=1.5\r\n",
+            "[Hotkey]\r\n",
+            "Name=快捷按键\r\n",
+            "Description=打开设置面板的键盘快捷键\r\n",
+            "Type=key\r\n",
+            "Value=F8\r\n",
+            "[Mode]\r\n",
+            "Name=运行模式\r\n",
+            "Description=切换性能与画质取向\r\n",
+            "Type=enum\r\n",
+            "Options=[{\"Value\":\"fast\",\"Label\":\"极速\"},{\"Value\":\"stable\",\"Label\":\"稳定\"},{\"Value\":\"quality\",\"Label\":\"画质\"}]\r\n",
+            "Value=fast\r\n",
+            "[Pad]\r\n",
+            "Name=手柄快捷键\r\n",
+            "Description=呼出面板的手柄组合键\r\n",
+            "Type=enum\r\n",
+            "OptionsSource=gamepad\r\n",
+            "Value=X\r\n",
+            "[Note]\r\n",
+            "Name=自定义标签\r\n",
+            "Description=显示在悬浮面板角落的文本\r\n",
+            "Type=text\r\n",
+            "Value=望月旅人\r\n",
+        ),
+        "AlphaTool.dll",
+        b"alpha-tool-dll",
+    )?;
+    write_plugin(
+        "FufuUnlockerIsland",
+        concat!(
+            "[General]\r\n",
+            "Name=UnlockerIsland\r\n",
+            "Version=0.9.0\r\n",
+            "Developer=FufuLauncher\r\n",
+            "Description=解锁帧率与画质限制\r\n",
+            "File=FufuLauncher.UnlockerIsland.dll\r\n",
+            "[Unlock]\r\n",
+            "Name=解锁帧率\r\n",
+            "Description=解除 60 帧限制\r\n",
+            "Type=bool\r\n",
+            "Value=1\r\n",
+            "[Limit]\r\n",
+            "Name=帧率上限\r\n",
+            "Description=解锁后的目标帧率\r\n",
+            "Type=int\r\n",
+            "Value=120\r\n",
+        ),
+        "FufuLauncher.UnlockerIsland.dll",
+        b"unlocker-island-dll",
+    )?;
+    write_plugin(
+        "FufuWrappedPlugin",
+        concat!(
+            "[General]\r\n",
+            "Name=WrappedTool\r\n",
+            "Version=1.0.0\r\n",
+            "Developer=Wrapped\r\n",
+            "Description=自动跳过重复对话与过场动画\r\n",
+            "[Skip]\r\n",
+            "Name=自动跳过剧情\r\n",
+            "Description=遇到重复对话时自动跳过\r\n",
+            "Type=bool\r\n",
+            "Value=1\r\n",
+        ),
+        "tool.dll",
+        b"wrapped-tool-dll",
+    )?;
+    write_plugin(
+        "LegacyTool",
+        concat!(
+            "[General]\r\n",
+            "Name=LegacyTool\r\n",
+            "Version=0.8.2\r\n",
+            "Developer=Community\r\n",
+            "Description=旧版界面简化的轻量工具\r\n",
+            "File=legacy.dll\r\n",
+        ),
+        "legacy.dll",
+        b"legacy-tool-dll",
+    )?;
+
+    let invalid = |dir: &str, config: Option<&str>, dlls: &[&str]| -> Result<(), String> {
+        let base = root.join(dir);
+        fs::create_dir_all(&base).map_err(|error| error.to_string())?;
+        if let Some(config) = config {
+            fs::write(base.join("config.ini"), config).map_err(|error| error.to_string())?;
+        }
+        for dll in dlls {
+            fs::write(base.join(dll), b"stub").map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    };
+    invalid("MissingIni", None, &["only.dll"])?;
+    invalid(
+        "BrokenDll",
+        Some("[General]\r\nName=BrokenDll\r\nFile=missing.dll\r\n"),
+        &["placeholder.dll"],
+    )?;
+    invalid(
+        "MultiDll",
+        Some("[General]\r\nName=MultiDll\r\n"),
+        &["a.dll", "b.dll"],
+    )?;
+    invalid(
+        "UnsafeFile",
+        Some("[General]\r\nName=UnsafeFile\r\nFile=../evil.dll\r\n"),
+        &["ok.dll"],
+    )?;
+
+    let mut state = PluginState::default();
+    state.injection_enabled = true;
+    state.save(db)?;
+    for (dir, source) in [
+        ("AlphaTool", PluginInstallSource::Catalog),
+        ("FufuUnlockerIsland", PluginInstallSource::Url),
+        ("FufuWrappedPlugin", PluginInstallSource::Local),
+        ("LegacyTool", PluginInstallSource::Local),
+    ] {
+        set_plugin_source(db, dir, source)?;
+    }
+
+    let log = PluginLoadLog {
+        recorded_at: "2026-12-27 19:08".into(),
+        entries: vec![
+            PluginLoadEntry {
+                order: 1,
+                dir_name: BUILTIN_AGENT_DIR.into(),
+                name: BUILTIN_AGENT_NAME.into(),
+                version: Some(AGENT_VERSION.into()),
+                entry_file: BUILTIN_AGENT_FILE.into(),
+                source: "builtin".into(),
+                builtin: true,
+            },
+            PluginLoadEntry {
+                order: 2,
+                dir_name: "AlphaTool".into(),
+                name: "AlphaTool 工具箱".into(),
+                version: Some("2.3.0".into()),
+                entry_file: "AlphaTool.dll".into(),
+                source: "catalog".into(),
+                builtin: false,
+            },
+            PluginLoadEntry {
+                order: 3,
+                dir_name: "FufuUnlockerIsland".into(),
+                name: "UnlockerIsland".into(),
+                version: Some("0.9.0".into()),
+                entry_file: "FufuLauncher.UnlockerIsland.dll".into(),
+                source: "url".into(),
+                builtin: false,
+            },
+            PluginLoadEntry {
+                order: 4,
+                dir_name: "FufuWrappedPlugin".into(),
+                name: "WrappedTool".into(),
+                version: Some("1.0.0".into()),
+                entry_file: "tool.dll".into(),
+                source: "local".into(),
+                builtin: false,
+            },
+            PluginLoadEntry {
+                order: 5,
+                dir_name: "LegacyTool".into(),
+                name: "LegacyTool".into(),
+                version: Some("0.8.2".into()),
+                entry_file: "legacy.dll".into(),
+                source: "local".into(),
+                builtin: false,
+            },
+        ],
+        skipped: vec![
+            SkippedPluginDir {
+                dir_name: "BrokenDll".into(),
+                reason: "入口文件不存在".into(),
+            },
+            SkippedPluginDir {
+                dir_name: "MissingIni".into(),
+                reason: "缺少 config.ini 或配置无法解析".into(),
+            },
+            SkippedPluginDir {
+                dir_name: "MultiDll".into(),
+                reason: "存在多个 .dll 且未声明入口文件".into(),
+            },
+            SkippedPluginDir {
+                dir_name: "UnsafeFile".into(),
+                reason: "入口文件路径无效".into(),
+            },
+        ],
+    };
+    save_log(db, &log)?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn seed_plugins(_db: &LocalDb) -> Result<(), String> {
+    Ok(())
 }
 
 fn seed_artifact_plan(db: &LocalDb) -> Result<(), String> {

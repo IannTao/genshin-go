@@ -39,13 +39,13 @@ test("shared PropertyRow rows keep the 96px label spine on Settings in a real Wi
 
   // Shared Card surfaces expose the single card token and repaint on theme switches.
   await app.press("id:nav-plugins");
-  expect(app.shows("id:plugins-builtin-agent")).toBe(true);
+  expect(app.shows("id:plugins-list-panel")).toBe(true);
   expect(
-    app.viewStyle("id:plugins-builtin-agent")?.backgroundColor?.toLowerCase(),
+    app.viewStyle("id:plugins-list-panel")?.backgroundColor?.toLowerCase(),
   ).toBe(`${DARK.card.toLowerCase()}ff`);
   await app.setColorScheme("light");
   await app.wait(120);
   expect(
-    app.viewStyle("id:plugins-builtin-agent")?.backgroundColor?.toLowerCase(),
+    app.viewStyle("id:plugins-list-panel")?.backgroundColor?.toLowerCase(),
   ).toBe(`${LIGHT.card.toLowerCase()}ff`);
 });

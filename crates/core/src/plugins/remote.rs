@@ -49,6 +49,18 @@ pub async fn fetch_catalog() -> Result<Vec<PluginAsset>, String> {
 /// Downloads one plugin archive from an http(s) or file URL, or copies a local
 /// path, into a temporary file that the caller removes after installation.
 pub async fn download_archive(source: String) -> Result<PathBuf, String> {
+    download_archive_with_progress(source, |_| {}).await
+}
+
+/// Downloads one plugin archive while forwarding optional download percentage
+/// updates (1–100). Sources without a known length report `None`.
+pub async fn download_archive_with_progress<F>(
+    source: String,
+    progress: F,
+) -> Result<PathBuf, String>
+where
+    F: Fn(Option<u8>) + Send + Sync,
+{
     let destination = std::env::temp_dir().join(format!(
         "genshin-go-plugin-{}-{}.zip",
         std::process::id(),
@@ -57,16 +69,26 @@ pub async fn download_archive(source: String) -> Result<PathBuf, String> {
             .map_or(0, |duration| duration.as_nanos())
     ));
     match classify_source(&source)? {
-        ArchiveSource::Remote(url) => http_download(&url, &destination).await?,
+        ArchiveSource::Remote(url) => http_download(&url, &destination, &progress).await?,
         ArchiveSource::Local(path) => {
             if !path.is_file() {
                 return Err(format!("未找到插件压缩包：{}", path.to_string_lossy()));
             }
+            progress(None);
             fs::copy(&path, &destination)
                 .map_err(|error| format!("读取本地压缩包失败：{error}"))?;
         }
     }
     Ok(destination)
+}
+
+/// Converts downloaded byte counts into a rounded-down percentage when the
+/// server advertises a positive content length.
+#[must_use]
+pub(crate) fn percent_progress(written: u64, total: Option<u64>) -> Option<u8> {
+    let total = total.filter(|value| *value > 0)?;
+    let percent = u128::from(written).saturating_mul(100) / u128::from(total);
+    Some(u8::try_from(percent.min(100)).unwrap_or(100))
 }
 
 /// One plugin archive source supported by [`download_archive`].
@@ -158,31 +180,81 @@ fn download_failure(context: &str, error: HttpError) -> String {
 struct ReleaseAsset {
     name: String,
     browser_download_url: String,
+    #[serde(default)]
+    size: Option<u64>,
 }
 
 #[derive(Deserialize)]
 struct Release {
+    #[serde(default)]
+    tag_name: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
     assets: Vec<ReleaseAsset>,
 }
 
-async fn fetch_release_assets() -> Result<Vec<PluginAsset>, String> {
-    let release = catalog_client()
-        .get(RELEASE_API_URL, MAX_CATALOG_BYTES)
-        .await
-        .map_err(|error| catalog_failure("访问插件仓库接口", error))?;
-    let release: Release = serde_json::from_slice(&release).map_err(|error| {
+/// Parses the GitHub release API response into catalog assets with metadata.
+fn parse_release_response(bytes: &[u8]) -> Result<Vec<PluginAsset>, String> {
+    let release: Release = serde_json::from_slice(bytes).map_err(|error| {
         log::warn!("解析插件仓库接口响应失败：{error}");
         "插件仓库响应格式无效，请稍后重试".to_owned()
     })?;
+    let summary = release.body.as_deref().and_then(release_summary);
+    let tag_version = release.tag_name.as_deref().and_then(semver_token);
     Ok(release
         .assets
         .into_iter()
         .filter(|asset| asset.name.to_ascii_lowercase().ends_with(".zip"))
         .map(|asset| PluginAsset {
+            version: semver_token(&asset.name).or_else(|| tag_version.clone()),
+            size_bytes: asset.size,
+            summary: summary.clone(),
             name: asset.name,
             download_url: asset.browser_download_url,
         })
         .collect())
+}
+
+async fn fetch_release_assets() -> Result<Vec<PluginAsset>, String> {
+    let bytes = catalog_client()
+        .get(RELEASE_API_URL, MAX_CATALOG_BYTES)
+        .await
+        .map_err(|error| catalog_failure("访问插件仓库接口", error))?;
+    parse_release_response(&bytes)
+}
+
+/// Keeps the first non-empty line of a release body as a concise summary.
+fn release_summary(body: &str) -> Option<String> {
+    let line = body.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let mut chars = line.chars();
+    let shortened: String = chars.by_ref().take(80).collect();
+    (!shortened.is_empty()).then(|| {
+        if chars.next().is_some() {
+            format!("{shortened}…")
+        } else {
+            shortened
+        }
+    })
+}
+
+/// Extracts a dotted numeric version token such as `v1.2.0` from a name or tag.
+fn semver_token(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let mut start = None;
+    for (index, byte) in bytes.iter().enumerate() {
+        let digit = byte.is_ascii_digit();
+        if start.is_none() && digit {
+            start = Some(index);
+        } else if start.is_some() && !digit && *byte != b'.' {
+            let candidate = &value[start?..index];
+            if candidate.contains('.') && !candidate.ends_with('.') {
+                return Some(candidate.to_owned());
+            }
+            start = None;
+        }
+    }
+    let candidate = &value[start?..];
+    (candidate.contains('.') && !candidate.ends_with('.')).then(|| candidate.to_owned())
 }
 
 async fn fetch_html_assets() -> Result<Vec<PluginAsset>, String> {
@@ -242,6 +314,9 @@ fn parse_release_page_assets(html: &str) -> Vec<PluginAsset> {
         assets.push(PluginAsset {
             download_url: format!("{REPO_URL}{DOWNLOAD_MARKER}{encoded}"),
             name,
+            version: None,
+            size_bytes: None,
+            summary: None,
         });
     }
     assets
@@ -259,6 +334,12 @@ struct CatalogAsset {
     url: Option<String>,
     #[serde(default)]
     path: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    size: Option<u64>,
+    #[serde(default)]
+    summary: Option<String>,
 }
 
 fn local_catalog_override() -> Result<Option<Vec<PluginAsset>>, String> {
@@ -278,25 +359,40 @@ fn local_catalog_override() -> Result<Option<Vec<PluginAsset>>, String> {
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let mut assets = Vec::new();
     for asset in catalog.assets {
-        let download_url = if let Some(url) = asset.url {
-            url
+        let (download_url, size_bytes) = if let Some(url) = asset.url {
+            (url, asset.size)
         } else {
             let Some(relative) = asset.path.as_deref() else {
                 return Err(format!("插件仓库条目缺少下载地址：{}", asset.name));
             };
-            url::Url::from_file_path(base.join(relative))
+            let path = base.join(relative);
+            let size_bytes = asset.size.or_else(|| {
+                fs::metadata(&path)
+                    .ok()
+                    .and_then(|meta| meta.is_file().then_some(meta.len()))
+            });
+            let download_url = url::Url::from_file_path(&path)
                 .map_err(|()| format!("插件仓库路径无效：{relative}"))?
-                .to_string()
+                .to_string();
+            (download_url, size_bytes)
         };
+        let version = asset.version.or_else(|| semver_token(&asset.name));
         assets.push(PluginAsset {
             name: asset.name,
             download_url,
+            version,
+            size_bytes,
+            summary: asset.summary,
         });
     }
     Ok(Some(assets))
 }
 
-async fn http_download(url: &url::Url, destination: &Path) -> Result<(), String> {
+async fn http_download(
+    url: &url::Url,
+    destination: &Path,
+    progress: &(dyn Fn(Option<u8>) + Send + Sync),
+) -> Result<(), String> {
     let max_bytes = usize::try_from(MAX_ARCHIVE_BYTES).unwrap_or(usize::MAX);
     let response = tokio::time::timeout(
         DOWNLOAD_IDLE_TIMEOUT,
@@ -305,6 +401,15 @@ async fn http_download(url: &url::Url, destination: &Path) -> Result<(), String>
     .await
     .map_err(|_| "下载插件压缩包超时，请检查网络后重试".to_owned())?
     .map_err(|error| download_failure("下载插件压缩包", error))?;
+    let total = response.content_length();
+    let mut last_progress: Option<Option<u8>> = None;
+    let mut report = |percent: Option<u8>| {
+        if last_progress != Some(percent) && (percent.is_some() || last_progress.is_none()) {
+            last_progress = Some(percent);
+            progress(percent);
+        }
+    };
+    report(percent_progress(0, total));
     let mut file =
         fs::File::create(destination).map_err(|error| format!("创建临时文件失败：{error}"))?;
     let mut chunks = response.into_chunks();
@@ -329,6 +434,7 @@ async fn http_download(url: &url::Url, destination: &Path) -> Result<(), String>
         }
         file.write_all(&next)
             .map_err(|error| format!("写入临时文件失败：{error}"))?;
+        report(percent_progress(written, total));
     }
     Ok(())
 }
@@ -352,7 +458,58 @@ mod tests {
             assets[0].download_url,
             "https://github.com/FufuLauncher/FufuLauncher--Plugins/releases/download/Plugins/FufuUnlockerIsland.zip"
         );
+        assert_eq!(assets[0].version, None);
+        assert_eq!(assets[0].size_bytes, None);
         assert_eq!(assets[1].name, "插件.zip");
+    }
+
+    #[test]
+    fn release_api_assets_carry_version_size_and_summary() -> Result<(), String> {
+        let body = r#"{
+            "tag_name": "Plugins",
+            "body": "解锁帧率与画质限制\n更多说明",
+            "assets": [
+                {
+                    "name": "FufuUnlockerIsland.zip",
+                    "browser_download_url": "https://example.com/FufuUnlockerIsland.zip",
+                    "size": 2048
+                },
+                {
+                    "name": "Notes.txt",
+                    "browser_download_url": "https://example.com/Notes.txt",
+                    "size": 10
+                }
+            ]
+        }"#;
+        let assets = parse_release_response(body.as_bytes())?;
+        assert_eq!(assets.len(), 1);
+        assert_eq!(assets[0].name, "FufuUnlockerIsland.zip");
+        assert_eq!(assets[0].size_bytes, Some(2048));
+        assert_eq!(assets[0].summary.as_deref(), Some("解锁帧率与画质限制"));
+        assert_eq!(assets[0].version, None);
+
+        let versioned = br#"{
+            "tag_name": "v2.4.0",
+            "body": "",
+            "assets": [{
+                "name": "FPS.zip",
+                "browser_download_url": "https://example.com/FPS.zip",
+                "size": 512
+            }]
+        }"#;
+        let assets = parse_release_response(versioned)?;
+        assert_eq!(assets[0].version.as_deref(), Some("2.4.0"));
+        Ok(())
+    }
+
+    #[test]
+    fn progress_percent_tracks_known_lengths_without_faking_unknown_values() {
+        assert_eq!(percent_progress(0, Some(200)), Some(0));
+        assert_eq!(percent_progress(50, Some(200)), Some(25));
+        assert_eq!(percent_progress(200, Some(200)), Some(100));
+        assert_eq!(percent_progress(300, Some(200)), Some(100));
+        assert_eq!(percent_progress(50, None), None);
+        assert_eq!(percent_progress(50, Some(0)), None);
     }
 
     #[test]

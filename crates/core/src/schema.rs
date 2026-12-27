@@ -98,6 +98,22 @@ pub const PLUGINS_STATE: &str = "
     );
 ";
 
+/// Persisted acquisition source of each installed plugin.
+pub const PLUGIN_SOURCES: &str = "
+    CREATE TABLE plugin_sources (
+        dir_name TEXT NOT NULL PRIMARY KEY,
+        source TEXT NOT NULL CHECK (source IN ('catalog', 'url', 'local'))
+    );
+";
+
+/// Most recent startup plugin load log projection.
+pub const PLUGIN_LOAD_LOG: &str = "
+    CREATE TABLE plugin_load_log (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        log_json TEXT NOT NULL
+    );
+";
+
 /// Game sign-in settings and daily records.
 pub const GAME_SIGN_IN: &str = "
 CREATE TABLE IF NOT EXISTS game_sign_in_settings (

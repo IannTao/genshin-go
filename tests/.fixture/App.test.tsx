@@ -1695,10 +1695,10 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   const app = await open(".", { width: 1040, height: 800 });
   await app.press("id:nav-plugins");
   expect(app.shows("id:launcher-page-title >> text:插件管理")).toBe(true);
-  expect(app.shows("id:plugins-risk-card")).toBe(true);
+  expect(app.shows("id:plugins-master-bar")).toBe(true);
+  expect(app.shows("id:plugins-risk-link")).toBe(true);
   expect(app.shows("id:plugins-management-area")).toBe(true);
-  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
-  expect(app.shows("id:plugins-get")).toBe(false);
+  expect(app.shows("id:plugins-get")).toBe(true);
   expect(app.shows("id:plugins-empty-state")).toBe(true);
 
   const offSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
@@ -1708,6 +1708,13 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
     expect(initialCopy).not.toContain(forbidden);
   }
 
+  // Risk explanation lives in a lightweight popover instead of a persistent banner.
+  await app.press("id:plugins-risk-link");
+  await app.waitFor("id:plugins-risk-popover");
+  expect(app.texts().some((line) => line.includes("注入第三方插件需要管理员权限"))).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:plugins-risk-popover", { state: "gone" });
+
   // Master toggle OFF -> ON requires secondary confirmation; default focus stays on Cancel.
   await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(true);
@@ -1716,7 +1723,6 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.keyboard.press("enter");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
   expect(app.shows("id:plugins-management-area")).toBe(true);
-  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
   expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
 
   // Re-open from the master switch; Esc cancels without enabling.
@@ -1725,7 +1731,7 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.keyboard.press("escape");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
   expect(app.shows("id:plugins-management-area")).toBe(true);
-  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
+  expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
 
   // Re-open, verify Tab loop between Cancel and Accept, then confirm.
   await app.press("id:plugins-injection-switch");
@@ -1734,11 +1740,13 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
+  await app.waitUntil(
+    () => app.viewStyle("id:plugins-injection-switch")?.backgroundColor !== offSwitchColor,
+  );
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
   expect(app.shows("id:plugins-management-area")).toBe(true);
   expect(app.shows("id:plugins-open-folder")).toBe(true);
-  expect(app.texts()).toContain("暂未发现游戏插件");
+  expect(app.texts()).toContain("尚未安装游戏插件");
 
   const onSwitchColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   expect(onSwitchColor).toBeTruthy();
@@ -1748,11 +1756,11 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.press("id:plugins-open-folder");
   expect(
     app.texts()
-      .map(line => line.replaceAll("\\", "/"))
-      .some(line => line.startsWith("已请求打开插件目录：") && line.endsWith("/Plugins")),
+      .map((line) => line.replaceAll("\\", "/"))
+      .some((line) => line.startsWith("已请求打开插件目录：") && line.endsWith("/Plugins")),
   ).toBe(true);
   await app.press("验插件盘");
-  expect(app.texts().some(line => line.includes("plugins_dir=true"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("plugins_dir=true"))).toBe(true);
 
   await app.press("切开目错");
   await app.press("id:plugins-open-folder");
@@ -1764,23 +1772,36 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.press("放插件");
   await app.setLifecycle("active");
 
-  expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
-  expect(app.shows("id:plugin-card-ZedPlugin")).toBe(true);
-  expect(app.viewStyle("id:plugin-card-AlphaTool")?.backgroundColor?.toLowerCase()).toBe(
-    `${LIGHT.card.toLowerCase()}ff`,
-  );
-  expect(app.shows("id:plugin-settings-toggle-AlphaTool")).toBe(true);
-  expect(app.shows("id:plugin-settings-toggle-ZedPlugin")).toBe(false);
-  expect(app.texts()).toContain("AlphaTool");
-  expect(app.texts()).toContain("游戏内代理（圣遗物穿戴）");
-  expect(app.texts()).toContain("2.0");
+  expect(app.shows("id:plugin-row-AlphaTool")).toBe(true);
+  expect(app.shows("id:plugin-row-ZedPlugin")).toBe(true);
+  await app.press("id:plugin-row-ZedPlugin");
+  await app.press("id:plugin-inspector-tab-info");
   expect(app.texts()).toContain("主界面UI自定义");
   expect(app.texts()).toContain("v1.2.0");
   expect(app.texts()).toContain("风间千雪");
   expect(app.texts()).toContain("隐藏界面元素");
+  await app.press("id:plugin-row-AlphaTool");
+  expect(app.accessibility("id:plugin-row-AlphaTool")?.selected).toBe(true);
+  expect(
+    app.viewStyle("id:plugin-row-AlphaTool")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${LIGHT.navActiveBg.toLowerCase()}ff`);
+  await app.waitUntil(() => app.shows("id:plugin-settings-panel-AlphaTool"));
+  expect(app.shows("id:plugin-setting-description-AlphaTool-0")).toBe(true);
+  expect(app.texts()).toContain("解锁后的最高帧率");
+  expect(app.shows("id:plugin-setting-switch-AlphaTool-1")).toBe(true);
+  expect(app.shows("id:plugin-setting-select-AlphaTool-4")).toBe(true);
+  expect(app.shows("id:plugin-setting-select-AlphaTool-5")).toBe(true);
+  expect(app.shows("id:plugin-setting-input-AlphaTool-6")).toBe(true);
+  expect(app.texts()).toContain("AlphaTool");
+  expect(app.texts()).toContain("游戏内代理（圣遗物穿戴）");
+  expect(app.texts()).toContain("v2.0");
   for (const invalid of ["MissingIni", "MissingDll", "TwoDlls", "UnsafeFile"]) {
-    expect(app.shows(`id:plugin-card-${invalid}`)).toBe(false);
+    expect(app.shows(`id:plugin-row-${invalid}`)).toBe(false);
   }
+  // Load log tab projects the skipped invalid directories.
+  await app.press("id:plugin-inspector-tab-log");
+  expect(app.shows("id:plugin-load-skipped-count >> text:4")).toBe(true);
+  await app.press("id:plugin-inspector-tab-config");
 
   // Newly discovered plugins default ON; toggling preserves DLL bytes on disk and persists.
   expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
@@ -1789,7 +1810,7 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.press("id:plugin-toggle-ZedPlugin");
   expect(app.viewStyle("id:plugin-toggle-ZedPlugin")?.backgroundColor).toBe(offSwitchColor);
   await app.press("验插件盘");
-  expect(app.texts().some(line => line.includes("zed_dll=true") && line.includes("db_exists=true"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("zed_dll=true") && line.includes("db_exists=true"))).toBe(true);
 
   await app.press("重新打开启动器");
   await app.press("id:nav-plugins");
@@ -1802,56 +1823,63 @@ test("confirms plugin injection, opens folder, discovers plugins, persists toggl
   await app.press("id:plugins-injection-switch");
   expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
   expect(app.shows("id:plugins-management-area")).toBe(true);
-  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
-  expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
+  expect(app.shows("id:plugin-row-AlphaTool")).toBe(true);
 
   await app.press("重新打开启动器");
   await app.press("id:nav-plugins");
   expect(app.shows("id:plugins-management-area")).toBe(true);
-  expect(app.shows("id:plugins-readonly-hint")).toBe(true);
-  expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
+  expect(app.shows("id:plugin-row-AlphaTool")).toBe(true);
   expect(app.viewStyle("id:plugins-injection-switch")?.backgroundColor).toBe(offSwitchColor);
 
   // Re-enabling master via confirmation keeps prior per-plugin toggle states.
   await app.press("id:plugins-injection-switch");
   await app.press("id:plugins-confirm-accept");
-  await app.waitUntil(() => !app.shows("id:plugins-readonly-hint"));
+  await app.waitUntil(
+    () => app.viewStyle("id:plugins-injection-switch")?.backgroundColor !== offSwitchColor,
+  );
   expect(app.shows("id:plugins-management-area")).toBe(true);
   expect(app.viewStyle("id:plugin-toggle-ZedPlugin")?.backgroundColor).toBe(offSwitchColor);
   expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
 
   // Deleting removes folder and clears prior OFF toggle state if plugin dir is added again later.
+  await app.press("id:plugin-row-AlphaTool");
   await app.press("id:plugin-toggle-AlphaTool");
   expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(offSwitchColor);
   await app.press("id:plugin-delete-AlphaTool");
   await app.press("id:plugins-delete-confirm");
-  expect(app.shows("id:plugin-card-AlphaTool")).toBe(false);
+  expect(app.shows("id:plugin-row-AlphaTool")).toBe(false);
   await app.press("验插件盘");
-  expect(app.texts().some(line => line.includes("alpha_exists=false"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("alpha_exists=false"))).toBe(true);
 
   await app.press("补Alpha");
   await app.press("id:nav-home");
   await app.press("id:nav-plugins");
-  expect(app.shows("id:plugin-card-AlphaTool")).toBe(true);
+  expect(app.shows("id:plugin-row-AlphaTool")).toBe(true);
   expect(app.viewStyle("id:plugin-toggle-AlphaTool")?.backgroundColor).toBe(onSwitchColor);
 });
 
 test("edits plugin settings inline and saves each control to config.ini without losing its format", async () => {
   const app = await open(".", { width: 1040, height: 900 });
   await app.press("id:nav-plugins");
+  const offColor = app.viewStyle("id:plugins-injection-switch")?.backgroundColor;
   await app.press("id:plugins-injection-switch");
   await app.press("id:plugins-confirm-accept");
+  await app.waitUntil(
+    () => app.viewStyle("id:plugins-injection-switch")?.backgroundColor !== offColor,
+  );
   await app.setLifecycle("background");
   await app.press("放插件");
   await app.setLifecycle("active");
 
-  await app.press("id:plugin-settings-toggle-AlphaTool");
-  expect(app.shows("id:plugin-settings-panel-AlphaTool")).toBe(true);
+  await app.press("id:plugin-row-AlphaTool");
+  await app.waitUntil(() => app.shows("id:plugin-settings-panel-AlphaTool"));
+  expect(app.shows("id:plugin-settings-grid-AlphaTool")).toBe(true);
   const panelCopy = app.texts().join("\n");
   for (const technical of ["[Fps]", "[General]", "Type=", "Value=", "Options=", "boolean", "integer"]) {
     expect(panelCopy).not.toContain(technical);
   }
   expect(panelCopy).toContain("帧率上限");
+  expect(panelCopy).toContain("解锁后的最高帧率");
   expect(panelCopy).toContain("极速");
   expect(panelCopy).toContain("A 键");
 
@@ -1866,7 +1894,12 @@ test("edits plugin settings inline and saves each control to config.ini without 
   await app.press("id:plugin-setting-select-AlphaTool-4");
   await app.press("id:plugin-setting-option-AlphaTool-4-1");
   expect(app.texts()).toContain("稳定");
+  // The gamepad enum keeps all 16 controller key presets intact.
   await app.press("id:plugin-setting-select-AlphaTool-5");
+  await app.waitFor("id:plugin-setting-popup-AlphaTool-5");
+  for (let option = 0; option < 16; option += 1) {
+    expect(app.shows(`id:plugin-setting-option-AlphaTool-5-${option}`)).toBe(true);
+  }
   await app.press("id:plugin-setting-option-AlphaTool-5-1");
   expect(app.texts()).toContain("B 键");
   await app.clear("id:plugin-setting-input-AlphaTool-6");
@@ -1881,10 +1914,10 @@ test("edits plugin settings inline and saves each control to config.ini without 
     "插件配置：bom=true crlf=true comment=true fps=144 boost=0 rate=2.5 hotkey=F9 mode=stable pad=B note=更新文本 broken=覆盖",
   );
 
-  // Collapsing and reopening reloads the updated values from disk.
-  await app.press("id:plugin-settings-toggle-AlphaTool");
-  expect(app.shows("id:plugin-settings-panel-AlphaTool")).toBe(false);
-  await app.press("id:plugin-settings-toggle-AlphaTool");
+  // Selecting another plugin and returning reloads the updated values from disk.
+  await app.press("id:plugin-row-ZedPlugin");
+  await app.press("id:plugin-row-AlphaTool");
+  await app.waitUntil(() => app.shows("id:plugin-settings-panel-AlphaTool"));
   expect(app.value("id:plugin-setting-input-AlphaTool-0")).toBe("144");
   expect(app.value("id:plugin-setting-input-AlphaTool-2")).toBe("2.5");
   expect(app.value("id:plugin-setting-input-AlphaTool-6")).toBe("更新文本");
@@ -1892,7 +1925,7 @@ test("edits plugin settings inline and saves each control to config.ini without 
   // Restarting the launcher keeps reading the same saved configuration.
   await app.press("重新打开启动器");
   await app.press("id:nav-plugins");
-  await app.press("id:plugin-settings-toggle-AlphaTool");
+  await app.waitUntil(() => app.shows("id:plugin-settings-panel-AlphaTool"));
   expect(app.value("id:plugin-setting-input-AlphaTool-0")).toBe("144");
   expect(app.value("id:plugin-setting-input-AlphaTool-6")).toBe("更新文本");
   expect(app.texts()).toContain("稳定");

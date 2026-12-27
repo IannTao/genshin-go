@@ -95,6 +95,7 @@ pub trait Transport {
 pub struct Response {
     status: u16,
     content_range_start: Option<u64>,
+    content_length: Option<u64>,
     chunks: futures_util::stream::BoxStream<'static, Result<Vec<u8>, Error>>,
 }
 
@@ -107,6 +108,11 @@ impl Response {
     /// Returns the first byte offset advertised by a `206` `Content-Range`.
     pub const fn content_range_start(&self) -> Option<u64> {
         self.content_range_start
+    }
+
+    /// Returns the response body length advertised by `Content-Length`, when present.
+    pub const fn content_length(&self) -> Option<u64> {
+        self.content_length
     }
 
     /// Consumes the response into bounded body chunks.
@@ -222,6 +228,7 @@ impl StreamTransport for Client {
             {
                 return Err(Error::TooLarge { limit: max_bytes });
             }
+            let content_length = response.content_length();
             let content_range_start = response
                 .headers()
                 .get(reqwest::header::CONTENT_RANGE)
@@ -251,6 +258,7 @@ impl StreamTransport for Client {
             Ok(Response {
                 status,
                 content_range_start,
+                content_length,
                 chunks,
             })
         }

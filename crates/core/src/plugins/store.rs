@@ -1,5 +1,6 @@
 use super::{
     config::{merge_upgrade_config, read_metadata},
+    load_log::SkippedPluginDir,
     state::PluginState,
 };
 use std::{
@@ -18,21 +19,36 @@ pub struct PluginMeta {
     pub entry_dll: PathBuf,
 }
 
+/// Result of scanning the plugins root into valid plugins and skipped directories.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginScan {
+    pub plugins: Vec<PluginMeta>,
+    pub skipped: Vec<SkippedPluginDir>,
+}
+
 pub fn ensure_plugins_root(plugins_root: &Path) -> Result<(), String> {
     fs::create_dir_all(plugins_root).map_err(|error| format!("创建插件目录失败：{error}"))
 }
 
 pub fn discover_plugins(plugins_root: &Path) -> Result<Vec<PluginMeta>, String> {
+    Ok(scan_plugins(plugins_root)?.plugins)
+}
+
+/// Scans the plugins root and reports both valid plugins and skipped invalid directories.
+pub fn scan_plugins(plugins_root: &Path) -> Result<PluginScan, String> {
     match fs::metadata(plugins_root) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => return Err("插件目录路径不是文件夹".into()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(PluginScan::default());
+        }
         Err(error) => return Err(format!("读取插件目录失败：{error}")),
     }
 
     let entries =
         fs::read_dir(plugins_root).map_err(|error| format!("扫描插件目录失败：{error}"))?;
     let mut plugins = Vec::new();
+    let mut skipped = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         if !path.is_dir() {
@@ -46,17 +62,28 @@ pub fn discover_plugins(plugins_root: &Path) -> Result<Vec<PluginMeta>, String> 
         {
             continue;
         }
-        if let Some(meta) = inspect_plugin_dir(&path, dir_name) {
-            plugins.push(meta);
+        match inspect_plugin_dir(&path, dir_name.clone()) {
+            Ok(meta) => plugins.push(meta),
+            Err(reason) => skipped.push(SkippedPluginDir {
+                dir_name,
+                reason: reason.to_owned(),
+            }),
         }
     }
-    plugins.sort_by(|left, right| {
+    let sort_meta = |left: &PluginMeta, right: &PluginMeta| {
+        left.dir_name
+            .to_ascii_lowercase()
+            .cmp(&right.dir_name.to_ascii_lowercase())
+            .then_with(|| left.dir_name.cmp(&right.dir_name))
+    };
+    plugins.sort_by(sort_meta);
+    skipped.sort_by(|left, right| {
         left.dir_name
             .to_ascii_lowercase()
             .cmp(&right.dir_name.to_ascii_lowercase())
             .then_with(|| left.dir_name.cmp(&right.dir_name))
     });
-    Ok(plugins)
+    Ok(PluginScan { plugins, skipped })
 }
 
 #[cfg(test)]
@@ -87,7 +114,8 @@ pub fn delete_plugin(
         fs::remove_dir_all(&plugin_dir).map_err(|error| format!("删除插件目录失败：{error}"))?;
     }
     state.remove_plugin(dir_name);
-    state.save(db)
+    state.save(db)?;
+    super::source::remove_plugin_source(db, dir_name)
 }
 
 fn validate_dir_name(dir_name: &str) -> Result<(), String> {
@@ -159,9 +187,8 @@ fn install_from_staging(
     let extracted = staging.join("extracted");
     extract_archive(archive, &extracted)?;
     let (source_dir, dir_name) = normalize_structure(&extracted, name_hint)?;
-    let Some(meta) = inspect_plugin_dir(&source_dir, dir_name.clone()) else {
-        return Err("压缩包缺少入口 .dll 或 config.ini，无法安装".into());
-    };
+    let meta = inspect_plugin_dir(&source_dir, dir_name.clone())
+        .map_err(|_| "压缩包缺少入口 .dll 或 config.ini，无法安装")?;
     let target = plugins_root.join(&dir_name);
     if target.exists() && !target.is_dir() {
         return Err(format!("插件目录被同名文件占用：{dir_name}"));
@@ -172,7 +199,7 @@ fn install_from_staging(
     if updated {
         merge_upgrade_config(&target, &payload)?;
     }
-    if inspect_plugin_dir(&payload, dir_name.clone()).is_none() {
+    if inspect_plugin_dir(&payload, dir_name.clone()).is_err() {
         return Err("安装包校验未通过：合并配置后无法定位入口 .dll".into());
     }
     if updated {
@@ -307,10 +334,14 @@ fn copy_dir(source: &Path, destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn inspect_plugin_dir(plugin_dir: &Path, dir_name: String) -> Option<PluginMeta> {
-    let metadata = read_metadata(plugin_dir)?;
-    let entry_dll = resolve_entry_dll(plugin_dir, metadata.file.as_deref())?;
-    Some(PluginMeta {
+fn inspect_plugin_dir(plugin_dir: &Path, dir_name: String) -> Result<PluginMeta, &'static str> {
+    let metadata = read_metadata(plugin_dir).ok_or("缺少 config.ini 或配置无法解析")?;
+    let entry_dll = resolve_entry_dll(
+        plugin_dir,
+        metadata.file.as_deref(),
+        metadata.file.is_some(),
+    )?;
+    Ok(PluginMeta {
         name: metadata.name.unwrap_or_else(|| dir_name.clone()),
         dir_name,
         version: metadata.version,
@@ -320,13 +351,37 @@ fn inspect_plugin_dir(plugin_dir: &Path, dir_name: String) -> Option<PluginMeta>
     })
 }
 
-fn resolve_entry_dll(plugin_dir: &Path, configured_file: Option<&str>) -> Option<PathBuf> {
-    if let Some(spec) = configured_file {
-        let relative = safe_relative_dll_path(spec)?;
+fn resolve_entry_dll(
+    plugin_dir: &Path,
+    configured_file: Option<&str>,
+    declared: bool,
+) -> Result<PathBuf, &'static str> {
+    if declared {
+        let spec = configured_file.unwrap_or("");
+        let relative = safe_relative_dll_path(spec).ok_or("入口文件路径无效")?;
         let candidate = plugin_dir.join(relative);
-        return candidate.is_file().then_some(candidate);
+        return candidate
+            .is_file()
+            .then_some(candidate)
+            .ok_or("入口文件不存在");
     }
     find_unique_dll(plugin_dir)
+}
+
+fn find_unique_dll(plugin_dir: &Path) -> Result<PathBuf, &'static str> {
+    let entries = fs::read_dir(plugin_dir).map_err(|_| "读取插件目录失败")?;
+    let mut dlls = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() && has_dll_extension(&path) {
+            dlls.push(path);
+        }
+    }
+    match dlls.len() {
+        0 => Err("未找到入口 .dll"),
+        1 => dlls.into_iter().next().ok_or("未找到入口 .dll"),
+        _ => Err("存在多个 .dll 且未声明入口文件"),
+    }
 }
 
 fn safe_relative_dll_path(spec: &str) -> Option<PathBuf> {
@@ -360,22 +415,6 @@ fn has_dll_extension(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
-}
-
-fn find_unique_dll(plugin_dir: &Path) -> Option<PathBuf> {
-    let entries = fs::read_dir(plugin_dir).ok()?;
-    let mut dlls = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_file() && has_dll_extension(&path) {
-            dlls.push(path);
-        }
-    }
-    if dlls.len() == 1 {
-        dlls.into_iter().next()
-    } else {
-        None
-    }
 }
 
 #[cfg(test)]
@@ -413,6 +452,10 @@ mod tests {
         out
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one discovery fixture covers every rejected plugin shape and each skipped reason"
+    )]
     #[test]
     fn discovers_compliant_plugins_resolves_entry_dll_and_rejects_invalid_dirs()
     -> Result<(), String> {
@@ -487,6 +530,22 @@ mod tests {
             .collect();
         assert_eq!(dirs, vec!["alpha_plugin", "beta_sub", "ZedPlugin"]);
 
+        let scan = scan_plugins(&plugins_root)?;
+        let skipped: Vec<(&str, &str)> = scan
+            .skipped
+            .iter()
+            .map(|entry| (entry.dir_name.as_str(), entry.reason.as_str()))
+            .collect();
+        assert_eq!(
+            skipped,
+            vec![
+                ("bad_traversal", "入口文件路径无效"),
+                ("missing_dll", "未找到入口 .dll"),
+                ("missing_ini", "缺少 config.ini 或配置无法解析"),
+                ("multi_dll_no_file", "存在多个 .dll 且未声明入口文件"),
+            ]
+        );
+
         assert_eq!(discovered[0].name, "alpha_plugin");
         assert_eq!(discovered[0].version.as_deref(), Some("2.0"));
         assert_eq!(discovered[0].developer.as_deref(), Some("Dev"));
@@ -494,8 +553,8 @@ mod tests {
 
         assert_eq!(discovered[1].name, "Beta");
         assert_eq!(
-            resolve_entry_dll(&sub_entry, Some(r"bin\main.dll")),
-            Some(sub_entry.join("bin").join("main.dll"))
+            resolve_entry_dll(&sub_entry, Some(r"bin\main.dll"), true),
+            Ok(sub_entry.join("bin").join("main.dll"))
         );
 
         assert_eq!(discovered[2].name, "主界面UI自定义");
@@ -503,13 +562,16 @@ mod tests {
         assert_eq!(discovered[2].developer.as_deref(), Some("风间千雪"));
         assert_eq!(discovered[2].description.as_deref(), Some("隐藏界面元素"));
         assert_eq!(
-            resolve_entry_dll(&zed, Some("Entry.DLL")),
-            Some(zed.join("Entry.DLL"))
+            resolve_entry_dll(&zed, Some("Entry.DLL"), true),
+            Ok(zed.join("Entry.DLL"))
         );
-        assert_eq!(resolve_entry_dll(&traversal, Some(r"C:\evil.dll")), None);
         assert_eq!(
-            resolve_entry_dll(&traversal, Some("../alpha_plugin/only.dll")),
-            None
+            resolve_entry_dll(&traversal, Some(r"C:\evil.dll"), true),
+            Err("入口文件路径无效")
+        );
+        assert_eq!(
+            resolve_entry_dll(&traversal, Some("../alpha_plugin/only.dll"), true),
+            Err("入口文件路径无效")
         );
 
         let _ = fs::remove_dir_all(&root);

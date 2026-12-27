@@ -1040,7 +1040,7 @@ fn migrates_v25_database_with_artifact_config_tables_and_preserves_history()
 
     let db = LocalDb::open(app_data.clone())?;
     let version: u32 = db.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
-    assert_eq!(version, 27);
+    assert_eq!(version, 28);
     assert_eq!(version, super::migrations::SCHEMA_VERSION);
     let new_tables: i64 = db.read(|tx| {
         tx.query_row(
@@ -1098,7 +1098,7 @@ fn migrates_v25_database_with_artifact_config_tables_and_preserves_history()
     let reopened = LocalDb::open(app_data)?;
     let version: u32 =
         reopened.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
-    assert_eq!(version, 27);
+    assert_eq!(version, 28);
     assert_eq!(
         crate::artifact::load_resource_state(&reopened, "123456789")?,
         state

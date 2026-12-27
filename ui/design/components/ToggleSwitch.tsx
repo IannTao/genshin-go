@@ -1,3 +1,4 @@
+import type { ViewRef } from "nsh";
 import { reduceMotion } from "nsh";
 import { Switch as BaseSwitch } from "nsh/base";
 import { RADIUS_CAPSULE } from "../spacing";
@@ -20,6 +21,7 @@ export function ToggleSwitch(props: {
   neutralWhenDisabled?: boolean;
   compact?: boolean;
   testID?: string;
+  controlRef?: (node: ViewRef | null) => void;
 }) {
   const width = () => (props.compact ? 34 : 40);
   const height = () => (props.compact ? 18 : 22);
@@ -29,6 +31,7 @@ export function ToggleSwitch(props: {
   const active = () => props.checked && !(props.disabled && props.neutralWhenDisabled);
   return (
     <BaseSwitch
+      ref={props.controlRef ?? (() => {})}
       testID={props.testID}
       checked={props.checked}
       disabled={props.disabled}

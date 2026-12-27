@@ -2,11 +2,21 @@
   "assets": [
     {
       "name": "FufuUnlockerIsland.zip",
-      "path": "plugin-fufu-v1.zip"
+      "path": "plugin-fufu-v1.zip",
+      "version": "1.0.0",
+      "summary": "解锁帧率与画质限制"
     },
     {
       "name": "FufuWrappedPlugin.zip",
-      "path": "plugin-fufu-wrapped.zip"
+      "path": "plugin-fufu-wrapped.zip",
+      "version": "1.0.0",
+      "summary": "自动跳过重复对话与过场动画"
+    },
+    {
+      "name": "ConfigProbe.zip",
+      "path": "plugin-config-probe.zip",
+      "version": "1.0.0",
+      "summary": "演示六类参数控件的测试插件"
     }
   ]
 }

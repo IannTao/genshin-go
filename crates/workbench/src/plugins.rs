@@ -7,13 +7,15 @@ pub use bridge::NativePlugins;
 pub(crate) use bridge::{PluginsBridge, mount_notifications};
 
 use crate::error_text::{Notice, danger};
-use crate::game_proxy::BUILTIN_AGENT_DIR;
+use crate::game_proxy::{AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_FILE, BUILTIN_AGENT_NAME};
 use crate::launcher::DesktopHost;
 use crate::local_db::LocalDb;
 use config::{PluginSettings, SettingKind};
+use load_log::{PluginLoadEntry, PluginLoadLog, SkippedPluginDir};
 use nsh_core::element::pick_paths;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
+use source::PluginInstallSource;
 use state::PluginState;
 use std::{
     cell::RefCell,
@@ -90,7 +92,11 @@ pub(crate) struct PluginsSession {
     acquire_url: Signal<String>,
     acquire_local: Signal<String>,
     acquire_busy: Signal<bool>,
+    acquire_progress: Signal<Option<u8>>,
     acquire_notice: Signal<Option<Notice>>,
+    install_sources: Signal<BTreeMap<String, String>>,
+    skipped_dirs: Signal<Vec<SkippedPluginDir>>,
+    load_log: Signal<Option<PluginLoadLog>>,
     settings_open: Signal<BTreeSet<String>>,
     settings_panels: Rc<RefCell<BTreeMap<String, Rc<SettingsPanel>>>>,
     settings_revision: Signal<u64>,
@@ -110,16 +116,24 @@ impl PluginsSession {
                 "当前环境不可管理本机插件状态".into(),
             ),
         };
-        let initial_plugins = match plugins_root.as_deref() {
-            Some(root) => match store::discover_plugins(root) {
-                Ok(list) => list,
+        let (initial_plugins, initial_skipped) = match plugins_root.as_deref() {
+            Some(root) => match store::scan_plugins(root) {
+                Ok(scan) => (scan.plugins, scan.skipped),
                 Err(error) => {
                     initial_error = error;
-                    Vec::new()
+                    (Vec::new(), Vec::new())
                 }
             },
-            None => Vec::new(),
+            None => (Vec::new(), Vec::new()),
         };
+        let initial_sources = db
+            .as_ref()
+            .and_then(|db| source::load_sources(db).ok())
+            .unwrap_or_default();
+        let initial_load_log = db
+            .as_ref()
+            .and_then(|db| load_log::load_log(db).ok())
+            .flatten();
         let builtin_agent = crate::game_proxy::launcher_install_dir()
             .and_then(|directory| crate::game_proxy::resolve_builtin_agent_dll(&directory))
             .ok();
@@ -137,7 +151,11 @@ impl PluginsSession {
             acquire_url: signal(String::new()),
             acquire_local: signal(String::new()),
             acquire_busy: signal(false),
+            acquire_progress: signal(None),
             acquire_notice: signal(None),
+            install_sources: signal(initial_sources),
+            skipped_dirs: signal(initial_skipped),
+            load_log: signal(initial_load_log),
             settings_open: signal(BTreeSet::new()),
             settings_panels: Rc::new(RefCell::new(BTreeMap::new())),
             settings_revision: signal(0),
@@ -217,13 +235,16 @@ impl PluginsSession {
             }
             return;
         };
-        match store::discover_plugins(root) {
-            Ok(discovered) => {
+        match store::scan_plugins(root) {
+            Ok(scan) => {
                 if enabled {
-                    self.prune_plugin_settings(&discovered);
+                    self.prune_plugin_settings(&scan.plugins);
                 }
-                if self.plugins.get_untracked() != discovered {
-                    self.plugins.set(discovered);
+                if self.plugins.get_untracked() != scan.plugins {
+                    self.plugins.set(scan.plugins);
+                }
+                if self.skipped_dirs.get_untracked() != scan.skipped {
+                    self.skipped_dirs.set(scan.skipped);
                 }
                 if enabled && self.status_message.get_untracked().is_some() {
                     self.status_message.set(None);
@@ -231,8 +252,37 @@ impl PluginsSession {
             }
             Err(error) => self.status_message.set(Some(danger(error))),
         }
+        if let Some(db) = self.db.as_ref() {
+            match source::load_sources(db) {
+                Ok(sources) => self.install_sources.set(sources),
+                Err(error) => log::warn!("读取插件安装来源失败：{error}"),
+            }
+        }
         if !enabled {
             self.clear_plugin_settings();
+        }
+    }
+
+    fn load_plugin_settings(&self, dir_name: &str) {
+        let Some(root) = self.plugins_root.as_deref() else {
+            self.status_message
+                .set(Some(Notice::danger("当前环境不可管理本机插件目录")));
+            return;
+        };
+        match PluginSettings::load(&root.join(dir_name)) {
+            Ok(settings) => {
+                self.settings_panels
+                    .borrow_mut()
+                    .insert(dir_name.to_owned(), Rc::new(SettingsPanel::new(settings)));
+                let mut open = self.settings_open.get_untracked();
+                if open.insert(dir_name.to_owned()) {
+                    self.settings_open.set(open);
+                }
+                self.settings_revision
+                    .update(|revision| *revision = revision.wrapping_add(1));
+                self.status_message.set(None);
+            }
+            Err(error) => self.status_message.set(Some(danger(error))),
         }
     }
 
@@ -352,6 +402,7 @@ impl PluginsSession {
 
     fn open_get_plugins(&self) {
         self.acquiring.set(true);
+        self.acquire_progress.set(None);
         self.acquire_notice.set(None);
         if !matches!(self.catalog.get_untracked(), CatalogState::Assets(_)) {
             self.load_catalog();
@@ -401,7 +452,7 @@ impl PluginsSession {
             return;
         }
         let hint = archive_name_hint(&source);
-        self.install_from_source(&source, hint);
+        self.install_from_source(&source, hint, PluginInstallSource::Url);
     }
 
     fn install_from_local(&self) {
@@ -427,27 +478,32 @@ impl PluginsSession {
             return;
         }
         let hint = archive_name_hint(&source);
-        self.install_from_source(&source, hint);
+        self.install_from_source(&source, hint, PluginInstallSource::Local);
     }
 
     fn install_catalog_asset(&self, asset: &PluginAsset) {
         let hint = zip_stem(&asset.name);
-        self.install_from_source(&asset.download_url, hint);
+        self.install_from_source(&asset.download_url, hint, PluginInstallSource::Catalog);
     }
 
-    fn install_from_source(&self, source: &str, hint: Option<String>) {
+    fn install_from_source(&self, source: &str, hint: Option<String>, kind: PluginInstallSource) {
         if self.acquire_busy.get_untracked() {
             return;
         }
         self.acquire_busy.set(true);
+        self.acquire_progress.set(None);
         self.acquire_notice
             .set(Some(Notice::info(format!("正在获取并安装「{source}」…"))));
         let source = source.to_owned();
+        let progress = self.acquire_progress;
         let session = self.clone();
         self.owner.run(move || {
             spawn(async move {
                 #[cfg(target_os = "windows")]
-                let download = remote::download_archive(source).await;
+                let download = remote::download_archive_with_progress(source, move |percent| {
+                    progress.set(percent);
+                })
+                .await;
                 #[cfg(not(target_os = "windows"))]
                 let download: Result<PathBuf, String> = {
                     let _ = source;
@@ -462,7 +518,7 @@ impl PluginsSession {
                     }
                     Err(error) => Err(error),
                 };
-                session.complete_install(result);
+                session.complete_install(result, kind);
             });
         });
     }
@@ -487,9 +543,14 @@ impl PluginsSession {
         }
     }
 
-    fn complete_install(&self, result: Result<InstalledPlugin, String>) {
+    fn complete_install(&self, result: Result<InstalledPlugin, String>, kind: PluginInstallSource) {
         match result {
             Ok(outcome) => {
+                if let Some(db) = self.db.as_ref()
+                    && let Err(error) = source::set_plugin_source(db, &outcome.dir_name, kind)
+                {
+                    log::warn!("保存插件安装来源失败：{error}");
+                }
                 let message = if outcome.updated {
                     format!("已更新「{}」", outcome.name)
                 } else {
@@ -502,7 +563,66 @@ impl PluginsSession {
                 self.acquire_notice.set(Some(danger(error)));
             }
         }
+        self.acquire_progress.set(None);
         self.acquire_busy.set(false);
+    }
+
+    /// Records the current startup load plan and skipped invalid directories as
+    /// the most recent launch log projected to the plugin inspector.
+    pub(crate) fn record_launch_log(&self) {
+        let state = self.plugin_state.get_untracked();
+        let sources = self.install_sources.get_untracked();
+        let plugins = self.plugins.get_untracked();
+        let mut entries = Vec::new();
+        let mut order = 0_u32;
+        if state.injection_enabled {
+            if state.is_plugin_enabled(BUILTIN_AGENT_DIR) {
+                order = order.saturating_add(1);
+                entries.push(PluginLoadEntry {
+                    order,
+                    dir_name: BUILTIN_AGENT_DIR.to_owned(),
+                    name: BUILTIN_AGENT_NAME.to_owned(),
+                    version: Some(AGENT_VERSION.to_owned()),
+                    entry_file: BUILTIN_AGENT_FILE.to_owned(),
+                    source: "builtin".to_owned(),
+                    builtin: true,
+                });
+            }
+            for meta in plugins
+                .iter()
+                .filter(|meta| state.is_plugin_enabled(&meta.dir_name))
+            {
+                order = order.saturating_add(1);
+                entries.push(PluginLoadEntry {
+                    order,
+                    dir_name: meta.dir_name.clone(),
+                    name: meta.name.clone(),
+                    version: meta.version.clone(),
+                    entry_file: meta
+                        .entry_dll
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or_default()
+                        .to_owned(),
+                    source: sources
+                        .get(&meta.dir_name)
+                        .cloned()
+                        .unwrap_or_else(|| PluginInstallSource::Local.key().to_owned()),
+                    builtin: false,
+                });
+            }
+        }
+        let log = PluginLoadLog {
+            recorded_at: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
+            entries,
+            skipped: self.skipped_dirs.get_untracked(),
+        };
+        if let Some(db) = self.db.as_ref()
+            && let Err(error) = load_log::save_log(db, &log)
+        {
+            log::warn!("保存插件加载日志失败：{error}");
+        }
+        self.load_log.set(Some(log));
     }
 
     fn pick_local_archive(&self) {
@@ -604,6 +724,7 @@ impl PluginInjection for PluginsSession {
     }
 
     fn injectable_dlls(&self) -> Vec<PathBuf> {
+        self.record_launch_log();
         let state = self.plugin_state.get_untracked();
         injection_plan(
             &state,

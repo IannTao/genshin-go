@@ -27,7 +27,7 @@ test("default 1920x1280 desktop keeps all workbench pages centered at their cont
     { key: "inventory", nav: "id:nav-inventory", maxWidth: 1600 },
     { key: "achievements", nav: "id:nav-achievements", maxWidth: 1600 },
     { key: "encyclopedia", nav: "id:nav-encyclopedia", maxWidth: 1600 },
-    { key: "plugins", nav: "id:nav-plugins", maxWidth: 1440 },
+    { key: "plugins", nav: "id:nav-plugins", maxWidth: 1600 },
     { key: "settings", nav: "id:nav-settings", maxWidth: 1440 },
     { key: "account", nav: "id:nav-account", maxWidth: 1440 },
   ] as const;

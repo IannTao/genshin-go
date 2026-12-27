@@ -36,7 +36,7 @@ $pageMaxWidth = @{
     inventory    = 1600
     achievements = 1600
     encyclopedia = 1600
-    plugins      = 1440
+    plugins      = 1600
     settings     = 1440
 }
 $pageAliases = @{
@@ -412,6 +412,113 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.screenshot(target.dir + "/inventory-compare-dark.png");
       await app.setColorScheme("light");
       await app.wait(120);
+    }
+
+    if (seeded && target.key === "plugins") {
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:plugin-row-GenshinGoAgent");
+      await app.waitFor("id:plugin-proxy-panel");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/plugins-proxy-info-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/plugins-proxy-info-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+
+      await app.press("id:plugin-row-AlphaTool");
+      await app.press("id:plugin-inspector-tab-log");
+      await app.waitFor("id:plugin-load-log");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/plugins-load-log-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/plugins-load-log-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+
+      // Load the preset catalog so update comparison marks the newer entry.
+      await app.press("id:plugins-get");
+      await app.waitFor("id:plugins-asset-0");
+      await app.press("id:plugins-get-close");
+      await app.waitFor("id:plugins-get-dialog", { state: "gone" });
+
+      await app.press("id:plugins-filter-attention");
+      await app.wait(160);
+      await app.press("id:plugin-inspector-tab-config");
+      await app.waitFor("id:plugin-settings-panel-FufuUnlockerIsland");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/plugins-filter-attention-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/plugins-filter-attention-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+
+      await app.press("id:plugins-filter-disabled");
+      await app.waitFor("id:plugins-filter-empty");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/plugins-filter-empty-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/plugins-filter-empty-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+
+      await app.press("id:plugins-filter-reset");
+      await app.waitFor("id:plugin-row-GenshinGoAgent");
+      await app.press("id:plugins-get");
+      await app.waitFor("id:plugins-asset-0");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/plugins-acquire-catalog-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/plugins-acquire-catalog-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+
+      await app.press("id:plugins-get-tab-url");
+      await app.type("plugins-url-input", "https://example.com/plugin.zip");
+      await app.press("id:plugins-url-install");
+      await app.waitFor("id:plugins-url-confirm-dialog");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/plugins-acquire-url-confirm-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/plugins-acquire-url-confirm-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:plugins-url-confirm-cancel");
+      await app.waitFor("id:plugins-url-confirm-dialog", { state: "gone" });
+      await app.press("id:plugins-get-close");
+      await app.waitFor("id:plugins-get-dialog", { state: "gone" });
+
+      await app.press("id:plugin-row-GenshinGoAgent");
+      await app.press("id:plugin-toggle-GenshinGoAgent");
+      await app.waitFor("id:plugins-disable-agent-dialog");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/plugins-disable-agent-confirm-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/plugins-disable-agent-confirm-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:plugins-disable-agent-cancel");
+      await app.waitFor("id:plugins-disable-agent-dialog", { state: "gone" });
+
+      await app.press("id:plugin-row-AlphaTool");
+      await app.press("id:plugin-delete-AlphaTool");
+      await app.waitFor("id:plugins-delete-dialog");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/plugins-delete-confirm-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/plugins-delete-confirm-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:plugins-delete-cancel");
+      await app.waitFor("id:plugins-delete-dialog", { state: "gone" });
     }
   }
 }, 300000);
