@@ -420,6 +420,7 @@ export interface EncyclopediaIconRequest {
   kind?: EncyclopediaIconKind;
   slot?: string;
   iconName?: string;
+  element?: string;
   configId?: string;
 }
 

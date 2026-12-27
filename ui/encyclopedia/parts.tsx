@@ -83,6 +83,7 @@ export function EntryImage(props: {
   slot?: string;
   kind?: EncyclopediaIconKind;
   iconName?: string;
+  element?: string;
   configId?: string;
   accessibilityLabel?: string;
   testID?: string;
@@ -97,6 +98,7 @@ export function EntryImage(props: {
       kind,
       slot: props.slot,
       iconName: props.iconName,
+      element: props.element,
       configId: props.configId,
     })
       .then((path) => {
@@ -411,6 +413,7 @@ export function AbilityIcon(props: {
   category: EncyclopediaCategoryKey;
   slug: string;
   iconName: string;
+  element?: string;
   testID: string;
   size?: number;
   rarity?: number | null;
@@ -422,6 +425,7 @@ export function AbilityIcon(props: {
       slug={props.slug}
       kind="ability"
       iconName={props.iconName}
+      element={props.element}
       size={props.size ?? 36}
       rarity={props.rarity ?? null}
       testID={props.testID}

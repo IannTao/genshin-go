@@ -384,6 +384,10 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
         "global 天地万象 achievement group must keep its official icon override"
     );
     assert!(overrides.enemies.len() >= 370);
+    assert_eq!(overrides.gacha.len(), 124);
+    assert_eq!(overrides.skills.len(), 393);
+    assert_eq!(overrides.passives.len(), 418);
+    assert_eq!(overrides.constellations.len(), 786);
 
     let character_keys: std::collections::BTreeSet<&str> = data
         .entries(Category::Characters)
@@ -398,6 +402,26 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
             character_keys.contains(key.as_str()),
             "stale character key {key}"
         );
+    }
+    for key in overrides.gacha.keys() {
+        assert!(
+            character_keys.contains(key.as_str()),
+            "stale gacha character key {key}"
+        );
+        assert_ne!(key, "Traveler", "Traveler gacha falls back per config id");
+    }
+    for (section, map) in [
+        ("skills", &overrides.skills),
+        ("passives", &overrides.passives),
+        ("constellations", &overrides.constellations),
+    ] {
+        for key in map.keys() {
+            let character_key = key.split(':').next().unwrap_or_default();
+            assert!(
+                character_keys.contains(character_key),
+                "stale {section} character key {key}"
+            );
+        }
     }
     let weapon_keys: std::collections::BTreeSet<&str> = data
         .entries(Category::Weapons)
@@ -453,6 +477,10 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
         ("materials", &overrides.materials),
         ("achievementGroups", &overrides.achievement_groups),
         ("enemies", &overrides.enemies),
+        ("gacha", &overrides.gacha),
+        ("skills", &overrides.skills),
+        ("passives", &overrides.passives),
+        ("constellations", &overrides.constellations),
     ] {
         for (key, url) in map {
             let parsed =
@@ -789,22 +817,302 @@ fn wish_resolution_prefers_ids_and_falls_back_to_names_and_good_keys() -> Result
 }
 
 #[test]
-fn gacha_and_ability_icon_urls_use_verified_folders_and_reject_unsafe_names() -> Result<(), String>
-{
+#[expect(
+    clippy::too_many_lines,
+    reason = "one contract test covers gacha, skills, passives, constellations, fallbacks and representative heroes"
+)]
+fn gacha_and_ability_icon_urls_use_official_overrides_and_avatar_fallback() -> Result<(), String> {
+    use crate::encyclopedia::entities::CharacterDepots;
+
     let data = data()?;
-    let entry = data.by_good_key("KamisatoAyaka").ok_or("missing Ayaka")?;
+    let overrides = icon_overrides();
+    let ayaka_entry = data.by_good_key("KamisatoAyaka").ok_or("missing Ayaka")?;
+    let ayaka = data
+        .character(ayaka_entry)
+        .ok_or("missing Ayaka character")?;
+    let ayaka_depot = ayaka
+        .skill_depots()
+        .into_iter()
+        .next()
+        .ok_or("Ayaka depot")?;
+    let ayaka_gacha =
+        gacha_icon_url(&data, ayaka_entry, Some("10000002")).ok_or("missing Ayaka gacha")?;
     assert_eq!(
-        gacha_icon_url(&data, entry, Some("10000002")).as_deref(),
-        Some(
-            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_Gacha_AvatarImg_Ayaka.png"
+        ayaka_gacha, overrides.gacha["KamisatoAyaka"],
+        "Ayaka gacha must use the generated official avatar override"
+    );
+    assert_eq!(
+        ayaka_gacha,
+        format!("{ORIGIN}/character_icon/UI_AvatarIcon_Ayaka.png")
+    );
+    assert!(!ayaka_gacha.contains("UI_Gacha_AvatarImg_"));
+    assert!(
+        !overrides
+            .gacha
+            .values()
+            .any(|url| url.contains("UI_Gacha_AvatarImg_"))
+    );
+
+    let ayaka_normal = ability_icon_url(
+        &data,
+        ayaka_entry,
+        &ayaka_depot.normal_attack.icon_name,
+        Some("10000002"),
+        Some("Cryo"),
+    )
+    .ok_or("missing Ayaka normal attack icon")?;
+    assert_eq!(ayaka_normal, overrides.skills["KamisatoAyaka:normalAttack"]);
+    assert!(!ayaka_normal.contains("/equip/"));
+    assert!(!ayaka_normal.contains("Skill_A_01"));
+    let ayaka_passive = ability_icon_url(
+        &data,
+        ayaka_entry,
+        &ayaka_depot.passives[0].icon_name,
+        Some("10000002"),
+        Some("Cryo"),
+    )
+    .ok_or("missing Ayaka passive icon")?;
+    assert_eq!(ayaka_passive, overrides.passives["KamisatoAyaka:0"]);
+    let ayaka_constellation = ability_icon_url(
+        &data,
+        ayaka_entry,
+        &ayaka_depot.constellations[0].icon_name,
+        Some("10000002"),
+        Some("Cryo"),
+    )
+    .ok_or("missing Ayaka constellation icon")?;
+    assert_eq!(
+        ayaka_constellation,
+        overrides.constellations["KamisatoAyaka:1"]
+    );
+
+    let jean_entry = data.by_good_key("Jean").ok_or("missing Jean")?;
+    let jean = data.character(jean_entry).ok_or("missing Jean character")?;
+    let jean_depot = jean.skill_depots().into_iter().next().ok_or("Jean depot")?;
+    let jean_normal = ability_icon_url(
+        &data,
+        jean_entry,
+        &jean_depot.normal_attack.icon_name,
+        Some("10000003"),
+        Some("Anemo"),
+    )
+    .ok_or("missing Jean normal attack icon")?;
+    assert_eq!(jean_normal, overrides.skills["Jean:normalAttack"]);
+    assert_ne!(
+        ayaka_normal, jean_normal,
+        "colliding Skill_A_01 normal attacks must resolve per character"
+    );
+
+    let nahida_entry = data.by_good_key("Nahida").ok_or("missing Nahida")?;
+    let nahida_avatar =
+        character_icon_url(&data, nahida_entry, Some("10000073")).ok_or("missing Nahida avatar")?;
+    assert_eq!(
+        nahida_avatar,
+        format!("{ORIGIN}/character_icon/UI_AvatarIcon_Nahida.png")
+    );
+    assert_eq!(
+        ability_icon_url(
+            &data,
+            nahida_entry,
+            "UI_Talent_Unmapped_99",
+            Some("10000073"),
+            Some("Dendro"),
         )
+        .as_deref(),
+        Some(nahida_avatar.as_str()),
+        "unmapped ability icons must fall back to the official avatar"
+    );
+
+    for key in ["Nahida", "KamisatoAyaka", "Furina", "Mavuika"] {
+        let entry = data
+            .by_good_key(key)
+            .ok_or_else(|| format!("missing representative {key}"))?;
+        let character = data
+            .character(entry)
+            .ok_or_else(|| format!("missing representative character {key}"))?;
+        let depot = character.skill_depots().into_iter().next().ok_or("depot")?;
+        let prefix = character.key.as_str();
+        let gacha =
+            gacha_icon_url(&data, entry, None).ok_or_else(|| format!("{key} has no gacha URL"))?;
+        assert_eq!(gacha, overrides.gacha[prefix], "{key} gacha override");
+        assert!(trusted_https_url(&gacha).is_some(), "{key} gacha host");
+        assert!(
+            !gacha.contains("UI_Gacha_AvatarImg_"),
+            "{key} old gacha URL"
+        );
+        let skill = ability_icon_url(&data, entry, &depot.elemental_skill.icon_name, None, None)
+            .ok_or_else(|| format!("{key} has no skill URL"))?;
+        assert_eq!(
+            skill,
+            overrides.skills[&format!("{prefix}:elementalSkill")],
+            "{key} skill override"
+        );
+        let passive = ability_icon_url(&data, entry, &depot.passives[0].icon_name, None, None)
+            .ok_or_else(|| format!("{key} has no passive URL"))?;
+        assert_eq!(
+            passive,
+            overrides.passives[&format!("{prefix}:0")],
+            "{key} passive override"
+        );
+        let constellation =
+            ability_icon_url(&data, entry, &depot.constellations[0].icon_name, None, None)
+                .ok_or_else(|| format!("{key} has no constellation URL"))?;
+        assert_eq!(
+            constellation,
+            overrides.constellations[&format!("{prefix}:1")],
+            "{key} constellation override"
+        );
+        for url in [&gacha, &skill, &passive, &constellation] {
+            assert!(trusted_https_url(url).is_some(), "{key} trusted URL {url}");
+            assert!(
+                ["png", "jpg", "jpeg", "gif", "webp"].iter().any(|want| {
+                    std::path::Path::new(url)
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case(want))
+                }),
+                "{key} image extension {url}"
+            );
+        }
+        let old_skill = format!("{ORIGIN}/equip/{}.png", depot.elemental_skill.icon_name);
+        assert_ne!(skill, old_skill, "{key} must not build the old 404 path");
+    }
+
+    let traveler_entry = data.by_good_key("Traveler").ok_or("missing Traveler")?;
+    assert!(
+        !overrides.gacha.contains_key("Traveler"),
+        "Traveler gacha must stay on the config-id aware avatar fallback"
     );
     assert_eq!(
-        ability_icon_url("UI_Talent_S_Ayaka_01").as_deref(),
-        Some("https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_Talent_S_Ayaka_01.png")
+        gacha_icon_url(&data, traveler_entry, Some("10000005")).as_deref(),
+        Some(format!("{ORIGIN}/character_icon/UI_AvatarIcon_PlayerBoy.png").as_str())
     );
-    assert!(ability_icon_url("../evil").is_none());
-    assert!(ability_icon_url("").is_none());
+    assert_eq!(
+        gacha_icon_url(&data, traveler_entry, Some("10000007")).as_deref(),
+        Some(format!("{ORIGIN}/character_icon/UI_AvatarIcon_PlayerGirl.png").as_str())
+    );
+
+    let traveler = data
+        .character(traveler_entry)
+        .ok_or("missing Traveler character")?;
+    let CharacterDepots::Traveler(depots) = &traveler.skill_depots else {
+        return Err("Traveler depots missing".to_owned());
+    };
+    for depot in &depots.skill_depots {
+        let element = depot.element.as_key();
+        let element_skill = ability_icon_url(
+            &data,
+            traveler_entry,
+            &depot.skills.elemental_skill.icon_name,
+            Some("10000005"),
+            Some(element),
+        )
+        .ok_or_else(|| format!("Traveler {element} skill URL"))?;
+        assert_eq!(
+            element_skill,
+            overrides.skills[&format!("Traveler:{element}:elementalSkill")]
+        );
+    }
+
+    assert!(ability_icon_url(&data, ayaka_entry, "../evil", None, None).is_none());
+    assert!(ability_icon_url(&data, ayaka_entry, "", None, None).is_none());
     assert!(official_asset_url("bad/folder", "UI_Icon").is_none());
+    Ok(())
+}
+
+#[test]
+fn bundled_character_abilities_cover_overrides_or_avatar_fallback() -> Result<(), String> {
+    use crate::encyclopedia::entities::CharacterDepots;
+
+    let data = data()?;
+    let overrides = icon_overrides();
+    let mut counts = [0_usize; 4];
+    let mut fallback_keys = Vec::new();
+    for &entry in data.entries(Category::Characters) {
+        let character = data.character(entry).ok_or("character entry missing")?;
+        let prefix = character.key.as_str();
+        let gacha = gacha_icon_url(&data, entry, None)
+            .ok_or_else(|| format!("{prefix} has no gacha icon URL"))?;
+        assert!(
+            trusted_https_url(&gacha).is_some(),
+            "{prefix} gacha {gacha}"
+        );
+        assert!(!gacha.contains("UI_Gacha_AvatarImg_"));
+        if !character.is_traveler() {
+            assert_eq!(gacha, overrides.gacha[prefix], "{prefix} gacha override");
+        }
+        counts[0] += 1;
+
+        let depots: Vec<_> = match &character.skill_depots {
+            CharacterDepots::Single(depot) => vec![(depot.as_ref(), None)],
+            CharacterDepots::Traveler(traveler) => traveler
+                .skill_depots
+                .iter()
+                .map(|depot| (&depot.skills, Some(depot.element.as_key())))
+                .collect(),
+        };
+        for (depot, element) in depots {
+            let key_prefix = match element {
+                Some(element) => format!("{prefix}:{element}"),
+                None => prefix.to_owned(),
+            };
+            for (slot, skill) in [
+                ("normalAttack", &depot.normal_attack),
+                ("elementalSkill", &depot.elemental_skill),
+                ("elementalBurst", &depot.elemental_burst),
+            ] {
+                let key = format!("{key_prefix}:{slot}");
+                let expected = overrides
+                    .skills
+                    .get(&key)
+                    .ok_or_else(|| format!("missing skill override {key}"))?;
+                let url = ability_icon_url(&data, entry, &skill.icon_name, None, element)
+                    .ok_or_else(|| format!("missing skill URL for {key}"))?;
+                assert_eq!(&url, expected, "{key}");
+                assert!(trusted_https_url(&url).is_some(), "{key} trusted {url}");
+                assert!(
+                    !url.contains("/equip/"),
+                    "{key} must not use CDN equip {url}"
+                );
+                counts[1] += 1;
+            }
+            for (index, passive) in depot.passives.iter().enumerate() {
+                let key = format!("{key_prefix}:{index}");
+                let url = ability_icon_url(&data, entry, &passive.icon_name, None, element)
+                    .ok_or_else(|| format!("missing passive URL for {key}"))?;
+                assert!(trusted_https_url(&url).is_some(), "{key} trusted {url}");
+                if let Some(expected) = overrides.passives.get(&key) {
+                    assert_eq!(&url, expected, "{key}");
+                } else {
+                    fallback_keys.push(key);
+                    let avatar = character_icon_url(&data, entry, None)
+                        .ok_or_else(|| format!("missing avatar fallback for {prefix}"))?;
+                    assert_eq!(url, avatar, "{prefix} passive must fall back to avatar");
+                }
+                counts[2] += 1;
+            }
+            for constellation in &depot.constellations {
+                let key = format!("{key_prefix}:{}", constellation.level);
+                let expected = overrides
+                    .constellations
+                    .get(&key)
+                    .ok_or_else(|| format!("missing constellation override {key}"))?;
+                let url = ability_icon_url(&data, entry, &constellation.icon_name, None, element)
+                    .ok_or_else(|| format!("missing constellation URL for {key}"))?;
+                assert_eq!(&url, expected, "{key}");
+                assert!(trusted_https_url(&url).is_some(), "{key} trusted {url}");
+                assert!(
+                    !url.contains("/equip/"),
+                    "{key} must not use CDN equip {url}"
+                );
+                counts[3] += 1;
+            }
+        }
+    }
+    assert_eq!(counts, [125, 393, 419, 786]);
+    assert_eq!(
+        fallback_keys,
+        vec!["RaidenShogun:2".to_owned()],
+        "only the placeholder passive without a HoYoWiki icon may fall back to the avatar"
+    );
     Ok(())
 }

@@ -590,7 +590,11 @@ impl EncyclopediaBridge {
                 request.get("configId").and_then(Value::as_str),
             )?,
             "ability" => crate::item_icon::ability_icon_url(
+                &data,
+                entry,
                 request.get("iconName").and_then(Value::as_str)?,
+                request.get("configId").and_then(Value::as_str),
+                request.get("element").and_then(Value::as_str),
             )?,
             _ => crate::item_icon::entry_icon_url(&data, entry)?,
         };
@@ -3230,5 +3234,95 @@ mod tests {
             .map(|piece| piece["slot"].as_str().unwrap_or_default())
             .collect::<Vec<_>>();
         assert_eq!(slots, ["flower", "plume", "sands", "goblet", "circlet"]);
+    }
+
+    #[test]
+    fn character_detail_ability_and_gacha_icons_resolve_official_urls() {
+        let data = data();
+        let state = DetailState {
+            level: 90,
+            phase: 6,
+            rank: 1,
+            talent_level: 10,
+            member_page: 0,
+            character_page: 0,
+            weapon_page: 0,
+        };
+        let nahida_entry = data.by_good_key("Nahida").expect("Nahida entry");
+        let character = data.character(nahida_entry).expect("Nahida character");
+        let detail = character_detail(&data, character, state, Some("Dendro"));
+        let mut checked = 0_usize;
+        for (section, key, element) in [
+            ("talents", "groups", Some("Dendro")),
+            ("talents", "passives", Some("Dendro")),
+            ("constellations", "", Some("Dendro")),
+        ] {
+            let rows = if key.is_empty() {
+                detail[section].as_array().expect("constellations")
+            } else {
+                detail[section][key].as_array().expect("talent rows")
+            };
+            for row in rows {
+                let icon_name = row["iconName"].as_str().expect("iconName");
+                let url = crate::item_icon::ability_icon_url(
+                    &data,
+                    nahida_entry,
+                    icon_name,
+                    Some("10000073"),
+                    element,
+                )
+                .expect("ability icon URL");
+                let parsed = url::Url::parse(&url).expect("valid URL");
+                assert_eq!(parsed.scheme(), "https");
+                assert!(
+                    crate::image_cache::is_trusted_host(parsed.host_str().expect("trusted host")),
+                    "{icon_name} => {url}"
+                );
+                assert!(!url.contains("/equip/"));
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 12, "3 skills + 3 passives + 6 constellations");
+        let gacha = crate::item_icon::gacha_icon_url(&data, nahida_entry, Some("10000073"))
+            .expect("Nahida gacha icon");
+        assert_eq!(
+            gacha,
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Nahida.png"
+        );
+        assert!(!gacha.contains("UI_Gacha_AvatarImg_"));
+
+        let traveler = entry(&data, Category::Characters, "aether");
+        let traveler_character = data.character(traveler).expect("Traveler character");
+        let pyro = character_detail(&data, traveler_character, state, Some("Pyro"));
+        let icon_name = pyro["talents"]["groups"][0]["iconName"]
+            .as_str()
+            .expect("Traveler skill iconName");
+        let skill = crate::item_icon::ability_icon_url(
+            &data,
+            traveler,
+            icon_name,
+            Some("10000005"),
+            Some("Pyro"),
+        )
+        .expect("Traveler Pyro skill URL");
+        let anemo = crate::item_icon::ability_icon_url(
+            &data,
+            traveler,
+            icon_name,
+            Some("10000005"),
+            Some("Anemo"),
+        )
+        .expect("Traveler Anemo skill URL");
+        assert_ne!(
+            skill, anemo,
+            "Traveler ability overrides must be keyed by selected element"
+        );
+        assert!(
+            std::path::Path::new(&skill)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+        );
+        assert!(!skill.contains("/equip/"));
+        assert!(crate::item_icon::trusted_https_url(&skill).is_some());
     }
 }

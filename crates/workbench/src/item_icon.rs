@@ -10,7 +10,7 @@
 
 use crate::encyclopedia::{
     Category, Data, EntryRef,
-    entities::{ArtifactSet, Character},
+    entities::{ArtifactSet, Character, CharacterDepots, Element, SkillDepot},
 };
 use crate::image_cache::{ImageCategory, ImageElement, Placeholder};
 use serde::Deserialize;
@@ -37,6 +37,14 @@ struct IconOverrides {
     foods: BTreeMap<String, String>,
     #[serde(default)]
     achievement_groups: BTreeMap<String, String>,
+    #[serde(default)]
+    gacha: BTreeMap<String, String>,
+    #[serde(default)]
+    skills: BTreeMap<String, String>,
+    #[serde(default)]
+    passives: BTreeMap<String, String>,
+    #[serde(default)]
+    constellations: BTreeMap<String, String>,
 }
 
 static ICON_OVERRIDES: OnceLock<IconOverrides> = OnceLock::new();
@@ -81,11 +89,32 @@ fn override_url(
         Category::AchievementGroups => overrides.achievement_groups.get(key),
         _ => None,
     }?;
-    is_https_url(url).then(|| url.clone())
+    trusted_https_url(url)
 }
 
-fn is_https_url(url: &str) -> bool {
-    url.trim().starts_with("https://") && !url.trim().is_empty()
+pub(crate) fn trusted_https_url(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let parsed = url::Url::parse(raw).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    crate::image_cache::is_trusted_host(host).then(|| raw.to_owned())
+}
+
+fn section_override_url(map: &BTreeMap<String, String>, key: &str) -> Option<String> {
+    map.get(key).and_then(|url| trusted_https_url(url))
+}
+
+fn is_safe_asset_name(icon_name: &str) -> bool {
+    let icon_name = icon_name.trim();
+    !icon_name.is_empty()
+        && icon_name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 /// Builds the official game-record CDN PNG URL for a typed icon asset name.
@@ -111,48 +140,129 @@ pub(crate) fn official_icon_url(category: Category, icon_name: &str) -> Option<S
 /// Builds one official game-record CDN asset URL for a trusted folder and safe asset name.
 pub(crate) fn official_asset_url(folder: &str, icon_name: &str) -> Option<String> {
     let icon_name = icon_name.trim();
-    if icon_name.is_empty()
-        || folder.is_empty()
-        || !folder
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        || !icon_name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    if !folder
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        || !is_safe_asset_name(icon_name)
     {
         return None;
     }
     Some(format!("{ORIGIN}/{folder}/{icon_name}.png"))
 }
 
-/// Builds one official CDN URL for character skill, passive or constellation icons.
-pub(crate) fn ability_icon_url(icon_name: &str) -> Option<String> {
-    official_asset_url("equip", icon_name)
+/// Returns the official icon URL for one character skill, innate talent or
+/// constellation.
+///
+/// The override tables map the character-scoped ability key to an official
+/// wiki icon. Characters without an independent ability asset fall back to
+/// their official avatar so the UI never receives a generated game-asset path
+/// that the game-record CDN does not serve.
+pub(crate) fn ability_icon_url(
+    data: &Data,
+    entry: EntryRef,
+    icon_name: &str,
+    config_id: Option<&str>,
+    element: Option<&str>,
+) -> Option<String> {
+    let icon_name = icon_name.trim();
+    if !is_safe_asset_name(icon_name) {
+        return None;
+    }
+    let character = data.character(entry)?;
+    if let Some(url) = ability_override_url(character, icon_name, element) {
+        return Some(url);
+    }
+    character_icon_url(data, entry, config_id)
+}
+
+fn ability_override_url(
+    character: &Character,
+    icon_name: &str,
+    element: Option<&str>,
+) -> Option<String> {
+    let (depot, element_key) = selected_skill_depot(character, element)?;
+    let overrides = icon_overrides();
+    for (slot, skill) in [
+        ("normalAttack", &depot.normal_attack),
+        ("elementalSkill", &depot.elemental_skill),
+        ("elementalBurst", &depot.elemental_burst),
+    ] {
+        if skill.icon_name.trim() == icon_name {
+            let key = ability_override_key(character.key.as_str(), element_key, slot);
+            if let Some(url) = section_override_url(&overrides.skills, &key) {
+                return Some(url);
+            }
+        }
+    }
+    for (index, passive) in depot.passives.iter().enumerate() {
+        if passive.icon_name.trim() == icon_name {
+            let key = ability_override_key(character.key.as_str(), element_key, &index.to_string());
+            if let Some(url) = section_override_url(&overrides.passives, &key) {
+                return Some(url);
+            }
+        }
+    }
+    for constellation in &depot.constellations {
+        if constellation.icon_name.trim() == icon_name {
+            let key = ability_override_key(
+                character.key.as_str(),
+                element_key,
+                &constellation.level.to_string(),
+            );
+            if let Some(url) = section_override_url(&overrides.constellations, &key) {
+                return Some(url);
+            }
+        }
+    }
+    None
+}
+
+fn selected_skill_depot<'a>(
+    character: &'a Character,
+    element: Option<&str>,
+) -> Option<(&'a SkillDepot, Option<&'static str>)> {
+    match &character.skill_depots {
+        CharacterDepots::Single(depot) => Some((depot.as_ref(), None)),
+        CharacterDepots::Traveler(traveler) => {
+            let wanted = element
+                .and_then(|value| {
+                    Element::ALL
+                        .iter()
+                        .copied()
+                        .find(|item| item.as_key() == value.trim())
+                })
+                .unwrap_or(Element::Anemo);
+            traveler
+                .skill_depots
+                .iter()
+                .find(|depot| depot.element == wanted)
+                .map(|depot| (&depot.skills, Some(wanted.as_key())))
+        }
+    }
+}
+
+fn ability_override_key(key: &str, element_key: Option<&str>, suffix: &str) -> String {
+    match element_key {
+        Some(element) => format!("{key}:{element}:{suffix}"),
+        None => format!("{key}:{suffix}"),
+    }
 }
 
 /// Returns the official CDN URL for one character's gacha splash illustration.
 ///
-/// Uses the pack's `gachaIconName` when present and falls back to the
-/// `UI_Gacha_AvatarImg_<suffix>` convention derived from the side portrait.
+/// No independent gacha splash asset is served by the game-record CDN, so the
+/// generated override table or the character's official avatar is used as the
+/// verified fallback.
 pub(crate) fn gacha_icon_url(
     data: &Data,
     entry: EntryRef,
     config_id: Option<&str>,
 ) -> Option<String> {
     let character = data.character(entry)?;
-    let icon_name = if character.is_traveler() && config_id.map(str::trim) == Some("10000007") {
-        "UI_Gacha_AvatarImg_PlayerGirl".to_owned()
-    } else if !character.gacha_icon_name.trim().is_empty() {
-        character.gacha_icon_name.clone()
-    } else {
-        let side = character.side_icon.side_icon_name.trim();
-        let suffix = side.strip_prefix("UI_AvatarIcon_Side_").unwrap_or(side);
-        if suffix.is_empty() {
-            return None;
-        }
-        format!("UI_Gacha_AvatarImg_{suffix}")
-    };
-    official_asset_url("character_icon", &icon_name)
+    if let Some(url) = section_override_url(&icon_overrides().gacha, character.key.as_str()) {
+        return Some(url);
+    }
+    character_icon_url(data, entry, config_id)
 }
 
 /// Returns the official CDN URL for one typed encyclopedia entry.

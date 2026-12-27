@@ -2592,7 +2592,13 @@ impl NativeProfile {
                         depot.passives.get(index)?.icon_name.as_str()
                     }
                     _ => {
-                        let level = request.get("level").and_then(Value::as_u64)?;
+                        let level = request.get("level").and_then(Value::as_u64).or_else(|| {
+                            request.get("index").and_then(|value| {
+                                value.as_u64().or_else(|| {
+                                    value.as_str().and_then(|text| text.parse::<u64>().ok())
+                                })
+                            })
+                        })?;
                         let level = u8::try_from(level).ok()?;
                         depot
                             .constellations
@@ -2602,7 +2608,13 @@ impl NativeProfile {
                             .as_str()
                     }
                 };
-                let url = crate::item_icon::ability_icon_url(icon_name)?;
+                let url = crate::item_icon::ability_icon_url(
+                    &data,
+                    entry,
+                    icon_name,
+                    request.get("configId").and_then(Value::as_str),
+                    element,
+                )?;
                 let rarity = request
                     .get("rarity")
                     .and_then(Value::as_u64)
@@ -4194,7 +4206,61 @@ mod tests {
         assert_ne!(depot.passives[0].icon_name, "");
         let gacha = crate::item_icon::gacha_icon_url(&data, entry, Some("10000002"))
             .ok_or("missing gacha url")?;
-        assert!(gacha.ends_with("/character_icon/UI_Gacha_AvatarImg_Ayaka.png"));
+        assert_eq!(
+            gacha,
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Ayaka.png"
+        );
+        assert!(!gacha.contains("UI_Gacha_AvatarImg_"));
+        let skill = crate::item_icon::ability_icon_url(
+            &data,
+            entry,
+            &depot.elemental_skill.icon_name,
+            Some("10000002"),
+            Some("Cryo"),
+        )
+        .ok_or("missing skill icon url")?;
+        assert!(crate::item_icon::trusted_https_url(&skill).is_some());
+        assert!(!skill.contains("/equip/"));
+        let passive = crate::item_icon::ability_icon_url(
+            &data,
+            entry,
+            &depot.passives[0].icon_name,
+            Some("10000002"),
+            Some("Cryo"),
+        )
+        .ok_or("missing passive icon url")?;
+        assert!(crate::item_icon::trusted_https_url(&passive).is_some());
+        let constellation = crate::item_icon::ability_icon_url(
+            &data,
+            entry,
+            &depot.constellations[0].icon_name,
+            Some("10000002"),
+            Some("Cryo"),
+        )
+        .ok_or("missing constellation icon url")?;
+        assert!(crate::item_icon::trusted_https_url(&constellation).is_some());
+        assert!(!constellation.contains("/equip/"));
+        assert_ability_icon_refs_cover_skills_passives_and_constellations(&characters[0]);
         Ok(())
+    }
+
+    fn assert_ability_icon_refs_cover_skills_passives_and_constellations(character: &Character) {
+        let skill = ability_icon_ref("skill", character, "elementalSkill", None, 5);
+        assert_eq!(skill["kind"], "skill");
+        assert_eq!(skill["slot"], "elementalSkill");
+        let passive = ability_icon_ref("passive", character, "", Some(0), 5);
+        assert_eq!(passive["kind"], "passive");
+        assert_eq!(passive["index"], "0");
+        let constellation = ability_icon_ref("constellation", character, "", Some(1), 5);
+        assert_eq!(constellation["kind"], "constellation");
+        assert_eq!(constellation["index"], "1");
+        assert!(constellation.get("level").is_none());
+        let gacha = json!({
+            "kind": "gacha",
+            "key": character.key,
+            "configId": character.config_id,
+            "rarity": 5,
+        });
+        assert_eq!(gacha["kind"], "gacha");
     }
 }

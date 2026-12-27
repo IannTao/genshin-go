@@ -33,6 +33,10 @@ const REQUIRED_OVERRIDE_SECTIONS = [
   "materials",
   "achievementGroups",
   "enemies",
+  "gacha",
+  "skills",
+  "passives",
+  "constellations",
 ];
 const ARTIFACT_ACQUISITION_NOTE = "还圣奥迹获得";
 
@@ -317,6 +321,10 @@ function runSelfTest() {
     enemies: {
       "20010101": "https://bbs.hoyolab.com/hoyowiki/picture/enemy/Example.png",
     },
+    gacha: {},
+    skills: {},
+    passives: {},
+    constellations: {},
   };
   const failures = [];
   let passed = 0;
@@ -426,6 +434,16 @@ function runSelfTest() {
         return writeFixture(null, overrides);
       },
       /不在官方信任列表/,
+    );
+
+    expectCase(
+      "覆盖表缺少新增图标分区",
+      () => {
+        const overrides = structuredClone(baseOverrides);
+        delete overrides.skills;
+        return writeFixture(null, overrides);
+      },
+      /缺少对象分区 skills/,
     );
 
     expectCase(

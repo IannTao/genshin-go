@@ -41,7 +41,18 @@ const ORIGIN = 'https://upload-os-bbs.mihoyo.com/game_record/genshin';
 const WIKI_API = 'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi';
 const TRUSTED_HOST_SUFFIXES = ['mihoyo.com', 'miyoushe.com', 'hoyoverse.com', 'hoyolab.com', 'yuanshen.com'];
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
-const SECTIONS = ['characters', 'weapons', 'artifactSets', 'materials', 'achievementGroups', 'enemies'];
+const SECTIONS = [
+  'characters',
+  'weapons',
+  'artifactSets',
+  'materials',
+  'achievementGroups',
+  'enemies',
+  'gacha',
+  'skills',
+  'passives',
+  'constellations',
+];
 const wikiHeaders = {
   'x-rpc-language': 'zh-cn',
   'x-rpc-wiki_app': 'genshin',
@@ -159,13 +170,65 @@ async function fetchMenu9All() {
   });
 }
 
+function parseCharacterIconPage(page) {
+  const talents = [];
+  const constellations = [];
+  for (const module of page?.modules || []) {
+    for (const component of module.components || []) {
+      if (component.component_id !== 'talent' && component.component_id !== 'summaryList') continue;
+      let data;
+      try {
+        data = JSON.parse(component.data);
+      } catch {
+        continue;
+      }
+      if (component.component_id === 'talent') {
+        for (const item of data.list || []) {
+          if (item?.icon_url) talents.push({ title: item.title || '', icon_url: item.icon_url });
+        }
+      } else {
+        for (const item of data.list || []) {
+          if (item?.icon_url) constellations.push({ name: item.name || '', icon_url: item.icon_url });
+        }
+      }
+    }
+  }
+  return {
+    icon_url: page?.icon_url || null,
+    header_img_url: page?.header_img_url || null,
+    talents,
+    constellations,
+  };
+}
+
 const nonEmpty = (value) => typeof value === 'string' && value.trim().length > 0;
 const norm = (value) => value
   .trim()
   .replace(/\s+/g, ' ')
   .replace(/[「」『』“”"']/g, '')
   .replace(/[・·•‧]/g, '')
-  .replace(/\s+/g, '');
+  .replace(/\s+/g, '')
+  .replace(/[。.!！?？…]+$/g, '');
+const compactName = (value) => norm(value).replace(/[()（）]/g, '');
+const ELEMENT_ZH = {
+  Anemo: '风',
+  Geo: '岩',
+  Electro: '雷',
+  Hydro: '水',
+  Pyro: '火',
+  Cryo: '冰',
+  Dendro: '草',
+};
+
+function characterDepots(character) {
+  if (character.skillDepots?.kind === 'traveler') {
+    return character.skillDepots.depot.skillDepots.map((depot) => ({
+      element: depot.element,
+      skills: depot.skills,
+    }));
+  }
+  return [{ element: null, skills: character.skillDepots.depot }];
+}
 const cleanUrl = (raw) => {
   if (!raw) return null;
   try {
@@ -277,6 +340,21 @@ const suffixToWikiSlot = {
 };
 
 const packCharacters = new Map(enc.characters.map((character) => [character.key, character]));
+function findWikiCharacter(list, rawName, byNameMap) {
+  if (!rawName) return null;
+  if (byNameMap) {
+    const exact = candidates(byNameMap, rawName);
+    if (exact.length > 0) return exact[0];
+  }
+  const target = compactName(rawName);
+  return list.find((item) => compactName(item.name) === target) || null;
+}
+function wikiEntryName(character, element) {
+  return character.key === 'Traveler' ? `旅行者${ELEMENT_ZH[element] || element}` : character.name;
+}
+function wikiNameMap(wikiChars) {
+  return byName(wikiChars);
+}
 const packWeapons = new Map(enc.weapons.map((weapon) => [weapon.key, weapon]));
 const packArtifactSets = new Map(enc.artifactSets.map((set) => [set.key, set]));
 const packMaterials = new Map(enc.materials.map((material) => [material.key, material]));
@@ -292,7 +370,50 @@ const slotIconUrlField = {
   circlet: 'circletIconUrl',
 };
 
+function parseAbilityKey(key) {
+  const parts = key.split(':');
+  if (parts.length === 2) return { characterKey: parts[0], element: null, suffix: parts[1] };
+  if (parts.length === 3 && parts[0] === 'Traveler') {
+    return { characterKey: parts[0], element: parts[1], suffix: parts[2] };
+  }
+  return null;
+}
+function abilityDepot(character, element) {
+  const depots = characterDepots(character);
+  if (character.key === 'Traveler') {
+    if (!element) return null;
+    return depots.find((depot) => depot.element === element)?.skills || null;
+  }
+  return depots[0]?.skills || null;
+}
+const skillSlots = new Set(['normalAttack', 'elementalSkill', 'elementalBurst']);
 function overrideKeyStillRelevant(section, key) {
+  if (section === 'gacha') {
+    const character = packCharacters.get(key);
+    return Boolean(character) && character.key !== 'Traveler' && nonEmpty(character.iconName);
+  }
+  if (section === 'skills' || section === 'passives' || section === 'constellations') {
+    const parsed = parseAbilityKey(key);
+    if (!parsed) return false;
+    const character = packCharacters.get(parsed.characterKey);
+    if (!character) return false;
+    const depot = abilityDepot(character, parsed.element);
+    if (!depot) return false;
+    if (section === 'skills') {
+      return skillSlots.has(parsed.suffix) && nonEmpty(depot[parsed.suffix]?.iconName);
+    }
+    if (section === 'passives') {
+      if (!/^\d+$/.test(parsed.suffix)) return false;
+      const passive = depot.passives?.[Number(parsed.suffix)];
+      return Boolean(passive) && nonEmpty(passive.iconName);
+    }
+    if (!/^[1-6]$/.test(parsed.suffix)) return false;
+    const constellation = (depot.constellations || []).find(
+      (row) => String(row.level) === parsed.suffix,
+    );
+    return Boolean(constellation) && nonEmpty(constellation.iconName);
+  }
+
   if (section === 'characters') {
     const character = packCharacters.get(key);
     return Boolean(character) && !nonEmpty(character.iconUrl) && nonEmpty(character.iconName);
@@ -555,6 +676,123 @@ for (const group of enc.achievementGroups) {
   }
 }
 
+const wikiNameLookup = byName(wikiChars);
+const characterWikiPages = new Map();
+for (const character of enc.characters) {
+  for (const depot of characterDepots(character)) {
+    const wiki = findWikiCharacter(
+      wikiChars,
+      wikiEntryName(character, depot.element),
+      wikiNameLookup,
+    );
+    if (wiki) characterWikiPages.set(String(wiki.entry_page_id), wiki.name);
+  }
+}
+const wikiCharacterIcons = await cachedJson('wiki-character-icons.json', async () => {
+  const pages = {};
+  const entries = [...characterWikiPages.entries()];
+  let index = 0;
+  async function worker() {
+    while (index < entries.length) {
+      const [pageId] = entries[index++];
+      const response = await requestJson(
+        `${WIKI_API}/entry_page?entry_page_id=${pageId}`,
+        { headers: wikiHeaders },
+      );
+      pages[pageId] = parseCharacterIconPage(response.data?.page);
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return pages;
+});
+function wikiPageFor(character, element) {
+  const wiki = findWikiCharacter(
+    wikiChars,
+    wikiEntryName(character, element),
+    wikiNameLookup,
+  );
+  return wiki ? wikiCharacterIcons[String(wiki.entry_page_id)] : null;
+}
+
+const missingCharacterKeys = new Set(
+  missingCore.filter((item) => item.cat === 'char').map((item) => item.key),
+);
+for (const character of enc.characters) {
+  if (character.key === 'Traveler') continue;
+  let url = null;
+  if (nonEmpty(character.iconUrl)) {
+    url = character.iconUrl;
+  } else if (nonEmpty(resolved.characters[character.key])) {
+    url = resolved.characters[character.key];
+  } else if (!missingCharacterKeys.has(character.key) && nonEmpty(character.iconName)) {
+    url = `${ORIGIN}/character_icon/${character.iconName}.png`;
+  }
+  if (!url) {
+    const page = wikiPageFor(character, null);
+    url = page?.icon_url || null;
+  }
+  if (!url) {
+    gaps.push({ context: `gacha ${character.name}`, key: character.key });
+    continue;
+  }
+  put('gacha', character.key, url, `gacha ${character.name}`);
+}
+
+function matchTalentEntry(list, name) {
+  const target = norm(name);
+  if (!target) return null;
+  const exact = list.find((item) => norm(item.title) === target);
+  if (exact) return exact;
+  return list.find((item) => norm(item.title).endsWith(target)) || null;
+}
+function matchConstellationEntry(list, name) {
+  const target = norm(name);
+  return list.find((item) => norm(item.name) === target) || null;
+}
+for (const character of enc.characters) {
+  for (const depot of characterDepots(character)) {
+    const page = wikiPageFor(character, depot.element);
+    const prefix = depot.element
+      ? `${character.key}:${depot.element}`
+      : character.key;
+    if (!page) {
+      gaps.push({ context: `character ${character.name}`, key: prefix, reason: 'missing HoYoWiki character page' });
+      continue;
+    }
+    for (const slot of ['normalAttack', 'elementalSkill', 'elementalBurst']) {
+      const skill = depot.skills[slot];
+      if (!skill || !nonEmpty(skill.iconName)) continue;
+      const key = `${prefix}:${slot}`;
+      const found = matchTalentEntry(page.talents, skill.name);
+      if (!found) {
+        gaps.push({ context: `skill ${character.name} ${skill.name}`, key });
+        continue;
+      }
+      put('skills', key, found.icon_url, `skill ${character.name} ${skill.name}`);
+    }
+    for (const [index, passive] of (depot.skills.passives || []).entries()) {
+      if (!nonEmpty(passive.iconName)) continue;
+      const key = `${prefix}:${index}`;
+      const found = matchTalentEntry(page.talents, passive.name);
+      if (!found) {
+        gaps.push({ context: `passive ${character.name} ${passive.name}`, key });
+        continue;
+      }
+      put('passives', key, found.icon_url, `passive ${character.name} ${passive.name}`);
+    }
+    for (const constellation of depot.skills.constellations || []) {
+      if (!nonEmpty(constellation.iconName)) continue;
+      const key = `${prefix}:${constellation.level}`;
+      const found = matchConstellationEntry(page.constellations, constellation.name);
+      if (!found) {
+        gaps.push({ context: `constellation ${character.name} ${constellation.name}`, key });
+        continue;
+      }
+      put('constellations', key, found.icon_url, `constellation ${character.name} ${constellation.name}`);
+    }
+  }
+}
+
 const merged = Object.fromEntries(SECTIONS.map((section) => [section, {}]));
 const removedBeforeProbe = [];
 for (const section of SECTIONS) {
@@ -568,7 +806,7 @@ for (const section of SECTIONS) {
       gaps.push({ context: `${section}/${key}`, key, reason: 'dropped existing non-whitelisted URL', url });
       continue;
     }
-    merged[section][key] = cleanUrl(url);
+    merged[section][key] = url;
   }
 }
 
@@ -606,13 +844,17 @@ const sortMap = (map) => Object.fromEntries(Object.keys(map).sort().map((key) =>
 const document = {
   format: 'genshin-go-official-icon-overrides',
   version: 2,
-  source: 'Official HoYoWiki (wiki.hoyolab.com / sg-wiki-api.hoyolab.com) icons, used only when the official game-record CDN lacks that asset. All URLs stay within the existing ImageCache trusted hosts.',
+  source: 'Official HoYoWiki (wiki.hoyolab.com / sg-wiki-api.hoyolab.com) icons, used only when the official game-record CDN lacks that asset. Talent and constellation icons come from character wiki pages; gacha entries fall back to the verified official avatar because no independent splash asset is served. All URLs stay within the existing ImageCache trusted hosts.',
   characters: sortMap(merged.characters),
   weapons: sortMap(merged.weapons),
   artifactSets: sortMap(merged.artifactSets),
   materials: sortMap(merged.materials),
   achievementGroups: sortMap(merged.achievementGroups),
   enemies: sortMap(merged.enemies),
+  gacha: sortMap(merged.gacha),
+  skills: sortMap(merged.skills),
+  passives: sortMap(merged.passives),
+  constellations: sortMap(merged.constellations),
 };
 
 const changes = { added: 0, updated: 0, retained: 0, removed: 0 };
@@ -636,7 +878,18 @@ for (const section of SECTIONS) {
 }
 
 const counts = Object.fromEntries(SECTIONS.map((section) => [section, Object.keys(document[section]).length]));
-const gapCounts = { characters: 0, weapons: 0, artifactSets: 0, materials: 0, achievementGroups: 0, other: 0 };
+const gapCounts = {
+  characters: 0,
+  weapons: 0,
+  artifactSets: 0,
+  materials: 0,
+  achievementGroups: 0,
+  gacha: 0,
+  skills: 0,
+  passives: 0,
+  constellations: 0,
+  other: 0,
+};
 for (const gap of gaps) {
   const context = String(gap.context || '');
   if (context.startsWith('character ') || context.startsWith('characters/')) gapCounts.characters++;
@@ -644,6 +897,10 @@ for (const gap of gaps) {
   else if (context.startsWith('artifact') || context.startsWith('artifactSets/')) gapCounts.artifactSets++;
   else if (context.startsWith('material')) gapCounts.materials++;
   else if (context.startsWith('achievementGroup') || context.startsWith('achievementGroups/')) gapCounts.achievementGroups++;
+  else if (context.startsWith('gacha ')) gapCounts.gacha++;
+  else if (context.startsWith('skill ')) gapCounts.skills++;
+  else if (context.startsWith('passive ')) gapCounts.passives++;
+  else if (context.startsWith('constellation ')) gapCounts.constellations++;
   else gapCounts.other++;
 }
 

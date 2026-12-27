@@ -815,6 +815,7 @@ function CharacterTalentsCard(props: { ctx: DetailViewProps }) {
                       category="characters"
                       slug={detail().slug}
                       iconName={group().iconName}
+                      element={detail().character?.selectedElement ?? undefined}
                       testID={`encyclopedia-talent-icon-${index()}`}
                       size={36}
                       rarity={detail().archive?.rarity ?? null}
@@ -889,6 +890,7 @@ function CharacterTalentsCard(props: { ctx: DetailViewProps }) {
                       category="characters"
                       slug={detail().slug}
                       iconName={passive().iconName}
+                      element={detail().character?.selectedElement ?? undefined}
                       testID={`encyclopedia-passive-icon-${index()}`}
                       size={32}
                       rarity={detail().archive?.rarity ?? null}
@@ -961,6 +963,7 @@ function CharacterConstellationsCard(props: { ctx: DetailViewProps }) {
                           category="characters"
                           slug={detail().slug}
                           iconName={item().iconName}
+                          element={detail().character?.selectedElement ?? undefined}
                           testID={`encyclopedia-constellation-icon-${item().level}`}
                           size={32}
                           rarity={detail().archive?.rarity ?? null}
