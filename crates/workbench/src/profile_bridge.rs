@@ -324,6 +324,20 @@ impl ProfileBridge {
         self.0.cached_snapshot.borrow().clone()
     }
 
+    fn role_data_revisions(&self) -> (u64, u64, u64) {
+        if let Some(snapshot) = self.cached_snapshot()
+            && let Some(role_data) = snapshot.get("roleData")
+        {
+            let read = |key: &str| role_data.get(key).and_then(Value::as_u64).unwrap_or(0);
+            return (read("roster"), read("growth"), read("inventory"));
+        }
+        (
+            self.0.revisions.roster.get_untracked(),
+            self.0.revisions.growth.get_untracked(),
+            self.0.revisions.inventory.get_untracked(),
+        )
+    }
+
     fn sync_uid(&self, uid: Option<String>) {
         let initialized = *self.0.uid_initialized.borrow();
         let changed = !initialized || *self.0.uid_seen.borrow() != uid;
@@ -4281,11 +4295,12 @@ impl NativeProfile {
         else {
             return json!({ "ok": false, "error": "游戏资料包数据不可用，无法汇总养成计划" });
         };
+        let (roster_revision, growth_revision, inventory_revision) = bridge.role_data_revisions();
         let key = GrowthDashboardKey {
             uid: uid.clone(),
-            roster_revision: bridge.0.revisions.roster.get_untracked(),
-            growth_revision: bridge.0.revisions.growth.get_untracked(),
-            inventory_revision: bridge.0.revisions.inventory.get_untracked(),
+            roster_revision,
+            growth_revision,
+            inventory_revision,
             data_pointer: std::sync::Arc::as_ptr(&data) as usize,
             local_day: chrono::Local::now().date_naive().to_string(),
         };

@@ -33,6 +33,36 @@ export function unsubscribeProfile(token: number): void {
 
 export type ProfileIconStatus = "ready" | "missing" | "failed";
 
+let profileIconRequests = 0;
+let growthPlansRequests = 0;
+let growthDashboardRequests = 0;
+let selectCharacterRequests = 0;
+
+export interface ProfileBridgeCounters {
+  icon: number;
+  growthPlans: number;
+  growthDashboard: number;
+  selectCharacter: number;
+}
+
+/** Test-facing bridge call counters for profile performance probes. */
+export function profileBridgeCounters(): ProfileBridgeCounters {
+  return {
+    icon: profileIconRequests,
+    growthPlans: growthPlansRequests,
+    growthDashboard: growthDashboardRequests,
+    selectCharacter: selectCharacterRequests,
+  };
+}
+
+/** Clears the profile bridge call counters for a new probe scenario. */
+export function resetProfileBridgeCounters(): void {
+  profileIconRequests = 0;
+  growthPlansRequests = 0;
+  growthDashboardRequests = 0;
+  selectCharacterRequests = 0;
+}
+
 export interface ProfileIconResult {
   status: ProfileIconStatus;
   path: string | null;
@@ -40,6 +70,7 @@ export interface ProfileIconResult {
 }
 
 export async function loadProfileIcon(ref: IconRef): Promise<ProfileIconResult> {
+  profileIconRequests += 1;
   const value = await (NativeProfile.icon(ref) as Promise<unknown>);
   if (typeof value === "string") {
     return { status: "ready", path: value, reason: null };
@@ -58,6 +89,7 @@ export async function loadProfileIcon(ref: IconRef): Promise<ProfileIconResult> 
 }
 
 export function selectProfileCharacter(identity: string): Promise<ProfileSnapshot> {
+  selectCharacterRequests += 1;
   return asSnapshotPromise(NativeProfile.selectCharacter(identity));
 }
 
@@ -200,10 +232,12 @@ export function growthDelete(
 }
 
 export function growthDashboard(uid: string): GrowthDashboardResponse {
+  growthDashboardRequests += 1;
   return NativeProfile.growthDashboard(uid) as GrowthDashboardResponse;
 }
 
 export function growthPlans(kind: GrowthKind, uid: string): GrowthPlansResponse {
+  growthPlansRequests += 1;
   return NativeProfile.growthPlans(kind, uid) as GrowthPlansResponse;
 }
 

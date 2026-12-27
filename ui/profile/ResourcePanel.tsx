@@ -107,6 +107,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
   });
 
   effect(() => {
+    if (!props.active()) return;
     const current = planner();
     const snapshot = resource();
     const uid = current.uid ?? "";
@@ -134,6 +135,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
   });
 
   effect(() => {
+    if (!props.active()) return;
     const current = planner();
     const uid = current.uid ?? "";
     const ids = current.targets.map((target) => target.targetId);

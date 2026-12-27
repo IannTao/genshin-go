@@ -925,6 +925,7 @@ export function AppShell() {
                 <ProfilePage
                   collapsed={collapsed()}
                   onNavigate={navigate}
+                  active={() => page() === "profile"}
                   intent={() => profileIntent()}
                   onIntentConsumed={() => profileIntent.set(null)}
                 />

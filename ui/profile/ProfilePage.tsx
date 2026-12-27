@@ -23,7 +23,7 @@ import {
 import { p } from "../design/tokens";
 import { BODY, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
-import { subscribeProfile, unsubscribeProfile } from "./bridge";
+import { selectProfileCharacter, subscribeProfile, unsubscribeProfile } from "./bridge";
 import { GrowthPanel } from "./GrowthPanel";
 import { PresetsTab } from "./PresetsTab";
 import { RosterPanel } from "./RosterPanel";
@@ -40,8 +40,10 @@ const PROFILE_TABS = [
 export interface ProfilePageProps {
   collapsed: boolean;
   onNavigate: (page: PageKey) => void;
+  active?: () => boolean;
   intent?: () => { tab: "roster" | "growth"; nonce: number } | null;
   onIntentConsumed?: () => void;
+  selectCharacter?: (identity: string) => Promise<ProfileSnapshot>;
 }
 
 /** TSX owned-character page kept mounted while other pages are shown. */
@@ -50,6 +52,8 @@ export function ProfilePage(props: ProfilePageProps) {
   const tab = signal<ProfileTab>("roster");
   const growthFocus = signal<string | null>(null);
   const presetFocus = signal<string | null>(null);
+  const pendingIdentity = signal<string | null>(null);
+  let selectionToken = 0;
   effect(() => {
     const next = props.intent?.() ?? null;
     if (!next) return;
@@ -59,7 +63,37 @@ export function ProfilePage(props: ProfilePageProps) {
   });
   const apply = (next: ProfileSnapshot) => snapshot.set(next);
   const run = (action: Promise<ProfileSnapshot>) => {
-    action.then(apply).catch(() => {});
+    selectionToken += 1;
+    pendingIdentity.set(null);
+    return action
+      .then((next) => {
+        apply(next);
+        return true;
+      })
+      .catch(() => false);
+  };
+  const requestSelectCharacter = (identity: string) => {
+    const token = ++selectionToken;
+    pendingIdentity.set(identity);
+    let action: Promise<ProfileSnapshot>;
+    try {
+      action = (props.selectCharacter ?? selectProfileCharacter)(identity);
+    } catch {
+      if (token === selectionToken) pendingIdentity.set(null);
+      return Promise.resolve(false);
+    }
+    return action.then(
+      (next) => {
+        if (token !== selectionToken) return false;
+        pendingIdentity.set(null);
+        apply(next);
+        return true;
+      },
+      () => {
+        if (token === selectionToken) pendingIdentity.set(null);
+        return false;
+      },
+    );
   };
 
   const subscription = subscribeProfile((next) => snapshot.set(next));
@@ -67,6 +101,7 @@ export function ProfilePage(props: ProfilePageProps) {
   cleanup(() => unsubscribeProfile(subscription.token));
 
   const activeUid = () => snapshot().activeUid;
+  const pageActive = () => props.active?.() ?? true;
   const narrow = () =>
     windowSize().width -
       (props.collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_EXPANDED_WIDTH) -
@@ -271,6 +306,9 @@ export function ProfilePage(props: ProfilePageProps) {
                     snapshot={() => snapshot()}
                     apply={apply}
                     run={run}
+                    active={() => pageActive() && tab() === "roster"}
+                    pendingIdentity={() => pendingIdentity()}
+                    selectCharacter={requestSelectCharacter}
                     onNavigate={props.onNavigate}
                     onOpenGrowth={(key) => {
                       growthFocus.set(key);
@@ -291,6 +329,7 @@ export function ProfilePage(props: ProfilePageProps) {
                 >
                   <GrowthPanel
                     snapshot={() => snapshot()}
+                    active={() => pageActive() && tab() === "growth"}
                     onNavigate={props.onNavigate}
                     focusKey={() => growthFocus()}
                     onFocusConsumed={() => growthFocus.set(null)}
@@ -308,7 +347,7 @@ export function ProfilePage(props: ProfilePageProps) {
                     apply={apply}
                     run={run}
                     onNavigate={props.onNavigate}
-                    active={() => tab() === "planner"}
+                    active={() => pageActive() && tab() === "planner"}
                     focusIdentity={() => presetFocus()}
                     onFocusConsumed={() => presetFocus.set(null)}
                   />

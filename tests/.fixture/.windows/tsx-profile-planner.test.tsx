@@ -23,6 +23,9 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
   await app.waitFor("id:profile-planner-panel");
   await app.press("id:planner-section-optimize");
   await app.waitFor("id:planner-targets-section");
+  expect(app.shows("id:preset-wear-section")).toBe(false);
+  expect(app.shows("id:preset-characters-card")).toBe(false);
+  expect(app.texts()).not.toContain("选择角色");
   await app.press("id:planner-add-target-1001");
   await app.waitUntil(() => app.shows("id:planner-target-fallback-Traveler-main-dps-name"));
   const travelerTargetIcon = required(app, "id:planner-target-fallback-Traveler-main-dps-icon");
@@ -56,6 +59,11 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
   await app.press("id:planner-optimize-allocation-independent");
   await app.press("id:planner-compute");
   await app.waitFor("id:planner-result");
+  expect(app.shows("id:preset-wear-section")).toBe(false);
+  expect(app.shows("id:preset-characters-card")).toBe(false);
+  const optimizeResult = required(app, "id:planner-result");
+  expect(optimizeResult.y).toBeGreaterThanOrEqual(0);
+  expect(optimizeResult.y).toBeLessThan(1280);
   const scenario = required(app, "id:planner-scenario-card");
   const optimize = required(app, "id:planner-optimize-card");
   expect(optimize.x).toBeGreaterThanOrEqual(scenario.x + scenario.width - 0.5);
@@ -109,6 +117,8 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
 
   await app.press("id:planner-section-resource");
   await app.waitFor("id:planner-resource-settings-card");
+  expect(app.shows("id:preset-wear-section")).toBe(false);
+  expect(app.shows("id:preset-characters-card")).toBe(false);
   await app.waitUntil(() => app.shows("id:planner-resource-elixir-flower"));
   const settings = required(app, "id:planner-resource-settings-card");
   const elixir = required(app, "id:planner-resource-elixir-card");

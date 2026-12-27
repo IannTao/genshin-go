@@ -61,6 +61,7 @@ interface PlannerPanelProps {
   snapshot: () => ProfileSnapshot;
   apply: (next: ProfileSnapshot) => void;
   run: (action: Promise<ProfileSnapshot>) => void;
+  active?: () => boolean;
   onNavigate: (page: PageKey) => void;
   section: () => "wear" | "optimize" | "resource";
   onSectionChange?: (next: "wear" | "optimize" | "resource") => void;
@@ -132,6 +133,7 @@ function draftFromTarget(target: PlannerTarget): TargetDraft {
 export function PlannerPanel(props: PlannerPanelProps) {
   const planner = () => props.snapshot().planner;
   const section = () => props.section();
+  const pageActive = () => props.active?.() ?? true;
   const editingId = signal<string | null>(null);
   const draft = signal<TargetDraft | null>(null);
   const editorError = signal<string | null>(null);
@@ -154,6 +156,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
   let runToken = 0;
 
   effect(() => {
+    if (!pageActive()) return;
     const current = planner();
     const uid = current.uid ?? "";
     const signature = `${uid}|${current.scenarios
@@ -1330,7 +1333,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
             <ResourcePanel
               snapshot={props.snapshot}
               apply={props.apply}
-              active={() => section() === "resource"}
+              active={() => pageActive() && section() === "resource"}
               onOpenTargets={() => props.onSectionChange?.("optimize")}
             />
           }

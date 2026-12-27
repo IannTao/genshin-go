@@ -26,7 +26,7 @@ import {
 import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
-import { loadProfileIcon } from "./bridge";
+import { peekProfileIcon, profileIconRefKey, requestProfileIcon } from "./icon_cache";
 import type { IconRef } from "./types";
 
 export const ELEMENT_OPTIONS = [
@@ -48,16 +48,39 @@ export function iconLabel(name: string, icon: IconRef | null | undefined): strin
   return rarity != null ? `${name} · ${rarity} 星` : name;
 }
 
-function iconRefKey(ref: IconRef | null): string {
-  return ref === null ? "" : JSON.stringify(ref);
-}
-
 function placeholderFor(kind: IconRef["kind"] | "missing", artifact: boolean): string {
   if (artifact || kind === "artifact") return ICON_LAYERS;
   if (kind === "weapon") return ICON_SWORD;
   if (kind === "item") return ICON_GEM;
   if (kind === "character" || kind === "gacha") return ICON_USER;
   return ICON_LAYERS;
+}
+
+function useProfileIconPath(icon: () => IconRef | null): () => string | null {
+  const cached = signal<string | null>(null);
+  let lastKey = "";
+  effect(() => {
+    const ref = icon();
+    const refKey = profileIconRefKey(ref);
+    if (refKey === lastKey) return;
+    lastKey = refKey;
+    const known = peekProfileIcon(ref);
+    cached.set(known?.status === "ready" ? known.path : null);
+    if (!ref || known) return;
+    let active = true;
+    requestProfileIcon(ref)
+      .then((result) => {
+        if (!active) return;
+        cached.set(result.status === "ready" ? result.path : null);
+      })
+      .catch(() => {
+        if (active) cached.set(null);
+      });
+    return () => {
+      active = false;
+    };
+  });
+  return cached;
 }
 
 /** Official cached icon with a rarity-tinted shared placeholder fallback. */
@@ -70,28 +93,7 @@ export function ProfileIcon(props: {
   artifact?: boolean;
   accessibilityLabel?: string;
 }) {
-  const cached = signal<string | null>(null);
-  let lastKey = "";
-  effect(() => {
-    const ref = props.icon();
-    const refKey = iconRefKey(ref);
-    if (refKey === lastKey) return;
-    lastKey = refKey;
-    cached.set(null);
-    if (!ref) return;
-    let active = true;
-    loadProfileIcon(ref)
-      .then((result) => {
-        if (!active) return;
-        cached.set(result.status === "ready" ? result.path : null);
-      })
-      .catch(() => {
-        if (active) cached.set(null);
-      });
-    return () => {
-      active = false;
-    };
-  });
+  const cached = useProfileIconPath(props.icon);
   const rarity = () => props.icon()?.rarity ?? null;
   const kind = () => props.icon()?.kind ?? "missing";
   return (
@@ -117,28 +119,7 @@ export function ProfileAvatar(props: {
   testID?: string;
   accessibilityLabel?: string;
 }) {
-  const cached = signal<string | null>(null);
-  let lastKey = "";
-  effect(() => {
-    const ref = props.icon();
-    const refKey = iconRefKey(ref);
-    if (refKey === lastKey) return;
-    lastKey = refKey;
-    cached.set(null);
-    if (!ref) return;
-    let active = true;
-    loadProfileIcon(ref)
-      .then((result) => {
-        if (!active) return;
-        cached.set(result.status === "ready" ? result.path : null);
-      })
-      .catch(() => {
-        if (active) cached.set(null);
-      });
-    return () => {
-      active = false;
-    };
-  });
+  const cached = useProfileIconPath(props.icon);
   return (
     <Avatar
       size={props.size ?? 40}

@@ -46,6 +46,7 @@ export function PresetsTab(props: PresetsTabProps) {
   const roster = () => snapshot().roster;
 
   effect(() => {
+    if (!props.active()) return;
     const identity = props.focusIdentity();
     if (!identity) return;
     const current = snapshot().detail;
@@ -84,25 +85,24 @@ export function PresetsTab(props: PresetsTabProps) {
         options={SECTION_OPTIONS}
         onChange={(value) => section.set(value as PresetSection)}
       />
-      <View
-        testID="preset-wear-section"
-        style={{
-          width: "100%",
-          minWidth: 0,
-          display: section() === "wear" ? "flex" : "none",
-        }}
-      >
-        <PresetWearView
-          snapshot={props.snapshot}
-          run={props.run}
-          onNavigate={props.onNavigate}
-        />
-      </View>
+      <If when={props.active() && section() === "wear"}>
+        <View
+          testID="preset-wear-section"
+          style={{ width: "100%", minWidth: 0, display: "flex" }}
+        >
+          <PresetWearView
+            snapshot={props.snapshot}
+            run={props.run}
+            onNavigate={props.onNavigate}
+          />
+        </View>
+      </If>
       <If when={section() !== "wear"}>
         <PlannerPanel
           snapshot={props.snapshot}
           apply={props.apply}
           run={props.run}
+          active={props.active}
           onNavigate={props.onNavigate}
           section={() => (section() === "resource" ? "resource" : "optimize")}
           onSectionChange={(next) => section.set(next)}

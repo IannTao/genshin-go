@@ -81,6 +81,7 @@ import type {
 
 interface GrowthPanelProps {
   snapshot: () => ProfileSnapshot;
+  active?: () => boolean;
   onNavigate: (page: PageKey) => void;
   focusKey?: () => string | null;
   onFocusConsumed?: () => void;
@@ -169,9 +170,17 @@ export function GrowthPanel(props: GrowthPanelProps) {
   const craftAnchor = signal<ViewRef | null>(null);
   const growthSearchRef = signal<InputRef | null>(null);
 
+  const active = () => props.active?.() ?? true;
+  let loadedKey: string | null = null;
   effect(() => {
+    if (!active()) return;
     const snap = props.snapshot();
     const uid = snap.activeUid;
+    const key = uid
+      ? `${uid}|${snap.roleData.growth}|${snap.roleData.inventory}|${snap.roleData.roster}`
+      : "";
+    if (key === loadedKey) return;
+    loadedKey = key;
     const nextPlans = uid
       ? {
           character: growthPlans("character", uid),
@@ -182,9 +191,6 @@ export function GrowthPanel(props: GrowthPanelProps) {
           weapon: emptyPlans("weapon"),
         };
     const nextDashboard = uid ? growthDashboard(uid) : { ...dashboard(), ok: true };
-    snap.roleData.growth;
-    snap.roleData.inventory;
-    snap.roleData.roster;
     untracked(() => {
       activeUid.set(uid);
       plans.set(nextPlans);
@@ -202,6 +208,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
   });
 
   effect(() => {
+    if (!active()) return;
     const focus = props.focusKey?.() ?? null;
     if (!focus) return;
     const uid = activeUid() ?? props.snapshot().activeUid ?? "";
@@ -225,9 +232,23 @@ export function GrowthPanel(props: GrowthPanelProps) {
     });
   });
 
+  let lastClearUid: string | null | undefined = undefined;
+  let lastClearKind: GrowthKind | undefined = undefined;
   effect(() => {
-    activeUid();
-    kind();
+    const uid = activeUid();
+    const nextKind = kind();
+    if (lastClearUid === undefined || lastClearKind === undefined) {
+      lastClearUid = uid;
+      lastClearKind = nextKind;
+      return;
+    }
+    const previousUid = lastClearUid;
+    const uidChanged = uid !== previousUid;
+    const kindChanged = nextKind !== lastClearKind;
+    lastClearUid = uid;
+    lastClearKind = nextKind;
+    if (!uidChanged && !kindChanged) return;
+    if (uidChanged && previousUid === null) return;
     untracked(() => {
       selected.set(null);
       notice.set(null);
@@ -258,6 +279,9 @@ export function GrowthPanel(props: GrowthPanelProps) {
   };
 
   const search = computed<GrowthSearchResponse>(() => {
+    if (!active()) {
+      return { ok: true, items: [], total: 0, page: 0, pageCount: 1 };
+    }
     props.snapshot().activeUid;
     return growthSearch(kind(), queryValue(), searchPage());
   });
@@ -268,6 +292,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
   );
 
   const preview = computed<GrowthPreviewResponse | null>(() => {
+    if (!active()) return null;
     const plan = selected();
     if (!plan) return null;
     const snap = props.snapshot();

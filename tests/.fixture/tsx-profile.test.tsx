@@ -328,8 +328,13 @@ test(
     expect(app.shows("id:profile-tab-planner")).toBe(true);
     await app.press("id:profile-tab-planner");
     await app.waitFor("id:profile-planner-panel", { timeout: 12000 });
+    await app.waitFor("id:preset-characters-card", { timeout: 12000 });
+    expect(app.shows("id:preset-wear-section")).toBe(true);
     await app.press("id:planner-section-optimize");
     await app.waitFor("id:planner-targets-section");
+    expect(app.shows("id:preset-wear-section")).toBe(false);
+    expect(app.shows("id:preset-characters-card")).toBe(false);
+    expect(app.texts()).not.toContain("选择角色");
     expect(app.shows("id:planner-target-list-card")).toBe(true);
     expect(app.shows("id:planner-add-target-card")).toBe(true);
     expect(app.texts()).toContain("尚未配置配装目标");

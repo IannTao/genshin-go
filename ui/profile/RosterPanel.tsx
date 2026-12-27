@@ -1,7 +1,7 @@
 //! Owned roster list, character detail, artifact slots and preset editor.
 
 import { Text, View, effect, signal, untracked, windowSize, type Signal, type ViewRef } from "nsh";
-import { Scroll } from "nsh";
+import { List, Scroll } from "nsh";
 import {
   AlertBanner,
   Button,
@@ -16,6 +16,7 @@ import {
   Hairline,
   Icon,
   IconButton,
+  LoadingNote,
   NoticeBanner,
   PillBadge,
   PropertyRow,
@@ -102,6 +103,9 @@ interface PanelProps {
   snapshot: () => ProfileSnapshot;
   apply: (next: ProfileSnapshot) => void;
   run: (action: Promise<ProfileSnapshot>) => void;
+  active?: () => boolean;
+  pendingIdentity?: () => string | null;
+  selectCharacter?: (identity: string) => void;
   onNavigate: (page: PageKey) => void;
   onOpenGrowth: (growthKey: string) => void;
   onOpenPresets: (identity: string) => void;
@@ -109,31 +113,53 @@ interface PanelProps {
 
 export function RosterPanel(props: PanelProps) {
   const detail = () => props.snapshot().detail;
+  const rosterCards = () => props.snapshot().roster.cards;
+  const active = () => props.active?.() ?? true;
+  const pending = () => props.pendingIdentity?.() ?? null;
+  const loading = () => {
+    const identity = pending();
+    if (!identity) return null;
+    const current = detail();
+    return current?.identity === identity ? null : identity;
+  };
+  const open = (identity: string) => {
+    if (props.selectCharacter) props.selectCharacter(identity);
+    else props.run(selectProfileCharacter(identity));
+  };
   return (
     <View
       testID="profile-roster-panel"
       style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
     >
-      <If
-        when={detail()}
-        else={
-          <RosterList
-            snapshot={props.snapshot}
-            run={props.run}
-            onNavigate={props.onNavigate}
-          />
-        }
-      >
-        {(character) => (
-          <CharacterDetailView
-            detail={character}
-            snapshot={props.snapshot}
-            run={props.run}
-            onNavigate={props.onNavigate}
-            onOpenGrowth={props.onOpenGrowth}
-            onOpenPresets={props.onOpenPresets}
-          />
-        )}
+      <If when={active() && loading()}>
+        <CharacterDetailLoading
+          rosterCount={rosterCards().length}
+          onBack={() => props.run(backToRoster())}
+        />
+      </If>
+      <If when={active() && !loading()}>
+        <If when={detail()} else={null}>
+          {(character) => (
+            <CharacterDetailView
+              detail={character}
+              snapshot={props.snapshot}
+              run={props.run}
+              onSelect={open}
+              onNavigate={props.onNavigate}
+              onOpenGrowth={props.onOpenGrowth}
+              onOpenPresets={props.onOpenPresets}
+            />
+          )}
+        </If>
+      </If>
+      <If when={!detail()}>
+        <RosterList
+          snapshot={props.snapshot}
+          run={props.run}
+          active={() => active() && !loading()}
+          onSelect={props.selectCharacter}
+          onNavigate={props.onNavigate}
+        />
       </If>
     </View>
   );
@@ -149,6 +175,8 @@ const ROSTER_SORTS = [
 function RosterList(props: {
   snapshot: () => ProfileSnapshot;
   run: (action: Promise<ProfileSnapshot>) => void;
+  active: () => boolean;
+  onSelect?: (identity: string) => void;
   onNavigate: (page: PageKey) => void;
 }) {
   const roster = () => props.snapshot().roster;
@@ -212,7 +240,20 @@ function RosterList(props: {
     element.set("all");
   };
 
+  const rosterColumns = () => {
+    const width = windowSize().width;
+    if (width >= 1400) return 4;
+    const usable = width - 212 - 56 + SPACE_3;
+    return Math.max(1, Math.min(4, Math.floor(usable / (280 + SPACE_3))));
+  };
+
+  const open = (identity: string) => {
+    if (props.onSelect) props.onSelect(identity);
+    else props.run(selectProfileCharacter(identity));
+  };
+
   return (
+    <If when={props.active()}>
     <If
       when={roster().state === "list"}
       else={
@@ -398,34 +439,27 @@ function RosterList(props: {
               </View>
             }
           >
-            <View
+            <List
               testID="roster-grid"
-              style={{
-                width: "100%",
-                minWidth: 0,
-                display: "grid",
-                gridTemplateColumns:
-                  windowSize().width >= 1400
-                    ? "repeat(4, minmax(0, 1fr))"
-                    : "repeat(auto-fit, minmax(280px, 1fr))",
-                alignItems: "stretch",
-                gap: SPACE_3,
-              }}
+              each={filtered()}
+              keyExtractor={(card) => card.identity}
+              viewport="parent"
+              numColumns={rosterColumns()}
+              estimatedItemSize={176}
+              contentStyle={{ rowGap: SPACE_3, columnGap: SPACE_3 }}
+              style={{ width: "100%", minWidth: 0 }}
             >
-              <Each of={filtered()} key={(card) => card.identity}>
-                {(card) => (
-                  <RosterCardButton
-                    card={card}
-                    onOpen={() =>
-                      props.run(selectProfileCharacter(card().identity))
-                    }
-                  />
-                )}
-              </Each>
-            </View>
+              {(card) => (
+                <RosterCardButton
+                  card={card}
+                  onOpen={() => open(card().identity)}
+                />
+              )}
+            </List>
           </If>
         </View>
       )}
+    </If>
     </If>
   );
 }
@@ -691,10 +725,43 @@ function DetailAvatarButton(props: {
   );
 }
 
+function CharacterDetailLoading(props: { rosterCount: number; onBack: () => void }) {
+  return (
+    <View
+      testID="profile-character-detail-loading"
+      style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
+    >
+      <View
+        testID="profile-character-detail-loading-topbar"
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "flex-start",
+          gap: SPACE_3,
+        }}
+      >
+        <Button
+          testID="profile-character-detail-back"
+          label={`全部角色 · ${props.rosterCount}`}
+          variant="secondary"
+          onPress={props.onBack}
+        />
+      </View>
+      <ProfileSectionCard testID="profile-character-detail-loading-card">
+        <LoadingNote delayMs={0} />
+      </ProfileSectionCard>
+    </View>
+  );
+}
+
 function CharacterDetailView(props: {
   detail: () => CharacterDetail;
   snapshot: () => ProfileSnapshot;
   run: (action: Promise<ProfileSnapshot>) => void;
+  onSelect: (identity: string) => void;
   onNavigate: (page: PageKey) => void;
   onOpenGrowth: (growthKey: string) => void;
   onOpenPresets: (identity: string) => void;
@@ -739,9 +806,7 @@ function CharacterDetailView(props: {
                 <DetailAvatarButton
                   card={card}
                   selected={card().identity === detail().identity}
-                  onPress={() =>
-                    props.run(selectProfileCharacter(card().identity))
-                  }
+                  onPress={() => props.onSelect(card().identity)}
                 />
               )}
             </Each>
