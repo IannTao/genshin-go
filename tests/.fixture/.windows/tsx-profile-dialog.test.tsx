@@ -25,7 +25,7 @@ test("TSX preset delete dialog keeps the five Windows keyboard focus contracts",
 
   // Default focus is 取消: Enter cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
-  expect(app.shows("id:profile-preset-delete-dialog")).toBe(false);
+  await app.waitFor("id:profile-preset-delete-dialog", { state: "gone" });
   expect(app.shows("id:profile-character-detail-preset-0-name >> text:混合配装")).toBe(true);
 
   // Enter reopens from the restored trigger focus.
@@ -36,14 +36,14 @@ test("TSX preset delete dialog keeps the five Windows keyboard focus contracts",
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:profile-preset-delete-dialog")).toBe(false);
+  await app.waitFor("id:profile-preset-delete-dialog", { state: "gone" });
   expect(app.shows("id:profile-character-detail-preset-0-name >> text:混合配装")).toBe(true);
 
   // Escape cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
   expect(app.shows("id:profile-preset-delete-dialog")).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows("id:profile-preset-delete-dialog")).toBe(false);
+  await app.waitFor("id:profile-preset-delete-dialog", { state: "gone" });
 
   // Tab moves from 取消 to 确认删除; Enter deletes the preset.
   await app.keyboard.press("enter");
@@ -51,6 +51,6 @@ test("TSX preset delete dialog keeps the five Windows keyboard focus contracts",
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitFor("暂无圣遗物预设");
-  expect(app.shows("id:profile-preset-delete-dialog")).toBe(false);
+  await app.waitFor("id:profile-preset-delete-dialog", { state: "gone" });
   expect(app.shows("id:profile-character-detail-preset-empty")).toBe(true);
 });

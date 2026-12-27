@@ -38,6 +38,7 @@ export { AlertBanner } from "./components/AlertBanner";
 export { ToastStack, pushToast, dismissToast, clearToasts, currentToasts } from "./components/Toast";
 export type { ToastItem, ToastOptions } from "./components/Toast";
 export { Popover } from "./components/Popover";
+export { HintTooltip } from "./components/Tooltip";
 export { NoticeBanner } from "./components/NoticeBanner";
 export type { NoticeValue } from "./components/NoticeBanner";
 export { ProgressBar } from "./components/ProgressBar";

@@ -1,12 +1,12 @@
 import type { KeyEvent, PanEvent, ViewRef } from "nsh";
-import { Text, View, reduceMotion, signal } from "nsh";
-import { Tooltip } from "nsh/base";
+import { View, reduceMotion, signal } from "nsh";
+import { HintTooltip } from "./Tooltip";
 import { ICON_GRIP } from "../icons";
 import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
-import { RADIUS_CONTROL, SPACE_1, SPACE_2 } from "../spacing";
+import { RADIUS_CONTROL } from "../spacing";
 import { p } from "../tokens";
-import { META } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 /**
  * Compact 6-dot drag grip with drag source payload, optional keyboard handler
@@ -44,22 +44,7 @@ export function DragHandle(props: {
         node()?.focus();
       }}
       onKeyDown={props.onKeyDown}
-      tooltip={
-        <Tooltip
-          delay={150}
-          placement="bottom"
-          style={{
-            backgroundColor: p().tooltipBg,
-            borderRadius: RADIUS_CONTROL,
-            paddingHorizontal: SPACE_2,
-            paddingVertical: SPACE_1,
-            borderWidth: 1,
-            borderColor: p().border,
-          }}
-        >
-          <Text style={{ fontSize: META, color: p().tooltipInk }}>{props.label}</Text>
-        </Tooltip>
-      }
+      tooltip={<HintTooltip label={props.label} placement="bottom" />}
       style={{
         width: 20,
         height: 24,
@@ -70,7 +55,7 @@ export function DragHandle(props: {
         backgroundColor: "transparent",
         cursor: "grab",
         transitionProperty: "background-color",
-        transitionDuration: reduceMotion() ? 0 : 120,
+        transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
       }}
       hoverStyle={{ backgroundColor: p().navHoverBg }}
       activeStyle={{ backgroundColor: p().buttonPressBg }}

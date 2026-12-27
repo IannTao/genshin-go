@@ -10,6 +10,7 @@ import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
 import { RADIUS_CONTROL, SPACE_1, SPACE_2 } from "../spacing";
 import { p } from "../tokens";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 import { META } from "../typography";
 
 export type SignInStatusCellState = "complete" | "pending" | "failed" | "unchecked";
@@ -90,7 +91,7 @@ export function SignInStatusCell(props: {
       justifyContent: "center",
       gap: SPACE_1,
       transitionProperty: "background-color, border-color",
-      transitionDuration: reduceMotion() ? 0 : 120,
+      transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
     },
     props.selected ? focusRing() : null,
   ];

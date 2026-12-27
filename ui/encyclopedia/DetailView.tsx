@@ -38,6 +38,7 @@ import {
   SPACE_2,
   SPACE_3,
 } from "../design/spacing";
+import { MOTION_HOVER_MS } from "../design/motion";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, DETAIL_TITLE, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
@@ -1636,7 +1637,7 @@ function ProductLink(props: {
         borderColor: p().border,
         backgroundColor: p().card,
         transitionProperty: "background-color",
-        transitionDuration: motionMs(120),
+        transitionDuration: motionMs(MOTION_HOVER_MS),
       }}
       hoverStyle={{ backgroundColor: p().cardHoverBg }}
       activeStyle={{ backgroundColor: p().buttonPressBg }}

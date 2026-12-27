@@ -22,7 +22,7 @@ test("production TSX account history dialog keeps the keyboard contract in a rea
 
   // The default focus is 取消: Enter cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
-  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
+  await app.waitFor("id:profile-history-delete-dialog", { state: "gone" });
   expect(app.texts()).not.toContain("已清除 UID 1987654321 的本机历史记录");
 
   // Enter reopens; two Tabs stay trapped and wrap back to 取消; Enter cancels.
@@ -31,14 +31,14 @@ test("production TSX account history dialog keeps the keyboard contract in a rea
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
+  await app.waitFor("id:profile-history-delete-dialog", { state: "gone" });
   expect(app.texts()).not.toContain("已清除 UID 1987654321 的本机历史记录");
 
   // Escape cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
   expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
+  await app.waitFor("id:profile-history-delete-dialog", { state: "gone" });
   expect(app.texts()).not.toContain("已清除 UID 1987654321 的本机历史记录");
 
   // Tab moves from 取消 to the confirm action; Enter clears the history.
@@ -72,7 +72,7 @@ test("production TSX account UID space removal keeps the keyboard contract in a 
 
   // Default focus is 取消: Enter cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
-  expect(app.shows("id:account-uid-space-delete-dialog")).toBe(false);
+  await app.waitFor("id:account-uid-space-delete-dialog", { state: "gone" });
   expect(app.texts()).not.toContain("已移除 UID 1987654322 的数据空间");
 
   // Enter reopens; two Tabs stay trapped and wrap back to 取消; Enter cancels.
@@ -81,14 +81,14 @@ test("production TSX account UID space removal keeps the keyboard contract in a 
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:account-uid-space-delete-dialog")).toBe(false);
+  await app.waitFor("id:account-uid-space-delete-dialog", { state: "gone" });
   expect(app.texts()).not.toContain("已移除 UID 1987654322 的数据空间");
 
   // Escape cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
   expect(app.shows("id:account-uid-space-delete-dialog")).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows("id:account-uid-space-delete-dialog")).toBe(false);
+  await app.waitFor("id:account-uid-space-delete-dialog", { state: "gone" });
   expect(app.texts()).not.toContain("已移除 UID 1987654322 的数据空间");
 
   // Tab moves from 取消 to the confirm action; Enter removes the space.

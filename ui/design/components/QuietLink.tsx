@@ -6,6 +6,7 @@ import { focusRing } from "./internal";
 import { RADIUS_CONTROL, SPACE_1 } from "../spacing";
 import { p } from "../tokens";
 import { META } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 /**
  * Borderless inline navigation link with a right arrow and 28/32px hit area.
@@ -41,7 +42,7 @@ export function QuietLink(props: {
         alignItems: "center",
         gap: SPACE_1,
         transitionProperty: "background-color",
-        transitionDuration: reduceMotion() ? 0 : 120,
+        transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
       }}
       hoverStyle={{ backgroundColor: p().navActiveBg }}
       activeStyle={{ backgroundColor: p().navActiveBg }}

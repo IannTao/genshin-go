@@ -2,6 +2,7 @@ import { Text, View, reduceMotion } from "nsh";
 import { RADIUS_CAPSULE, RADIUS_INDICATOR, SPACE_1, SPACE_2 } from "../spacing";
 import { p } from "../tokens";
 import { BODY, META } from "../typography";
+import { EASE_OUT_SOFT_CSS, MOTION_NONE_MS, MOTION_TOAST_EXIT_MS } from "../motion";
 
 /**
  * Linear capsule progress bar. The 4px `thin` and 8px regular tracks animate
@@ -39,7 +40,7 @@ export function ProgressBar(props: {
         return c.accent;
     }
   };
-  const duration = () => (reduceMotion() ? 0 : props.motionMs ?? 200);
+  const duration = () => (reduceMotion() ? MOTION_NONE_MS : props.motionMs ?? 200);
   const valueText = () =>
     props.valueLabel ?? `${Math.round(clamped() * 100)}%`;
   const showHeader = () => props.title != null || props.valueLabel != null;
@@ -128,7 +129,7 @@ export function ProgressBar(props: {
                   backgroundColor:
                     index() < litSegments() ? fill() : p().progressTrack,
                   transitionProperty: "background-color",
-                  transitionDuration: reduceMotion() ? 0 : 140,
+                  transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_TOAST_EXIT_MS,
                   transitionTimingFunction: "ease-out",
                 }}
               />
@@ -157,7 +158,7 @@ export function ProgressBar(props: {
               transform: `scaleX(${clamped()})`,
               transitionProperty: "transform, background-color",
               transitionDuration: duration(),
-              transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+              transitionTimingFunction: EASE_OUT_SOFT_CSS,
             }}
           />
         </View>

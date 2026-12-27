@@ -3,7 +3,7 @@
 //! multi-stage groups and an on-demand 368px detail drawer.
 
 import type { ViewRef } from "nsh";
-import { Scroll, Text, View, computed, linkedSignal, signal, windowSize } from "nsh";
+import { Scroll, Text, View, computed, effect, keymap, linkedSignal, reduceMotion, signal, windowSize } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import {
   AlertBanner,
@@ -35,6 +35,11 @@ import {
 import { ICON_HEART } from "../design/icons";
 import { p } from "../design/tokens";
 import { BODY, META } from "../design/typography";
+import {
+  MOTION_DRAWER_ENTER_MS,
+  MOTION_DRAWER_EXIT_MS,
+  MOTION_NONE_MS,
+} from "../design/motion";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { LinkRef } from "../encyclopedia/types";
 import { pushNotification } from "../shell/notifications";
@@ -198,6 +203,9 @@ export function AchievementsPage(props: AchievementsPageProps) {
     props.uid();
     return null;
   });
+  const drawerRow = signal<AchievementRowProjection | null>(null);
+  const drawerGroup = signal<AchievementGroupProjection | null>(null);
+  const drawerMounted = signal(false);
   const revision = signal(0);
   const importOpen = linkedSignal(() => {
     props.uid();
@@ -529,6 +537,32 @@ export function AchievementsPage(props: AchievementsPageProps) {
       [group.id]: !groupExpanded(group),
     }));
   };
+
+  effect(() => {
+    const selection = selectedRow();
+    if (!selection) return;
+    drawerRow.set(selection.row);
+    drawerGroup.set(selection.group);
+    drawerMounted.set(true);
+  });
+
+  effect(() => {
+    if (
+      !props.active() ||
+      selectedRow() === null ||
+      importOpen() ||
+      pendingImport() !== null ||
+      pendingBatch() !== null
+    ) {
+      return;
+    }
+    const removeEscape = keymap.bind("escape", () => {
+      selectedRowId.set(null);
+    }, { when: "notEditing" });
+    return () => {
+      removeEscape();
+    };
+  });
 
   const statusValue = () =>
     filters().completed === null
@@ -1065,7 +1099,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
                   </Card>
                 </View>
 
-                <If when={selectedRow() && !inlineDrawer()}>
+                <If when={drawerMounted() && !inlineDrawer()}>
                   <BaseButton
                     testID="achievement-detail-backdrop"
                     role="button"
@@ -1081,23 +1115,30 @@ export function AchievementsPage(props: AchievementsPageProps) {
                       borderWidth: 0,
                       padding: 0,
                       backgroundColor: p().dialogBackdrop,
-                      opacity: 0.45,
+                      opacity: selectedRow() ? 0.45 : 0,
+                      pointerEvents: selectedRow() ? "auto" : "none",
+                      transitionProperty: "opacity",
+                      transitionDuration: reduceMotion()
+                        ? MOTION_NONE_MS
+                        : selectedRow()
+                          ? MOTION_DRAWER_ENTER_MS
+                          : MOTION_DRAWER_EXIT_MS,
                     }}
                   />
                 </If>
-                <If when={selectedRow()}>
-                  {(selection) => (
-                    <AchievementDrawer
-                      row={() => selectedRow()?.row ?? selection().row}
-                      group={() => selectedRow()?.group ?? selection().group}
-                      inline={() => inlineDrawer()}
-                      onClose={() => selectedRowId.set(null)}
-                      onSelectStage={(row: AchievementRowProjection) =>
-                        selectedRowId.set(row.id)
-                      }
-                      onOpenLink={openDetail}
-                    />
-                  )}
+                <If when={drawerMounted() && drawerRow() !== null}>
+                  <AchievementDrawer
+                    row={() => drawerRow()!}
+                    group={() => drawerGroup()}
+                    inline={() => inlineDrawer()}
+                    open={() => selectedRow() !== null}
+                    onClosed={() => drawerMounted.set(false)}
+                    onClose={() => selectedRowId.set(null)}
+                    onSelectStage={(row: AchievementRowProjection) =>
+                      selectedRowId.set(row.id)
+                    }
+                    onOpenLink={openDetail}
+                  />
                 </If>
               </View>
             </If>

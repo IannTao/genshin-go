@@ -5,6 +5,7 @@ import { SubtleCell } from "./SubtleCell";
 import { RADIUS_CONTROL, SPACE_2, SPACE_4 } from "../spacing";
 import { p } from "../tokens";
 import { focusRing } from "./internal";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 /**
  * Flat card with a 1px hairline border and <= 6px radius.
@@ -26,7 +27,12 @@ export function Card(props: {
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
   onMouseUp?: () => void;
-  onLayout?: (event: { bounds: { size: { width: number; height: number } } }) => void;
+  onLayout?: (event: {
+    bounds: {
+      origin: { x: number; y: number };
+      size: { width: number; height: number };
+    };
+  }) => void;
   canDrop?: (value: unknown) => boolean;
   onDragEnter?: (event: { value: unknown }) => void;
   onDragLeave?: (event: { value: unknown }) => void;
@@ -74,7 +80,7 @@ export function Card(props: {
           {
             ...baseStyle(),
             transitionProperty: "background-color",
-            transitionDuration: reduceMotion() ? 0 : 120,
+            transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
           },
           props.style,
         ]}

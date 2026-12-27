@@ -1,6 +1,6 @@
 import type { JSX } from "nsh";
-import { Text, View, reduceMotion } from "nsh";
-import { Dialog } from "nsh/base";
+import { Text, View } from "nsh";
+import { MotionDialog } from "./MotionDialog";
 import { IconButton } from "./IconButton";
 import { ICON_DISMISS } from "../icons";
 import { RADIUS_CONTROL, SPACE_1, SPACE_3, SPACE_6 } from "../spacing";
@@ -25,15 +25,13 @@ export function ContentDialog(props: {
   children?: JSX.Element;
 }) {
   return (
-    <Dialog
+    <MotionDialog
       testID={props.testID}
       open={props.open}
       role="dialog"
       accessibilityLabel={props.title}
-      closeOnEscape
       closeOnBackdropPress={false}
       autoFocus
-      animation={reduceMotion() ? "none" : "fade"}
       backdropStyle={{ backgroundColor: p().dialogBackdrop, opacity: 0.45 }}
       style={{
         margin: "auto",
@@ -47,9 +45,7 @@ export function ContentDialog(props: {
         borderColor: p().border,
         backgroundColor: p().dialogSurface,
       }}
-      onOpenChange={({ open }) => {
-        if (!open) props.onClose();
-      }}
+      onCancel={props.onClose}
     >
       <View
         testID={props.cardTestID}
@@ -89,6 +85,6 @@ export function ContentDialog(props: {
         </View>
         {props.children}
       </View>
-    </Dialog>
+    </MotionDialog>
   );
 }

@@ -1,11 +1,12 @@
 import type { ViewRef } from "nsh";
-import { Text, reduceMotion } from "nsh";
-import { Button as BaseButton, Tooltip } from "nsh/base";
+import { reduceMotion } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import { HintTooltip } from "./Tooltip";
 import { Icon, ICON_MEDIUM, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
-import { RADIUS_CONTROL, SPACE_1, SPACE_2 } from "../spacing";
+import { RADIUS_CONTROL } from "../spacing";
 import { p } from "../tokens";
-import { META } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 /**
  * Icon-only button with a required accessible label and tooltip. The default
@@ -82,22 +83,7 @@ export function IconButton(props: {
             }
       }
       onPress={props.onPress}
-      tooltip={
-        <Tooltip
-          delay={150}
-          placement="bottom"
-          style={{
-            backgroundColor: p().tooltipBg,
-            borderRadius: RADIUS_CONTROL,
-            paddingHorizontal: SPACE_2,
-            paddingVertical: SPACE_1,
-            borderWidth: 1,
-            borderColor: p().border,
-          }}
-        >
-          <Text style={{ fontSize: META, color: p().tooltipInk }}>{hint}</Text>
-        </Tooltip>
-      }
+      tooltip={<HintTooltip label={hint} />}
       style={{
         width: side(),
         height: side(),
@@ -108,7 +94,7 @@ export function IconButton(props: {
         justifyContent: "center",
         backgroundColor: colors().background,
         transitionProperty: "background-color, border-color, transform",
-        transitionDuration: reduceMotion() ? 0 : 120,
+        transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
       }}
       hoverStyle={{
         backgroundColor: colors().hoverBackground,

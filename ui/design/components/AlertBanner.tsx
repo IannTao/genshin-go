@@ -6,6 +6,7 @@ import { focusRing } from "./internal";
 import { MICRO, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3 } from "../spacing";
 import { alertColors, p, type Tone } from "../tokens";
 import { BODY } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 const ACTION_HEIGHT = 28;
 
@@ -99,8 +100,8 @@ export function AlertBanner(props: {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
-            transitionProperty: "background-color, border-color",
-            transitionDuration: reduceMotion() ? 0 : 120,
+            transitionProperty: "background-color, border-color, transform",
+            transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
           }}
           hoverStyle={{
             backgroundColor: primaryAction() ? p().primaryHoverBg : p().buttonHoverBg,

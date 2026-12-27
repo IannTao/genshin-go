@@ -36,6 +36,7 @@ import {
   SPACE_3,
   SPACE_4,
 } from "../design/spacing";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../design/motion";
 import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { loadInventoryIcon } from "./bridge";
@@ -263,7 +264,7 @@ function SetOptionRow(props: {
         alignItems: "center",
         gap: SPACE_2,
         transitionProperty: "background-color",
-        transitionDuration: reduceMotion() ? 0 : 120,
+        transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
       }}
       hoverStyle={{
         backgroundColor: props.selected ? p().navActiveBg : p().controlHoverBg,
@@ -386,7 +387,7 @@ export function SetFilterPopover(props: {
           justifyContent: "space-between",
           gap: SPACE_2,
           transitionProperty: "background-color, border-color",
-          transitionDuration: reduceMotion() ? 0 : 120,
+          transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
         }}
         hoverStyle={{
           backgroundColor: p().buttonHoverBg,

@@ -70,7 +70,7 @@ test("TSX playtime clear dialog keeps the five Windows keyboard focus contracts"
 
   // Default focus lands on 取消: Enter cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
-  expect(app.shows("id:playtime-clear-dialog")).toBe(false);
+  await app.waitFor("id:playtime-clear-dialog", { state: "gone" });
 
   // Enter reopens from the restored trigger focus.
   await app.keyboard.press("enter");
@@ -80,13 +80,13 @@ test("TSX playtime clear dialog keeps the five Windows keyboard focus contracts"
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:playtime-clear-dialog")).toBe(false);
+  await app.waitFor("id:playtime-clear-dialog", { state: "gone" });
 
   // Escape cancels too and restores focus to the trigger.
   await app.keyboard.press("enter");
   expect(app.shows("id:playtime-clear-dialog")).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows("id:playtime-clear-dialog")).toBe(false);
+  await app.waitFor("id:playtime-clear-dialog", { state: "gone" });
 
   // Tab moves from 取消 to 清空, and Enter performs the clear.
   await app.keyboard.press("enter");
@@ -94,5 +94,5 @@ test("TSX playtime clear dialog keeps the five Windows keyboard focus contracts"
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitFor("暂无游玩记录");
-  expect(app.shows("id:playtime-clear-dialog")).toBe(false);
+  await app.waitFor("id:playtime-clear-dialog", { state: "gone" });
 });

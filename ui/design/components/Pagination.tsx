@@ -5,6 +5,7 @@ import { focusRing } from "./internal";
 import { CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_1, SPACE_2 } from "../spacing";
 import { p } from "../tokens";
 import { CONTROL, META } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 /** Shared pagination math: clamps the current page and exposes the visible page window. */
 export function pageWindow(page: number, pageCount: number, radius = 2): number[] {
@@ -179,7 +180,7 @@ export function Pagination(props: {
                     borderColor: p().border,
                     backgroundColor: isCurrent() ? p().navActiveBg : p().card,
                     transitionProperty: "background-color",
-                    transitionDuration: reduceMotion() ? 0 : 120,
+                    transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
                   }}
                   hoverStyle={{
                     backgroundColor: isCurrent() ? p().navActiveBg : p().controlHoverBg,

@@ -1,8 +1,8 @@
 //! The TSX desktop workbench shell: hidden title bar, navigation rail,
 //! account card, global notification bar and the routed TSX pages.
 
-import { Scroll, Text, View, colorScheme, effect, reduceMotion, setColorScheme, signal } from "nsh";
-import { TitleBar, Tooltip, Button as BaseButton } from "nsh/base";
+import { LayoutAnimation, Scroll, Text, View, colorScheme, effect, reduceMotion, setColorScheme, signal } from "nsh";
+import { TitleBar, Button as BaseButton } from "nsh/base";
 import {
   NativeAccount,
   NativeHomeGame,
@@ -14,6 +14,7 @@ import {
 } from "genshin-go/native";
 import {
   Avatar,
+  HintTooltip,
   Icon,
   IconButton,
   StatusDot,
@@ -42,6 +43,7 @@ import {
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
+import { MOTION_LAYOUT_MS } from "../design/motion";
 import { AccountPage } from "../account/AccountPage";
 import { MAIN_PAGES, PAGES, type PageKey } from "./navigation";
 import { GlobalNotificationBar } from "./notifications";
@@ -199,19 +201,11 @@ function NavItem(props: {
         current: props.page === props.meta.key ? "page" : undefined,
       }}
       tooltip={
-        <Tooltip
-          delay={120}
+        <HintTooltip
+          label={props.meta.label}
           placement="right"
           disabled={!props.collapsed}
-          style={{
-            paddingHorizontal: SPACE_2,
-            paddingVertical: SPACE_1,
-            borderRadius: RADIUS_CONTROL,
-            backgroundColor: p().tooltipBg,
-          }}
-        >
-          <Text style={{ fontSize: META, color: p().tooltipInk }}>{props.meta.label}</Text>
-        </Tooltip>
+        />
       }
       onPress={() => props.onNavigate(props.meta.key)}
       style={{
@@ -225,8 +219,6 @@ function NavItem(props: {
         paddingHorizontal: props.collapsed ? SPACE_1 : SPACE_3,
         borderRadius: RADIUS_CONTROL,
         backgroundColor: props.page === props.meta.key ? p().navActiveBg : p().surface,
-        transitionProperty: "background-color",
-        transitionDuration: reduceMotion() ? 0 : 120,
       }}
       hoverStyle={{
         backgroundColor:
@@ -275,18 +267,7 @@ function AccountCard(props: {
         current: props.page === "account" ? "page" : undefined,
       }}
       tooltip={
-        <Tooltip
-          delay={150}
-          placement="right"
-          style={{
-            paddingHorizontal: SPACE_2,
-            paddingVertical: SPACE_1,
-            borderRadius: RADIUS_CONTROL,
-            backgroundColor: p().tooltipBg,
-          }}
-        >
-          <Text style={{ fontSize: META, color: p().tooltipInk }}>{props.account.subtitle}</Text>
-        </Tooltip>
+        <HintTooltip label={props.account.subtitle} placement="right" />
       }
       onPress={() => props.onNavigate("account")}
       style={{
@@ -306,8 +287,6 @@ function AccountCard(props: {
               : p().card,
         height: props.collapsed ? NAV_ITEM_HEIGHT : undefined,
         justifyContent: props.collapsed ? "center" : "flex-start",
-        transitionProperty: "background-color",
-        transitionDuration: reduceMotion() ? 0 : 120,
       }}
       hoverStyle={{
         backgroundColor:
@@ -737,6 +716,14 @@ export function AppShell() {
 
   const toggleSidebar = () => {
     const next = !collapsed();
+    if (!reduceMotion()) {
+      LayoutAnimation.configureNext({
+        duration: MOTION_LAYOUT_MS,
+        create: { type: "easeInEaseOut", duration: MOTION_LAYOUT_MS },
+        update: { type: "easeInEaseOut", duration: MOTION_LAYOUT_MS },
+        delete: { type: "easeInEaseOut", duration: MOTION_LAYOUT_MS },
+      });
+    }
     collapsed.set(next);
     NativeSettings.setSidebarCollapsed(next)
       .then((snapshot: SettingsSnapshot) => applySettings(snapshot))

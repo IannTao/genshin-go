@@ -104,7 +104,7 @@ test(
 
     // Default focus is 取消: Enter cancels and returns focus to 更多 trigger.
     await app.keyboard.press("enter");
-    expect(app.shows("id:wish-clear-dialog")).toBe(false);
+    await app.waitFor("id:wish-clear-dialog", { state: "gone" });
     expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
 
     // Enter on the restored more trigger reopens the menu, proving focus
@@ -120,13 +120,13 @@ test(
     expect(app.accessibility("id:wish-clear-dialog-confirm")).toBeDefined();
     await app.keyboard.press("tab");
     await app.keyboard.press("enter");
-    expect(app.shows("id:wish-clear-dialog")).toBe(false);
+    await app.waitFor("id:wish-clear-dialog", { state: "gone" });
     expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
 
     // Escape closes safely and returns focus to the more trigger.
     await openClearDialog(app);
     await app.keyboard.press("escape");
-    expect(app.shows("id:wish-clear-dialog")).toBe(false);
+    await app.waitFor("id:wish-clear-dialog", { state: "gone" });
     expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
 
     // Tab from Cancel to Confirm and Enter performs the backed-up clear.

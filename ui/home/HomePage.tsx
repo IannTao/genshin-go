@@ -2,13 +2,13 @@
 //! status panels and topbar notification center linkage.
 
 import { Scroll, Text, View, windowSize } from "nsh";
-import { Tooltip } from "nsh/base";
 import { NativeHomeGame, type HomeGameSnapshot } from "genshin-go/native";
 import {
   Button,
   Card,
   CardHeading,
   ConfirmDialog,
+  HintTooltip,
   Icon,
   ICON_SMALL,
   NoticeBanner,
@@ -405,29 +405,12 @@ function LaunchBar(props: {
             <Text
               testID="home-launch-directory-value"
               tooltip={
-                <Tooltip
-                  delay={150}
+                <HintTooltip
+                  label={hasPath() ? path() : ins().savedText}
                   placement="bottom"
-                  style={{
-                    maxWidth: 560,
-                    paddingHorizontal: SPACE_2,
-                    paddingVertical: SPACE_1,
-                    borderRadius: 6,
-                    borderWidth: 1,
-                    borderColor: p().border,
-                    backgroundColor: p().tooltipBg,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: META,
-                      color: p().tooltipInk,
-                      fontVariant: ["tabular-nums"],
-                    }}
-                  >
-                    {hasPath() ? path() : ins().savedText}
-                  </Text>
-                </Tooltip>
+                  maxWidth={560}
+                  tabular
+                />
               }
               style={{
                 flex: 1,
@@ -1046,23 +1029,11 @@ function PresetCard(props: {
           <View style={{ flex: 1, minWidth: 0 }} />
           <View
             tooltip={
-              <Tooltip
-                delay={150}
+              <HintTooltip
+                label={preset().detail}
                 placement="bottom"
-                style={{
-                  maxWidth: 360,
-                  paddingHorizontal: SPACE_2,
-                  paddingVertical: SPACE_1,
-                  borderRadius: 6,
-                  borderWidth: 1,
-                  borderColor: p().border,
-                  backgroundColor: p().tooltipBg,
-                }}
-              >
-                <Text style={{ fontSize: META, color: p().tooltipInk }}>
-                  {preset().detail}
-                </Text>
-              </Tooltip>
+                maxWidth={360}
+              />
             }
           >
             <PillBadge

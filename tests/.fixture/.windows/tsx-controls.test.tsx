@@ -49,7 +49,7 @@ test("shared controls keep keyboard, focus and accessibility contracts in a real
   await app.keyboard.press("home");
   await app.keyboard.press("end");
   await app.keyboard.press("escape");
-  expect(app.shows("id:probe-select-menu")).toBe(false);
+  await app.waitFor("id:probe-select-menu", { state: "gone" });
   expect(app.shows("id:probe-select-value >> text:d")).toBe(true);
 
   // Escape returned focus: Enter reopens, ArrowDown wraps to A, Space selects.
@@ -65,7 +65,7 @@ test("shared controls keep keyboard, focus and accessibility contracts in a real
   await app.waitFor("id:probe-select-menu");
   expect(app.accessibility("id:probe-option-a")?.selected).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows("id:probe-select-menu")).toBe(false);
+  await app.waitFor("id:probe-select-menu", { state: "gone" });
 
   // The 90-option menu can jump to any level with Home/End and is scrollable.
   await app.press("id:probe-level-select");
@@ -83,7 +83,7 @@ test("shared controls keep keyboard, focus and accessibility contracts in a real
   await app.scroll("id:probe-level-menu", 1000);
   await app.press("id:probe-level-37");
   expect(app.shows("id:probe-level-value >> text:37")).toBe(true);
-  expect(app.shows("id:probe-level-menu")).toBe(false);
+  await app.waitFor("id:probe-level-menu", { state: "gone" });
 
   // SegmentedControl is a single-choice radio group with selection on arrows.
   const group = app.accessibility("id:probe-segment");
@@ -121,14 +121,14 @@ test("shared controls keep keyboard, focus and accessibility contracts in a real
   expect(app.shows("id:probe-disclosure-content >> text:折叠内容")).toBe(true);
   expect(app.accessibility("id:probe-disclosure-toggle")?.expanded).toBe(true);
   await app.press("id:probe-disclosure-toggle");
-  expect(app.shows("id:probe-disclosure-content")).toBe(false);
+  await app.waitFor("id:probe-disclosure-content", { state: "gone" });
   expect(app.spanStyle("id:probe-empty >> text:空态探针").fontWeight).toBe(600);
   await app.press("id:probe-dialog-open");
   expect(app.shows("id:probe-dialog")).toBe(true);
   expect(app.spanStyle("id:probe-dialog >> text:弹窗标题探针").fontWeight).toBe(600);
   expect(app.accessibility("id:probe-dialog")?.role).toBe("dialog");
   await app.keyboard.press("escape");
-  expect(app.shows("id:probe-dialog")).toBe(false);
+  await app.waitFor("id:probe-dialog", { state: "gone" });
   expect(app.texts()).toContain("normal");
 });
 
@@ -146,5 +146,5 @@ test("shared controls honor reduced motion in a real Windows window", async () =
   await app.waitFor("id:probe-select-menu");
   await app.keyboard.press("arrowdown");
   await app.keyboard.press("enter");
-  expect(app.shows("id:probe-select-menu")).toBe(false);
+  await app.waitFor("id:probe-select-menu", { state: "gone" });
 });

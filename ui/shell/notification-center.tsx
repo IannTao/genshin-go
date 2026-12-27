@@ -369,11 +369,8 @@ export function NotificationCenter(props: {
         testID="launcher-notification-center"
         placement="bottom"
         align="end"
-        offset={4}
         width={NOTIFICATION_CENTER_WIDTH}
         padding={0}
-        enterMs={200}
-        exitMs={150}
         style={{ gap: 0 }}
       >
         <View

@@ -1,5 +1,5 @@
 import type { JSX, ViewStyle } from "nsh";
-import { Text, View, reduceMotion } from "nsh";
+import { Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { ICON_CHEVRON_DOWN, ICON_CHEVRON_UP } from "../icons";
 import { Icon } from "./Icon";
@@ -174,8 +174,6 @@ export function DataTable<T>(props: {
                       alignItems: "center",
                       gap: SPACE_1,
                       backgroundColor: "transparent",
-                      transitionProperty: "background-color",
-                      transitionDuration: reduceMotion() ? 0 : 120,
                     }}
                     hoverStyle={{ backgroundColor: p().controlHoverBg }}
                     activeStyle={{ backgroundColor: p().buttonPressBg }}
@@ -220,8 +218,6 @@ export function DataTable<T>(props: {
             backgroundColor: isSelected() ? p().navActiveBg : "transparent",
             borderBottomWidth: last() ? 0 : 1,
             borderBottomColor: p().border,
-            transitionProperty: "background-color",
-            transitionDuration: reduceMotion() ? 0 : 100,
           });
           const cells = (
             <Each of={props.columns} key={(column) => column.key}>

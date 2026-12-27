@@ -32,6 +32,7 @@ import {
   SPACE_2,
   SPACE_3,
 } from "../design/spacing";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../design/motion";
 import { p } from "../design/tokens";
 import { BODY, META } from "../design/typography";
 import { loadEncyclopediaIcon } from "./bridge";
@@ -43,7 +44,7 @@ import type {
 } from "./types";
 
 export function motionMs(ms: number): number {
-  return reduceMotion() ? 0 : ms;
+  return reduceMotion() ? MOTION_NONE_MS : ms;
 }
 
 export function placeholderIcon(category: string): string {
@@ -258,7 +259,7 @@ export function LinkChip(props: {
         borderColor: p().border,
         backgroundColor: p().card,
         transitionProperty: "background-color",
-        transitionDuration: motionMs(120),
+        transitionDuration: motionMs(MOTION_HOVER_MS),
       }}
       hoverStyle={{ backgroundColor: p().controlHoverBg }}
       activeStyle={{ backgroundColor: p().buttonPressBg }}
@@ -336,7 +337,7 @@ export function ChipItem(props: {
           borderColor: p().border,
           backgroundColor: p().card,
           transitionProperty: "background-color",
-          transitionDuration: motionMs(120),
+          transitionDuration: motionMs(MOTION_HOVER_MS),
         }}
         hoverStyle={{ backgroundColor: p().cardHoverBg }}
         activeStyle={{ backgroundColor: p().buttonPressBg }}
@@ -364,7 +365,7 @@ export function ChipItem(props: {
         borderColor: p().border,
         backgroundColor: p().card,
         transitionProperty: "background-color",
-        transitionDuration: motionMs(120),
+        transitionDuration: motionMs(MOTION_HOVER_MS),
       }}
     >
       {content}

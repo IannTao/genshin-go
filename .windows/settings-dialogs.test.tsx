@@ -42,7 +42,7 @@ async function verifyCancelContract(
 
   // Default focus is 取消: Enter safely cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
-  expect(app.shows(dialog)).toBe(false);
+  await app.waitFor(dialog, { state: "gone" });
 
   // Enter reopens from the restored trigger focus.
   await app.keyboard.press("enter");
@@ -52,13 +52,13 @@ async function verifyCancelContract(
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows(dialog)).toBe(false);
+  await app.waitFor(dialog, { state: "gone" });
 
   // Escape cancels too, and focus returns to the trigger.
   await app.keyboard.press("enter");
   expect(app.shows(dialog)).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows(dialog)).toBe(false);
+  await app.waitFor(dialog, { state: "gone" });
 
   // Enter reopens from the restored trigger focus, leaving the dialog open.
   await app.keyboard.press("enter");
@@ -87,7 +87,7 @@ test("Settings confirmation dialogs keep the keyboard focus contract in a real W
     "确认重置资料包缓存？",
   );
   await app.keyboard.press("escape");
-  expect(app.shows("id:encyclopedia-reset-dialog")).toBe(false);
+  await app.waitFor("id:encyclopedia-reset-dialog", { state: "gone" });
 
   await app.press("id:settings-tab-update");
   await verifyCancelContract(
@@ -97,7 +97,7 @@ test("Settings confirmation dialogs keep the keyboard focus contract in a real W
     "切换到体验版通道？",
   );
   await app.keyboard.press("escape");
-  expect(app.shows("id:update-beta-dialog")).toBe(false);
+  await app.waitFor("id:update-beta-dialog", { state: "gone" });
   expect(app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight).toBe(500);
 
   await verifyCancelContract(
@@ -110,7 +110,7 @@ test("Settings confirmation dialogs keep the keyboard focus contract in a real W
   // Tab moves from 取消 to the confirm action, and Enter confirms it.
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:update-state-reset-dialog")).toBe(false);
+  await app.waitFor("id:update-state-reset-dialog", { state: "gone" });
   await waitReceiptMatching(
     app,
     (text) =>

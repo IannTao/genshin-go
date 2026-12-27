@@ -2,8 +2,18 @@
 //! lists, persistent full-width detail table, UIGF import/export and sync
 //! repair flows.
 
-import type { JSX, ViewRef, ViewStyle } from "nsh";
-import { Scroll, Text, View, computed, effect, signal } from "nsh";
+import type { AnimatedValue, JSX, PanResponderGestureState, ViewRef, ViewStyle } from "nsh";
+import {
+  PanResponder,
+  Scroll,
+  Text,
+  View,
+  computed,
+  createAnimatedValue,
+  effect,
+  reduceMotion,
+  signal,
+} from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import {
   AlertBanner,
@@ -57,6 +67,7 @@ import {
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
+import { SPRING_DISCLOSURE, SPRING_DRAG_SETTLE } from "../design/motion";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { PageKey } from "../shell/navigation";
 import { pushNotification } from "../shell/notifications";
@@ -136,6 +147,20 @@ interface PageAlert {
   tone: Tone;
   message: string;
   sync?: SyncErrorState;
+}
+
+interface PoolDragAnim {
+  dragX: AnimatedValue;
+  dragY: AnimatedValue;
+  shiftX: AnimatedValue;
+  shiftY: AnimatedValue;
+}
+
+interface PoolRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 function tierColor(tier: TierKey): string {
@@ -222,6 +247,19 @@ function normalizePoolOrder(order: readonly string[]): PoolKey[] {
     if (!result.includes(key)) result.push(key);
   }
   return result;
+}
+
+function reorderPool(
+  order: readonly PoolKey[],
+  from: number,
+  to: number,
+): PoolKey[] {
+  const next = [...order];
+  if (from < 0 || from >= next.length) return next;
+  const clampedTo = Math.max(0, Math.min(next.length - 1, to));
+  const [moved] = next.splice(from, 1);
+  next.splice(clampedTo, 0, moved);
+  return next;
 }
 
 function guaranteeInline(state: string): string {
@@ -638,15 +676,19 @@ function PoolCardView(props: {
   onRarityChange: (rarity: CardRarity) => void;
   onSelectPool: (key: PoolKey) => void;
   highlighted: () => boolean;
-  dragOver: () => boolean;
-  onDropPool: (draggedKey: string, targetKey: PoolKey) => void;
-  draggingKey: () => PoolKey | null;
-  onDragStart: (key: PoolKey) => void;
-  onDragEnd: () => void;
-  onPanEnd: (key: PoolKey, tx: number, ty: number, cancelled: boolean) => void;
-  onDragEnter: () => void;
-  onDragLeave: () => void;
-  onCardLayout: (key: PoolKey, height: number) => void;
+  dragging: () => boolean;
+  dragAnim: PoolDragAnim;
+  onPanStart: (key: PoolKey) => void;
+  onPanMove: (key: PoolKey, dx: number, dy: number) => void;
+  onPanEnd: (
+    key: PoolKey,
+    tx: number,
+    ty: number,
+    vx: number,
+    vy: number,
+    cancelled: boolean,
+  ) => void;
+  onCardLayout: (key: PoolKey, rect: PoolRect) => void;
   onShiftPool: (key: PoolKey, delta: number) => void;
   gripRef: (key: PoolKey, node: ViewRef | null) => void;
   onOpenTarget: (target: LinkProjection) => void;
@@ -655,6 +697,18 @@ function PoolCardView(props: {
     props.rarity() === "four" ? props.pool().fourRecords : props.pool().fiveRecords;
   const pity = () =>
     props.rarity() === "four" ? props.pool().pity.four : props.pool().pity.five;
+  const panResponder = PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (
+      _event,
+      gesture: PanResponderGestureState,
+    ) => Math.abs(gesture.dx) > 4 || Math.abs(gesture.dy) > 4,
+    onPanResponderTerminationRequest: () => false,
+    onShouldBlockNativeResponder: () => false,
+    onPanResponderMove: (_event, gesture: PanResponderGestureState) => {
+      props.onPanMove(props.pool().key, gesture.dx, gesture.dy);
+    },
+  });
   return (
     <Card
       testID={props.pool().cardTestId}
@@ -664,22 +718,22 @@ function PoolCardView(props: {
         alignItems: "stretch",
         padding: SPACE_4,
         gap: SPACE_2,
+        translate: [
+          props.dragAnim.dragX.add(props.dragAnim.shiftX),
+          props.dragAnim.dragY.add(props.dragAnim.shiftY),
+        ],
+        zIndex: props.dragging() ? 20 : undefined,
         borderColor:
-          props.highlighted() || props.dragOver() ? p().accent : p().border,
+          props.highlighted() || props.dragging() ? p().accent : p().border,
       }}
-      onMouseEnter={() => {
-        if (props.draggingKey() !== null) props.onDragEnter();
-      }}
-      onMouseLeave={() => props.onDragLeave()}
-      onLayout={(event) => props.onCardLayout(props.pool().key, event.bounds.size.height)}
-      onMouseUp={() => {
-        const dragged = props.draggingKey();
-        if (dragged !== null && dragged !== props.pool().key) {
-          props.onDropPool(dragged, props.pool().key);
-        } else {
-          props.onDragEnd();
-        }
-      }}
+      onLayout={(event) =>
+        props.onCardLayout(props.pool().key, {
+          x: event.bounds.origin.x,
+          y: event.bounds.origin.y,
+          width: event.bounds.size.width,
+          height: event.bounds.size.height,
+        })
+      }
     >
       <View
         style={{
@@ -691,25 +745,32 @@ function PoolCardView(props: {
           gap: SPACE_1,
         }}
       >
-        <DragHandle
-          testID={`${props.pool().cardTestId}-grip`}
-          label={`调整${props.pool().label}顺序`}
-          controlRef={(node) => props.gripRef(props.pool().key, node)}
-          onPressDown={() => props.onDragStart(props.pool().key)}
-          onPanStart={() => props.onDragStart(props.pool().key)}
+        <View
+          {...panResponder.panHandlers}
+          pan={{ x: props.dragAnim.dragX, y: props.dragAnim.dragY }}
+          onPanStart={() => props.onPanStart(props.pool().key)}
           onPanEnd={(event) =>
             props.onPanEnd(
               props.pool().key,
               event.translation.x,
               event.translation.y,
+              event.velocity.x,
+              event.velocity.y,
               event.cancelled,
             )
           }
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft") props.onShiftPool(props.pool().key, -1);
-            else if (event.key === "ArrowRight") props.onShiftPool(props.pool().key, 1);
-          }}
-        />
+          style={{ width: 20, height: 24, flexShrink: 0 }}
+        >
+          <DragHandle
+            testID={`${props.pool().cardTestId}-grip`}
+            label={`调整${props.pool().label}顺序`}
+            controlRef={(node) => props.gripRef(props.pool().key, node)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowLeft") props.onShiftPool(props.pool().key, -1);
+              else if (event.key === "ArrowRight") props.onShiftPool(props.pool().key, 1);
+            }}
+          />
+        </View>
         <BaseButton
           testID={`${props.pool().cardTestId}-title`}
           role="button"
@@ -833,10 +894,23 @@ export function WishesPage(props: WishesPageProps) {
   const page = signal(0);
   const selectedRow = signal<string | null>(null);
   const poolOrder = signal<PoolKey[]>([...DEFAULT_POOL_ORDER]);
-  const dragOverKey = signal<PoolKey | null>(null);
   const draggingPool = signal<PoolKey | null>(null);
   const overviewWidth = signal(0);
-  const cardHeights = new Map<PoolKey, number>();
+  const cardRects = new Map<PoolKey, PoolRect>();
+  const dragAnims = new Map<PoolKey, PoolDragAnim>();
+  for (const key of DEFAULT_POOL_ORDER) {
+    dragAnims.set(key, {
+      dragX: createAnimatedValue(0),
+      dragY: createAnimatedValue(0),
+      shiftX: createAnimatedValue(0),
+      shiftY: createAnimatedValue(0),
+    });
+  }
+  const shiftTargets = new Map<PoolKey, { x: number; y: number }>();
+  let dragStartOrder: PoolKey[] = [...DEFAULT_POOL_ORDER];
+  let dragStartIndex = 0;
+  let dragTargetIndex = 0;
+  let dragSettlement = 0;
   const cardRarity = signal<Record<string, CardRarity>>({
     standard: "five",
     character: "five",
@@ -871,6 +945,16 @@ export function WishesPage(props: WishesPageProps) {
     | null = null;
   let lastDataKey = "";
   let lastUid: string | null | undefined = undefined;
+
+  const resetPoolDragVisuals = () => {
+    for (const anim of dragAnims.values()) {
+      anim.dragX.set(0);
+      anim.dragY.set(0);
+      anim.shiftX.set(0);
+      anim.shiftY.set(0);
+    }
+    shiftTargets.clear();
+  };
 
   const pushReceipt = (
     title: string,
@@ -927,7 +1011,9 @@ export function WishesPage(props: WishesPageProps) {
     query.set("");
     page.set(0);
     selectedRow.set(null);
-    dragOverKey.set(null);
+    dragSettlement += 1;
+    draggingPool.set(null);
+    resetPoolDragVisuals();
     cardRarity.set({
       standard: "five",
       character: "five",
@@ -1186,6 +1272,9 @@ export function WishesPage(props: WishesPageProps) {
   const movePoolOrder = (nextOrder: PoolKey[], focusKey?: PoolKey) => {
     const normalized = normalizePoolOrder(nextOrder);
     if (focusKey) pendingGripFocus = focusKey;
+    dragSettlement += 1;
+    draggingPool.set(null);
+    resetPoolDragVisuals();
     poolOrder.set(normalized);
     message.set(null);
     setWishesPoolOrder(normalized)
@@ -1207,73 +1296,158 @@ export function WishesPage(props: WishesPageProps) {
     movePoolOrder([...DEFAULT_POOL_ORDER]);
   };
 
-  const dropPool = (draggedKey: string, targetKey: PoolKey) => {
-    dragOverKey.set(null);
-    draggingPool.set(null);
-    if (!POOL_ORDER_KEYS.includes(draggedKey)) return;
-    const dragged = draggedKey as PoolKey;
-    if (dragged === targetKey) return;
-    const current = normalizePoolOrder(poolOrder());
-    const targetIndex = current.indexOf(targetKey);
-    if (targetIndex < 0) return;
-    const without = current.filter((key) => key !== dragged);
-    const insertAt = Math.min(targetIndex, without.length);
-    without.splice(insertAt, 0, dragged);
-    movePoolOrder(without);
-  };
-
   const shiftPool = (key: PoolKey, delta: number) => {
     const current = normalizePoolOrder(poolOrder());
     const index = current.indexOf(key);
     const target = index + delta;
     if (index < 0 || target < 0 || target >= current.length) return;
-    const next = [...current];
-    next[index] = next[target];
-    next[target] = key;
+    const next = reorderPool(current, index, target);
     movePoolOrder(next, key);
   };
 
-  const finishPoolPan = (
+  const startPoolDrag = (key: PoolKey) => {
+    if (draggingPool() !== null) return;
+    const order = normalizePoolOrder(poolOrder());
+    const index = order.indexOf(key);
+    if (index < 0) return;
+    dragStartOrder = order;
+    dragStartIndex = index;
+    dragTargetIndex = index;
+    dragSettlement += 1;
+    resetPoolDragVisuals();
+    draggingPool.set(key);
+  };
+
+  const updatePoolDrag = (key: PoolKey, dx: number, dy: number) => {
+    if (draggingPool() !== key) return;
+    const order = dragStartOrder;
+    const rects = order.map((poolKey) => cardRects.get(poolKey));
+    const sourceRect = rects[dragStartIndex];
+    if (!sourceRect) return;
+    const centerX = sourceRect.x + sourceRect.width / 2 + dx;
+    const centerY = sourceRect.y + sourceRect.height / 2 + dy;
+    let target = dragStartIndex;
+    let best = Infinity;
+    for (let index = 0; index < rects.length; index += 1) {
+      const rect = rects[index];
+      if (!rect) continue;
+      const rx = rect.x + rect.width / 2;
+      const ry = rect.y + rect.height / 2;
+      const distance = (rx - centerX) ** 2 + (ry - centerY) ** 2;
+      if (distance < best) {
+        best = distance;
+        target = index;
+      }
+    }
+    if (target === dragTargetIndex) return;
+    dragTargetIndex = target;
+    const nextOrder = reorderPool(order, dragStartIndex, target);
+    for (const sibling of order) {
+      if (sibling === key) continue;
+      const fromIndex = order.indexOf(sibling);
+      const toIndex = nextOrder.indexOf(sibling);
+      const fromRect = rects[fromIndex];
+      const toRect = rects[toIndex];
+      const anim = dragAnims.get(sibling);
+      if (!fromRect || !toRect || !anim) continue;
+      const tx = toRect.x - fromRect.x;
+      const ty = toRect.y - fromRect.y;
+      const previous = shiftTargets.get(sibling);
+      if (previous && Math.abs(previous.x - tx) < 0.5 && Math.abs(previous.y - ty) < 0.5) {
+        continue;
+      }
+      shiftTargets.set(sibling, { x: tx, y: ty });
+      if (reduceMotion()) {
+        anim.shiftX.set(tx);
+        anim.shiftY.set(ty);
+      } else {
+        void anim.shiftX.spring(tx, { ...SPRING_DISCLOSURE, velocity: 0 });
+        void anim.shiftY.spring(ty, { ...SPRING_DISCLOSURE, velocity: 0 });
+      }
+    }
+  };
+
+  const finishPoolDrag = (
     key: PoolKey,
-    tx: number,
-    ty: number,
+    _tx: number,
+    _ty: number,
+    vx: number,
+    vy: number,
     cancelled: boolean,
   ) => {
-    const wasDragging = draggingPool() === key;
-    draggingPool.set(null);
-    dragOverKey.set(null);
-    if (!wasDragging || cancelled) return;
-    const current = normalizePoolOrder(poolOrder());
-    const sourceIndex = current.indexOf(key);
-    if (sourceIndex < 0) return;
-    const count = current.length;
-    const cols = Math.max(1, Math.min(columns(), count));
-    const width = overviewWidth();
-    const gap = SPACE_3;
-    const cardWidth =
-      width > 0 ? (width - gap * (cols - 1)) / cols : 0;
-    if (cardWidth <= 0) return;
-    const stepX = cardWidth + gap;
-    const height = cardHeights.get(key) ?? 0;
-    const stepY = height > 0 ? height + gap : 0;
-    const rows = Math.max(1, Math.ceil(count / cols));
-    const sourceCol = sourceIndex % cols;
-    const sourceRow = Math.floor(sourceIndex / cols);
-    const targetCol = Math.max(
-      0,
-      Math.min(cols - 1, sourceCol + Math.round(tx / stepX)),
-    );
-    const targetRow =
-      stepY > 0
-        ? Math.max(
-            0,
-            Math.min(rows - 1, sourceRow + Math.round(ty / stepY)),
-          )
-        : sourceRow;
-    const targetIndex = Math.min(count - 1, targetRow * cols + targetCol);
-    if (targetIndex === sourceIndex) return;
-    const targetKey = current[targetIndex];
-    dropPool(key, targetKey);
+    if (draggingPool() !== key) return;
+    const order = dragStartOrder;
+    const rects = order.map((poolKey) => cardRects.get(poolKey));
+    const targetIndex = cancelled ? dragStartIndex : dragTargetIndex;
+    const nextOrder = reorderPool(order, dragStartIndex, targetIndex);
+    const token = ++dragSettlement;
+    const promises: Promise<unknown>[] = [];
+    const reduced = reduceMotion();
+    const dragAnim = dragAnims.get(key);
+    if (dragAnim) {
+      const fromRect = rects[dragStartIndex];
+      const toRect = rects[targetIndex];
+      const targetX = fromRect && toRect ? toRect.x - fromRect.x : 0;
+      const targetY = fromRect && toRect ? toRect.y - fromRect.y : 0;
+      if (reduced) {
+        dragAnim.dragX.set(targetX);
+        dragAnim.dragY.set(targetY);
+      } else {
+        const clampVelocity = (value: number) =>
+          Math.max(-1400, Math.min(1400, value));
+        promises.push(
+          dragAnim.dragX.spring(targetX, {
+            ...SPRING_DRAG_SETTLE,
+            velocity: clampVelocity(cancelled ? 0 : vx),
+          }),
+        );
+        promises.push(
+          dragAnim.dragY.spring(targetY, {
+            ...SPRING_DRAG_SETTLE,
+            velocity: clampVelocity(cancelled ? 0 : vy),
+          }),
+        );
+      }
+    }
+    for (const sibling of order) {
+      if (sibling === key) continue;
+      const oldIndex = order.indexOf(sibling);
+      const newIndex = nextOrder.indexOf(sibling);
+      const fromRect = rects[oldIndex];
+      const toRect = rects[newIndex];
+      const anim = dragAnims.get(sibling);
+      if (!fromRect || !toRect || !anim) continue;
+      const targetX = toRect.x - fromRect.x;
+      const targetY = toRect.y - fromRect.y;
+      shiftTargets.set(sibling, { x: targetX, y: targetY });
+      if (reduced) {
+        anim.shiftX.set(targetX);
+        anim.shiftY.set(targetY);
+      } else {
+        promises.push(
+          anim.shiftX.spring(targetX, { ...SPRING_DISCLOSURE, velocity: 0 }),
+        );
+        promises.push(
+          anim.shiftY.spring(targetY, { ...SPRING_DISCLOSURE, velocity: 0 }),
+        );
+      }
+    }
+    const commit = () => {
+      if (token !== dragSettlement) return;
+      if (nextOrder.join("|") === normalizePoolOrder(poolOrder()).join("|")) {
+        draggingPool.set(null);
+        resetPoolDragVisuals();
+      } else {
+        movePoolOrder(nextOrder);
+      }
+    };
+    if (reduced || promises.length === 0) {
+      commit();
+      return;
+    }
+    Promise.all(promises)
+      .then(() => commit())
+      .catch(() => commit());
   };
 
   const closeExportMenu = () => {
@@ -1999,26 +2173,15 @@ export function WishesPage(props: WishesPageProps) {
                                     }
                                     onSelectPool={(key) => setPoolFilter(key)}
                                     highlighted={() => poolFilter() === pool().key}
-                                    dragOver={() => dragOverKey() === pool().key}
-                                    onDropPool={dropPool}
-                                    draggingKey={() => draggingPool()}
-                                    onDragStart={(key) => {
-                                      draggingPool.set(key);
-                                      dragOverKey.set(key);
-                                    }}
-                                    onDragEnd={() => {
-                                      draggingPool.set(null);
-                                      dragOverKey.set(null);
-                                    }}
-                                    onPanEnd={finishPoolPan}
-                                    onDragEnter={() => dragOverKey.set(pool().key)}
-                                    onDragLeave={() => {
-                                      if (dragOverKey() === pool().key) {
-                                        dragOverKey.set(null);
+                                    dragging={() => draggingPool() === pool().key}
+                                    dragAnim={dragAnims.get(pool().key)!}
+                                    onPanStart={startPoolDrag}
+                                    onPanMove={updatePoolDrag}
+                                    onPanEnd={finishPoolDrag}
+                                    onCardLayout={(key, rect) => {
+                                      if (rect.width > 0 && rect.height > 0) {
+                                        cardRects.set(key, rect);
                                       }
-                                    }}
-                                    onCardLayout={(key, height) => {
-                                      if (height > 0) cardHeights.set(key, height);
                                     }}
                                     onShiftPool={shiftPool}
                                     gripRef={(key, node) => {

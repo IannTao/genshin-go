@@ -2,8 +2,8 @@
 //! official cached icons, primogem amounts, the 296px collection directory,
 //! the 4-cell KPI strip, dense rows/groups and the 368px detail drawer.
 
-import { Scroll, Text, View, effect, signal } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { Scroll, Text, View, createMotion, effect, reduceMotion, signal } from "nsh";
+import { Button as BaseButton, Collapsible } from "nsh/base";
 import {
   Card,
   CardHeading,
@@ -40,6 +40,13 @@ import {
 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, DETAIL_TITLE, META } from "../design/typography";
+import {
+  EASE_OUT_STRONG,
+  MOTION_DRAWER_ENTER_MS,
+  MOTION_DRAWER_EXIT_MS,
+  MOTION_DRAWER_TRAVEL,
+  SPRING_DISCLOSURE,
+} from "../design/motion";
 import { loadAchievementIcon } from "./bridge";
 import { shouldResolveAchievementIcon } from "./iconPolicy";
 import type {
@@ -1075,13 +1082,41 @@ export function AchievementGroupView(props: {
         </View>
       }
     >
-      <View
+      <Collapsible
         testID={group().groupTestId}
+        open={props.expanded(group())}
+        reveal
+        revealSpring={SPRING_DISCLOSURE}
         style={{
           width: "100%",
           minWidth: 0,
-          gap: SPACE_1,
         }}
+        content={
+          <View
+            style={{
+              width: "100%",
+              minWidth: 0,
+              paddingTop: SPACE_1,
+            }}
+          >
+            <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+              <Each of={group().rows} key={(row) => row.id}>
+                {(row, index) => (
+                  <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+                    <If when={index() > 0}>
+                      <Hairline />
+                    </If>
+                    <AchievementRowView
+                      row={() => row()}
+                      onToggle={props.onToggle}
+                      onOpen={props.onOpen}
+                    />
+                  </View>
+                )}
+              </Each>
+            </View>
+          </View>
+        }
       >
         <View
           testID={`achievement-group-header-${group().id}`}
@@ -1169,25 +1204,7 @@ export function AchievementGroupView(props: {
             onPress={() => props.onToggleExpand(group())}
           />
         </View>
-        <If when={props.expanded(group())}>
-          <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-            <Each of={group().rows} key={(row) => row.id}>
-              {(row, index) => (
-                <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-                  <If when={index() > 0}>
-                    <Hairline />
-                  </If>
-                  <AchievementRowView
-                    row={() => row()}
-                    onToggle={props.onToggle}
-                    onOpen={props.onOpen}
-                  />
-                </View>
-              )}
-            </Each>
-          </View>
-        </If>
-      </View>
+      </Collapsible>
     </If>
   );
 }
@@ -1196,6 +1213,8 @@ export function AchievementDrawer(props: {
   row: () => AchievementRowProjection;
   group: () => AchievementGroupProjection | null;
   inline: () => boolean;
+  open: () => boolean;
+  onClosed: () => void;
   onClose: () => void;
   onSelectStage: (row: AchievementRowProjection) => void;
   onOpenLink: (link: AchievementLinkRef) => void;
@@ -1203,6 +1222,47 @@ export function AchievementDrawer(props: {
   const row = () => props.row();
   const group = () => props.group();
   const inline = () => props.inline();
+  const reduced = () => reduceMotion();
+  const motion = createMotion(
+    reduced()
+      ? {}
+      : { initial: { opacity: 0, translateX: MOTION_DRAWER_TRAVEL } },
+  );
+  let generation = 0;
+  let wasOpen = false;
+  effect(() => {
+    const open = props.open();
+    if (open === wasOpen) return;
+    wasOpen = open;
+    const token = ++generation;
+    if (open) {
+      if (reduced()) {
+        motion.opacity.set(1);
+        motion.translateX.set(0);
+      } else {
+        motion.play({
+          keyframes: [{ opacity: 1, translateX: 0 }],
+          duration: MOTION_DRAWER_ENTER_MS,
+          easing: EASE_OUT_STRONG,
+        });
+      }
+      return;
+    }
+    if (reduced()) {
+      props.onClosed();
+      return;
+    }
+    motion
+      .play({
+        keyframes: [{ opacity: 0, translateX: MOTION_DRAWER_TRAVEL }],
+        duration: MOTION_DRAWER_EXIT_MS,
+        easing: EASE_OUT_STRONG,
+      })
+      .then(({ finished }) => {
+        if (token !== generation || !finished) return;
+        props.onClosed();
+      });
+  });
   const stages = () => {
     const current = group();
     if (!current || !current.multiStage) return [];
@@ -1219,23 +1279,27 @@ export function AchievementDrawer(props: {
       testID="achievement-detail-drawer"
       role="region"
       accessibilityLabel="成就详情"
-      style={{
-        position: inline() ? "relative" : "absolute",
-        top: inline() ? undefined : 0,
-        right: inline() ? undefined : 0,
-        bottom: inline() ? undefined : 0,
-        width: 368,
-        height: inline() ? "100%" : undefined,
-        flexShrink: 0,
-        minWidth: 0,
-        zIndex: inline() ? undefined : 2,
-        gap: 0,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
-        overflow: "hidden",
-      }}
+      style={[
+        {
+          position: inline() ? "relative" : "absolute",
+          top: inline() ? undefined : 0,
+          right: inline() ? undefined : 0,
+          bottom: inline() ? undefined : 0,
+          width: 368,
+          height: inline() ? "100%" : undefined,
+          flexShrink: 0,
+          minWidth: 0,
+          zIndex: inline() ? undefined : 2,
+          gap: 0,
+          borderRadius: RADIUS_CONTROL,
+          borderWidth: 1,
+          borderColor: p().border,
+          backgroundColor: p().card,
+          overflow: "hidden",
+          pointerEvents: props.open() ? "auto" : "none",
+        },
+        motion.style,
+      ]}
     >
       <View
         style={{

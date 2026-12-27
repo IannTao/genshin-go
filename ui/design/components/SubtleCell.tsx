@@ -5,6 +5,7 @@ import { focusRing } from "./internal";
 import { RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
 import { CARD_HEADING, META } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 /**
  * Borderless in-card flat grouping cell on the shared `SUBTLE_CELL_BG`
@@ -86,7 +87,7 @@ export function SubtleCell(props: {
             ...cellStyle(),
             alignItems: "stretch",
             transitionProperty: "background-color, opacity",
-            transitionDuration: reduceMotion() ? 0 : 120,
+            transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
           },
           props.style,
         ]}

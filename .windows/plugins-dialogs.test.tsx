@@ -33,7 +33,7 @@ async function verifyCancelContract(
 
   // Default focus is the cancel/close control: Enter cancels and returns focus.
   await app.keyboard.press("enter");
-  expect(app.shows(dialog)).toBe(false);
+  await app.waitFor(dialog, { state: "gone" });
 
   // Enter reopens from the restored trigger focus.
   await app.keyboard.press("enter");
@@ -43,13 +43,13 @@ async function verifyCancelContract(
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows(dialog)).toBe(false);
+  await app.waitFor(dialog, { state: "gone" });
 
   // Escape cancels too, and focus returns to the trigger.
   await app.keyboard.press("enter");
   expect(app.shows(dialog)).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows(dialog)).toBe(false);
+  await app.waitFor(dialog, { state: "gone" });
 
   // Enter reopens from the restored trigger focus, leaving the dialog open.
   await app.keyboard.press("enter");
@@ -74,7 +74,7 @@ test("plugin dialogs keep keyboard focus and safe Escape contracts in a real Win
   // Currently open with focus on 取消: Tab moves to 开启注入, Enter confirms.
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:plugins-confirm-dialog")).toBe(false);
+  await app.waitFor("id:plugins-confirm-dialog", { state: "gone" });
   expect(app.shows("id:plugins-management-area")).toBe(true);
   await app.waitUntil(
     () => app.viewStyle("id:plugins-injection-switch")?.backgroundColor !== offSwitchColor,
@@ -96,20 +96,20 @@ test("plugin dialogs keep keyboard focus and safe Escape contracts in a real Win
     timeout: 15000,
   });
   await app.press("id:plugins-get-close");
-  expect(app.shows("id:plugins-get-dialog")).toBe(false);
+  await app.waitFor("id:plugins-get-dialog", { state: "gone" });
   expect(app.shows("id:plugin-row-FufuUnlockerIsland")).toBe(true);
 
   // Acquisition dialog default focus is 关闭: Enter closes and returns focus.
   await app.press("id:plugins-get");
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
   await app.keyboard.press("enter");
-  expect(app.shows("id:plugins-get-dialog")).toBe(false);
+  await app.waitFor("id:plugins-get-dialog", { state: "gone" });
   await app.keyboard.press("enter");
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
 
   // Escape closes and returns focus to the trigger.
   await app.keyboard.press("escape");
-  expect(app.shows("id:plugins-get-dialog")).toBe(false);
+  await app.waitFor("id:plugins-get-dialog", { state: "gone" });
   await app.keyboard.press("enter");
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
 
@@ -119,7 +119,7 @@ test("plugin dialogs keep keyboard focus and safe Escape contracts in a real Win
   }
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows("id:plugins-get-dialog")).toBe(false);
+  await app.waitFor("id:plugins-get-dialog", { state: "gone" });
   expect(app.shows("id:plugin-row-FufuUnlockerIsland")).toBe(true);
 
   // Direct link tab requires confirmation for external archive installation.
@@ -133,7 +133,7 @@ test("plugin dialogs keep keyboard focus and safe Escape contracts in a real Win
   expect(app.texts()).toContain("下载并安装外部插件？");
   // Default focus is 取消: Enter cancels the confirm and leaves acquisition open.
   await app.keyboard.press("enter");
-  expect(app.shows("id:plugins-url-confirm-dialog")).toBe(false);
+  await app.waitFor("id:plugins-url-confirm-dialog", { state: "gone" });
   expect(app.shows("id:plugins-get-dialog")).toBe(true);
   // Focus returned to the direct-link install button: Enter reopens the confirm.
   await app.keyboard.press("enter");
@@ -142,13 +142,13 @@ test("plugin dialogs keep keyboard focus and safe Escape contracts in a real Win
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:plugins-url-confirm-dialog")).toBe(false);
+  await app.waitFor("id:plugins-url-confirm-dialog", { state: "gone" });
   await app.keyboard.press("enter");
   expect(app.shows("id:plugins-url-confirm-dialog")).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows("id:plugins-url-confirm-dialog")).toBe(false);
+  await app.waitFor("id:plugins-url-confirm-dialog", { state: "gone" });
   await app.press("id:plugins-get-close");
-  expect(app.shows("id:plugins-get-dialog")).toBe(false);
+  await app.waitFor("id:plugins-get-dialog", { state: "gone" });
 
   // Stopping the first-party built-in agent requires the same destructive contract.
   await app.press("id:plugin-row-GenshinGoAgent");
@@ -160,11 +160,11 @@ test("plugin dialogs keep keyboard focus and safe Escape contracts in a real Win
   );
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:plugins-disable-agent-dialog")).toBe(false);
+  await app.waitFor("id:plugins-disable-agent-dialog", { state: "gone" });
   expect(app.texts()).toContain("代理已停用");
   // Re-enabling the built-in agent is direct and needs no destructive confirmation.
   await app.press("id:plugin-toggle-GenshinGoAgent");
-  expect(app.shows("id:plugins-disable-agent-dialog")).toBe(false);
+  await app.waitFor("id:plugins-disable-agent-dialog", { state: "gone" });
   expect(app.texts()).not.toContain("代理已停用");
 
   // Delete requires selecting the plugin in the split console inspector.
@@ -178,6 +178,6 @@ test("plugin dialogs keep keyboard focus and safe Escape contracts in a real Win
   // Focus rests on 取消; Tab moves to 删除插件 and Enter confirms.
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:plugins-delete-dialog")).toBe(false);
+  await app.waitFor("id:plugins-delete-dialog", { state: "gone" });
   expect(app.shows("id:plugin-row-FufuUnlockerIsland")).toBe(false);
 });

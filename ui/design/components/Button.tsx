@@ -1,11 +1,14 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { Text, View, reduceMotion, signal } from "nsh";
-import { Button as BaseButton, Tooltip } from "nsh/base";
+
+import { Button as BaseButton } from "nsh/base";
+import { HintTooltip } from "./Tooltip";
 import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
 import { CONTROL_HEIGHT, RADIUS_CAPSULE, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_4 } from "../spacing";
 import { p } from "../tokens";
-import { CONTROL, META } from "../typography";
+import { CONTROL } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 export type ButtonVariant =
   | "primary"
@@ -138,20 +141,7 @@ export function Button(props: {
       accessibilityState={accessibilityState()}
       tooltip={
         props.tooltip ? (
-          <Tooltip
-            delay={150}
-            placement="bottom"
-            style={{
-              backgroundColor: p().tooltipBg,
-              borderRadius: RADIUS_CONTROL,
-              paddingHorizontal: SPACE_2,
-              paddingVertical: SPACE_1,
-              borderWidth: 1,
-              borderColor: p().border,
-            }}
-          >
-            <Text style={{ fontSize: META, color: p().tooltipInk }}>{props.tooltip}</Text>
-          </Tooltip>
+          <HintTooltip label={props.tooltip} placement="bottom" />
         ) : undefined
       }
       onPress={props.onPress}
@@ -174,8 +164,8 @@ export function Button(props: {
           alignItems: "center",
           justifyContent: "center",
           gap: SPACE_2,
-          transitionProperty: "background-color, border-color",
-          transitionDuration: reduceMotion() ? 0 : 120,
+          transitionProperty: "background-color, border-color, transform",
+          transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
         },
         isBusy() && measuredWidth() > 0 ? { minWidth: measuredWidth() } : null,
         props.style,

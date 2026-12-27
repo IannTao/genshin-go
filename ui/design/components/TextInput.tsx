@@ -1,12 +1,14 @@
 import type { InputRef, StyleProp, ViewStyle } from "nsh";
 import { Text, View, reduceMotion } from "nsh";
-import { Input, Button as BaseButton, Tooltip } from "nsh/base";
+import { Input, Button as BaseButton } from "nsh/base";
+import { HintTooltip } from "./Tooltip";
 import { ICON_DISMISS } from "../icons";
 import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
-import { CONTROL_HEIGHT, MICRO, RADIUS_CONTROL, RADIUS_INNER, SPACE_1, SPACE_2, SPACE_3 } from "../spacing";
+import { CONTROL_HEIGHT, MICRO, RADIUS_CONTROL, RADIUS_INNER, SPACE_2, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
-import { BODY, CONTROL, META } from "../typography";
+import { BODY, CONTROL } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 const DENSE_HEIGHT = 28;
 const CLEAR_SIDE = 22;
@@ -54,7 +56,7 @@ export function TextInput(props: {
           borderColor: invalid() ? p().dangerInk : p().border,
           backgroundColor: p().card,
           transitionProperty: "border-color",
-          transitionDuration: reduceMotion() ? 0 : 120,
+          transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
         },
         props.style,
       ]}
@@ -101,22 +103,7 @@ export function TextInput(props: {
           role="button"
           accessibilityLabel="清空输入"
           accessibilityHint="清空输入"
-          tooltip={
-            <Tooltip
-              delay={150}
-              placement="bottom"
-              style={{
-                backgroundColor: p().tooltipBg,
-                borderRadius: RADIUS_CONTROL,
-                paddingHorizontal: SPACE_2,
-                paddingVertical: SPACE_1,
-                borderWidth: 1,
-                borderColor: p().border,
-              }}
-            >
-              <Text style={{ fontSize: META, color: p().tooltipInk }}>清空输入</Text>
-            </Tooltip>
-          }
+          tooltip={<HintTooltip label="清空输入" placement="bottom" />}
           onPress={() => {
             props.onClear?.();
             inputRef[0]?.focus();
@@ -130,7 +117,7 @@ export function TextInput(props: {
             justifyContent: "center",
             backgroundColor: "transparent",
             transitionProperty: "background-color",
-            transitionDuration: reduceMotion() ? 0 : 120,
+            transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
             marginRight: dense() ? undefined : -MICRO,
           }}
           hoverStyle={{ backgroundColor: p().navHoverBg }}

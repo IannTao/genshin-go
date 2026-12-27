@@ -4,7 +4,7 @@
 
 import type { Signal } from "nsh";
 import { Clipboard, Scroll, Text, View, effect, signal, windowSize } from "nsh";
-import { Tooltip } from "nsh/base";
+import { Collapsible } from "nsh/base";
 import {
   NativeHomeGame,
   type FreshInstallSnapshot,
@@ -30,6 +30,7 @@ import {
   FilterChip,
   FormRow,
   Hairline,
+  HintTooltip,
   Icon,
   ICON_SMALL,
   IconButton,
@@ -73,6 +74,7 @@ import {
   CONTROL,
   META,
 } from "../design/typography";
+import { SPRING_DISCLOSURE } from "../design/motion";
 import { pushNotification } from "../shell/notifications";
 import { createHomeGameController } from "../home-game/store";
 
@@ -537,29 +539,12 @@ function FocusTaskStrip(props: {
 
 function PathTooltip(props: { children: string }) {
   return (
-    <Tooltip
-      delay={150}
+    <HintTooltip
+      label={props.children}
       placement="bottom"
-      style={{
-        maxWidth: 560,
-        paddingHorizontal: SPACE_2,
-        paddingVertical: SPACE_1,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().tooltipBg,
-      }}
-    >
-      <Text
-        style={{
-          fontSize: META,
-          color: p().tooltipInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.children}
-      </Text>
-    </Tooltip>
+      maxWidth={560}
+      tabular
+    />
   );
 }
 
@@ -936,17 +921,25 @@ function OverviewCard(props: {
           value={ins().freeSpaceLabel !== "" ? ins().freeSpaceLabel : "—"}
         />
       </View>
-      <If when={editing()}>
-        <>
-          <Hairline />
-          <DirectoryRecoveryPanel
-            snap={props.snap}
-            apply={props.apply}
-            manualDir={props.manualDir}
-            primaryAction={props.panelPrimaryAction()}
-          />
-        </>
-      </If>
+      <View style={{ width: "100%", minWidth: 0, marginTop: -SPACE_3 }}>
+        <Collapsible
+          open={editing()}
+          reveal
+          revealSpring={SPRING_DISCLOSURE}
+          style={{ width: "100%", minWidth: 0 }}
+          content={
+            <View style={{ width: "100%", minWidth: 0, gap: SPACE_3, paddingTop: SPACE_3 }}>
+              <Hairline />
+              <DirectoryRecoveryPanel
+                snap={props.snap}
+                apply={props.apply}
+                manualDir={props.manualDir}
+                primaryAction={props.panelPrimaryAction()}
+              />
+            </View>
+          }
+        />
+      </View>
     </Card>
   );
 }

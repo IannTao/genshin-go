@@ -5,6 +5,7 @@ import { focusRing } from "./internal";
 import { CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
 import { CONTROL, META } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 /**
  * Standard 36px selectable button for candidate pickers, data-space switches
@@ -49,7 +50,7 @@ export function SelectableButton(props: {
           borderColor: p().border,
           backgroundColor: selected() ? p().navActiveBg : p().card,
           transitionProperty: "background-color",
-          transitionDuration: reduceMotion() ? 0 : 120,
+          transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
         },
         props.style,
       ]}

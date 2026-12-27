@@ -1,4 +1,4 @@
-import { Text, reduceMotion } from "nsh";
+import { Text } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { focusRing } from "./internal";
 import { RADIUS_CONTROL, SPACE_1, SPACE_2 } from "../spacing";
@@ -36,8 +36,6 @@ export function FilterChip(props: {
         borderWidth: 1,
         borderColor: p().border,
         backgroundColor: selected() ? p().navActiveBg : p().card,
-        transitionProperty: "background-color",
-        transitionDuration: reduceMotion() ? 0 : 120,
       }}
       hoverStyle={{
         backgroundColor: selected() ? p().navActiveBg : p().controlHoverBg,

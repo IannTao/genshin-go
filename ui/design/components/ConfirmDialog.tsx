@@ -1,7 +1,7 @@
 import type { JSX, ViewRef } from "nsh";
-import { Text, View, computed, effect, keymap, platform, reduceMotion } from "nsh";
-import { Dialog } from "nsh/base";
+import { Text, View, computed, effect, keymap, platform } from "nsh";
 import { Button } from "./Button";
+import { MotionDialog } from "./MotionDialog";
 import { Icon, ICON_MEDIUM } from "./Icon";
 import { Hairline } from "./Hairline";
 import { ICON_ALERT_TRIANGLE } from "../icons";
@@ -197,16 +197,14 @@ export function ConfirmDialog(props: {
     </View>
   );
   return (
-    <Dialog
+    <MotionDialog
       testID={props.testID}
       open={props.open}
       role="alertdialog"
       accessibilityLabel={props.title}
       accessibilityDescription={accessibilityDescription()}
-      closeOnEscape
       closeOnBackdropPress={false}
       autoFocus
-      animation={reduceMotion() ? "none" : "fade"}
       backdropStyle={{ backgroundColor: p().dialogBackdrop, opacity: 0.45 }}
       style={{
         margin: "auto",
@@ -219,8 +217,9 @@ export function ConfirmDialog(props: {
         borderColor: p().border,
         backgroundColor: p().dialogSurface,
       }}
-      onOpenChange={({ open }) => {
-        if (!open) props.onCancel();
+      onCancel={props.onCancel}
+      onOpened={() => {
+        if (platform.desktop) cancelRef[0]?.focus();
       }}
     >
       <If
@@ -236,6 +235,6 @@ export function ConfirmDialog(props: {
           </View>
         )}
       </If>
-    </Dialog>
+    </MotionDialog>
   );
 }

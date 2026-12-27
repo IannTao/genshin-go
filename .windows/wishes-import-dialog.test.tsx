@@ -86,7 +86,7 @@ test(
     // Default focus is 取消: Enter safely cancels, returns focus to the start
     // trigger, and Enter reopens from that restored trigger focus.
     await app.keyboard.press("enter");
-    expect(app.shows("id:wish-import-dialog")).toBe(false);
+    await app.waitFor("id:wish-import-dialog", { state: "gone" });
     await app.keyboard.press("enter");
     expect(app.shows("id:wish-import-dialog")).toBe(true);
 
@@ -108,7 +108,7 @@ test(
     );
     await app.keyboard.press("shift+tab");
     await app.keyboard.press("escape");
-    expect(app.shows("id:wish-import-dialog")).toBe(false);
+    await app.waitFor("id:wish-import-dialog", { state: "gone" });
     await app.keyboard.press("enter");
     expect(app.shows("id:wish-import-dialog")).toBe(true);
 
@@ -129,7 +129,7 @@ test(
     expect(confirmBackground).not.toBe(`${LIGHT.dangerSolidBg}ff`);
     await app.keyboard.press("tab");
     await app.keyboard.press("enter");
-    expect(app.shows("id:wish-import-dialog")).toBe(false);
+    await app.waitFor("id:wish-import-dialog", { state: "gone" });
     await app.keyboard.press("enter");
     expect(app.shows("id:wish-import-dialog")).toBe(true);
 
@@ -142,7 +142,7 @@ test(
     );
     await app.keyboard.press("tab");
     await app.keyboard.press("enter");
-    expect(app.shows("id:wish-import-dialog")).toBe(false);
+    await app.waitFor("id:wish-import-dialog", { state: "gone" });
     await openReceipts(app);
     await app.waitUntil(
       () =>

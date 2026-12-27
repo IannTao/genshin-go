@@ -1,9 +1,10 @@
-import { Text, View } from "nsh";
+import { Text, View, reduceMotion } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { focusRing } from "./internal";
 import { RADIUS_CONTROL, RADIUS_INDICATOR, SPACE_2, SPACE_3, SPACE_4 } from "../spacing";
 import { p } from "../tokens";
 import { CONTROL } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 /**
  * Shared underline page-tab bar locked to the fine indicator style (no track
@@ -44,7 +45,7 @@ export function PageTabs(props: {
                 borderRadius: RADIUS_CONTROL,
                 backgroundColor: "transparent",
                 transitionProperty: "background-color",
-                transitionDuration: 120,
+                transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
               }}
               hoverStyle={{ backgroundColor: p().control }}
               focusVisibleStyle={focusRing()}

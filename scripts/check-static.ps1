@@ -592,6 +592,22 @@ try {
             }
         }
 
+        # 6e. 动效硬红线：禁 ease-in（ease-in-out 允许）、scale(0)、box-shadow/drop-shadow、transition: all。
+        if ($code -notmatch '^\s*(?://|/\*)') {
+            if ($code -match '(?<![\w-])ease-in(?!-out)') {
+                $tsxViolations.Add("${file}:${lineNo}: 动效禁止使用 ease-in，统一使用 motion.ts 的 EASE_OUT_STRONG / EASE_OUT_SOFT")
+            }
+            if ($code -match '\bscale\(\s*0(?:\.0*)?\s*\)') {
+                $tsxViolations.Add("${file}:${lineNo}: 动效禁止 scale(0)，最小缩放为 0.95/0.96")
+            }
+            if ($code -match '\b(?:box-shadow|drop-shadow)\b') {
+                $tsxViolations.Add("${file}:${lineNo}: 禁止使用 box-shadow/drop-shadow，统一走纯平 1px BORDER 层级")
+            }
+            if ($code -match 'transitionProperty\s*:\s*["'']all["'']') {
+                $tsxViolations.Add("${file}:${lineNo}: 禁止 transitionProperty: all，仅显式列出 GPU 通道")
+            }
+        }
+
         # 6d. 禁止把含响应式主题读取（p()/focusRing()）的样式对象提升为 JSX 外的普通常量。
         if ($file.StartsWith('ui/') -and $file -match '\.(ts|tsx)$') {
             $rawContent = $lines -join "`n"

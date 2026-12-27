@@ -32,7 +32,7 @@ async function verifyDialogKeyboardContract(
 ) {
   // The default focus is 取消: Enter cancels and leaves the underlying page intact.
   await app.keyboard.press("enter");
-  expect(app.shows(dialog)).toBe(false);
+  await app.waitFor(dialog, { state: "gone" });
   expectStillPresent();
 
   // Two Tabs stay trapped between 取消 and the confirm action, wrapping back to cancel.
@@ -42,14 +42,14 @@ async function verifyDialogKeyboardContract(
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows(dialog)).toBe(false);
+  await app.waitFor(dialog, { state: "gone" });
   expectStillPresent();
 
   // Escape cancels the dialog without confirming the destructive action.
   await reopen();
   expect(app.shows(dialog)).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows(dialog)).toBe(false);
+  await app.waitFor(dialog, { state: "gone" });
   expectStillPresent();
 }
 

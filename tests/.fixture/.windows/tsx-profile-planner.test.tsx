@@ -98,13 +98,13 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
 
   // Default focus is cancel: Enter closes without changing the preset.
   await app.keyboard.press("enter");
-  expect(app.shows("id:planner-save-dialog")).toBe(false);
+  await app.waitFor("id:planner-save-dialog", { state: "gone" });
 
   // Enter reopens from the restored save trigger; Tab moves to confirm.
   await app.keyboard.press("enter");
   await app.waitFor("id:planner-save-dialog");
   await app.keyboard.press("escape");
-  expect(app.shows("id:planner-save-dialog")).toBe(false);
+  await app.waitFor("id:planner-save-dialog", { state: "gone" });
 
   await app.keyboard.press("enter");
   await app.waitFor("id:planner-save-dialog");
@@ -113,7 +113,7 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
   await app.waitUntil(() =>
     app.texts().some((text) => text.startsWith("已更新圣遗物预设")),
   );
-  expect(app.shows("id:planner-save-dialog")).toBe(false);
+  await app.waitFor("id:planner-save-dialog", { state: "gone" });
 
   await app.press("id:planner-section-resource");
   await app.waitFor("id:planner-resource-settings-card");

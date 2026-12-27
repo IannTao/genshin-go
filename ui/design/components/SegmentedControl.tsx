@@ -5,6 +5,11 @@ import { focusRing } from "./internal";
 import { RADIUS_CONTROL, RADIUS_INNER, SPACE_1, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
 import { BODY } from "../typography";
+import {
+  EASE_OUT_SOFT_CSS,
+  MOTION_NONE_MS,
+  MOTION_SEGMENT_MS,
+} from "../motion";
 
 /**
  * Segmented single-choice radio group with a flat CONTROL track and a raised
@@ -78,8 +83,8 @@ export function SegmentedControl(props: {
           borderColor: p().segmentedThumbBorder,
           backgroundColor: thumbVisible() ? p().segmentedThumbBg : "transparent",
           transitionProperty: "transform, background-color, border-color",
-          transitionDuration: reduceMotion() || keyboard() ? 0 : 160,
-          transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+          transitionDuration: reduceMotion() || keyboard() ? MOTION_NONE_MS : MOTION_SEGMENT_MS,
+          transitionTimingFunction: EASE_OUT_SOFT_CSS,
         }}
       />
       {props.options.map((option, index) => (

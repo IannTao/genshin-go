@@ -77,7 +77,7 @@ test("keeps the inventory redesign contracts in a real Windows window", async ()
   await app.press("id:inventory-set-filter");
   await app.waitFor("id:inventory-set-popover");
   await app.press("id:inventory-set-option-GladiatorsFinale");
-  expect(app.shows("id:inventory-set-popover")).toBe(false);
+  await app.waitFor("id:inventory-set-popover", { state: "gone" });
   expect(app.shows("id:inventory-set-filter-icon")).toBe(true);
   expect(app.shows("id:inventory-set-option-GladiatorsFinale-check")).toBe(false);
   await app.press("id:inventory-filter-reset");

@@ -1,6 +1,6 @@
 import type { JSX, ViewRef } from "nsh";
-import { Scroll, Text, View, effect, reduceMotion } from "nsh";
-import { Dialog } from "nsh/base";
+import { Scroll, Text, View, effect } from "nsh";
+import { MotionDialog } from "./MotionDialog";
 import { Button } from "./Button";
 import { Hairline } from "./Hairline";
 import { RADIUS_CONTROL, SPACE_2, SPACE_3, SPACE_4, SPACE_6 } from "../spacing";
@@ -32,15 +32,13 @@ export function ModalDialog(props: {
     };
   });
   return (
-    <Dialog
+    <MotionDialog
       testID={props.testID}
       open={props.open}
       role="dialog"
       accessibilityLabel={props.title}
-      closeOnEscape
       closeOnBackdropPress={false}
       autoFocus
-      animation={reduceMotion() ? "none" : "fade"}
       backdropStyle={{ backgroundColor: p().dialogBackdrop, opacity: 0.45 }}
       style={{
         margin: "auto",
@@ -54,9 +52,7 @@ export function ModalDialog(props: {
         borderColor: p().border,
         backgroundColor: p().dialogSurface,
       }}
-      onOpenChange={({ open }) => {
-        if (!open) props.onCancel();
-      }}
+      onCancel={props.onCancel}
     >
       <View
         testID={props.cardTestID}
@@ -104,6 +100,6 @@ export function ModalDialog(props: {
           {props.footer}
         </View>
       </View>
-    </Dialog>
+    </MotionDialog>
   );
 }

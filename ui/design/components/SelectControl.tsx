@@ -1,5 +1,5 @@
 import type { KeyEvent, ScrollRef, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { Overlay, Scroll, Text, View, effect, reduceMotion, signal } from "nsh";
+import { Overlay, Scroll, Text, View, createMotion, effect, reduceMotion, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { ICON_CHECK, ICON_CHEVRON_DOWN } from "../icons";
 import { Hairline } from "./Hairline";
@@ -16,6 +16,17 @@ import {
 } from "../spacing";
 import { p } from "../tokens";
 import { BODY, CONTROL, EYEBROW, META } from "../typography";
+import {
+  EASE_OUT_SOFT_CSS,
+  EASE_OUT_STRONG,
+  MOTION_HOVER_MS,
+  MOTION_NONE_MS,
+  MOTION_POPOVER_ENTER_MS,
+  MOTION_POPOVER_EXIT_MS,
+  MOTION_POPOVER_OFFSET,
+  MOTION_SCALE_FROM,
+  MOTION_TOGGLE_MS,
+} from "../motion";
 
 const DENSE_HEIGHT = 28;
 
@@ -46,12 +57,27 @@ export function SelectControl(props: {
   menuWidth?: number;
 }) {
   const open = signal(false);
+  const menuVisible = signal(false);
+  const closing = signal(false);
   const trigger = signal<ViewRef | null>(null);
   const menu = signal<ViewRef | null>(null);
   const scroller = signal<ScrollRef | null>(null);
   const optionRefs: Array<ViewRef | null> = [];
   let activeIndex = 0;
   let focusPending = false;
+  let generation = 0;
+  const reduced = () => reduceMotion();
+  const motion = createMotion(
+    reduced()
+      ? {}
+      : {
+          initial: {
+            opacity: 0,
+            scale: MOTION_SCALE_FROM,
+            translateY: -MOTION_POPOVER_OFFSET,
+          },
+        },
+  );
   const dense = () => props.dense === true;
   const current = () => props.options.find((item) => item.value === props.value)?.label ?? props.value;
   const selectedIndex = () => {
@@ -61,9 +87,34 @@ export function SelectControl(props: {
   const optionTestID = (option: { value: string; testID?: string }) =>
     option.testID ?? (props.testID ? `${props.testID}-${option.value}` : undefined);
   const closeMenu = () => {
+    if (!open()) return;
     focusPending = false;
     open.set(false);
     trigger()?.focus();
+    const token = ++generation;
+    if (reduced()) {
+      closing.set(false);
+      menuVisible.set(false);
+      return;
+    }
+    closing.set(true);
+    motion
+      .play({
+        keyframes: [
+          {
+            opacity: 0,
+            scale: MOTION_SCALE_FROM,
+            translateY: -MOTION_POPOVER_OFFSET,
+          },
+        ],
+        duration: MOTION_POPOVER_EXIT_MS,
+        easing: EASE_OUT_STRONG,
+      })
+      .then(() => {
+        if (token !== generation) return;
+        closing.set(false);
+        menuVisible.set(false);
+      });
   };
   const revealOption = (index: number) => {
     const itemHeight = dense() ? 28 : 32;
@@ -88,12 +139,26 @@ export function SelectControl(props: {
   const openMenu = () => {
     activeIndex = selectedIndex();
     focusPending = true;
+    const token = ++generation;
+    closing.set(false);
+    menuVisible.set(true);
     open.set(true);
+    if (reduced()) {
+      motion.opacity.set(1);
+      motion.scale.set(1);
+      motion.translateY.set(0);
+    } else {
+      motion.play({
+        keyframes: [{ opacity: 1, scale: 1, translateY: 0 }],
+        duration: MOTION_POPOVER_ENTER_MS,
+        easing: EASE_OUT_STRONG,
+      });
+    }
+    return token;
   };
   const choose = (value: string) => {
     focusPending = false;
-    open.set(false);
-    trigger()?.focus();
+    closeMenu();
     props.onChange(value);
   };
   effect(() => {
@@ -171,7 +236,7 @@ export function SelectControl(props: {
                 : p().border,
             backgroundColor: dense() ? p().subtleCellBg : p().card,
             transitionProperty: "background-color, border-color",
-            transitionDuration: reduceMotion() ? 0 : 120,
+            transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
           },
           props.style,
         ]}
@@ -204,8 +269,8 @@ export function SelectControl(props: {
             flexShrink: 0,
             transform: `rotate(${open() ? 180 : 0}deg)`,
             transitionProperty: "transform",
-            transitionDuration: reduceMotion() ? 0 : 150,
-            transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+            transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_TOGGLE_MS,
+            transitionTimingFunction: EASE_OUT_SOFT_CSS,
           }}
         >
           <Icon
@@ -215,12 +280,13 @@ export function SelectControl(props: {
           />
         </View>
       </BaseButton>
-      <If when={open()}>
+      <If when={menuVisible()}>
         <Overlay
           anchor={trigger()}
           placement="bottom"
           align="start"
-          offset={4}
+          offset={MOTION_POPOVER_OFFSET}
+          closing={closing()}
           onPressOutside={closeMenu}
           onCancel={closeMenu}
         >
@@ -232,16 +298,21 @@ export function SelectControl(props: {
             role="listbox"
             accessibilityLabel={props.label}
             onKeyDown={onMenuKeyDown}
-            style={{
-              minWidth: props.menuWidth ?? 210,
-              maxHeight: 320,
-              padding: SPACE_1,
-              gap: MICRO,
-              borderRadius: RADIUS_CONTROL,
-              borderWidth: 1,
-              borderColor: p().border,
-              backgroundColor: p().dialogSurface,
-            }}
+            style={[
+              {
+                minWidth: props.menuWidth ?? 210,
+                maxHeight: 320,
+                padding: SPACE_1,
+                gap: MICRO,
+                borderRadius: RADIUS_CONTROL,
+                borderWidth: 1,
+                borderColor: p().border,
+                backgroundColor: p().dialogSurface,
+                transformOrigin: "left top",
+                pointerEvents: closing() ? "none" : "auto",
+              },
+              motion.style,
+            ]}
           >
             <Scroll
               ref={(node) => {
@@ -304,7 +375,7 @@ export function SelectControl(props: {
                             justifyContent: "space-between",
                             gap: SPACE_2,
                             transitionProperty: "background-color",
-                            transitionDuration: reduceMotion() ? 0 : 120,
+                            transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
                           }}
                           hoverStyle={{
                             backgroundColor: selected() ? p().navActiveBg : p().controlHoverBg,

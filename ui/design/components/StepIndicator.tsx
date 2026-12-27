@@ -4,6 +4,7 @@ import { ICON_CHECK } from "../icons";
 import { RADIUS_CAPSULE } from "../spacing";
 import { p } from "../tokens";
 import { META } from "../typography";
+import { EASE_OUT_SOFT_CSS } from "../motion";
 
 export type StepIndicatorVariant = "stops" | "numbered";
 
@@ -142,7 +143,7 @@ export function StepIndicator(props: {
                       transform: `scale(${current() ? 1 : 0})`,
                       transitionProperty: "transform",
                       transitionDuration: motionMs(180),
-                      transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+                      transitionTimingFunction: EASE_OUT_SOFT_CSS,
                     }}
                   />
                 </If>
@@ -155,7 +156,7 @@ export function StepIndicator(props: {
                     transform: `scale(${done() ? 1 : 0.5})`,
                     transitionProperty: "transform, opacity",
                     transitionDuration: motionMs(180),
-                    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+                    transitionTimingFunction: EASE_OUT_SOFT_CSS,
                   }}
                 >
                   <Icon markup={ICON_CHECK} color={p().primaryInk} size={ICON_SMALL} />

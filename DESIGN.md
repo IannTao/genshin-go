@@ -326,10 +326,10 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 | 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片 28px 紧凑高度、三组筛选可按标签列 + 芯片行压缩行高；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级带边界操作优先使用 `Button variant="outline"`；步骤流程用 `StepIndicator`，复选用 `Checkbox` |
 | 表单行与字段标签 | `FormRow` / `CompactField` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；`CompactField` 仅用于工具栏/内联行的登记紧凑例外（可见标签在输入上方）；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
 | 常规/可点击卡片与空态 | `Card` / `SubtleCell` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认承载 `CARD` + `BORDER` 卡片表面与 `SPACE_4` 内边距，`nested` 承载无边框 `SUBTLE_CELL_BG` 卡内分组，`onPress` 复用共享可点击卡片的悬停/按压/焦点环；卡内无框平面分组与指标格统一用 `SubtleCell`（无边框、无投影、可选 `label`/`value` 指标对与平面点击态）；业务页不得自绘 `borderWidth + borderRadius + card` 卡片壳；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
-| 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠；标题条为 `CARD` 面 + 悬停描边提亮，左箭头 `90°` 旋转（守卫 `reduceMotion()`），`summary` 以右对齐等宽计数徽标呈现 |
+| 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠；标题条为 `CARD` 面 + 悬停描边提亮，左箭头 `90°` 旋转（守卫 `reduceMotion()`），内容经 `Collapsible(reveal, SPRING_DISCLOSURE)` 平滑推动下方内容，`summary` 以右对齐等宽计数徽标呈现 |
 | 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`，首行 `32px` 对齐并支持尾部紧凑操作钮（`actionLabel` / `onAction`），正向提示（`accent`）保持 `CARD` 中性底 + `1px BORDER` + 仅绿色图标；桥接 `{ tone, message }` 通知统一经 `NoticeBanner` 映射，业务页不再复制 tone 适配器；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，支持前置图标、清空按钮与 `invalid` 错误描边态，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
 | 表格与数据列表 | `DataTable` | 统一 `6px` 圆角 `1px BORDER` 表框、`36px` `TABLE_HEADER` 可排序表头、`38px` 紧凑行、数值右对齐 `tabular-nums`；行选中仅用 `navActiveBg` / `navActiveInk` 表面（严禁前缘竖条）；排序由 `sort` / `onSortChange` 受控；超长虚拟长表保留现有 `List` 底层实现 |
-| 浮层、提示与轻提示栈 | `Popover` / `ToastStack` | `Popover` 基于 NSH `Overlay` 锚定，`scale(0.95) + opacity` 默认 `150ms` 进 / `120ms` 出（可按表面传 `enterMs`/`exitMs`，通知中心为 `200ms` / `150ms`，守卫 `reduceMotion()`），纯平 `1px BORDER` 零投影，`Esc` 与点击外部关闭并归还焦点；`ToastStack` 固定右下角非阻塞、最多 3 条、逐条可手动关闭，支持尾部紧凑操作钮（如「展开查看」），`danger` 不自动消失 |
+| 浮层、提示与轻提示栈 | `Popover` / `ToastStack` | `Popover` 基于 NSH `Overlay` 锚定，`scale(0.96) + opacity` 与触发源 `6px` 位移默认 `160ms` 进 / `120ms` 出（可按表面传 `enterMs`/`exitMs`，守卫 `reduceMotion()`），纯平 `1px BORDER` 零投影，`Esc` 与点击外部关闭并归还焦点；`ToastStack` 固定右下角非阻塞、最多 3 条、逐条可手动关闭，`180ms` 进 / `140ms` 非对称快退，支持尾部紧凑操作钮（如「展开查看」），`danger` 不自动消失 |
 | 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
 | 页内状态条与键值行 | `StatusStrip` / `PropertyRow` | 展示当前 UID、来源、采集时间与数量；`PropertyRow` 统一 `regular`（13px 标签 + 14px 值）与 `compact`（12px 标签 + 13px 值）变体及 96px `LABEL_SPINE`（仅窄卡片网格可用 `layout="stacked"`），数值默认等宽对齐；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；翻页条统一置于列表底部（列表顶部最多保留只读计数/状态文本）；页码按钮用 `pageWindow` 显示首页、尾页与当前页邻页，`<=7` 页全列、长页以省略号折叠，当前页以 `navActiveBg` / `navActiveInk` 表面和 `aria-current="page"` 标识；760 窄窗自动换行且按钮不压缩，保持既有 `testId` 契约与新增 `{testID}-page-{n}` 页码 `testId` |
@@ -439,17 +439,18 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 | 触发类型 / 使用频率 | 桌面工作台典型场景 | 闸门判定与预算 |
 |---|---|---|
 | **键盘触发** | `Tab` / `Shift+Tab` 焦点移动、`Enter` / `Esc`、快捷键 | **0ms（严禁动效）** |
-| **高频（100+ 次/天）** | 左侧主导航切换、设置页签切换、页面路由切换、列表筛选 | **0ms（即时切换）** |
+| **高频（100+ 次/天）** | 左侧主导航切换、一级下划线页签、筛选芯片、数据表排序/选择、设置页签切换、页面路由切换 | **0ms（即时切换）** |
 | **功能性数据** | 祈愿记录表、成就完成数、游玩时长条刷新与滚入复用行 | **0ms（不播放入场/刷新重播）** |
-| **中频（数十次/天）** | 按钮与列表行悬停浅底（≤ `120ms`）、按压微缩（`150ms`）、开关切换 | **≤ 150ms** 克制微反馈（只动色彩洗白或 `scale(0.97)`） |
+| **中频（数十次/天）** | 按钮与列表行悬停浅底（≤ `120ms`）、按压微缩（`120ms`）、开关切换（指针 `150ms` / 键盘 `0ms`） | **≤ 160ms** 克制微反馈（只动色彩洗白或 `scale(0.97)`） |
 | **偶发浮层与布局变化** | 高危 `ConfirmDialog`、触发源 Popover/Tooltip、Toast、用户主动收起侧栏 | **150–250ms**（弹窗/抽屉/Toast 例外上限 `350ms`，绝不超过 `400ms`，退场快于进场） |
 | **罕见 / 首次时刻** | 首次初始化引导、关键完成里程碑反馈 | 可克制点缀，仍遵守时长上限与 `reduce_motion()` |
 
 ### 2. 时长、缓动与物理硬约束
 
-- **常规 UI `< 300ms`**：悬停着色 ≤ `120ms`（`MICRO_MS`），按压反馈 `100–160ms`（`PRESS_MS = 150ms`），Tooltip/小 Popover `125–200ms`（同组连续悬浮后续项跳过延迟与动画），下拉菜单 `150–220ms`，确认弹窗/抽屉常规 `200ms` 进 / `150ms` 出（例外上限 `350ms`，绝不超过 `400ms`），退场必须快于进场。
-- **禁用 `ease-in`**：进场与退场统一使用 `ease-out`（推荐强曲线 `cubic-bezier(0.23, 1, 0.32, 1)` 或软着陆 `cubic-bezier(0.22, 1, 0.36, 1)`）；同屏位移用 `ease-in-out`（`cubic-bezier(0.77, 0, 0.175, 1)`）；悬停着色用 `ease`；持续进度条用 `linear`。
-- **物理真实与 GPU 通道**：禁用 `scale(0)`——浮层统一从 `scale(0.95) + opacity: 0` 起步；Popover 锚定触发源角落，居中弹窗保持居中；只动画 `opacity`、`transform` 与颜色令牌（侧栏折起等明确用户操作除外）；全局响应 `reduceMotion()`（全部退化为 `0ms` 即时切换），时长与守卫见 `ui/design/components/` 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)。
+- **常量单一事实来源**：全部时长、缓动曲线与弹簧统一定义在 [ui/design/motion.ts](ui/design/motion.ts)（`MOTION_*`、`EASE_OUT_STRONG` / `EASE_OUT_SOFT` / `EASE_IN_OUT`、`SPRING_DISCLOSURE` `{ stiffness: 420, damping: 41, mass: 1 }`、`SPRING_DRAG_SETTLE` `{ stiffness: 360, damping: 35, mass: 1 }`），业务与共享原语不再写散落字面量。
+- **常规 UI `< 300ms`**：悬停着色 ≤ `120ms`（`MOTION_HOVER_MS`），按压反馈 `120ms`（`MOTION_PRESS_MS`，`Button` / `AlertBanner` 的 `transitionProperty` 显式含 `transform`），Tooltip/小 Popover `160ms` 进 / `120ms` 出（`scale(0.96)` + 触发源 `6px` 位移；Tooltip 首显延迟 `150ms`，原生同组悬停宽限 `300ms`），确认弹窗/抽屉 `200ms` 进 / `150ms` 出（抽屉 `220ms` 进 / `150ms` 出），Toast `180ms` 进 / `140ms` 出；例外上限 `350ms`，绝不超过 `400ms`，退场必须快于进场。
+- **禁用 `ease-in`**：进场与退场统一使用 `ease-out`（`EASE_OUT_STRONG = cubic-bezier(0.23, 1, 0.32, 1)` 或 `EASE_OUT_SOFT = cubic-bezier(0.22, 1, 0.36, 1)`）；同屏位移与列表重排用 `ease-in-out` 或 `SPRING_DISCLOSURE` 临界阻尼；悬停着色用 `ease`；持续进度条用 `linear`。
+- **物理真实与 GPU 通道**：禁用 `scale(0)`（最小 `0.95`/`0.96`）、禁用 `box-shadow` / `drop-shadow` 与 `transition: all`——浮层统一从 `scale(0.96) + opacity: 0` 起步；Popover/SelectControl 锚定触发源角落并保留 6px 位移；居中弹窗保持居中；只动画 `opacity`、`transform` 与颜色令牌（侧栏折起、`Collapsible(reveal)` 与祈愿卡池重排等明确用户操作除外）；`ConfirmDialog` / `ContentDialog` / `ModalDialog` 一律 `Dialog animation="none"` + `createMotion` 可打断反向；全局响应 `reduceMotion()`（全部退化为 `0ms` 即时切换），时长与守卫见 [ui/design/motion.ts](ui/design/motion.ts) 与 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)。
 
 ### 3. 工作台基线 Motion Inventory
 
@@ -457,14 +458,19 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 
 | 交互 / 状态变化 | 频率 | 闸门判定 | NSH 实现与参数（含退场） | `reduce_motion()` | 现状 |
 |---|---|---|---|---|---|
-| 左侧主导航、页签与筛选切换 | 100+/天 | `0ms`（高频即时） | 无动效，直接切换 `NAV_ACTIVE_BG` 与内容视图 | 即时切换 | 已满足（`0ms`） |
-| 键盘焦点移动、`Esc`/`Enter` 触发 | 键盘路径 | `0ms`（严禁动效） | 无动效，`FOCUS_RING` 即时绘制或关闭 | 即时切换 | 已满足（`0ms`） |
+| 左侧主导航、一级下划线页签、筛选芯片与数据表切换 | 100+/天 | `0ms`（高频即时） | 无动效，直接切换 `NAV_ACTIVE_BG` / 选中表面；`PageTabs` 仅悬停浅底 `120ms` 且守卫 `reduceMotion()`；`FilterChip` / `DataTable` 选中与排序即时 | 即时切换 | 已满足（`0ms`） |
+| 键盘焦点移动、`Esc`/`Enter` 触发 | 键盘路径 | `0ms`（严禁动效） | 无动效，`FOCUS_RING` 即时绘制或关闭；键盘触发的 `ToggleSwitch` 与卡池 `←/→` 排序 `0ms` | 即时切换 | 已满足（`0ms`） |
 | 数据表格、祈愿与成就统计刷新 | 功能数据 | `0ms` | 无波浪重播或闪烁入场，数值变更直出 | 即时切换 | 已满足（`0ms`） |
-| 按钮 / 导航项 / 列表行悬停 | 数十次/天 | `<= 120ms` 微反馈 | 背景过渡到 `*_HOVER_BG`（`MICRO_MS = 120ms`），不放大卡片 | 即时切换 | 已实现（`button_surface` / `card_button` / `selectable_button` / `icon_button` 已接 `MICRO_MS`；侧栏与分段项保持 `0ms`） |
-| 主/次/危险/图标按钮按压反馈 | 数十次/天 | `120–160ms` | 整按钮 `scale(0.97)`（图标按钮 `0.95`），`PRESS_MS = 150ms` `ease_out` | `scale(1.0)` 即时响应 | 已实现（`button_surface` / `card_button` / `icon_button` / `selectable_button` 已接并守卫 `reduce_motion()`） |
-| 侧栏展开 ↔ 仅图标收起（`212 ↔ 72px`） | 偶发 | 仅用户手动触发时过渡 | 手动按钮触发单次 `LayoutAnimation`（`LAYOUT_MS = 200ms` `EaseInEaseOut`）；无视口自动折起 | `0ms` 即时跳变 | 已实现（`toggle_sidebar` 调用 `motion::animate_layout_once()`，守卫 `reduce_motion()`） |
-| 高危确认弹窗（`ConfirmDialog`） | 偶发 | `200ms` 进 / `150ms` 出 | 遮罩 `dialogBackdrop` 透明度 `0.45` 淡入 + 弹窗居中 `scale(0.95) -> 1.0` + `opacity`，`200ms` `ease-out` | `0ms` / `animation="none"` | 已实现进场与 `reduceMotion()` 守卫；退场走平台关闭路径 |
-| Tooltip / Popover / 菜单浮层 | 偶发 | `150ms` 进 / `120ms` 出 | Tooltip 首次延迟 `TOOLTIP_FIRST_DELAY_MS = 150ms`；共享 `Popover` 基于 `Overlay` 从触发源锚点 `scale(0.95)` + `opacity` 进出（`150ms` / `120ms`，`ease-out`）；`SelectControl` 箭头 `180°` 旋转与 `DisclosureSection` 左箭头 `90°` 旋转均为 `150ms` `ease-out` | `0ms` 显隐 | 已实现（`Popover`、`ToastStack`、`SelectControl`、`DisclosureSection` 与 `styled_tooltip` 均守卫 `reduceMotion()`） |
+| 按钮 / 导航项 / 列表行悬停 | 数十次/天 | `<= 120ms` 微反馈 | 背景过渡到 `*_HOVER_BG`（`MOTION_HOVER_MS = 120ms`），不放大卡片；侧栏导航保持 `0ms` | 即时切换 | 已实现（`button_surface` / `card_button` / `selectable_button` / `icon_button` 已接 `MOTION_HOVER_MS` 并守卫 `reduceMotion()`） |
+| 主/次/危险/图标按钮按压反馈 | 数十次/天 | `120–160ms` | 整按钮 `scale(0.97)`（图标按钮 `0.95`），`MOTION_PRESS_MS = 120ms`，`transitionProperty` 含 `transform`（`Button` / `AlertBanner` 已补） | `scale(1.0)` 即时响应 | 已实现（全部守卫 `reduceMotion()`） |
+| 侧栏展开 ↔ 仅图标收起（`212 ↔ 72px`） | 偶发 | 仅用户手动触发时过渡 | `AppShell.toggleSidebar()` 单次 `LayoutAnimation.configureNext`（`MOTION_LAYOUT_MS = 200ms` `easeInEaseOut`）；无视口自动折起 | `0ms` 即时跳变 | 已实现（`ui/shell/AppShell.tsx` 守卫 `reduceMotion()`） |
+| 高危确认弹窗（`ConfirmDialog`） | 偶发 | `200ms` 进 / `150ms` 出 | `Dialog animation="none"` + `createMotion` 居中 `scale(0.96) -> 1.0` + `opacity`（`MOTION_DIALOG_ENTER_MS/EXIT_MS`），中途可打断反向；`ContentDialog` / `ModalDialog` 同源 | `0ms` 即时显隐 | 已实现（`MotionDialog` 守卫 `reduceMotion()`） |
+| Tooltip / Popover / 菜单浮层 | 偶发 | `160ms` 进 / `120ms` 出 | Tooltip 首次延迟 `150ms`、原生 `300ms` 同组宽限（`startingStyle`/`endingStyle` 4px + `scale(0.96)`）；共享 `Popover` 基于 `Overlay` 从触发源锚点 `6px + scale(0.96)` + `opacity` 进出（`MOTION_POPOVER_ENTER_MS = 160ms` / `EXIT_MS = 120ms`）；`SelectControl` / `DisclosureSection` 箭头 `150ms` 旋转 | `0ms` 显隐 | 已实现（`Popover`、`SelectControl`、`Tooltip` 可打断反向并守卫 `reduceMotion()`） |
+| `SelectControl` 下拉菜单 | 偶发 | `160ms` 进 / `120ms` 出 | `Overlay` + `createMotion`：锚定触发源 `6px` 位移 + `scale(0.96) -> 1` + `opacity`，选择/`Esc` 后快速退场，连续开关从当前值打断反向 | `0ms` 即时显隐 | 已实现（`ui/design/components/SelectControl.tsx` 守卫 `reduceMotion()`） |
+| 成就详情 `368px` 抽屉 | 偶发 | `220ms` 进 / `150ms` 出 | `createMotion`：`translateX(28px -> 0)` + `opacity`（`MOTION_DRAWER_ENTER_MS/EXIT_MS`），连点/`Esc` 从当前值打断反向；遮罩 `opacity` 同步 | `0ms` 即时显隐 | 已实现（`AchievementDrawer` 守卫 `reduceMotion()`） |
+| `DisclosureSection` / 就地展开（更换目录、多阶段成就） | 偶发 | 临界阻尼弹簧 | `Collapsible(reveal, revealSpring = SPRING_DISCLOSURE {420, 41, 1})` 高度弹开并推动下方内容，零回弹；多阶段成就与游戏目录更换共用 | `0ms` 即时跳变 | 已实现（`DisclosureSection` / `GamePage` / `AchievementsPage` 守卫 `reduceMotion()`） |
+| 祈愿 4 卡池拖拽排序 | 偶发 | 跟手 1:1 / 临界阻尼让位 | `pan={{ x, y }}` + `PanResponder` 抓哪跟哪不跳中心；跨中线兄弟卡 `SPRING_DISCLOSURE` 让位；松手 `SPRING_DRAG_SETTLE {360, 35, 1}` 携带初速 `velocity` 顺滑收敛；键盘 `← / →` 保持 `0ms` | `0ms` 直接落位 | 已实现（`WishesPage` 守卫 `reduceMotion()`） |
+| `Toast` 非对称退场 | 偶发 | `180ms` 进 / `140ms` 出 | `createMotion`：`opacity` + `translateY(8px -> 0)` + `scale(0.97 -> 1)` 入场，`MOTION_TOAST_EXIT_MS = 140ms` 快速退场，可中断反向 | `0ms` 即时显隐 | 已实现（`ToastStack` 守卫 `reduceMotion()`） |
 | 长任务 / 抓取 / 下载进度反馈 | 持续状态 | 明确进度语义 | `progress_bar` 宽度按真实进度更新（`linear`）或简洁状态文案内联更新，不使用全屏闪烁动效 | 静态文本与确定条直显 | 静态宽度直显，无过渡动画 |
 
 ---

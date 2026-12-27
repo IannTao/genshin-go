@@ -38,7 +38,7 @@ test("shared ConfirmDialog satisfies the five Windows keyboard focus contracts",
 
   // Default focus is 取消: Enter safely cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
-  expect(app.shows("id:confirm-dialog")).toBe(false);
+  await app.waitFor("id:confirm-dialog", { state: "gone" });
   expect(app.texts()).toContain("已取消");
 
   // Enter reopens from the restored trigger focus.
@@ -49,14 +49,14 @@ test("shared ConfirmDialog satisfies the five Windows keyboard focus contracts",
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:confirm-dialog")).toBe(false);
+  await app.waitFor("id:confirm-dialog", { state: "gone" });
   expect(app.texts()).toContain("已取消");
 
   // Escape cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
   expect(app.shows("id:confirm-dialog")).toBe(true);
   await app.keyboard.press("escape");
-  expect(app.shows("id:confirm-dialog")).toBe(false);
+  await app.waitFor("id:confirm-dialog", { state: "gone" });
   expect(app.texts()).toContain("已取消");
 
   // Tab moves from 取消 to 删除, and Enter confirms the destructive action.
@@ -64,7 +64,7 @@ test("shared ConfirmDialog satisfies the five Windows keyboard focus contracts",
   expect(app.shows("id:confirm-dialog")).toBe(true);
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:confirm-dialog")).toBe(false);
+  await app.waitFor("id:confirm-dialog", { state: "gone" });
   expect(app.texts()).toContain("已删除");
 });
 
@@ -77,6 +77,6 @@ test("shared ConfirmDialog wraps Shift+Tab backwards inside the two-button contr
   // Default focus is 取消; Shift+Tab wraps backwards to 删除 and Enter confirms.
   await app.keyboard.press("shift+tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:confirm-dialog")).toBe(false);
+  await app.waitFor("id:confirm-dialog", { state: "gone" });
   expect(app.texts()).toContain("已删除");
 });

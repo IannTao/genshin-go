@@ -6,6 +6,7 @@ import { ICON_CHECK, ICON_MINUS } from "../icons";
 import { RADIUS_CONTROL, RADIUS_INNER, SPACE_2 } from "../spacing";
 import { p } from "../tokens";
 import { BODY } from "../typography";
+import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 /**
  * Shared 16x16 checkbox with 4px corners, checked/mixed/error/disabled states
@@ -58,7 +59,7 @@ export function Checkbox(props: {
         borderRadius: RADIUS_CONTROL,
         backgroundColor: "transparent",
         transitionProperty: "background-color",
-        transitionDuration: reduceMotion() ? 0 : 120,
+        transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
       }}
       hoverStyle={props.label ? undefined : { backgroundColor: p().navHoverBg }}
       activeStyle={props.label ? undefined : { backgroundColor: p().buttonPressBg }}
@@ -78,7 +79,7 @@ export function Checkbox(props: {
           justifyContent: "center",
           flexShrink: 0,
           transitionProperty: "background-color, border-color",
-          transitionDuration: reduceMotion() ? 0 : 120,
+          transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
         }}
       >
         <If when={props.checked !== false}>

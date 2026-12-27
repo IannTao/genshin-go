@@ -41,14 +41,14 @@ test("clear image cache keeps the ConfirmDialog safety contract and routes the r
 
   // Default focus is 取消: Enter safely cancels and restores focus to the trigger.
   await app.keyboard.press("enter");
-  expect(app.shows("id:image-cache-clear-dialog")).toBe(false);
+  await app.waitFor("id:image-cache-clear-dialog", { state: "gone" });
   await app.keyboard.press("enter");
   expect(app.shows("id:image-cache-clear-dialog")).toBe(true);
 
   // Tab moves from 取消 to the confirm action and Enter confirms it.
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.shows("id:image-cache-clear-dialog")).toBe(false);
+  await app.waitFor("id:image-cache-clear-dialog", { state: "gone" });
   expect(app.enabled("id:image-cache-clear")).toBe(false);
   expect(app.texts().some(line => line.includes("已用 0.0 MB /"))).toBe(true);
 
