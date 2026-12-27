@@ -610,6 +610,13 @@ fn hash_text(map: &BTreeMap<String, String>, hash: Option<i64>) -> Option<String
     map.get(&hash.to_string()).cloned()
 }
 
+/// Reliquary text hashes can point at an acquisition note rather than the set
+/// effect in newer upstream text maps; keep the effect field empty so the
+/// lower-priority `genshin-db` effect text fills it during merge.
+fn is_artifact_acquisition_note(text: &str) -> bool {
+    text.trim() == "还圣奥迹获得"
+}
+
 fn string_at(value: &Value, key: &str) -> Option<String> {
     value
         .get(key)
@@ -819,7 +826,10 @@ fn load_anime(root: &Path, warnings: &mut Vec<CoverageWarning>) -> Result<Source
         record.set_text("iconName", string_at(&value, "setIcon"));
         if let Some(texts) = array_at(&value, "textList").and_then(Value::as_array) {
             for (index, hash) in texts.iter().enumerate() {
-                let text = hash.as_i64().and_then(|hash| hash_text(&chs, Some(hash)));
+                let text = hash
+                    .as_i64()
+                    .and_then(|hash| hash_text(&chs, Some(hash)))
+                    .filter(|text| !is_artifact_acquisition_note(text));
                 record.set_text(
                     match index {
                         0 => "twoPieceEffect",
@@ -2102,5 +2112,18 @@ fn load_genshin_crafts(
         record.set_json("recipe", array_at(&value, "recipe"));
         record.set_json("altRecipes", array_at(&value, "altrecipes"));
         data.push(Domain::Crafts, record);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_artifact_acquisition_note;
+
+    #[test]
+    fn artifact_acquisition_notes_do_not_override_two_piece_effects() {
+        assert!(is_artifact_acquisition_note("还圣奥迹获得"));
+        assert!(is_artifact_acquisition_note("  还圣奥迹获得  "));
+        assert!(!is_artifact_acquisition_note("攻击力提高18%。"));
+        assert!(!is_artifact_acquisition_note(""));
     }
 }

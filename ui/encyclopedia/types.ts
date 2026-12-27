@@ -23,6 +23,12 @@ export type EncyclopediaTabKey =
   | "crafts"
   | "achievements";
 
+export type EncyclopediaSort = "rarity" | "owned" | "name";
+export type EncyclopediaView = "grid" | "table";
+export type CharacterTab = "stats" | "talents" | "constellations" | "materials";
+export type TalentCostView = "summary" | "staged";
+export type WeaponAppearance = "initial" | "ascension";
+
 export interface EncyclopediaTabMeta {
   key: EncyclopediaTabKey;
   label: string;
@@ -34,7 +40,20 @@ export interface StatusResponse {
   available: boolean;
   error?: string;
   gameVersion: string;
+  generatedAt?: string;
   tabs: EncyclopediaTabMeta[];
+  source?: string;
+  sourceLabel?: string;
+  checkedAt?: string | null;
+  fetchedAt?: string | null;
+  warning?: string | null;
+  updating?: boolean;
+}
+
+export interface UpdateReceipt {
+  ok: boolean;
+  message: string;
+  status: StatusResponse;
 }
 
 export interface FilterOption {
@@ -54,6 +73,12 @@ export interface EncyclopediaFilters {
   weapon?: string;
   rarity?: string;
   kind?: string;
+  set?: string;
+  purpose?: string;
+  openDay?: string;
+  group?: string;
+  owned?: boolean;
+  completed?: boolean;
 }
 
 export interface EncyclopediaCard {
@@ -66,6 +91,9 @@ export interface EncyclopediaCard {
   rarity: number | null;
   blurb: string;
   blurbFull: string;
+  owned: boolean;
+  completed: boolean;
+  ownedLabel?: string | null;
 }
 
 export interface SearchEntry {
@@ -88,10 +116,12 @@ export interface BrowseResponse {
   page?: number;
   pageCount?: number;
   pageSize?: number;
+  sort?: EncyclopediaSort;
   cards?: EncyclopediaCard[];
   filterGroups?: FilterGroup[];
   hasFilters?: boolean;
   summary?: string[];
+  ownedScope?: boolean;
 }
 
 export interface SearchGroup {
@@ -134,6 +164,19 @@ export interface ChipRef {
   label: string;
   testId?: string | null;
   target?: LinkRef | null;
+  rarity?: number | null;
+}
+
+export interface OwnershipProjection {
+  owned: boolean;
+  ownedLabel: string | null;
+  completed: boolean;
+  level?: number;
+  constellation?: number;
+  count?: number;
+  quantity?: number;
+  completedCount?: number;
+  memberCount?: number;
 }
 
 export interface ArchiveProjection {
@@ -143,6 +186,8 @@ export interface ArchiveProjection {
   blurb: string;
   category: EncyclopediaCategoryKey;
   slug: string;
+  ownedLabel?: string | null;
+  completed?: boolean;
 }
 
 export interface StatProjection {
@@ -170,9 +215,29 @@ export interface TalentRow {
 
 export interface TalentGroup {
   name: string;
+  iconName: string;
   description: string;
   rows: TalentRow[];
   error: string | null;
+}
+
+export interface PassiveProjection {
+  name: string;
+  iconName: string;
+  description: string;
+}
+
+export interface ConstellationProjection {
+  level: number;
+  title: string;
+  description: string;
+  iconName: string;
+}
+
+export interface TravelerElementOption {
+  key: string;
+  label: string;
+  selected: boolean;
 }
 
 export interface CharacterProjection {
@@ -180,14 +245,18 @@ export interface CharacterProjection {
   level: number;
   phase: number;
   stats: StatProjection;
+  elements: TravelerElementOption[];
+  selectedElement?: string | null;
   talents: {
     level: number;
     empty: boolean;
     groups: TalentGroup[];
-    passives: { name: string; description: string }[];
+    passives: PassiveProjection[];
   };
   ascension: AscensionGroup[] | null;
-  constellations: { title: string; description: string }[];
+  talentCosts: AscensionGroup[];
+  talentCostSummary: ChipRef[];
+  constellations: ConstellationProjection[];
 }
 
 export interface RefinementProjection {
@@ -207,9 +276,15 @@ export interface WeaponProjection {
   ascension: AscensionGroup[] | null;
 }
 
+export interface ArtifactPieceProjection {
+  slot: string;
+  title: string;
+  description: string;
+}
+
 export interface ArtifactProjection {
   effects: { label: string; value: string }[];
-  pieces: { title: string; description: string }[];
+  pieces: ArtifactPieceProjection[];
   domains: LinkRef[];
 }
 
@@ -232,6 +307,7 @@ export interface MaterialProjection {
   recipe: {
     has: boolean;
     moraLine?: string;
+    moraChip?: ChipRef | null;
     chips?: ChipRef[];
   };
   users: {
@@ -269,6 +345,7 @@ export interface FoodProjection {
 export interface CraftProjection {
   resultCountLine: string;
   moraLine: string;
+  moraChip?: ChipRef | null;
   chips: ChipRef[];
   alternatives: { title: string; chips: ChipRef[] }[];
   product: LinkRef | null;
@@ -296,6 +373,7 @@ export interface DetailResponse {
   plainName: string;
   trailText?: string;
   archive?: ArchiveProjection;
+  ownership: OwnershipProjection;
   character?: CharacterProjection;
   weapon?: WeaponProjection;
   artifact?: ArtifactProjection;
@@ -316,12 +394,33 @@ export interface DetailState {
   memberPage: number;
   characterPage: number;
   weaponPage: number;
+  element: string;
+  characterTab: CharacterTab;
+  talentCostView: TalentCostView;
+  weaponAppearance: WeaponAppearance;
 }
 
 export interface EncyclopediaRouteEntry {
   target: LinkTarget;
   trailName?: string;
   state: DetailState;
+}
+
+export type EncyclopediaIconKind =
+  | "entry"
+  | "slot"
+  | "side"
+  | "ascension"
+  | "gacha"
+  | "ability";
+
+export interface EncyclopediaIconRequest {
+  category: EncyclopediaCategoryKey;
+  slug: string;
+  kind?: EncyclopediaIconKind;
+  slot?: string;
+  iconName?: string;
+  configId?: string;
 }
 
 export function createDetailState(): DetailState {
@@ -333,6 +432,10 @@ export function createDetailState(): DetailState {
     memberPage: 0,
     characterPage: 0,
     weaponPage: 0,
+    element: "Anemo",
+    characterTab: "stats",
+    talentCostView: "summary",
+    weaponAppearance: "initial",
   };
 }
 
@@ -364,5 +467,31 @@ export function categoryLabelFor(category: string): string {
       return "合成";
     default:
       return "资料";
+  }
+}
+
+export function tabKeyForCategory(category: string): EncyclopediaTabKey {
+  switch (category) {
+    case "characters":
+      return "characters";
+    case "weapons":
+      return "weapons";
+    case "artifact-sets":
+      return "artifacts";
+    case "materials":
+      return "materials";
+    case "domains":
+      return "domains";
+    case "enemies":
+      return "enemies";
+    case "achievements":
+    case "achievement-groups":
+      return "achievements";
+    case "foods":
+      return "foods";
+    case "crafts":
+      return "crafts";
+    default:
+      return "characters";
   }
 }

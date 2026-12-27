@@ -64,6 +64,7 @@ import {
 import { createEncyclopediaBrowseState } from "../encyclopedia/state";
 import {
   createDetailState,
+  tabKeyForCategory,
   type DetailState,
   type EncyclopediaRouteEntry,
   type LinkRef,
@@ -468,6 +469,8 @@ export function AppShell() {
   const encyclopediaBrowse = createEncyclopediaBrowseState();
   const encyclopediaStack = signal<EncyclopediaRouteEntry[]>([]);
   const encyclopediaOrigin = signal<PageKey | null>(null);
+  const profileIntent = signal<{ tab: "roster" | "growth"; nonce: number } | null>(null);
+  let profileIntentSeq = 0;
   const runtimeReady = signal(true);
   const homeSnapshot = signal<HomeGameSnapshot>(
     NativeHomeGame.emptySnapshot() as HomeGameSnapshot,
@@ -483,6 +486,17 @@ export function AppShell() {
     }
   };
 
+  const focusEncyclopediaTab = (category: LinkTarget["category"]) => {
+    const nextTab = tabKeyForCategory(category);
+    if (encyclopediaBrowse.tab() !== nextTab) {
+      encyclopediaBrowse.tab.set(nextTab);
+      encyclopediaBrowse.filters.set({});
+      encyclopediaBrowse.page.set(0);
+      encyclopediaBrowse.query.set("");
+      encyclopediaBrowse.expandedGroups.set({});
+    }
+  };
+
   const openEncyclopediaTarget = (
     target: LinkTarget,
     options?: { origin?: PageKey; trailName?: string },
@@ -494,8 +508,12 @@ export function AppShell() {
       state: createDetailState(),
     };
     if (current !== "encyclopedia") {
+      focusEncyclopediaTab(target.category);
       encyclopediaOrigin.set(options?.origin ?? current);
       encyclopediaStack.set([entry]);
+      encyclopediaBrowse.query.set("");
+      encyclopediaBrowse.page.set(0);
+      encyclopediaBrowse.expanded.set(false);
       page.set("encyclopedia");
       return;
     }
@@ -518,6 +536,21 @@ export function AppShell() {
     });
   };
 
+  const selectEncyclopediaCard = (link: LinkRef) => {
+    const current = page();
+    const entry = {
+      target: { category: link.category, slug: link.slug },
+      trailName: link.trailName ?? link.name,
+      state: createDetailState(),
+    };
+    if (current !== "encyclopedia") {
+      focusEncyclopediaTab(link.category);
+      encyclopediaOrigin.set(current);
+      page.set("encyclopedia");
+    }
+    encyclopediaStack.set([entry]);
+  };
+
   const backEncyclopedia = () => {
     const stack = encyclopediaStack();
     if (stack.length > 1) {
@@ -532,6 +565,41 @@ export function AppShell() {
         page.set(origin);
       }
     }
+  };
+
+  const backToEncyclopediaIndex = (index: number) => {
+    const stack = encyclopediaStack();
+    if (index < 0) {
+      if (stack.length > 1) {
+        encyclopediaStack.set(stack.slice(0, 1));
+        return;
+      }
+      const origin = encyclopediaOrigin();
+      encyclopediaStack.set([]);
+      if (origin) {
+        encyclopediaOrigin.set(null);
+        page.set(origin);
+      }
+      return;
+    }
+    if (index < stack.length) {
+      encyclopediaStack.set(stack.slice(0, index + 1));
+    }
+  };
+
+  const stayInEncyclopedia = () => {
+    encyclopediaOrigin.set(null);
+    encyclopediaStack.set([]);
+  };
+
+  const clearEncyclopediaSelection = () => {
+    encyclopediaStack.set([]);
+  };
+
+  const openProfilePanel = (tab: "roster" | "growth") => {
+    profileIntentSeq += 1;
+    profileIntent.set({ tab, nonce: profileIntentSeq });
+    navigate("profile");
   };
 
   const updateEncyclopediaState = (patch: Partial<DetailState>) => {
@@ -761,9 +829,15 @@ export function AppShell() {
                   browse={encyclopediaBrowse}
                   stack={() => encyclopediaStack()}
                   origin={() => encyclopediaOrigin()}
+                  uid={() => uid()}
                   onBack={backEncyclopedia}
+                  onBackTo={backToEncyclopediaIndex}
+                  onStayInLibrary={stayInEncyclopedia}
+                  onClearSelection={clearEncyclopediaSelection}
+                  onSelectCard={selectEncyclopediaCard}
                   onOpenDetail={openEncyclopediaLink}
                   onUpdateState={updateEncyclopediaState}
+                  onOpenPanel={openProfilePanel}
                 />
               </If>
               <View
@@ -851,6 +925,8 @@ export function AppShell() {
                 <ProfilePage
                   collapsed={collapsed()}
                   onNavigate={navigate}
+                  intent={() => profileIntent()}
+                  onIntentConsumed={() => profileIntent.set(null)}
                 />
               </View>
             </View>

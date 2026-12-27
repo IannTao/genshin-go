@@ -252,6 +252,62 @@ fn search_stays_chinese_and_hides_internal_keys() -> Result<(), String> {
 }
 
 #[test]
+fn search_accepts_version_numbers_and_letters_without_exposing_keys() -> Result<(), String> {
+    let data = bundled_data()?;
+    for version in ["4.2", "5.0"] {
+        let target = data
+            .catalog()
+            .achievements
+            .iter()
+            .enumerate()
+            .find(|(_, achievement)| achievement.version == version)
+            .map(|(index, _)| EntryRef {
+                category: Category::Achievements,
+                index,
+            })
+            .ok_or_else(|| format!("missing achievement version {version}"))?;
+        assert!(
+            data.search(version).contains(&target),
+            "version query {version} should find its achievement"
+        );
+    }
+    // Latin letters are allowed, but hidden keys and internal IDs still never match.
+    for query in ["HuTao", "10000046", "StaffOfHoma"] {
+        assert!(
+            data.search(query).is_empty(),
+            "search must not expose keys or internal IDs: {query}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn bundled_artifact_sets_do_not_contain_acquisition_note_as_two_piece_effect() -> Result<(), String>
+{
+    let data = bundled_data()?;
+    let mut checked = 0_usize;
+    for &entry in data.entries(Category::ArtifactSets) {
+        let set = data
+            .artifact_set(entry)
+            .ok_or("artifact set entry missing")?;
+        let two_piece = set.two_piece_effect.as_deref().unwrap_or_default();
+        assert!(
+            !two_piece.contains("还圣奥迹获得"),
+            "artifact set {} still carries the acquisition note",
+            data.slug(entry)
+        );
+        if !two_piece.trim().is_empty() {
+            checked += 1;
+        }
+    }
+    assert!(
+        checked >= 60,
+        "expected two-piece effects for the catalog: {checked}"
+    );
+    Ok(())
+}
+
+#[test]
 fn silent_lookup_resolves_known_keys_and_falls_back() -> Result<(), String> {
     let data = bundled_data()?;
     let hutao = lookup(&data, "HuTao")?;

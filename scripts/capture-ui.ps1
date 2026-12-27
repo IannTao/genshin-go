@@ -212,9 +212,9 @@ test("capture ui wide dual-theme screenshots", async () => {
       }
     }
     if (seeded && target.key === "encyclopedia") {
-      const card = app.layout("id:encyclopedia-card-characters-aether");
+      const card = app.layout("id:encyclopedia-card-characters-qiqi");
       if (!card || card.width < 280) {
-        throw new Error("encyclopedia: wide desktop grid should keep four columns: card=" + JSON.stringify(card));
+        throw new Error("encyclopedia: wide desktop master grid should keep three columns: card=" + JSON.stringify(card));
       }
     }
     if (seeded && target.key === "achievements") {
@@ -228,6 +228,169 @@ test("capture ui wide dual-theme screenshots", async () => {
     await app.setColorScheme("dark");
     await app.wait(120);
     await app.screenshot(target.dir + "/" + target.key + "-dark.png");
+
+    if (seeded && target.key === "encyclopedia") {
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-characters-light.png");
+
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-characters-dark.png");
+
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-tab-weapons");
+      await app.waitFor("id:encyclopedia-card-weapons-tomeoftheeternalflow");
+      await app.waitFor("id:encyclopedia-detail-weapons-tomeoftheeternalflow");
+      await app.press("id:encyclopedia-weapon-appearance-ascension");
+      await app.waitFor("id:encyclopedia-hero-weapon-ascension");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-weapons-ascension-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-weapons-ascension-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-weapon-appearance-initial");
+      await app.waitFor("id:encyclopedia-hero-weapon-initial");
+
+      await app.press("id:encyclopedia-tab-artifacts");
+      await app.waitFor("id:encyclopedia-filter-set");
+      await app.press("id:encyclopedia-filter-set");
+      await app.waitFor("id:encyclopedia-set-popover");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-set-popover-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-set-popover-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-set-option-blizzardstrayer");
+      await app.waitFor("id:encyclopedia-detail-artifact-sets-blizzardstrayer");
+      await app.waitFor("id:encyclopedia-set-popover", { state: "gone" });
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-artifacts-detail-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-artifacts-detail-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-view-table");
+      await app.waitFor("id:encyclopedia-table");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-artifacts-table-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-artifacts-table-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-view-grid");
+      await app.waitFor("id:encyclopedia-list");
+      await app.press("id:encyclopedia-filter-clear");
+      await app.waitFor("id:encyclopedia-filter-clear", { state: "gone" });
+
+      await app.press("id:encyclopedia-tab-materials");
+      await app.waitFor("id:encyclopedia-filter-purpose");
+      await app.press("id:encyclopedia-filter-purpose");
+      await app.waitFor("id:encyclopedia-filter-purpose-menu");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-materials-purpose-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-materials-purpose-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.keyboard.press("escape");
+      await app.waitFor("id:encyclopedia-filter-purpose-menu", { state: "gone" });
+
+      await app.press("id:encyclopedia-tab-characters");
+      await app.type("encyclopedia-search", "芙宁娜");
+      await app.waitFor("id:encyclopedia-result-characters-furina");
+      await app.press("id:encyclopedia-result-characters-furina");
+      await app.waitFor("id:encyclopedia-detail-characters-furina");
+      await app.waitFor("id:encyclopedia-detail-owned");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-owned-furina-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-owned-furina-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.clear("encyclopedia-search");
+      await app.waitFor("id:encyclopedia-card-characters-qiqi");
+      await app.press("id:encyclopedia-only-owned");
+      await app.waitFor("id:encyclopedia-card-characters-furina");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-owned-filter-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-owned-filter-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-only-owned");
+      await app.waitFor("id:encyclopedia-card-characters-qiqi");
+
+      await app.type("encyclopedia-search", "旅行者");
+      await app.waitFor("id:encyclopedia-result-characters-aether");
+      await app.press("id:encyclopedia-result-characters-aether");
+      await app.waitFor("id:encyclopedia-detail-characters-aether");
+      await app.press("id:encyclopedia-character-tab-constellations");
+      await app.waitFor("id:encyclopedia-constellation-1");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-traveler-constellations-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-traveler-constellations-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-detail-expand");
+      await app.waitFor("id:encyclopedia-master", { state: "gone" });
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-expanded-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-expanded-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-detail-expand");
+      await app.waitFor("id:encyclopedia-master");
+      await app.clear("encyclopedia-search");
+
+      await app.press("id:encyclopedia-source-trigger");
+      await app.waitFor("id:encyclopedia-source-popover");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-source-popover-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-source-popover-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-reset-cache");
+      await app.waitFor("id:encyclopedia-reset-dialog");
+      await app.wait(180);
+      await app.screenshot(target.dir + "/encyclopedia-reset-dialog-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-reset-dialog-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-reset-dialog-cancel");
+      await app.waitFor("id:encyclopedia-reset-dialog", { state: "gone" });
+      await app.waitFor("id:encyclopedia-source-popover", { state: "gone" });
+
+      await app.press("id:encyclopedia-tab-achievements");
+      await app.waitFor("id:encyclopedia-only-completed");
+      await app.press("id:encyclopedia-only-completed");
+      await app.wait(300);
+      await app.screenshot(target.dir + "/encyclopedia-achievements-completed-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-achievements-completed-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-only-completed");
+    }
 
     if (seeded && target.key === "profile") {
       await app.setColorScheme("light");

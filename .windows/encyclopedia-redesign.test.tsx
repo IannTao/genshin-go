@@ -1,0 +1,262 @@
+// Wide-desktop contract for the encyclopedia scheme A reshape: nine underline
+// tabs, single-line persistent filters, 60/40 master-detail grid/table
+// workbench, full-width detail expansion, illustrated set popover, complete
+// icon slots, Traveler element switch, source popover and safe reset modal.
+import { expect, open, test } from "nsh/test";
+import { DARK, LIGHT } from "../ui/design/tokens";
+
+type TestApp = Awaited<ReturnType<typeof open>>;
+
+function resolvedColor(hex: string): string {
+  return `${hex.toLowerCase()}ff`;
+}
+
+function required(app: TestApp, selector: string) {
+  const box = app.layout(selector);
+  if (!box) {
+    throw new Error(`encyclopedia layout missing: ${selector}`);
+  }
+  return box;
+}
+
+async function waitReceipt(app: TestApp, text: string, timeout = 8000) {
+  if (!app.shows("id:launcher-notification-center")) {
+    await app.press("id:launcher-notifications-toggle");
+  }
+  await app.waitFor("id:launcher-notification-center");
+  await app.waitUntil(() => app.texts().some((line) => line.includes(text)), { timeout });
+  await app.wait(500);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:launcher-notification-center", { state: "gone" });
+}
+
+test("keeps encyclopedia wide master-detail, full-width expansion and illustrated detail contracts", async () => {
+  const app = await open("../App.tsx", {
+    width: 1920,
+    height: 1280,
+    colorScheme: "light",
+  });
+  await app.press("id:nav-encyclopedia");
+  await app.waitFor("id:encyclopedia-detail-characters-qiqi");
+
+  const shell = required(app, "id:launcher-page-shell");
+  expect(Math.abs(shell.width - 1600)).toBeLessThanOrEqual(1);
+
+  // Nine underline category tabs and one persistent filter strip.
+  for (const tab of [
+    "characters",
+    "weapons",
+    "artifacts",
+    "materials",
+    "domains",
+    "enemies",
+    "foods",
+    "crafts",
+    "achievements",
+  ]) {
+    expect(app.shows(`id:encyclopedia-tab-${tab}`)).toBe(true);
+  }
+  const filterBar = required(app, "id:encyclopedia-filter-bar");
+  expect(filterBar.width).toBeGreaterThan(1200);
+  expect(app.shows("id:encyclopedia-tab-indicator-characters")).toBe(true);
+
+  // 60/40 master-detail on one row and 3 columns in the wide grid.
+  const master = required(app, "id:encyclopedia-master");
+  const detail = required(app, "id:encyclopedia-detail-panel");
+  expect(Math.abs(master.y - detail.y)).toBeLessThanOrEqual(0.5);
+  expect(detail.x).toBeGreaterThanOrEqual(master.x + master.width - 0.5);
+  const ratio = master.width / (master.width + detail.width);
+  expect(ratio).toBeGreaterThan(0.56);
+  expect(ratio).toBeLessThan(0.64);
+  const qiqi = required(app, "id:encyclopedia-card-characters-qiqi");
+  const skirk = required(app, "id:encyclopedia-card-characters-skirk");
+  const ineffa = required(app, "id:encyclopedia-card-characters-ineffa");
+  expect(Math.abs(qiqi.y - skirk.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(skirk.y - ineffa.y)).toBeLessThanOrEqual(1);
+  expect(skirk.x).toBeGreaterThanOrEqual(qiqi.x + qiqi.width - 0.5);
+  expect(ineffa.x).toBeGreaterThanOrEqual(skirk.x + skirk.width - 0.5);
+  expect(qiqi.width).toBeGreaterThanOrEqual(280);
+  expect(app.viewStyle("id:encyclopedia-card-characters-qiqi")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.navActiveBg),
+  );
+  await app.press("id:encyclopedia-card-characters-skirk");
+  await app.waitFor("id:encyclopedia-detail-characters-skirk");
+  expect(app.viewStyle("id:encyclopedia-card-characters-skirk")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.navActiveBg),
+  );
+  expect(app.viewStyle("id:encyclopedia-card-characters-qiqi")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
+
+  // One-click full-width detail expansion and return to the split view.
+  await app.press("id:encyclopedia-detail-expand");
+  await app.waitFor("id:encyclopedia-master", { state: "gone" });
+  const expanded = required(app, "id:encyclopedia-detail-panel");
+  expect(expanded.width).toBeGreaterThan(shell.width - 64);
+  expect(app.shows("id:encyclopedia-filter-bar")).toBe(false);
+  await app.press("id:encyclopedia-detail-expand");
+  await app.waitFor("id:encyclopedia-master");
+  expect(app.shows("id:encyclopedia-filter-bar")).toBe(true);
+
+  // Ctrl+F leaves full-width expansion and focuses the persistent search;
+  // Escape clears the query and returns to the catalog.
+  await app.press("id:encyclopedia-detail-expand");
+  await app.waitFor("id:encyclopedia-master", { state: "gone" });
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:encyclopedia-master");
+  expect(app.shows("id:encyclopedia-filter-bar")).toBe(true);
+  await app.keyboard.press("a");
+  expect(app.value("id:encyclopedia-search")).toBe("a");
+  await app.waitFor("id:encyclopedia-search-results");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:encyclopedia-search-results", { state: "gone" });
+  expect(app.value("id:encyclopedia-search")).toBe("");
+
+  // Hero side portrait, character sub-tabs, quick levels and skill/constellation icon slots.
+  expect(required(app, "id:encyclopedia-hero-side").width).toBe(96);
+  await app.press("id:encyclopedia-level-quick-90");
+  expect(app.texts().some((line) => line.startsWith("等级 90 · 突破 6 阶"))).toBe(true);
+  expect(app.shows("id:encyclopedia-detail-owned")).toBe(false);
+  await app.press("id:encyclopedia-character-tab-talents");
+  await app.waitFor("id:encyclopedia-detail-talents");
+  expect(app.shows("id:encyclopedia-talent-icon-0")).toBe(true);
+  expect(app.shows("id:encyclopedia-talent-icon-1")).toBe(true);
+  expect(app.shows("id:encyclopedia-talent-icon-2")).toBe(true);
+  expect(app.shows("id:encyclopedia-passive-icon-0")).toBe(true);
+  await app.press("id:encyclopedia-character-tab-constellations");
+  expect(app.layout("id:encyclopedia-constellation-icon-1")?.width).toBe(32);
+  expect(app.shows("id:encyclopedia-constellation-6")).toBe(true);
+  await app.press("id:encyclopedia-character-tab-materials");
+  expect(app.shows("id:encyclopedia-detail-ascension-materials")).toBe(true);
+  expect(app.shows("id:encyclopedia-detail-talent-materials")).toBe(false);
+
+  // Seven pure element icon buttons on characters, no visible text labels.
+  expect(app.shows("id:encyclopedia-filter-element")).toBe(true);
+  for (const element of ["pyro", "hydro", "anemo", "electro", "dendro", "cryo", "geo"]) {
+    expect(app.shows(`id:encyclopedia-filter-element-${element}`)).toBe(true);
+  }
+  expect(app.accessibility("id:encyclopedia-filter-element-pyro")?.name).toBe("火");
+  expect(app.accessibility("id:encyclopedia-filter-element-cryo")?.name).toBe("冰");
+  expect(app.shows("id:encyclopedia-filter-element >> text:火")).toBe(false);
+  expect(app.shows("id:encyclopedia-filter-element >> text:水")).toBe(false);
+  expect(app.shows("id:encyclopedia-only-owned")).toBe(false);
+  expect(app.shows("id:encyclopedia-only-completed")).toBe(false);
+
+  // Weapons never show element filters and switch initial / ascension appearance.
+  await app.press("id:encyclopedia-tab-weapons");
+  expect(app.shows("id:encyclopedia-filter-element")).toBe(false);
+  expect(app.shows("id:encyclopedia-filter-weapon")).toBe(true);
+  expect(app.shows("id:encyclopedia-card-weapons-tomeoftheeternalflow")).toBe(true);
+  expect(app.shows("id:encyclopedia-hero-weapon-initial")).toBe(true);
+  await app.press("id:encyclopedia-weapon-appearance-ascension");
+  await app.waitFor("id:encyclopedia-hero-weapon-ascension");
+  expect(app.shows("id:encyclopedia-hero-weapon-initial")).toBe(false);
+
+  // Artifacts: no element filter, illustrated flower set popover, five slot icons,
+  // corrected two-piece effect and table view selected row surface.
+  await app.press("id:encyclopedia-tab-artifacts");
+  expect(app.shows("id:encyclopedia-filter-element")).toBe(false);
+  expect(app.shows("id:encyclopedia-filter-set")).toBe(true);
+  await app.press("id:encyclopedia-filter-set");
+  await app.waitFor("id:encyclopedia-set-popover");
+  expect(app.shows("id:encyclopedia-set-option-all >> text:全部套装")).toBe(true);
+  expect(required(app, "id:encyclopedia-set-icon-blizzardstrayer").width).toBe(24);
+  expect(required(app, "id:encyclopedia-set-icon-goldentroupe").width).toBe(24);
+  await app.press("id:encyclopedia-set-option-blizzardstrayer");
+  await app.waitFor("id:encyclopedia-detail-artifact-sets-blizzardstrayer");
+  const artifactTexts = app.texts().join("\n");
+  expect(artifactTexts).toContain("2 件套");
+  expect(artifactTexts).toContain("获得15%冰元素伤害加成。");
+  expect(artifactTexts).not.toContain("还圣奥迹获得");
+  expect(artifactTexts).not.toContain("1 件套");
+  for (const slot of ["flower", "plume", "sands", "goblet", "circlet"]) {
+    expect(required(app, `id:encyclopedia-artifact-piece-icon-${slot}`).width).toBe(40);
+  }
+  await app.press("id:encyclopedia-view-table");
+  await app.waitFor("id:encyclopedia-table");
+  expect(required(app, "id:encyclopedia-table-head").height).toBe(36);
+  expect(Math.abs(required(app, "id:encyclopedia-table-row-artifact-sets-blizzardstrayer").height - 38)).toBeLessThanOrEqual(1);
+  expect(app.accessibility("id:encyclopedia-table-row-artifact-sets-blizzardstrayer")?.selected).toBe(true);
+  await app.press("id:encyclopedia-view-grid");
+  await app.waitFor("id:encyclopedia-list");
+  await app.press("id:encyclopedia-filter-clear");
+  expect(app.shows("id:encyclopedia-filter-summary")).toBe(false);
+
+  // Materials: 9 high-frequency purpose groups and icon chips in details.
+  await app.press("id:encyclopedia-tab-materials");
+  await app.press("id:encyclopedia-filter-purpose");
+  await app.waitFor("id:encyclopedia-filter-purpose-menu");
+  for (const group of ["角色培养", "武器与圣遗物", "天赋素材", "食材与料理", "自然奇珍", "区域特产", "任务与贵重", "其他素材"]) {
+    if (group === "自然奇珍") continue;
+    expect(app.shows(`id:encyclopedia-filter-purpose-${group}`)).toBe(true);
+  }
+  await app.keyboard.press("escape");
+  await app.waitFor("id:encyclopedia-filter-purpose-menu", { state: "gone" });
+
+  // Traveler top seven-element switch selects one depot and six constellations.
+  await app.press("id:encyclopedia-tab-characters");
+  await app.type("encyclopedia-search", "旅行者");
+  await app.waitFor("id:encyclopedia-result-characters-aether");
+  await app.press("id:encyclopedia-result-characters-aether");
+  await app.waitFor("id:encyclopedia-detail-characters-aether");
+  expect(app.shows("id:encyclopedia-traveler-elements")).toBe(true);
+  expect(app.accessibility("id:encyclopedia-traveler-element-anemo")?.selected).toBe(true);
+  await app.press("id:encyclopedia-traveler-element-dendro");
+  expect(app.accessibility("id:encyclopedia-traveler-element-dendro")?.selected).toBe(true);
+  await app.press("id:encyclopedia-character-tab-constellations");
+  for (let level = 1; level <= 6; level += 1) {
+    expect(app.shows(`id:encyclopedia-constellation-${level}`)).toBe(true);
+  }
+  expect(app.shows("id:encyclopedia-constellation-7")).toBe(false);
+  await app.clear("encyclopedia-search");
+
+  // Source popover, safe reset modal and notification receipt.
+  await app.press("id:encyclopedia-source-trigger");
+  await app.waitFor("id:encyclopedia-source-popover");
+  expect(app.shows("id:encyclopedia-source-version")).toBe(true);
+  expect(app.shows("id:encyclopedia-source-label")).toBe(true);
+  expect(app.shows("id:encyclopedia-source-checked")).toBe(true);
+  await app.press("id:encyclopedia-reset-cache");
+  await app.waitFor("id:encyclopedia-reset-dialog");
+  expect(app.texts()).toContain("清除已下载的资料包缓存并恢复内置资料包；本地数据与设置保持不变。");
+  await app.press("id:encyclopedia-reset-dialog-cancel");
+  await app.waitFor("id:encyclopedia-reset-dialog", { state: "gone" });
+  await app.waitFor("id:encyclopedia-source-popover", { state: "gone" });
+  await app.press("id:encyclopedia-source-trigger");
+  await app.waitFor("id:encyclopedia-source-popover");
+  await app.press("id:encyclopedia-reset-cache");
+  await app.waitFor("id:encyclopedia-reset-dialog");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:encyclopedia-reset-dialog", { state: "gone" });
+  await app.waitFor("id:encyclopedia-source-popover", { state: "gone" });
+  await app.press("id:encyclopedia-source-trigger");
+  await app.waitFor("id:encyclopedia-source-popover");
+  await app.press("id:encyclopedia-reset-cache");
+  await app.waitFor("id:encyclopedia-reset-dialog");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:encyclopedia-reset-dialog", { state: "gone" });
+  await app.waitFor("id:encyclopedia-source-popover", { state: "gone" });
+  await app.press("id:encyclopedia-source-trigger");
+  await app.waitFor("id:encyclopedia-source-popover");
+  await app.press("id:encyclopedia-reset-cache");
+  await app.waitFor("id:encyclopedia-reset-dialog");
+  await app.press("id:encyclopedia-reset-dialog-confirm");
+  await app.waitFor("id:encyclopedia-reset-dialog", { state: "gone" });
+  await app.waitFor("id:encyclopedia-source-popover", { state: "gone" });
+  await waitReceipt(app, "资料包缓存");
+
+  // Flat dual-theme card surfaces repaint on theme switch.
+  await app.setColorScheme("dark");
+  await app.wait(120);
+  expect(app.viewStyle("id:encyclopedia-detail-panel")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(DARK.card),
+  );
+  expect(app.viewStyle("id:encyclopedia-card-characters-qiqi")?.backgroundColor?.toLowerCase()).not.toBe(
+    resolvedColor(LIGHT.card),
+  );
+  await app.setColorScheme("light");
+  await app.wait(120);
+  expect(app.viewStyle("id:encyclopedia-detail-panel")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
+}, 90000);

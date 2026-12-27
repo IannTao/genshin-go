@@ -4,7 +4,9 @@ import { signal, type Signal } from "nsh";
 import {
   emptyFilters,
   type EncyclopediaFilters,
+  type EncyclopediaSort,
   type EncyclopediaTabKey,
+  type EncyclopediaView,
   type SearchEntry,
 } from "./types";
 
@@ -15,6 +17,9 @@ export interface EncyclopediaBrowseState {
   filterOpen: Signal<boolean>;
   page: Signal<number>;
   expandedGroups: Signal<Partial<Record<EncyclopediaTabKey, SearchEntry[]>>>;
+  view: Signal<EncyclopediaView>;
+  sort: Signal<EncyclopediaSort>;
+  expanded: Signal<boolean>;
 }
 
 /** Creates shell-owned signals so filters and search survive page switches. */
@@ -26,5 +31,8 @@ export function createEncyclopediaBrowseState(): EncyclopediaBrowseState {
     filterOpen: signal(false),
     page: signal(0),
     expandedGroups: signal<Partial<Record<EncyclopediaTabKey, SearchEntry[]>>>({}),
+    view: signal<EncyclopediaView>("grid"),
+    sort: signal<EncyclopediaSort>("rarity"),
+    expanded: signal(false),
   };
 }

@@ -454,6 +454,23 @@ impl Data {
             })
     }
 
+    /// Returns the display product entry used as a crafting recipe's icon.
+    pub fn craft_product(&self, craft: &Craft) -> Option<EntryRef> {
+        let name = craft.name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        [
+            Category::Materials,
+            Category::Foods,
+            Category::ArtifactSets,
+            Category::Weapons,
+            Category::Enemies,
+        ]
+        .into_iter()
+        .find_map(|category| self.find_name(category, name))
+    }
+
     /// Silently resolves a GOOD key; unknown keys return `None` for caller fallback.
     ///
     /// The scan is over the four keyed categories only, so this never becomes a
@@ -596,15 +613,16 @@ impl Data {
         }
     }
 
-    /// Searches player-facing Chinese names, titles, titles, effects and prose.
+    /// Searches player-facing display text, including version numbers and
+    /// Latin letters, across names, titles, effects and prose.
     ///
-    /// The haystack only contains Simplified Chinese display text, never GOOD
-    /// keys, internal IDs, icon names or other lookup fields. A query without
-    /// Han characters therefore returns no hits.
+    /// The haystack still contains only display text, never GOOD keys, internal
+    /// IDs or icon names. Normalization keeps Han characters, ASCII letters,
+    /// digits, dots and hyphens so queries such as `4.2` and `5.0` work.
     pub fn search(&self, query: &str) -> Vec<EntryRef> {
         let mut terms = query
             .split_whitespace()
-            .map(han_only)
+            .map(search_fold)
             .filter(|term| !term.is_empty())
             .collect::<Vec<_>>();
         if terms.is_empty() {
@@ -675,7 +693,7 @@ impl Data {
         reason = "one match keeps every category's player-facing search fields visible together"
     )]
     fn text_matches(&self, entry: EntryRef, term: &str) -> bool {
-        let hit = |text: &str| text.contains(term);
+        let hit = |text: &str| search_fold(text).contains(term);
         let name_match = |text: &str| name_matches(text, term);
         match entry.category {
             Category::Characters => {
@@ -778,6 +796,7 @@ impl Data {
                         name_match(&achievement.name)
                             || name_match(&achievement.title)
                             || hit(&achievement.description)
+                            || hit(&achievement.version)
                     })
             }
             Category::AchievementGroups => self
@@ -1011,29 +1030,39 @@ pub struct TalentRow {
 }
 
 fn search_rank(name: &str, terms: &[String]) -> u8 {
-    let query = terms.join("");
-    if name == query {
+    let folded = search_fold(name);
+    let query = search_fold(&terms.join(""));
+    if folded == query {
         0
-    } else if name.starts_with(&query) {
+    } else if folded.starts_with(&query) {
         1
-    } else if name.contains(&query) || terms.iter().any(|term| name.contains(term)) {
+    } else if folded.contains(&query) || terms.iter().any(|term| folded.contains(term)) {
         2
     } else {
         3
     }
 }
 
-/// Keeps only Han characters so ASCII GOOD keys and numeric IDs cannot match.
-fn han_only(text: &str) -> String {
-    text.chars()
-        .filter(|character| is_han(*character))
-        .collect()
+/// Folds display text for search: keeps Han characters, ASCII letters, digits,
+/// dots and hyphens while lowercasing Latin text so `4.2` and `5.0` match.
+fn search_fold(text: &str) -> String {
+    let mut folded = String::with_capacity(text.len());
+    for character in text.chars() {
+        if is_han(character)
+            || character.is_ascii_alphanumeric()
+            || character == '.'
+            || character == '-'
+        {
+            folded.extend(character.to_lowercase());
+        }
+    }
+    folded
 }
 
-/// Matches one Chinese name while ignoring decorative punctuation such as
+/// Matches one display name while ignoring decorative punctuation such as
 /// `「」` between its characters.
 fn name_matches(text: &str, term: &str) -> bool {
-    text.contains(term) || han_only(text).contains(term)
+    search_fold(text).contains(term)
 }
 
 const fn is_han(character: char) -> bool {

@@ -957,7 +957,11 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
     let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
         (services.encyclopedia.ok(), Some(services.image_cache))
     });
-    crate::encyclopedia::bridge::install(encyclopedia.clone(), image_cache.clone());
+    crate::encyclopedia::bridge::install(
+        encyclopedia.clone(),
+        image_cache.clone(),
+        local_db.as_ref().ok().cloned(),
+    );
     #[cfg(target_os = "windows")]
     {
         let window = current_window();

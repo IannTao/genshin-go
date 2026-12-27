@@ -30,6 +30,12 @@ struct IconOverrides {
     #[serde(default)]
     materials: BTreeMap<String, String>,
     #[serde(default)]
+    domains: BTreeMap<String, String>,
+    #[serde(default)]
+    enemies: BTreeMap<String, String>,
+    #[serde(default)]
+    foods: BTreeMap<String, String>,
+    #[serde(default)]
     achievement_groups: BTreeMap<String, String>,
 }
 
@@ -69,6 +75,9 @@ fn override_url(
             }
         }
         Category::Materials => overrides.materials.get(key),
+        Category::Domains => overrides.domains.get(key),
+        Category::Enemies => overrides.enemies.get(key),
+        Category::Foods => overrides.foods.get(key),
         Category::AchievementGroups => overrides.achievement_groups.get(key),
         _ => None,
     }?;
@@ -81,14 +90,20 @@ fn is_https_url(url: &str) -> bool {
 
 /// Builds the official game-record CDN PNG URL for a typed icon asset name.
 ///
-/// Only characters, weapons, artifact sets, and materials have a verified
-/// icon-name folder mapping. Unsafe asset names are rejected so a malformed
-/// pack can never inject a path or query into the cache key.
+/// Characters, weapon/artifact/material/food icons, domain images, enemy
+/// portraits and achievement icons each have a verified icon-name folder
+/// mapping. Unsafe asset names are rejected so a malformed pack can never
+/// inject a path or query into the cache key.
 pub(crate) fn official_icon_url(category: Category, icon_name: &str) -> Option<String> {
     let folder = match category {
         Category::Characters => "character_icon",
-        Category::Weapons | Category::ArtifactSets | Category::Materials => "equip",
-        _ => return None,
+        Category::Weapons | Category::ArtifactSets | Category::Materials | Category::Foods => {
+            "equip"
+        }
+        Category::Domains => "dungeon_icon",
+        Category::Enemies => "monster_icon",
+        Category::Achievements | Category::AchievementGroups => "achievement_icon",
+        Category::Crafts => return None,
     };
     official_asset_url(folder, icon_name)
 }
@@ -156,6 +171,19 @@ pub(crate) fn entry_icon_url_for_slot(
     slot: Option<&str>,
 ) -> Option<String> {
     let category = entry.category();
+    if category == Category::Crafts {
+        let craft = data.craft(entry)?;
+        if let Some(url) = non_empty(craft.icon.icon_url.as_deref()) {
+            return url.starts_with("https://").then(|| url.to_owned());
+        }
+        if !craft.icon.icon_name.trim().is_empty() {
+            return official_icon_url(Category::Crafts, &craft.icon.icon_name);
+        }
+        return data
+            .craft_product(craft)
+            .filter(|product| product.category() != Category::Crafts)
+            .and_then(|product| entry_icon_url(data, product));
+    }
     if category == Category::ArtifactSets
         && let Some(slot) = slot
         && artifact_slot_suffix(slot).is_some()
@@ -175,11 +203,16 @@ pub(crate) fn entry_icon_url_for_slot(
         Category::Foods => data.food(entry).map(|item| &item.icon),
         Category::Crafts => data.craft(entry).map(|item| &item.icon),
     }?;
-    let key = if category == Category::AchievementGroups {
-        data.achievement_group(entry)
-            .map(|group| group.id.get().to_string())
-    } else {
-        entry_good_key(data, entry).map(str::to_owned)
+    let key = match category {
+        Category::Characters | Category::Weapons | Category::ArtifactSets | Category::Materials => {
+            entry_good_key(data, entry).map(str::to_owned)
+        }
+        Category::Domains
+        | Category::Enemies
+        | Category::Achievements
+        | Category::AchievementGroups
+        | Category::Foods
+        | Category::Crafts => data.internal_id(entry).map(|id| id.to_string()),
     };
     icon_url_from_parts(
         category,
@@ -189,6 +222,24 @@ pub(crate) fn entry_icon_url_for_slot(
         &icon.icon_name,
         icon.icon_url.as_deref(),
     )
+}
+
+/// Returns the official CDN URL for one character's side portrait.
+pub(crate) fn character_side_icon_url(data: &Data, entry: EntryRef) -> Option<String> {
+    let character = data.character(entry)?;
+    if let Some(url) = non_empty(character.side_icon.side_icon_url.as_deref()) {
+        return url.starts_with("https://").then(|| url.to_owned());
+    }
+    official_asset_url("character_side_icon", &character.side_icon.side_icon_name)
+}
+
+/// Returns the official CDN URL for one weapon's ascension (awakened) look.
+pub(crate) fn weapon_ascension_icon_url(data: &Data, entry: EntryRef) -> Option<String> {
+    let weapon = data.weapon(entry)?;
+    if let Some(url) = non_empty(weapon.ascension_icon.ascension_icon_url.as_deref()) {
+        return url.starts_with("https://").then(|| url.to_owned());
+    }
+    official_asset_url("equip", &weapon.ascension_icon.ascension_icon_name)
 }
 
 /// Returns the official CDN URL for one owned character.

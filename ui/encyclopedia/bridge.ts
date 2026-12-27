@@ -5,13 +5,15 @@ import type {
   BrowseResponse,
   DetailResponse,
   DetailState,
-  EncyclopediaCategoryKey,
   EncyclopediaFilters,
+  EncyclopediaIconRequest,
+  EncyclopediaSort,
   EncyclopediaTabKey,
   LinkTarget,
   SearchGroupResponse,
   SearchResponse,
   StatusResponse,
+  UpdateReceipt,
 } from "./types";
 
 export function encyclopediaStatus(): StatusResponse {
@@ -22,13 +24,27 @@ export function retryEncyclopedia(): StatusResponse {
   return EncyclopediaBridge.retry() as StatusResponse;
 }
 
-export function browseEncyclopedia(
-  tab: EncyclopediaTabKey,
-  filters: EncyclopediaFilters,
-  page: number,
-  pageSize = 8,
-): BrowseResponse {
-  return EncyclopediaBridge.browse({ tab, filters, page, pageSize }) as BrowseResponse;
+export function refreshEncyclopedia(): Promise<UpdateReceipt> {
+  return EncyclopediaBridge.refresh() as Promise<UpdateReceipt>;
+}
+
+export function resetEncyclopediaCache(): UpdateReceipt {
+  return EncyclopediaBridge.resetCache() as UpdateReceipt;
+}
+
+export function browseEncyclopedia(request: {
+  tab: EncyclopediaTabKey;
+  filters: EncyclopediaFilters;
+  page: number;
+  pageSize?: number;
+  sort?: EncyclopediaSort;
+  uid?: string | null;
+}): BrowseResponse {
+  return EncyclopediaBridge.browse({
+    ...request,
+    sort: request.sort ?? "rarity",
+    pageSize: request.pageSize ?? 24,
+  }) as BrowseResponse;
 }
 
 export function searchEncyclopedia(query: string): SearchResponse {
@@ -45,13 +61,13 @@ export function searchEncyclopediaGroup(
 export function detailEncyclopedia(
   target: LinkTarget,
   state: DetailState,
+  uid?: string | null,
 ): DetailResponse {
-  return EncyclopediaBridge.detail({ ...target, state }) as DetailResponse;
+  return EncyclopediaBridge.detail({ ...target, state, uid: uid ?? null }) as DetailResponse;
 }
 
 export function loadEncyclopediaIcon(
-  category: EncyclopediaCategoryKey,
-  slug: string,
+  request: EncyclopediaIconRequest,
 ): Promise<string | null> {
-  return EncyclopediaBridge.icon(category, slug) as Promise<string | null>;
+  return EncyclopediaBridge.icon(request) as Promise<string | null>;
 }

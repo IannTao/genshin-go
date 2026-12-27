@@ -27,16 +27,33 @@ fn official_icon_url_maps_verified_categories_and_rejects_unsafe_or_unmapped() {
             "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Ayaka.png"
         )
     );
-    for (category, icon_name) in [
-        (Category::Weapons, "UI_EquipIcon_Sword_Blunt"),
-        (Category::ArtifactSets, "UI_RelicIcon_10001_4"),
-        (Category::Materials, "UI_ItemIcon_101"),
+    for (category, folder, icon_name) in [
+        (Category::Weapons, "equip", "UI_EquipIcon_Sword_Blunt"),
+        (Category::ArtifactSets, "equip", "UI_RelicIcon_10001_4"),
+        (Category::Materials, "equip", "UI_ItemIcon_101"),
+        (Category::Foods, "equip", "UI_ItemIcon_Recipe_1002"),
+        (Category::Domains, "dungeon_icon", "UI_DungeonPic_Ice"),
+        (
+            Category::Enemies,
+            "monster_icon",
+            "UI_MonsterIcon_Slime_Grass_02",
+        ),
+        (
+            Category::AchievementGroups,
+            "achievement_icon",
+            "UI_AchievementIcon_O001",
+        ),
+        (
+            Category::Achievements,
+            "achievement_icon",
+            "UI_AchievementIcon_A001",
+        ),
     ] {
         assert_eq!(
             official_icon_url(category, icon_name).as_deref(),
             Some(
                 format!(
-                    "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/{icon_name}.png"
+                    "https://upload-os-bbs.mihoyo.com/game_record/genshin/{folder}/{icon_name}.png"
                 )
                 .as_str()
             ),
@@ -58,19 +75,122 @@ fn official_icon_url_maps_verified_categories_and_rejects_unsafe_or_unmapped() {
             "unsafe icon name should be rejected: {bad:?}"
         );
     }
-    for category in [
-        Category::Domains,
-        Category::Enemies,
-        Category::Foods,
-        Category::Crafts,
-        Category::Achievements,
-        Category::AchievementGroups,
-    ] {
-        assert!(
-            official_icon_url(category, "UI_ItemIcon_101").is_none(),
-            "{category:?} has no verified icon-name folder mapping"
+    assert!(
+        official_icon_url(Category::Crafts, "UI_ItemIcon_101").is_none(),
+        "Crafts has no verified icon-name folder mapping"
+    );
+}
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one coverage test audits all new icon categories and portrait variants together"
+)]
+fn bundled_icons_cover_new_categories_and_portrait_variants() -> Result<(), String> {
+    let data = data()?;
+    let overrides = icon_overrides();
+    let mut counts = [0_usize; 8];
+    for &entry in data.entries(Category::Characters) {
+        assert!(entry_icon_url(&data, entry).is_some(), "character icon");
+        assert_eq!(
+            character_side_icon_url(&data, entry).as_deref(),
+            Some(
+                format!(
+                    "{ORIGIN}/character_side_icon/{}.png",
+                    data.character(entry)
+                        .ok_or("character entry")?
+                        .side_icon
+                        .side_icon_name
+                )
+                .as_str()
+            )
         );
+        counts[0] += 1;
+        counts[1] += 1;
     }
+    for &entry in data.entries(Category::Weapons) {
+        assert!(entry_icon_url(&data, entry).is_some(), "weapon icon");
+        assert_eq!(
+            weapon_ascension_icon_url(&data, entry).as_deref(),
+            Some(
+                format!(
+                    "{ORIGIN}/equip/{}.png",
+                    data.weapon(entry)
+                        .ok_or("weapon entry")?
+                        .ascension_icon
+                        .ascension_icon_name
+                )
+                .as_str()
+            )
+        );
+        counts[2] += 1;
+        counts[3] += 1;
+    }
+    for &entry in data.entries(Category::Domains) {
+        let url = entry_icon_url(&data, entry)
+            .ok_or_else(|| format!("domain {} has no icon URL", data.slug(entry)))?;
+        assert!(
+            url.starts_with(&format!("{ORIGIN}/dungeon_icon/")),
+            "domain {} => {url}",
+            data.slug(entry)
+        );
+        counts[4] += 1;
+    }
+    let mut enemies_total = 0_usize;
+    let mut enemies_with_icon = 0_usize;
+    for &entry in data.entries(Category::Enemies) {
+        enemies_total += 1;
+        let enemy = data.enemy(entry).ok_or("enemy entry")?;
+        let url = entry_icon_url(&data, entry);
+        if enemy.icon.icon_name.trim().is_empty() {
+            assert!(url.is_none());
+        } else {
+            let url = url.ok_or_else(|| format!("enemy {} has no icon URL", data.slug(entry)))?;
+            let expected = overrides
+                .enemies
+                .get(&enemy.id.get().to_string())
+                .cloned()
+                .unwrap_or_else(|| format!("{ORIGIN}/monster_icon/{}.png", enemy.icon.icon_name));
+            assert_eq!(url, expected, "enemy {}", data.slug(entry));
+            enemies_with_icon += 1;
+        }
+    }
+    assert_eq!(enemies_total, 490);
+    assert_eq!(enemies_with_icon, 479);
+    counts[5] = enemies_with_icon;
+    let mut foods_total = 0_usize;
+    let mut foods_with_icon = 0_usize;
+    for &entry in data.entries(Category::Foods) {
+        foods_total += 1;
+        let food = data.food(entry).ok_or("food entry")?;
+        let url = entry_icon_url(&data, entry);
+        if food.icon.icon_name.trim().is_empty() {
+            assert!(url.is_none());
+        } else {
+            assert_eq!(
+                url.as_deref(),
+                Some(format!("{ORIGIN}/equip/{}.png", food.icon.icon_name).as_str()),
+                "food {}",
+                data.slug(entry)
+            );
+            foods_with_icon += 1;
+        }
+    }
+    assert_eq!(foods_total, 413);
+    assert_eq!(foods_with_icon, 290);
+    counts[6] = foods_with_icon;
+    for &entry in data.entries(Category::AchievementGroups) {
+        let group = data
+            .achievement_group(entry)
+            .ok_or("achievement group entry")?;
+        let key = group.id.get().to_string();
+        let url = entry_icon_url(&data, entry)
+            .ok_or_else(|| format!("achievement group {key} has no icon URL"))?;
+        assert_eq!(url, overrides.achievement_groups[&key], "group {key}");
+        counts[7] += 1;
+    }
+    assert_eq!(counts, [125, 125, 259, 259, 288, 479, 290, 75]);
+    Ok(())
 }
 
 #[test]
@@ -263,6 +383,7 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
         overrides.achievement_groups.contains_key("0"),
         "global 天地万象 achievement group must keep its official icon override"
     );
+    assert!(overrides.enemies.len() >= 370);
 
     let character_keys: std::collections::BTreeSet<&str> = data
         .entries(Category::Characters)
@@ -331,6 +452,7 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
         ("artifactSets", &overrides.artifact_sets),
         ("materials", &overrides.materials),
         ("achievementGroups", &overrides.achievement_groups),
+        ("enemies", &overrides.enemies),
     ] {
         for (key, url) in map {
             let parsed =

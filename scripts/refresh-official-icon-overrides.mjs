@@ -41,7 +41,7 @@ const ORIGIN = 'https://upload-os-bbs.mihoyo.com/game_record/genshin';
 const WIKI_API = 'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi';
 const TRUSTED_HOST_SUFFIXES = ['mihoyo.com', 'miyoushe.com', 'hoyoverse.com', 'hoyolab.com', 'yuanshen.com'];
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
-const SECTIONS = ['characters', 'weapons', 'artifactSets', 'materials', 'achievementGroups'];
+const SECTIONS = ['characters', 'weapons', 'artifactSets', 'materials', 'achievementGroups', 'enemies'];
 const wikiHeaders = {
   'x-rpc-language': 'zh-cn',
   'x-rpc-wiki_app': 'genshin',
@@ -282,6 +282,7 @@ const packArtifactSets = new Map(enc.artifactSets.map((set) => [set.key, set]));
 const packMaterials = new Map(enc.materials.map((material) => [material.key, material]));
 const packMaterialById = new Map(enc.materials.map((material) => [material.id, material]));
 const packGroups = new Map(enc.achievementGroups.map((group) => [String(group.id), group]));
+const packEnemies = new Map(enc.enemies.map((enemy) => [String(enemy.id), enemy]));
 const validArtifactSlots = new Set(['flower', 'plume', 'sands', 'goblet', 'circlet', 'set']);
 const slotIconUrlField = {
   flower: 'flowerIconUrl',
@@ -307,6 +308,10 @@ function overrideKeyStillRelevant(section, key) {
   if (section === 'achievementGroups') {
     const group = packGroups.get(key);
     return Boolean(group) && !nonEmpty(group.iconUrl) && nonEmpty(group.iconName);
+  }
+  if (section === 'enemies') {
+    const enemy = packEnemies.get(key);
+    return Boolean(enemy) && !nonEmpty(enemy.iconUrl) && nonEmpty(enemy.iconName);
   }
   const separator = key.lastIndexOf(':');
   if (separator <= 0) return false;
@@ -607,6 +612,7 @@ const document = {
   artifactSets: sortMap(merged.artifactSets),
   materials: sortMap(merged.materials),
   achievementGroups: sortMap(merged.achievementGroups),
+  enemies: sortMap(merged.enemies),
 };
 
 const changes = { added: 0, updated: 0, retained: 0, removed: 0 };

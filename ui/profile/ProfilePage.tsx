@@ -1,7 +1,7 @@
 //! TSX owned-character page: my characters, growth plans, artifact presets and wear.
 
 import { Text, View } from "nsh";
-import { Scroll, cleanup, signal, windowSize } from "nsh";
+import { effect, Scroll, cleanup, signal, windowSize } from "nsh";
 import {
   AlertBanner,
   Button,
@@ -40,6 +40,8 @@ const PROFILE_TABS = [
 export interface ProfilePageProps {
   collapsed: boolean;
   onNavigate: (page: PageKey) => void;
+  intent?: () => { tab: "roster" | "growth"; nonce: number } | null;
+  onIntentConsumed?: () => void;
 }
 
 /** TSX owned-character page kept mounted while other pages are shown. */
@@ -48,6 +50,13 @@ export function ProfilePage(props: ProfilePageProps) {
   const tab = signal<ProfileTab>("roster");
   const growthFocus = signal<string | null>(null);
   const presetFocus = signal<string | null>(null);
+  effect(() => {
+    const next = props.intent?.() ?? null;
+    if (!next) return;
+    tab.set(next.tab);
+    if (next.tab === "growth") growthFocus.set(null);
+    props.onIntentConsumed?.();
+  });
   const apply = (next: ProfileSnapshot) => snapshot.set(next);
   const run = (action: Promise<ProfileSnapshot>) => {
     action.then(apply).catch(() => {});
