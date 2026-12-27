@@ -14,6 +14,7 @@ import {
   DataTable,
   EmptyState,
   FilterChip,
+  Hairline,
   Icon,
   IconButton,
   PageHeader,
@@ -45,6 +46,7 @@ import {
 } from "../design/icons";
 import {
   CONTENT_WIDE_MAX_WIDTH,
+  MICRO,
   NARROW_CONTENT_WIDTH,
   RADIUS_CONTROL,
   RADIUS_INNER,
@@ -390,8 +392,9 @@ function SetFilterPopover(props: {
 }) {
   const open = signal(false);
   const trigger = signal<ViewRef | null>(null);
-  const selectedLabel = () =>
-    props.options.find((option) => option.value === props.value)?.label ?? "全部套装";
+  const selected = () =>
+    props.options.find((option) => option.value === props.value) ?? null;
+  const selectedLabel = () => selected()?.label ?? "全部套装";
   const choose = (value: string | undefined) => {
     open.set(false);
     trigger()?.focus();
@@ -490,14 +493,50 @@ function SetFilterPopover(props: {
   return (
     <View style={{ minWidth: 0, flexShrink: 0 }}>
       <Button
-        label={selectedLabel()}
         variant="outline"
         testID="encyclopedia-filter-set"
+        accessibilityLabel={selectedLabel()}
         controlRef={(node) => trigger.set(node)}
         expanded={open()}
         trailingIcon={ICON_CHEVRON_DOWN}
         onPress={() => open.update((current) => !current)}
-      />
+      >
+        <View
+          style={{
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE_2,
+          }}
+        >
+          <If when={selected()}>
+            {(option) => (
+              <EntryImage
+                category="artifact-sets"
+                slug={option().value}
+                kind="slot"
+                slot="flower"
+                size={20}
+                testID="encyclopedia-set-trigger-icon"
+                accessibilityLabel={`${option().label} 生之花图标`}
+              />
+            )}
+          </If>
+          <Text
+            style={{
+              minWidth: 0,
+              fontSize: CONTROL,
+              fontWeight: "500",
+              color: p().ink,
+              fontVariant: ["tabular-nums"],
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
+            {selectedLabel()}
+          </Text>
+        </View>
+      </Button>
       <Popover
         open={open()}
         onOpenChange={(next) => open.set(next)}
@@ -521,6 +560,12 @@ function SetFilterPopover(props: {
                 slug: null,
                 onPress: () => choose(undefined),
               })}
+              <View
+                testID="encyclopedia-set-divider"
+                style={{ width: "100%", minWidth: 0, paddingVertical: MICRO }}
+              >
+                <Hairline />
+              </View>
               <Each of={props.options} key={(option) => option.value}>
                 {(option) => (
                   <>
@@ -1320,7 +1365,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
       testID="encyclopedia-filter-bar"
       style={{ width: "100%", minWidth: 0 }}
     >
-      <PageToolbar testID="encyclopedia-filter-row">
+      <PageToolbar testID="encyclopedia-filter-row" style={{ alignItems: "flex-end" }}>
         <View style={{ width: 220, maxWidth: "100%", minWidth: 140 }}>
           <CompactField
             label="搜索资料"

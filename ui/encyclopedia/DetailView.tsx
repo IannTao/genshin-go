@@ -1343,6 +1343,15 @@ function ArtifactDetail(props: { ctx: DetailViewProps }) {
   const ctx = props.ctx;
   const artifact = () => ctx.detail().artifact;
   const detail = () => ctx.detail();
+  const uniqueDomains = () => {
+    const seen = new Set<string>();
+    return (artifact()?.domains ?? []).filter((link) => {
+      const key = link.name;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
   return (
     <If when={artifact()}>
       {(data) => (
@@ -1407,10 +1416,10 @@ function ArtifactDetail(props: { ctx: DetailViewProps }) {
               </Each>
             </SectionCard>
           </If>
-          <If when={data().domains.length > 0}>
+          <If when={uniqueDomains().length > 0}>
             <SectionCard testID="encyclopedia-detail-artifact-domains" title="产出秘境">
               <ChipRow
-                chips={data().domains.map((link) => ({
+                chips={uniqueDomains().map((link) => ({
                   label: link.name,
                   testId: link.testId,
                   target: link,
@@ -1702,6 +1711,11 @@ function CraftDetail(props: { ctx: DetailViewProps }) {
   );
 }
 
+function splitRewardLine(line: string): { prefix: string; amount: string } {
+  const match = line.match(/^(.*?)(\d+\s*原石)$/);
+  return match ? { prefix: match[1], amount: match[2] } : { prefix: line, amount: "" };
+}
+
 function AchievementDetail(props: { ctx: DetailViewProps }) {
   const ctx = props.ctx;
   const achievement = () => ctx.detail().achievement;
@@ -1726,15 +1740,47 @@ function AchievementDetail(props: { ctx: DetailViewProps }) {
               </View>
             )}
           </If>
-          <Text
+          <View
+            testID="encyclopedia-achievement-reward"
             style={{
-              fontSize: META,
-              color: p().mutedInk,
-              fontVariant: ["tabular-nums"],
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: SPACE_1,
+              minWidth: 0,
             }}
           >
-            {data().rewardLine}
-          </Text>
+            <Text
+              style={{
+                fontSize: META,
+                color: p().mutedInk,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {splitRewardLine(data().rewardLine).prefix}
+            </Text>
+            <If when={splitRewardLine(data().rewardLine).amount}>
+              <EntryImage
+                category="materials"
+                slug="primogem"
+                kind="entry"
+                size={18}
+                rarity={5}
+                testID="encyclopedia-achievement-reward-icon"
+                accessibilityLabel="原石"
+              />
+              <Text
+                testID="encyclopedia-achievement-reward-amount"
+                style={{
+                  fontSize: META,
+                  color: p().mutedInk,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {splitRewardLine(data().rewardLine).amount}
+              </Text>
+            </If>
+          </View>
           <If when={data().hidden}>
             <PillBadge testID="encyclopedia-detail-hidden" label="隐藏成就" tone="highlight" />
           </If>

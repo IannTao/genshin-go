@@ -313,30 +313,29 @@ export function ChipItem(props: {
       </Text>
     </>
   );
-  const chipStyle: ViewStyle = {
-    minHeight: 32,
-    minWidth: 0,
-    maxWidth: "100%",
-    paddingLeft: SPACE_1,
-    paddingRight: SPACE_2,
-    paddingVertical: SPACE_1,
-    flexDirection: "row" as const,
-    alignItems: "center" as const,
-    gap: SPACE_2,
-    borderRadius: RADIUS_CONTROL,
-    borderWidth: 1,
-    borderColor: p().border,
-    backgroundColor: p().card,
-    transitionProperty: "background-color",
-    transitionDuration: motionMs(120),
-  };
   if (target) {
     return (
       <BaseButton
         testID={props.chip.testId ?? undefined}
         accessibilityLabel={props.chip.label}
         onPress={() => props.onLink(target)}
-        style={chipStyle}
+        style={{
+          minHeight: 32,
+          minWidth: 0,
+          maxWidth: "100%",
+          paddingLeft: SPACE_1,
+          paddingRight: SPACE_2,
+          paddingVertical: SPACE_1,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE_2,
+          borderRadius: RADIUS_CONTROL,
+          borderWidth: 1,
+          borderColor: p().border,
+          backgroundColor: p().card,
+          transitionProperty: "background-color",
+          transitionDuration: motionMs(120),
+        }}
         hoverStyle={{ backgroundColor: p().cardHoverBg }}
         activeStyle={{ backgroundColor: p().buttonPressBg }}
         focusVisibleStyle={focusRing()}
@@ -346,7 +345,26 @@ export function ChipItem(props: {
     );
   }
   return (
-    <View testID={props.chip.testId ?? undefined} style={chipStyle}>
+    <View
+      testID={props.chip.testId ?? undefined}
+      style={{
+        minHeight: 32,
+        minWidth: 0,
+        maxWidth: "100%",
+        paddingLeft: SPACE_1,
+        paddingRight: SPACE_2,
+        paddingVertical: SPACE_1,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE_2,
+        borderRadius: RADIUS_CONTROL,
+        borderWidth: 1,
+        borderColor: p().border,
+        backgroundColor: p().card,
+        transitionProperty: "background-color",
+        transitionDuration: motionMs(120),
+      }}
+    >
       {content}
     </View>
   );

@@ -571,6 +571,10 @@ windowsTest("inspects encyclopedia details with live calculations, traveler elem
     await app.press(`id:encyclopedia-result-${category}-${slug}`);
     await app.waitFor(`id:encyclopedia-detail-${category}-${slug}`);
     expect(app.texts().join("\n")).toContain(expected);
+    if (category === "achievements") {
+      expect(app.shows("id:encyclopedia-achievement-reward-icon")).toBe(true);
+      expect(app.shows("id:encyclopedia-achievement-reward-amount")).toBe(true);
+    }
     await app.press("id:encyclopedia-search-clear");
   }
 });

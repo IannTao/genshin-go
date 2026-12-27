@@ -390,6 +390,37 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.setColorScheme("light");
       await app.wait(120);
       await app.press("id:encyclopedia-only-completed");
+
+      // No-match search EmptyState and the cross-page deep-link return bar.
+      await app.press("id:encyclopedia-tab-characters");
+      await app.waitFor("id:encyclopedia-filter-bar");
+      await app.type("encyclopedia-search", "不存在的资料zzz");
+      await app.waitFor("id:encyclopedia-search-empty");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-search-empty-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-search-empty-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
+      await app.press("id:encyclopedia-search-empty-clear");
+      await app.waitFor("id:encyclopedia-search-results", { state: "gone" });
+
+      await app.press("id:nav-profile");
+      await app.waitFor("id:roster-character-open-KamisatoAyaka-Cryo");
+      await app.press("id:roster-character-open-KamisatoAyaka-Cryo");
+      await app.waitFor("id:profile-character-detail");
+      await app.waitFor("id:profile-character-detail-library-link");
+      await app.press("id:profile-character-detail-library-link");
+      await app.waitFor("id:encyclopedia-detail-characters-kamisatoayaka");
+      await app.waitFor("id:encyclopedia-detail-crumb-origin");
+      await app.wait(160);
+      await app.screenshot(target.dir + "/encyclopedia-deeplink-origin-light.png");
+      await app.setColorScheme("dark");
+      await app.wait(120);
+      await app.screenshot(target.dir + "/encyclopedia-deeplink-origin-dark.png");
+      await app.setColorScheme("light");
+      await app.wait(120);
     }
 
     if (seeded && target.key === "profile") {

@@ -11,6 +11,42 @@ function resolvedColor(hex: string): string {
   return `${hex.toLowerCase()}ff`;
 }
 
+function channelLuminance(hex: string): number {
+  const value = hex.replace("#", "");
+  const channels = [0, 2, 4].map((index) => {
+    const channel = parseInt(value.slice(index, index + 2), 16) / 255;
+    return channel <= 0.03928
+      ? channel / 12.92
+      : Math.pow((channel + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const a = channelLuminance(foreground);
+  const b = channelLuminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function expectChipTheme(
+  app: TestApp,
+  testID: string,
+  label: string,
+  palette: typeof LIGHT,
+) {
+  const style = app.viewStyle(testID);
+  expect(style?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.card));
+  expect(style?.borderColors?.length).toBeGreaterThan(0);
+  expect(
+    style?.borderColors?.every((color) => color.toLowerCase() === resolvedColor(palette.border)),
+  ).toBe(true);
+  const text = app.spanStyle(`${testID} >> text:${label}`);
+  expect(text.color?.toLowerCase()).toBe(resolvedColor(palette.ink));
+  expect(contrastRatio(text.color ?? "", style?.backgroundColor ?? "")).toBeGreaterThanOrEqual(
+    4.5,
+  );
+}
+
 function required(app: TestApp, selector: string) {
   const box = app.layout(selector);
   if (!box) {
@@ -59,6 +95,13 @@ test("keeps encyclopedia wide master-detail, full-width expansion and illustrate
   const filterBar = required(app, "id:encyclopedia-filter-bar");
   expect(filterBar.width).toBeGreaterThan(1200);
   expect(app.shows("id:encyclopedia-tab-indicator-characters")).toBe(true);
+  const searchInput = required(app, "id:encyclopedia-search");
+  const elementFilter = required(app, "id:encyclopedia-filter-element");
+  expect(
+    Math.abs(
+      searchInput.y + searchInput.height - (elementFilter.y + elementFilter.height),
+    ),
+  ).toBeLessThanOrEqual(1);
 
   // 60/40 master-detail on one row and 3 columns in the wide grid.
   const master = required(app, "id:encyclopedia-master");
@@ -152,6 +195,18 @@ test("keeps encyclopedia wide master-detail, full-width expansion and illustrate
   await app.waitFor("id:encyclopedia-hero-weapon-ascension");
   expect(app.shows("id:encyclopedia-hero-weapon-initial")).toBe(false);
 
+  // Material chips repaint their surface, border and ink together on theme switch.
+  const weaponChip = "id:encyclopedia-material-link-ascend1-drossofpuresacreddewdrop";
+  const weaponChipLabel = "纯圣露滴的滤渣 ×5";
+  await app.waitFor(weaponChip);
+  expectChipTheme(app, weaponChip, weaponChipLabel, LIGHT);
+  await app.setColorScheme("dark");
+  await app.wait(120);
+  expectChipTheme(app, weaponChip, weaponChipLabel, DARK);
+  await app.setColorScheme("light");
+  await app.wait(120);
+  expectChipTheme(app, weaponChip, weaponChipLabel, LIGHT);
+
   // Artifacts: no element filter, illustrated flower set popover, five slot icons,
   // corrected two-piece effect and table view selected row surface.
   await app.press("id:encyclopedia-tab-artifacts");
@@ -160,10 +215,22 @@ test("keeps encyclopedia wide master-detail, full-width expansion and illustrate
   await app.press("id:encyclopedia-filter-set");
   await app.waitFor("id:encyclopedia-set-popover");
   expect(app.shows("id:encyclopedia-set-option-all >> text:全部套装")).toBe(true);
+  expect(app.shows("id:encyclopedia-set-popover >> id:encyclopedia-set-divider")).toBe(true);
   expect(required(app, "id:encyclopedia-set-icon-blizzardstrayer").width).toBe(24);
   expect(required(app, "id:encyclopedia-set-icon-goldentroupe").width).toBe(24);
   await app.press("id:encyclopedia-set-option-blizzardstrayer");
   await app.waitFor("id:encyclopedia-detail-artifact-sets-blizzardstrayer");
+  await app.waitFor("id:encyclopedia-set-popover", { state: "gone" });
+  expect(required(app, "id:encyclopedia-set-trigger-icon").width).toBe(20);
+  expect(app.shows("id:encyclopedia-detail-artifact-domains >> id:encyclopedia-link-domains-5120")).toBe(true);
+  expect(app.shows("id:encyclopedia-link-domains-5121")).toBe(false);
+  expectChipTheme(app, "id:encyclopedia-link-domains-5120", "祝圣秘境：告死之霜", LIGHT);
+  await app.setColorScheme("dark");
+  await app.wait(120);
+  expectChipTheme(app, "id:encyclopedia-link-domains-5120", "祝圣秘境：告死之霜", DARK);
+  await app.setColorScheme("light");
+  await app.wait(120);
+  expectChipTheme(app, "id:encyclopedia-link-domains-5120", "祝圣秘境：告死之霜", LIGHT);
   const artifactTexts = app.texts().join("\n");
   expect(artifactTexts).toContain("2 件套");
   expect(artifactTexts).toContain("获得15%冰元素伤害加成。");
