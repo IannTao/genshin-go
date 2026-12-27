@@ -46,6 +46,63 @@ function Get-CopyLintViolations([string]$line, [switch]$IncludeTechnicalTerms) {
     return $violations
 }
 
+function Get-HoistedThemeStyleViolations([string]$content) {
+    $violations = [Collections.Generic.List[object]]::new()
+    if ([string]::IsNullOrEmpty($content)) { return $violations }
+    $declarationPattern = [regex]::new('\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::([^=\r\n;]+))?=\s*\{')
+    $reactivePattern = '\bp\s*\(\s*\)|\bfocusRing\s*\(\s*\)|\b(?:toneColors|alertColors|rarityIconColors)\s*\(\s*p\s*\(\s*\)'
+    foreach ($match in $declarationPattern.Matches($content)) {
+        $name = $match.Groups[1].Value
+        $type = if ($match.Groups[2].Success) { $match.Groups[2].Value.Trim() } else { '' }
+        $openIndex = $match.Index + $match.Length - 1
+        $depth = 0
+        $closeIndex = -1
+        $quote = [char]0
+        $escaped = $false
+        $inLineComment = $false
+        $inBlockComment = $false
+        for ($i = $openIndex; $i -lt $content.Length; $i++) {
+            $ch = $content[$i]
+            $next = if (($i + 1) -lt $content.Length) { $content[$i + 1] } else { [char]0 }
+            if ($inLineComment) {
+                if ($ch -eq "`n") { $inLineComment = $false }
+                continue
+            }
+            if ($inBlockComment) {
+                if ($ch -eq '*' -and $next -eq '/') { $inBlockComment = $false; $i++ }
+                continue
+            }
+            if ($quote -ne [char]0) {
+                if ($escaped) { $escaped = $false; continue }
+                if ($ch -eq '\') { $escaped = $true; continue }
+                if ($ch -eq $quote) { $quote = [char]0 }
+                continue
+            }
+            if ($ch -eq '/' -and $next -eq '/') { $inLineComment = $true; $i++; continue }
+            if ($ch -eq '/' -and $next -eq '*') { $inBlockComment = $true; $i++; continue }
+            if ($ch -eq '"' -or $ch -eq "'" -or $ch -eq '`') { $quote = $ch; continue }
+            if ($ch -eq '{') {
+                $depth++
+            } elseif ($ch -eq '}') {
+                $depth--
+                if ($depth -eq 0) { $closeIndex = $i; break }
+            }
+        }
+        if ($closeIndex -lt 0) { continue }
+        $body = $content.Substring($openIndex + 1, $closeIndex - $openIndex - 1)
+        if ($body -notmatch $reactivePattern) { continue }
+        $isStyleCandidate = ($type -match '(?i)style') -or ($name -match '(?i)^(?:.*style|styles?)$')
+        if (-not $isStyleCandidate) {
+            $usagePattern = '(?i)\b\w*style\s*=\s*\{[^}]*\b' + [regex]::Escape($name) + '\b'
+            if ($content -match $usagePattern) { $isStyleCandidate = $true }
+        }
+        if (-not $isStyleCandidate) { continue }
+        $line = ($content.Substring(0, $match.Index) -split "`n").Count
+        $violations.Add([pscustomobject]@{ Name = $name; Line = $line })
+    }
+    return $violations
+}
+
 if ($SelfTest) {
     $selftestCases = @(
         @{ Line = '"下一步：前往账号管理创建 UID。"'; Hit = $true; Name = '教程式下一步' },
@@ -78,8 +135,110 @@ if ($SelfTest) {
         Write-Host '自测失败（技术词规则）：应命中 GOOD 并放行规范术语'
         $failed = $true
     }
-    if ($failed) { throw 'UI 文案反注释性规则自测失败' }
+    $themeSelftestCases = @(
+        @{
+            Name = '提升含 p() 的类型化样式常量'
+            Expected = 1
+            Code = @'
+const chipStyle: ViewStyle = {
+  borderColor: p().border,
+  backgroundColor: p().card,
+};
+const chip = () => <View style={chipStyle} />;
+'@
+        },
+        @{
+            Name = '提升含 p() 的模块级对象并被 style 引用'
+            Expected = 1
+            Code = @'
+const panel = {
+  backgroundColor: p().card,
+  borderColor: p().border,
+};
+export function Panel() {
+  return <View style={panel} />;
+}
+'@
+        },
+        @{
+            Name = '提升含 focusRing() 的样式常量'
+            Expected = 1
+            Code = @'
+const ringStyle: ViewStyle = { ...focusRing() };
+const box = () => <View focusVisibleStyle={ringStyle} />;
+'@
+        },
+        @{
+            Name = 'JSX 内联响应式样式应放行'
+            Expected = 0
+            Code = @'
+function Chip() {
+  return <View style={{ borderColor: p().border, backgroundColor: p().card }} />;
+}
+'@
+        },
+        @{
+            Name = '返回样式对象的响应式工厂函数应放行'
+            Expected = 0
+            Code = @'
+const chipStyle = (): ViewStyle => ({
+  borderColor: p().border,
+  backgroundColor: p().card,
+});
+const chip = () => <View style={chipStyle()} />;
+'@
+        },
+        @{
+            Name = '不含 p() 的共享纯布局常量应放行'
+            Expected = 0
+            Code = @'
+const chipBase: ViewStyle = {
+  minHeight: 32,
+  flexDirection: "row",
+  paddingVertical: 8,
+};
+'@
+        },
+        @{
+            Name = '助手函数内读取调色板应放行'
+            Expected = 0
+            Code = @'
+function buttonColors(variant: string) {
+  const c = p();
+  return { background: c.primaryBg, border: c.border };
+}
+const colors = () => alertColors(p(), "neutral");
+'@
+        },
+        @{
+            Name = '列定义回调内 JSX 响应式样式应放行'
+            Expected = 0
+            Code = @'
+const col: DataTableColumn<Row> = {
+  key: "name",
+  render: (row) => <Text style={{ color: p().ink }}>{row.name}</Text>,
+};
+'@
+        }
+    )
+    foreach ($case in $themeSelftestCases) {
+        $count = @(Get-HoistedThemeStyleViolations $case.Code).Count
+        if ($count -ne $case.Expected) {
+            Write-Host "自测失败（$($case.Name)）：期望 $($case.Expected) 处，实际 $count 处"
+            $failed = $true
+        }
+    }
+    if ($failed) { throw 'UI 文案与主题样式提升规则自测失败' }
     Write-Host 'UI 文案反注释性/反实现泄露规则自测通过'
+    Write-Host 'UI 主题样式提升对象规则自测通过'
+    $assetSelfTest = Join-Path $PSScriptRoot 'verify-generated-assets.mjs'
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        throw '未找到 node（生成资产校验自测依赖 node）'
+    }
+    & node $assetSelfTest --self-test
+    if ($LASTEXITCODE -ne 0) {
+        throw "生成资产可复现校验自测失败（退出码 $LASTEXITCODE）"
+    }
     exit 0
 }
 
@@ -433,6 +592,14 @@ try {
             }
         }
 
+        # 6d. 禁止把含响应式主题读取（p()/focusRing()）的样式对象提升为 JSX 外的普通常量。
+        if ($file.StartsWith('ui/') -and $file -match '\.(ts|tsx)$') {
+            $rawContent = $lines -join "`n"
+            foreach ($hoisted in @(Get-HoistedThemeStyleViolations $rawContent)) {
+                $tsxViolations.Add("${file}:$($hoisted.Line): 禁止将含响应式主题读取（p()/focusRing()）的样式对象提升为非响应式常量 $($hoisted.Name)，请在 JSX 内联或改用返回样式对象的响应式函数")
+            }
+        }
+
         # 7. TSX 共享图标集的每个 SVG 必须统一 stroke-width="2"。
         if ($isIconSet) {
             for ($idx = 0; $idx -lt $lines.Count; $idx++) {
@@ -663,6 +830,15 @@ try {
     if ($versionViolations.Count) {
         $versionViolations | ForEach-Object { Write-Host $_ }
         throw "检测到 $($versionViolations.Count) 处应用版本不一致"
+    }
+
+    Write-Host '生成资产可复现与可信来源校验（encyclopedia-v3 / official-icon-overrides）'
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        throw '未找到 node（生成资产校验依赖 node）'
+    }
+    & node (Join-Path $PSScriptRoot 'verify-generated-assets.mjs')
+    if ($LASTEXITCODE -ne 0) {
+        throw "生成资产可复现与可信来源校验失败（退出码 $LASTEXITCODE）"
     }
 
     Write-Host 'TSX 打包布局检查'

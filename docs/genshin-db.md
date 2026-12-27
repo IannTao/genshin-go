@@ -11,6 +11,7 @@
 - GitHub 发布资产：`https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia-v3.json`（附 `encyclopedia-v3.json.deflate`）。固定标签 `genshin-db`，每次更新覆盖同名版本化资产；旧 `encyclopedia.json` 不覆盖、不删除，继续留给历史构建。
 - 运行时缓存：`<应用数据目录>/encyclopedia-v3.json`（带 `fetchedAt` 的独立缓存；加载、24 小时 TTL 与免重启原子更新由 `crates/core/src/encyclopedia.rs` 实现）。
 - 生成、打包、仓库结构与校验门禁见 [genshin-data-repository.md](genshin-data-repository.md)。
+- 生成物约束：`assets/encyclopedia-v3.json(.deflate)` 与 `assets/official-icon-overrides.json` 只能由 `genshin-data-gen` / `scripts/refresh-official-icon-overrides.mjs` 等生成流程产出，不得直接手改补齐；`scripts/check-static.ps1` 会自动运行 `scripts/verify-generated-assets.mjs` 校验字节、checksum、官方信任主机与内容字段。UI/页面票未获授权不得修改这些共享资产或 `crates/genshin-data-gen`，需走独立前置/数据票（见 [parallel-development-playbook.md](agents/parallel-development-playbook.md)）。
 
 ## 运行时
 
