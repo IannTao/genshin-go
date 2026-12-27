@@ -2048,6 +2048,7 @@ windowsTest("opens achievement details drawer with source, stage linkage and enc
   expect(app.shows("id:achievement-row-86102 >> text:v7.2")).toBe(true);
   await app.press("id:achievement-row-86102");
   await app.waitFor("id:achievement-detail-drawer");
+  expect(app.shows("id:achievement-detail-backdrop")).toBe(true);
   const drawer = app.layout("id:achievement-detail-drawer");
   expect(drawer?.width).toBe(368);
   expect(app.shows("id:achievement-detail-drawer >> text:寒冬的冒险家·其二 · 第 1 阶段")).toBe(true);
@@ -2070,6 +2071,7 @@ windowsTest("opens achievement details drawer with source, stage linkage and enc
   expect(app.shows("id:achievement-row-80001")).toBe(false);
   await app.press("id:achievement-detail-close");
   await app.waitFor("id:achievement-detail-drawer", { state: "gone" });
+  expect(app.shows("id:achievement-detail-backdrop")).toBe(false);
 }, 60000);
 
 windowsTest("saves and clears manual achievement progress by UID without authorization", async () => {

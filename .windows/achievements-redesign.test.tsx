@@ -3,6 +3,7 @@
 // filter and always-confirmed UIAF imports with a keyboard-safe safety dialog.
 import { expect, open, test } from "nsh/test";
 import { LIGHT } from "../ui/design/tokens";
+import { shouldResolveAchievementIcon } from "../ui/achievements/iconPolicy";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -41,6 +42,22 @@ async function startImport(app: TestApp, path: string) {
 
 function checked(app: TestApp, id: number): boolean {
   return app.accessibility(`id:achievement-row-toggle-${id}`)?.checked === "true";
+}
+
+function requireLayout(app: TestApp, testID: string) {
+  const layout = app.layout(testID);
+  if (!layout) throw new Error(`missing layout: ${testID}`);
+  return layout;
+}
+
+function expectInsideMain(app: TestApp, testID: string) {
+  const main = requireLayout(app, "id:achievement-main");
+  const rect = requireLayout(app, testID);
+  expect(rect.x).toBeGreaterThanOrEqual(main.x - 0.5);
+  expect(rect.x + rect.width).toBeLessThanOrEqual(main.x + main.width + 0.5);
+  expect(rect.y).toBeGreaterThanOrEqual(main.y - 0.5);
+  expect(rect.y + rect.height).toBeLessThanOrEqual(main.y + main.height + 0.5);
+  return rect;
 }
 
 test("keeps the achievements Plan A v2 redesign contracts in a real Windows window", async () => {
@@ -110,6 +127,14 @@ test("keeps the achievements Plan A v2 redesign contracts in a real Windows wind
   expect(app.texts()).not.toContain("进度未记录");
 
   // Three-part workbench geometry: 296px directory, 88px-class KPI strip, bounded search.
+  expect(shouldResolveAchievementIcon("group", 0)).toBe(true);
+  expect(shouldResolveAchievementIcon("group", 1)).toBe(true);
+  expect(shouldResolveAchievementIcon("group", -1)).toBe(false);
+  expect(shouldResolveAchievementIcon("item", 0)).toBe(false);
+  expect(shouldResolveAchievementIcon("item", 201)).toBe(true);
+  expect(app.shows("id:achievement-collection-0")).toBe(true);
+  expect(app.shows("id:achievement-collection-0-icon")).toBe(true);
+  expect(app.shows("id:achievement-collection-0 >> text:天地万象")).toBe(true);
   const sidebar = app.layout("id:achievement-collection-sidebar");
   const kpi = app.layout("id:achievement-kpi-strip");
   const toolbar = app.layout("id:achievement-toolbar");
@@ -157,6 +182,7 @@ test("keeps the achievements Plan A v2 redesign contracts in a real Windows wind
   expect(app.shows("id:achievement-detail-done")).toBe(false);
   await app.press("id:achievement-detail-close");
   await app.waitFor("id:achievement-detail-drawer", { state: "gone" });
+  expect(app.shows("id:achievement-detail-backdrop")).toBe(false);
   await app.press("id:achievement-reset-filters");
   await app.waitUntil(() => app.shows("id:achievement-reset-filters") === false);
   expect(app.accessibility("id:achievement-commission-filter")?.selected).toBe(false);
@@ -222,4 +248,104 @@ test("keeps the achievements Plan A v2 redesign contracts in a real Windows wind
   await app.wait(120);
   expect(app.shows("id:achievement-workbench")).toBe(true);
   expect(app.shows("id:achievement-kpi-strip")).toBe(true);
+}, 90000);
+
+test("keeps the 368px detail drawer in the wide three-column workbench and falls back to a masked overlay only when narrow", async () => {
+  const app = await open("../App.tsx", {
+    width: 1920,
+    height: 1280,
+    colorScheme: "light",
+  });
+  await createUidSpace(app, "123450306");
+  await app.press("id:nav-achievements");
+  await app.waitFor("id:achievements-no-records-empty");
+  await startImport(app, "tests/data/uiaf-v1.1.json");
+  await app.press("id:achievement-import-target-123450306");
+  await app.press("id:uiaf-import-confirm");
+  await app.waitFor("id:uiaf-import-dialog", { state: "gone" });
+  await app.waitUntil(() => app.shows("id:achievement-workbench"));
+  expect(app.shows("id:achievement-collection-0-icon")).toBe(true);
+  expect(app.shows("id:achievement-collection-0 >> text:天地万象")).toBe(true);
+
+  // Wide layout: searching keeps reset/batch actions visible; the drawer is a
+  // flexible right column so the main column reflows instead of being covered.
+  await app.type("achievement-search", "寒冬的冒险家·其二");
+  await app.waitFor("id:achievement-row-86102");
+  await app.press("id:achievement-row-86102");
+  await app.waitFor("id:achievement-detail-drawer");
+  const workbench = requireLayout(app, "id:achievement-workbench");
+  const sidebar = requireLayout(app, "id:achievement-collection-sidebar");
+  const main = requireLayout(app, "id:achievement-main");
+  const drawer = requireLayout(app, "id:achievement-detail-drawer");
+  expect(drawer.width).toBe(368);
+  expect(main.width).toBeGreaterThanOrEqual(560);
+  expect(sidebar.x + sidebar.width).toBeLessThanOrEqual(main.x + 0.5);
+  expect(drawer.x).toBeGreaterThanOrEqual(main.x + main.width - 0.5);
+  expect(drawer.x + drawer.width).toBeLessThanOrEqual(workbench.x + workbench.width + 0.5);
+  expect(drawer.height).toBeGreaterThanOrEqual(workbench.height - 1);
+  expect(app.shows("id:achievement-detail-backdrop")).toBe(false);
+
+  for (const kpi of [
+    "achievement-kpi-progress",
+    "achievement-kpi-earned",
+    "achievement-kpi-remaining",
+    "achievement-kpi-hidden",
+  ]) {
+    expectInsideMain(app, kpi);
+  }
+  expectInsideMain(app, "achievement-toolbar");
+  expectInsideMain(app, "achievement-search");
+  expect(app.shows("id:achievement-reset-filters")).toBe(true);
+  expectInsideMain(app, "achievement-reset-filters");
+  expect(app.shows("id:achievement-batch-toggle")).toBe(true);
+  expectInsideMain(app, "achievement-batch-toggle");
+  expectInsideMain(app, "achievement-group-stages-86102");
+  for (const stage of ["1", "2", "3"]) {
+    expectInsideMain(app, `achievement-stage-pill-86102-${stage}`);
+  }
+  expectInsideMain(app, "achievement-group-expand-86102");
+  expectInsideMain(app, "achievement-row-reward-86102");
+
+  const openMainWidth = main.width;
+  await app.press("id:achievement-detail-close");
+  await app.waitFor("id:achievement-detail-drawer", { state: "gone" });
+  const closedMain = requireLayout(app, "id:achievement-main");
+  expect(closedMain.width).toBeGreaterThan(openMainWidth + 350);
+
+  // Completed rows keep reward and source lines inside the reflowed main column.
+  await app.clear("achievement-search");
+  await app.type("achievement-search", "风与异乡人");
+  await app.waitFor("id:achievement-row-80001");
+  await app.press("id:achievement-row-80001");
+  await app.waitFor("id:achievement-detail-drawer");
+  expect(requireLayout(app, "id:achievement-detail-drawer").x).toBeGreaterThanOrEqual(
+    requireLayout(app, "id:achievement-main").x +
+      requireLayout(app, "id:achievement-main").width -
+      0.5,
+  );
+  expectInsideMain(app, "achievement-row-reward-80001");
+  expectInsideMain(app, "achievement-row-source-80001");
+  await app.press("id:achievement-detail-close");
+  await app.waitFor("id:achievement-detail-drawer", { state: "gone" });
+
+  // Narrow viewport falls back to a masked overlay drawer that stays in bounds.
+  await app.setViewport(760, 600);
+  await app.wait(200);
+  await app.waitFor("id:achievement-row-80001");
+  await app.press("id:achievement-row-80001");
+  await app.waitFor("id:achievement-detail-drawer");
+  expect(app.shows("id:achievement-detail-backdrop")).toBe(true);
+  const narrowWorkbench = requireLayout(app, "id:achievement-workbench");
+  const narrowBackdrop = requireLayout(app, "id:achievement-detail-backdrop");
+  const narrowDrawer = requireLayout(app, "id:achievement-detail-drawer");
+  expect(narrowDrawer.width).toBe(368);
+  expect(narrowBackdrop.x).toBeLessThanOrEqual(narrowWorkbench.x + 0.5);
+  expect(narrowBackdrop.width).toBeGreaterThanOrEqual(narrowWorkbench.width - 1);
+  expect(narrowDrawer.x).toBeGreaterThanOrEqual(narrowWorkbench.x - 0.5);
+  expect(narrowDrawer.x + narrowDrawer.width).toBeLessThanOrEqual(
+    narrowWorkbench.x + narrowWorkbench.width + 0.5,
+  );
+  await app.press("id:achievement-detail-close");
+  await app.waitFor("id:achievement-detail-drawer", { state: "gone" });
+  expect(app.shows("id:achievement-detail-backdrop")).toBe(false);
 }, 90000);

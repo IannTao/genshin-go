@@ -259,6 +259,10 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
     assert!(overrides.artifact_sets.len() >= 90);
     assert!(overrides.materials.len() >= 3_400);
     assert_eq!(overrides.achievement_groups.len(), 75);
+    assert!(
+        overrides.achievement_groups.contains_key("0"),
+        "global 天地万象 achievement group must keep its official icon override"
+    );
 
     let character_keys: std::collections::BTreeSet<&str> = data
         .entries(Category::Characters)

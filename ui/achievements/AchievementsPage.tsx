@@ -4,6 +4,7 @@
 
 import type { ViewRef } from "nsh";
 import { Scroll, Text, View, computed, linkedSignal, signal, windowSize } from "nsh";
+import { Button as BaseButton } from "nsh/base";
 import {
   AlertBanner,
   Button,
@@ -92,6 +93,9 @@ const DEFAULT_FILTERS: FilterState = {
 };
 
 const PAGE_SIZE = 30;
+// Inline third column keeps at least ~560px for the main workbench after the
+// 296px directory, 368px drawer and 24px gaps + shell padding are reserved.
+const INLINE_DRAWER_MIN_WIDTH = 1304;
 
 const SORT_OPTIONS = [
   { value: "catalog", label: "目录序" },
@@ -161,6 +165,7 @@ function collectionItemMatches(
 export function AchievementsPage(props: AchievementsPageProps) {
   const width = signal(1040);
   const narrow = computed(() => width() < NARROW_CONTENT_WIDTH);
+  const inlineDrawer = computed(() => width() >= INLINE_DRAWER_MIN_WIDTH);
   const query = linkedSignal(() => {
     props.uid();
     return "";
@@ -772,7 +777,10 @@ export function AchievementsPage(props: AchievementsPageProps) {
                 >
                   <KpiStrip overview={currentOverview} />
 
-                  <PageToolbar testID="achievement-toolbar">
+                  <PageToolbar
+                    testID="achievement-toolbar"
+                    style={{ alignItems: "flex-end" }}
+                  >
                     <SegmentedControl
                       label="完成状态筛选"
                       testID="achievement-status-filter"
@@ -1057,11 +1065,32 @@ export function AchievementsPage(props: AchievementsPageProps) {
                   </Card>
                 </View>
 
+                <If when={selectedRow() && !inlineDrawer()}>
+                  <BaseButton
+                    testID="achievement-detail-backdrop"
+                    role="button"
+                    accessibilityLabel="关闭成就详情"
+                    onPress={() => selectedRowId.set(null)}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
+                      zIndex: 1,
+                      borderWidth: 0,
+                      padding: 0,
+                      backgroundColor: p().dialogBackdrop,
+                      opacity: 0.45,
+                    }}
+                  />
+                </If>
                 <If when={selectedRow()}>
                   {(selection) => (
                     <AchievementDrawer
                       row={() => selectedRow()?.row ?? selection().row}
                       group={() => selectedRow()?.group ?? selection().group}
+                      inline={() => inlineDrawer()}
                       onClose={() => selectedRowId.set(null)}
                       onSelectStage={(row: AchievementRowProjection) =>
                         selectedRowId.set(row.id)

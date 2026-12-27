@@ -41,6 +41,7 @@ import {
 import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, DETAIL_TITLE, META } from "../design/typography";
 import { loadAchievementIcon } from "./bridge";
+import { shouldResolveAchievementIcon } from "./iconPolicy";
 import type {
   AchievementCollectionItem,
   AchievementCollectionsProjection,
@@ -90,7 +91,9 @@ export function AchievementIcon(props: {
     const id = props.id();
     const key = `${props.kind}:${id}`;
     let active = true;
-    if (id <= 0) {
+    // Achievement groups use id 0 for the global "天地万象" catalog entry;
+    // only reward items and negative ids are non-resolvable.
+    if (!shouldResolveAchievementIcon(props.kind, id)) {
       Promise.resolve().then(() => {
         if (active) cached.set(null);
       });
@@ -1192,12 +1195,14 @@ export function AchievementGroupView(props: {
 export function AchievementDrawer(props: {
   row: () => AchievementRowProjection;
   group: () => AchievementGroupProjection | null;
+  inline: () => boolean;
   onClose: () => void;
   onSelectStage: (row: AchievementRowProjection) => void;
   onOpenLink: (link: AchievementLinkRef) => void;
 }) {
   const row = () => props.row();
   const group = () => props.group();
+  const inline = () => props.inline();
   const stages = () => {
     const current = group();
     if (!current || !current.multiStage) return [];
@@ -1215,13 +1220,15 @@ export function AchievementDrawer(props: {
       role="region"
       accessibilityLabel="成就详情"
       style={{
-        position: "absolute",
-        top: 0,
-        right: 0,
-        bottom: 0,
+        position: inline() ? "relative" : "absolute",
+        top: inline() ? undefined : 0,
+        right: inline() ? undefined : 0,
+        bottom: inline() ? undefined : 0,
         width: 368,
+        height: inline() ? "100%" : undefined,
+        flexShrink: 0,
         minWidth: 0,
-        zIndex: 2,
+        zIndex: inline() ? undefined : 2,
         gap: 0,
         borderRadius: RADIUS_CONTROL,
         borderWidth: 1,
