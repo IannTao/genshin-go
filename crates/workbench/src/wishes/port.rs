@@ -113,6 +113,24 @@ impl WishSyncPort for RealWishSync {
     }
 }
 
+/// Maps one sync failure to a stable structured code consumed by TSX.
+pub(crate) const fn failure_code(error: &SyncError) -> &'static str {
+    match error {
+        SyncError::Cancelled => "cancelled",
+        SyncError::GameDirNotFound => "game_dir_not_found",
+        SyncError::CacheUnavailable => "cache_unavailable",
+        SyncError::HistoryNotOpened => "history_not_opened",
+        SyncError::AuthExpired => "auth_expired",
+        SyncError::RateLimited => "rate_limited",
+        SyncError::Network(_) => "network",
+        SyncError::InvalidJson => "invalid_json",
+        SyncError::Malformed => "malformed",
+        SyncError::Rejected { .. } => "rejected",
+        SyncError::UidMismatch { .. } => "uid_mismatch",
+        SyncError::LocalData => "local_data",
+    }
+}
+
 /// Maps one sync failure to concise player-facing copy without credentials.
 pub(crate) fn failure_notice(error: &SyncError) -> Notice {
     match error {
@@ -159,6 +177,17 @@ mod tests {
         assert!(expired.message().contains("过期"));
         assert!(expired.message().contains("重新打开"));
         assert!(!expired.message().contains("authkey"));
+        assert_eq!(failure_code(&mismatch), "uid_mismatch");
+        assert_eq!(
+            failure_code(&SyncError::GameDirNotFound),
+            "game_dir_not_found"
+        );
+        assert_eq!(
+            failure_code(&SyncError::HistoryNotOpened),
+            "history_not_opened"
+        );
+        assert_eq!(failure_code(&SyncError::RateLimited), "rate_limited");
+        assert_eq!(failure_code(&SyncError::Cancelled), "cancelled");
         let cancelled = failure_notice(&SyncError::Cancelled);
         assert!(cancelled.message().contains("未写入"));
         let status = failure_notice(&SyncError::Network(http::Error::Status(503)));

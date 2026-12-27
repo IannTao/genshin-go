@@ -44,6 +44,11 @@ fn main() -> Result<(), String> {
 
     let settings = Settings::open(&app_data.settings_path());
     settings.set_default_directory(Some(&fake_game_dir))?;
+    settings.update(|saved| {
+        saved
+            .wishes_last_sync
+            .insert(SEED_UID.to_owned(), "2026-11-10 12:05".to_owned());
+    })?;
 
     let db = LocalDb::open(app_data)?;
     db.select_uid("100000002", true)?;
@@ -209,6 +214,76 @@ fn seed_wishes(db: &LocalDb, repo_root: &Path) -> Result<(), String> {
             }
         }
     }
+    // Recent character-banner history gives the seeded overview both up! and
+    // 歪 tags, small-pity rate samples and a current 小保底 state.
+    let extra = [
+        (
+            "920000000000000001",
+            "2026-11-10 12:00:00",
+            "10000136",
+            "米提亚",
+            "301",
+        ),
+        (
+            "920000000000000002",
+            "2026-11-10 12:00:01",
+            "10000003",
+            "琴",
+            "301",
+        ),
+        (
+            "920000000000000003",
+            "2026-11-10 12:00:02",
+            "10000089",
+            "芙宁娜",
+            "400",
+        ),
+        (
+            "920000000000000004",
+            "2026-11-10 12:00:03",
+            "10000003",
+            "琴",
+            "301",
+        ),
+        (
+            "920000000000000005",
+            "2026-11-10 12:00:04",
+            "10000136",
+            "米提亚",
+            "301",
+        ),
+        (
+            "920000000000000006",
+            "2026-11-10 12:00:05",
+            "10000136",
+            "米提亚",
+            "301",
+        ),
+    ]
+    .into_iter()
+    .map(|(id, time, item_id, name, gacha_type)| {
+        let uigf = if gacha_type == "400" {
+            "301"
+        } else {
+            gacha_type
+        };
+        let mut wish: wishes::archive::Wish = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "time": time,
+            "item_id": item_id,
+            "name": name,
+            "gacha_type": gacha_type,
+            "uigf_gacha_type": uigf,
+            "rank_type": "5",
+            "item_type": "角色",
+            "count": "1"
+        }))
+        .map_err(|error| format!("祈愿样本无效：{error}"))?;
+        wish.normalize(8)?;
+        Ok(wish)
+    })
+    .collect::<Result<Vec<_>, String>>()?;
+    wishes::store::insert_synced(db, SEED_UID, &extra)?;
     Ok(())
 }
 

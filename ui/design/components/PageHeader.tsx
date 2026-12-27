@@ -9,6 +9,7 @@ export function PageHeader(props: {
   title: string;
   meta?: string;
   metaTestID?: string;
+  metaControl?: JSX.Element;
   actions?: JSX.Element;
   testID?: string;
 }) {
@@ -30,7 +31,7 @@ export function PageHeader(props: {
           minWidth: 0,
           flexDirection: "row",
           flexWrap: "wrap",
-          alignItems: "baseline",
+          alignItems: props.metaControl ? "center" : "baseline",
           gap: SPACE_3,
         }}
       >
@@ -53,6 +54,7 @@ export function PageHeader(props: {
             {props.meta}
           </Text>
         ) : null}
+        {props.metaControl ?? null}
       </View>
       {props.actions ? (
         <View

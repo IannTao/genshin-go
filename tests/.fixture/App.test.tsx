@@ -2465,10 +2465,9 @@ test("classifies character banner five stars from the game pack schedule", async
   await app.press("id:nav-wishes");
   await app.waitFor("id:wish-overview-grid");
   await app.waitFor("id:wish-pool-character-progress");
-  if (app.shows("id:wish-pool-character-progress-toggle")) {
-    await app.press("id:wish-pool-character-progress-toggle");
-  }
   await app.waitFor("id:wish-progress-row-character-6");
+  expect(app.shows("id:wish-pool-character-stats")).toBe(true);
+  expect(app.shows("id:wish-pool-character-progress-toggle")).toBe(false);
 
   const texts = app.texts();
   // Historical single UP: 刻晴 inside 1.3, plus the standard 琴 in the same
@@ -2477,6 +2476,9 @@ test("classifies character banner five stars from the game pack schedule", async
   // UP while standard 琴 is off-banner.
   expect(texts.filter(text => text === "up!").length).toBe(4);
   expect(texts.filter(text => text === "歪").length).toBe(3);
+  expect(texts.some(text => text.includes("小保底不歪率"))).toBe(true);
+  expect(texts.some(text => text.includes("当前"))).toBe(true);
+  expect(app.shows("id:wish-detail-row-900000000000000001 >> text:角色池")).toBe(true);
 });
 
 test("shows a rolled-back repair failure without marking it complete", async () => {
@@ -2653,30 +2655,24 @@ test("syncs wish records from the cache with progress, cancel and dedupe refresh
     ),
   );
   await app.press("id:wish-sync-cancel");
-  await app.waitUntil(() =>
-    app.texts().includes("已取消同步祈愿记录，本次结果未写入"),
-  );
+  await waitReceipt(app, "已取消同步祈愿记录，本次结果未写入");
   expect(app.shows("id:wish-sync-progress")).toBe(false);
   expect(app.shows("id:wish-overview")).toBe(false);
 
   await app.press("id:wish-sync");
-  await app.waitUntil(() =>
-    app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),
-  );
+  await waitReceipt(app, "已同步 UID 123450888 的祈愿记录：新增 3 条");
   expect(app.shows("id:wish-overview")).toBe(true);
   expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
   expect(app.shows("id:wish-pool-character >> text:2 抽")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:1 抽")).toBe(true);
   expect(app.shows("id:wish-sync-progress")).toBe(false);
 
-  await app.press("id:wish-detail-toggle");
   expect(app.shows("id:wish-detail-row-9000000000000000001 >> text:神里绫华")).toBe(true);
   expect(app.shows("id:wish-detail-row-9000000000000000001 >> text:2025-10-05 10:00:00")).toBe(true);
+  expect(app.shows("id:wish-detail-row-9000000000000000001 >> text:角色池")).toBe(true);
 
   await app.press("id:wish-sync");
-  await app.waitUntil(() =>
-    app.texts().includes("已同步 UID 123450888 的祈愿记录：没有新增记录"),
-  );
+  await waitReceipt(app, "已同步 UID 123450888 的祈愿记录：没有新增记录");
   expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
   expect(app.texts().join("\n")).not.toContain("authkey");
 });
@@ -2692,49 +2688,50 @@ test("hides wish sync without a UID and surfaces concise sync error states", asy
   await app.waitFor("UID 123450888 暂无祈愿记录");
   expect(app.shows("id:wish-sync")).toBe(true);
   await app.press("id:wish-sync");
-  await app.waitUntil(() =>
-    app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),
-  );
-  await app.waitFor("当前游戏 UID：123450888");
+  await waitReceipt(app, "已同步 UID 123450888 的祈愿记录：新增 3 条");
+  await app.waitFor("id:wish-header-meta");
+  expect(app.texts().some(text => text.startsWith("UID 123450888"))).toBe(true);
   expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
 
   await app.press("模拟祈愿同步未找到目录");
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("未找到游戏目录，请在游戏管理中选择正确的游戏目录"));
+  await app.waitUntil(() => app.shows("id:wish-sync-error"));
+  expect(app.shows("id:wish-sync-error >> text:未找到游戏目录，请在游戏管理中选择正确的游戏目录")).toBe(true);
 
   await app.press("模拟祈愿同步未打开历史");
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("未在游戏内打开祈愿历史记录，请在游戏内打开祈愿历史记录后重试"));
+  await app.waitUntil(() => app.shows("id:wish-sync-error >> text:未在游戏内打开祈愿历史记录，请在游戏内打开祈愿历史记录后重试"));
 
   await app.press("模拟祈愿同步链接过期");
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("祈愿记录链接已过期，请在游戏内重新打开祈愿历史记录后重试"));
+  await app.waitUntil(() => app.shows("id:wish-sync-error >> text:祈愿记录链接已过期，请在游戏内重新打开祈愿历史记录后重试"));
 
   await app.press("模拟祈愿同步请求频繁");
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("请求过于频繁，请稍后重试"));
+  await app.waitUntil(() => app.shows("id:wish-sync-error >> text:请求过于频繁，请稍后重试"));
 
   await app.press("模拟祈愿同步网络异常");
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("网络连接异常，请检查网络后重试"));
+  await app.waitUntil(() => app.shows("id:wish-sync-error >> text:网络连接异常，请检查网络后重试"));
 
   await app.press("模拟祈愿同步UID不一致");
   await app.press("id:wish-sync");
   await app.waitUntil(() => app.texts().some(text =>
     text.includes("UID 123450999") && text.includes("UID 123450888") && text.includes("请先切换"),
   ));
+  expect(app.shows("id:wish-sync-repair >> text:前往账号管理")).toBe(true);
 
   await app.press("模拟祈愿同步服务拒绝");
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("祈愿服务返回异常（错误码 400001），请稍后重试"));
+  await app.waitUntil(() => app.shows("id:wish-sync-error >> text:祈愿服务返回异常（错误码 400001），请稍后重试"));
 
   await app.press("模拟祈愿同步响应异常");
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("祈愿服务返回内容无法解析，请稍后重试"));
+  await app.waitUntil(() => app.shows("id:wish-sync-error >> text:祈愿服务返回内容无法解析，请稍后重试"));
 
   await app.press("模拟祈愿同步HTTP异常");
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("祈愿服务返回 HTTP 503，请稍后重试"));
+  await app.waitUntil(() => app.shows("id:wish-sync-error >> text:祈愿服务返回 HTTP 503，请稍后重试"));
 
   expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
   expect(app.texts().join("\n")).not.toContain("authkey");
@@ -2750,8 +2747,47 @@ test("keeps wish sync progress across page switches and releases subscriptions",
   await app.waitFor("id:wish-sync-progress");
   await app.press("id:nav-home");
   await app.press("id:nav-wishes");
-  await app.waitUntil(() =>
-    app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 3 条"),
-  );
+  await waitReceipt(app, "已同步 UID 123450888 的祈愿记录：新增 3 条");
   expect(app.texts()).toContain("祈愿统计 · 共 3 抽");
+});
+
+test("persists dragged wish pool order across launcher reopen and resets from the more menu", async () => {
+  const app = await open(".", { clock: {}, width: 1920, height: 1280 });
+  await createUidSpace(app, "123450777");
+  await app.press("模拟祈愿记录");
+  await app.waitFor("已写入祈愿样本");
+  await app.press("重新打开启动器");
+  await app.press("id:nav-wishes");
+  await app.waitFor("id:wish-overview-grid");
+  const order = () =>
+    ["character", "weapon", "chronicled", "standard"]
+      .map((key) => ({ key, x: app.layout(`id:wish-pool-${key}`)?.x ?? 0 }))
+      .sort((left, right) => left.x - right.x)
+      .map((item) => item.key);
+  expect(order()).toEqual(["character", "weapon", "chronicled", "standard"]);
+  await app.drag("id:wish-pool-character-grip", "id:wish-pool-standard");
+  await app.waitUntil(
+    () => order().join(",") === "weapon,chronicled,standard,character",
+  );
+  await app.press("重新打开启动器");
+  await app.press("id:nav-wishes");
+  await app.waitFor("id:wish-overview-grid");
+  expect(order()).toEqual(["weapon", "chronicled", "standard", "character"]);
+  const pills = ["character", "weapon", "chronicled", "standard", "beginner"]
+    .map((key) => ({ key, x: app.layout(`id:wish-filter-pool-${key}`)?.x ?? 0 }))
+    .sort((left, right) => left.x - right.x)
+    .map((item) => item.key);
+  expect(pills).toEqual([
+    "weapon",
+    "chronicled",
+    "standard",
+    "character",
+    "beginner",
+  ]);
+  await app.press("id:wish-more-open");
+  await app.waitFor("id:wish-more-menu");
+  await app.press("id:wish-more-reset-order");
+  await app.waitUntil(
+    () => order().join(",") === "character,weapon,chronicled,standard",
+  );
 });

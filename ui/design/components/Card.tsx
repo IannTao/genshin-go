@@ -22,6 +22,14 @@ export function Card(props: {
   selected?: boolean;
   onPress?: () => void;
   accessibilityLabel?: string;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
+  onMouseUp?: () => void;
+  onLayout?: (event: { bounds: { size: { width: number; height: number } } }) => void;
+  canDrop?: (value: unknown) => boolean;
+  onDragEnter?: (event: { value: unknown }) => void;
+  onDragLeave?: (event: { value: unknown }) => void;
+  onDrop?: (event: { value: unknown; x: number; y: number; width: number; height: number }) => void;
 }) {
   const selected = () => props.selected === true;
   const baseStyle = (): ViewStyle => ({
@@ -81,7 +89,18 @@ export function Card(props: {
   }
 
   return (
-    <View testID={props.testID} style={[baseStyle(), props.style]}>
+    <View
+      testID={props.testID}
+      style={[baseStyle(), props.style]}
+      onMouseEnter={props.onMouseEnter}
+      onMouseLeave={props.onMouseLeave}
+      onMouseUp={props.onMouseUp}
+      onLayout={props.onLayout}
+      canDrop={props.canDrop}
+      onDragEnter={props.onDragEnter}
+      onDragLeave={props.onDragLeave}
+      onDrop={props.onDrop}
+    >
       {props.children}
     </View>
   );

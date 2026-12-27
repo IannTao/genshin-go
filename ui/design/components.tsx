@@ -8,6 +8,7 @@ export { ICON_LARGE, ICON_MEDIUM, ICON_SMALL, Icon } from "./components/Icon";
 export { Button } from "./components/Button";
 export { IconButton } from "./components/IconButton";
 export { CountBadge } from "./components/CountBadge";
+export { DragHandle } from "./components/DragHandle";
 export { Card } from "./components/Card";
 export { Avatar } from "./components/Avatar";
 export { CardHeading } from "./components/CardHeading";

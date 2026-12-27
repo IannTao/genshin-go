@@ -34,6 +34,18 @@ impl ImportPlan {
         )
     }
 
+    pub fn additions_count(&self) -> usize {
+        self.additions.len()
+    }
+
+    pub fn duplicates_count(&self) -> usize {
+        self.duplicates
+    }
+
+    pub fn conflicts_count(&self) -> usize {
+        self.conflicts
+    }
+
     pub fn has_conflicts(&self) -> bool {
         self.conflicts > 0
     }
@@ -41,6 +53,48 @@ impl ImportPlan {
     pub fn has_changes(&self) -> bool {
         !self.additions.is_empty()
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClearedWishes {
+    pub backup: PathBuf,
+    pub removed: usize,
+}
+
+impl ClearedWishes {
+    pub fn result_summary(&self, uid: &str) -> String {
+        format!(
+            "已清空 UID {uid} 的祈愿记录（{} 条）。清空前备份：{}",
+            self.removed,
+            self.backup.display()
+        )
+    }
+}
+
+/// Transactionally backs up and clears only one UID's wish records. The UID
+/// space, saved authorization, other UIDs, achievements, roster and inventory
+/// records are left untouched.
+pub fn clear(db: &LocalDb, uid: &str) -> Result<ClearedWishes, String> {
+    db.write(|tx| {
+        if !tx.uid_exists(uid)? {
+            return Err(DbError::from("该 UID 数据空间不存在"));
+        }
+        let before = all(tx, uid)?;
+        if before.is_empty() {
+            return Err(DbError::from("没有可清空的祈愿记录"));
+        }
+        let bytes = encode(uid, &before)?;
+        let backup = tx
+            .write_backup(
+                ArchiveBucket::WishBackups,
+                &format!("UIGF-{uid}"),
+                "json",
+                &bytes,
+            )
+            .map_err(|error| format!("清空前备份失败：{error}"))?;
+        let removed = tx.execute("DELETE FROM wish_records WHERE uid = ?1", [uid])?;
+        Ok(ClearedWishes { backup, removed })
+    })
 }
 
 pub fn preview(db: &LocalDb, uid: &str, group: &Group) -> Result<ImportPlan, String> {
@@ -368,6 +422,130 @@ mod tests {
         assert!(rejected.contains(uid) && rejected.contains(other));
         assert_eq!(load_uid(&db, uid)?.len(), 2);
         assert_eq!(load_uid(&db, other)?, []);
+        Ok(())
+    }
+
+    #[test]
+    fn clear_backs_up_only_one_uid_and_keeps_other_data() -> Result<(), String> {
+        let first_uid = "100000001";
+        let second_uid = "100000002";
+        let db = TempDb::with_uids("genshin-go-wishes-clear", &[first_uid, second_uid])?;
+        let first = sample_wish("300", "2025-10-09 08:00:00", "10000002", "神里绫华")?;
+        let second = sample_wish("301", "2025-10-09 09:00:00", "10000042", "刻晴")?;
+        let other = sample_wish("400", "2025-10-09 10:00:00", "10000022", "温迪")?;
+        db.select_uid(first_uid, false)?;
+        assert_eq!(insert_synced(&db, first_uid, &[first.clone(), second])?, 2);
+        db.select_uid(second_uid, false)?;
+        assert_eq!(
+            insert_synced(&db, second_uid, std::slice::from_ref(&other))?,
+            1
+        );
+        db.select_uid(first_uid, false)?;
+
+        db.write(|tx| {
+            tx.execute(
+                "INSERT INTO achievement_records (uid, achievement_id, record_json)
+                 VALUES (?1, 80001, '{}')",
+                [first_uid],
+            )?;
+            tx.execute(
+                "INSERT INTO owned_characters
+                     (uid, session, revision, source_ms, received_ms, characters)
+                 VALUES (?1, 'builtin-capture', 1, 1, 1, '[]')",
+                [first_uid],
+            )?;
+            tx.execute(
+                "INSERT INTO inventory_snapshots
+                     (uid, captured_at, captured_nanos, source, good_version,
+                      weapons_json, artifacts_json)
+                 VALUES (?1, '2025-10-09T00:00:00Z', 1, 'builtin-capture', 1, '[]', '[]')",
+                [first_uid],
+            )?;
+            tx.execute(
+                "INSERT INTO account_authorization
+                     (singleton, account_id, uid, protected_cookie,
+                      protected_community_cookie, revision)
+                 VALUES (1, '10001', ?1, X'00', NULL, 'rev')",
+                [first_uid],
+            )?;
+            Ok(())
+        })?;
+
+        let cleared = clear(&db, first_uid)?;
+        assert_eq!(cleared.removed, 2);
+        assert!(cleared.backup.exists());
+        assert_eq!(
+            cleared.result_summary(first_uid),
+            format!(
+                "已清空 UID {first_uid} 的祈愿记录（2 条）。清空前备份：{}",
+                cleared.backup.display()
+            )
+        );
+        let backup = Archive::read(&cleared.backup)?;
+        assert_eq!(backup.groups.len(), 1);
+        assert_eq!(backup.groups[0].uid.as_deref(), Some(first_uid));
+        assert_eq!(backup.groups[0].list.len(), 2);
+        assert!(backup.groups[0].list.contains(&first));
+
+        assert_eq!(load_uid(&db, first_uid)?, []);
+        assert_eq!(load_uid(&db, second_uid)?, vec![other]);
+
+        let counts = db.read(|tx| {
+            Ok((
+                tx.query_row::<i64, _>(
+                    "SELECT COUNT(*) FROM achievement_records WHERE uid = ?1",
+                    [first_uid],
+                    |row| row.get(0),
+                )?,
+                tx.query_row::<i64, _>(
+                    "SELECT COUNT(*) FROM owned_characters WHERE uid = ?1",
+                    [first_uid],
+                    |row| row.get(0),
+                )?,
+                tx.query_row::<i64, _>(
+                    "SELECT COUNT(*) FROM inventory_snapshots WHERE uid = ?1",
+                    [first_uid],
+                    |row| row.get(0),
+                )?,
+                tx.query_row::<i64, _>(
+                    "SELECT COUNT(*) FROM account_authorization WHERE uid = ?1",
+                    [first_uid],
+                    |row| row.get(0),
+                )?,
+                tx.query_row::<i64, _>(
+                    "SELECT COUNT(*) FROM uid_spaces WHERE uid = ?1",
+                    [first_uid],
+                    |row| row.get(0),
+                )?,
+                tx.query_row::<i64, _>(
+                    "SELECT COUNT(*) FROM uid_history WHERE uid = ?1",
+                    [first_uid],
+                    |row| row.get(0),
+                )?,
+            ))
+        })?;
+        assert_eq!(counts, (1, 1, 1, 1, 1, 1));
+
+        assert_eq!(
+            clear(&db, first_uid),
+            Err("没有可清空的祈愿记录".to_owned())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn clear_rolls_back_when_backup_fails() -> Result<(), String> {
+        let uid = "100000001";
+        let db = TempDb::with_uids("genshin-go-wishes-clear-backup", &[uid])?;
+        let wish = sample_wish("500", "2025-10-09 08:00:00", "10000002", "神里绫华")?;
+        insert_synced(&db, uid, std::slice::from_ref(&wish))?;
+        let blocked = db.app_data().bucket_dir(ArchiveBucket::WishBackups);
+        fs::write(&blocked, "blocked").map_err(|error| error.to_string())?;
+        let error = clear(&db, uid)
+            .err()
+            .ok_or_else(|| "expected backup failure".to_owned())?;
+        assert!(error.starts_with("清空前备份失败："), "unexpected: {error}");
+        assert_eq!(load_uid(&db, uid)?, vec![wish]);
         Ok(())
     }
 }

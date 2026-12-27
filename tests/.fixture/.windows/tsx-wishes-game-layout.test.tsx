@@ -1,6 +1,7 @@
 // Real Windows layout contracts for the wishes pool progress list and the
 // Game Management playtime breakpoint.
 import { expect, open, test } from "nsh/test";
+import { LIGHT } from "../../../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -39,7 +40,8 @@ function expectLongNameWithinRow(app: TestApp, poolKey: string, index: number) {
   expect(draws.x + draws.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
 }
 
-test("wishes pool progress lists expand without nested scrolling at 7 and 20 records", async () => {
+test("wishes pool overview keeps four equal cards with fixed 468px record viewports", async () => {
+  const star = "\u2605";
   const app = await open("../App.tsx", {
     width: 1040,
     height: 900,
@@ -53,69 +55,81 @@ test("wishes pool progress lists expand without nested scrolling at 7 and 20 rec
   await app.waitFor("id:wish-overview-grid");
   await app.waitFor("id:wish-pool-character-progress");
 
-  // The 1920-wide default viewport keeps four pool columns and truncates the
-  // long real-data name inside its own slot instead of covering the badge or
-  // draw count.
+  // The 1920-wide default viewport keeps four pool columns in the persisted
+  // default order and truncates long names inside their own slot.
   await app.setViewport(1920, 1280);
   await app.wait(180);
-  const standard = mustLayout(app, "wish-pool-standard");
   const character = mustLayout(app, "wish-pool-character");
   const weapon = mustLayout(app, "wish-pool-weapon");
   const chronicled = mustLayout(app, "wish-pool-chronicled");
-  expect(Math.abs(standard.y - character.y)).toBeLessThanOrEqual(0.5);
+  const standard = mustLayout(app, "wish-pool-standard");
   expect(Math.abs(character.y - weapon.y)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(weapon.y - chronicled.y)).toBeLessThanOrEqual(0.5);
-  expect(character.x).toBeGreaterThanOrEqual(standard.x + standard.width - 0.5);
+  expect(Math.abs(chronicled.y - standard.y)).toBeLessThanOrEqual(0.5);
   expect(weapon.x).toBeGreaterThanOrEqual(character.x + character.width - 0.5);
   expect(chronicled.x).toBeGreaterThanOrEqual(weapon.x + weapon.width - 0.5);
+  expect(standard.x).toBeGreaterThanOrEqual(chronicled.x + chronicled.width - 0.5);
+  const bottoms = [character, weapon, chronicled, standard].map(
+    (card) => card.y + card.height,
+  );
+  expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThanOrEqual(1);
+  // Statistics baselines stay aligned across all four cards.
+  const statYs = [
+    "wish-pool-character-stats",
+    "wish-pool-weapon-stats",
+    "wish-pool-chronicled-stats",
+    "wish-pool-standard-stats",
+  ].map((id) => mustLayout(app, id).y);
+  expect(Math.max(...statYs) - Math.min(...statYs)).toBeLessThanOrEqual(1);
   expectLongNameWithinRow(app, "character", 0);
 
-  // Character five-star records are 7 rows: six visible by default, no nested
-  // scroll, then all seven fit the adaptive height after expanding.
-  expect(app.shows("id:wish-progress-row-character-6")).toBe(false);
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:展开全部")).toBe(true);
-  const collapsedFive = mustLayout(app, "wish-pool-character-progress");
-  expect(Math.abs(collapsedFive.height - (6 * 32 + 5 * 4))).toBeLessThanOrEqual(1);
-  const lastCollapsedFive = mustLayout(app, "wish-progress-row-character-5");
-  expect(lastCollapsedFive.y + lastCollapsedFive.height).toBeLessThanOrEqual(
-    collapsedFive.y + collapsedFive.height + 0.5,
-  );
-
-  await app.press("id:wish-pool-character-progress-toggle");
-  await app.waitFor("id:wish-progress-row-character-6");
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:收起")).toBe(true);
-  const expandedFive = mustLayout(app, "wish-pool-character-progress");
-  expect(Math.abs(expandedFive.height - (7 * 32 + 6 * 4))).toBeLessThanOrEqual(1);
-  for (let index = 0; index < 7; index++) {
-    const row = mustLayout(app, `wish-progress-row-character-${index}`);
-    expect(row.y).toBeGreaterThanOrEqual(expandedFive.y - 0.5);
-    expect(row.y + row.height).toBeLessThanOrEqual(
-      expandedFive.y + expandedFive.height + 0.5,
-    );
+  // Fixed 468px record viewport, 42px rows, 6px row gap and 32px icon slots.
+  for (const id of [
+    "wish-pool-character-progress",
+    "wish-pool-weapon-progress",
+    "wish-pool-chronicled-progress",
+    "wish-pool-standard-progress",
+  ]) {
+    expect(Math.abs(mustLayout(app, id).height - 468)).toBeLessThanOrEqual(1);
   }
-
-  // 20 four-star records: toggle expands to the full 20-row height without an
-  // internal scrollbar, then collapses back to the first six rows.
-  await app.press("wish-pool-character-four-star");
-  expect(app.shows("id:wish-progress-row-character-6")).toBe(false);
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:展开全部")).toBe(true);
-  const collapsedFour = mustLayout(app, "wish-pool-character-progress");
-  expect(Math.abs(collapsedFour.height - (6 * 32 + 5 * 4))).toBeLessThanOrEqual(1);
-
-  await app.press("id:wish-pool-character-progress-toggle");
-  await app.waitFor("id:wish-progress-row-character-19");
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:收起")).toBe(true);
-  const expandedFour = mustLayout(app, "wish-pool-character-progress");
-  expect(Math.abs(expandedFour.height - (20 * 32 + 19 * 4))).toBeLessThanOrEqual(1);
-  const lastExpandedFour = mustLayout(app, "wish-progress-row-character-19");
-  expect(lastExpandedFour.y).toBeGreaterThanOrEqual(expandedFour.y - 0.5);
-  expect(lastExpandedFour.y + lastExpandedFour.height).toBeLessThanOrEqual(
-    expandedFour.y + expandedFour.height + 0.5,
+  expect(app.shows("id:wish-pool-character-progress-toggle")).toBe(false);
+  expect(app.shows("id:wish-pool-character-stats-toggle")).toBe(false);
+  expect(app.shows("id:wish-pool-character-stats")).toBe(true);
+  const row0 = mustLayout(app, "wish-progress-row-character-0");
+  const row1 = mustLayout(app, "wish-progress-row-character-1");
+  expect(Math.abs(row0.height - 42)).toBeLessThanOrEqual(1);
+  expect(Math.abs(row1.height - 42)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(row1.y - (row0.y + row0.height) - 6),
+  ).toBeLessThanOrEqual(1);
+  const icon0 = mustLayout(app, "wish-progress-icon-character-0");
+  expect(Math.abs(icon0.width - 32)).toBeLessThanOrEqual(1);
+  expect(Math.abs(icon0.height - 32)).toBeLessThanOrEqual(1);
+  expect(app.shows("id:wish-progress-arrow-character-1")).toBe(false);
+  await app.hover("id:wish-progress-row-character-1");
+  expect(app.shows("id:wish-progress-arrow-character-1")).toBe(true);
+  expect(app.shows("id:wish-progress-up-character-1 >> text:歪")).toBe(true);
+  const badgeStyle = app.viewStyle("id:wish-progress-up-character-1");
+  expect(badgeStyle?.backgroundColor?.toLowerCase()).toBe(
+    `${LIGHT.lossBadgeBg.toLowerCase()}ff`,
   );
 
-  await app.press("id:wish-pool-character-progress-toggle");
-  expect(app.shows("id:wish-progress-row-character-19")).toBe(false);
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:展开全部")).toBe(true);
+  // Zero-record pool shows the centered empty note in the same 468px viewport.
+  expect(app.shows("id:wish-pool-standard-progress >> text:暂无 5" + star + " 记录")).toBe(true);
+  const emptyStandard = app.layout("id:wish-pool-standard-progress");
+  expect(emptyStandard?.height).toBe(468);
+
+  // Character four-star list has 20 rows inside the same internal scroll area.
+  await app.press("wish-pool-character-four-star");
+  expect(app.shows("id:wish-pool-character-progress-toggle")).toBe(false);
+  expect(Math.abs(mustLayout(app, "wish-pool-character-progress").height - 468)).toBeLessThanOrEqual(1);
+  const fourList = app.layout("id:wish-pool-character-progress-list");
+  expect(fourList?.height ?? 0).toBeGreaterThan(468);
+  expect(
+    Math.abs(mustLayout(app, "wish-progress-row-character-19").height - 42),
+  ).toBeLessThanOrEqual(1);
+  expect(app.shows("id:wish-pool-character-four-note")).toBe(false);
+  await app.scroll("id:wish-pool-character-progress", 300);
 }, 60000);
 
 test("Game Management switches playtime columns by content width, not window width", async () => {

@@ -70,6 +70,47 @@ async function waitReceipt(app: TestApp, text: string, timeout = 8000) {
   await closeReceipts(app);
 }
 
+async function readReceiptLine(app: TestApp, prefix: string, timeout = 8000): Promise<string> {
+  await openReceipts(app);
+  await app.waitUntil(
+    () => app.texts().some((line) => line.includes(prefix)),
+    { timeout },
+  );
+  const line = app.texts().find((item) => item.includes(prefix)) ?? "";
+  await closeReceipts(app);
+  return line;
+}
+
+async function openWishImport(app: TestApp) {
+  if (!app.shows("id:wish-import-panel")) {
+    if (app.shows("id:wish-import-open")) {
+      await app.press("id:wish-import-open");
+    } else {
+      await app.press("id:wish-import-empty-open");
+    }
+    await app.waitFor("id:wish-import-panel");
+  }
+}
+
+function countsText(app: TestApp): string[] {
+  const texts = app.texts();
+  const start = texts.indexOf("新增");
+  return start < 0 ? [] : texts.slice(start, start + 6);
+}
+
+async function startUigfImport(app: TestApp, path: string) {
+  await openWishImport(app);
+  await app.clear("uigf-file");
+  await app.type("uigf-file", path);
+  await app.press("id:wish-import-start");
+}
+
+async function confirmUigfImport(app: TestApp) {
+  expect(app.shows("id:wish-import-dialog")).toBe(true);
+  await app.press("id:wish-import-dialog-confirm");
+  await app.waitFor("id:wish-import-dialog", { state: "gone" });
+}
+
 async function createUidSpace(app: TestApp, uid: string) {
   await openAccountSpaces(app);
   await app.clear("game-uid");
@@ -2422,22 +2463,22 @@ windowsTest("clears only the chosen UID history through the confirmation dialog 
   expect(app.texts().some(line => line.includes("进度未记录"))).toBe(true);
 }, 60000);
 
-windowsTest("analyzes single-page wish overview, filters records, and imports UIGF directly", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
+windowsTest("analyzes wish pools, reorderable overview, persistent detail table and UIGF imports", async () => {
+  const star = "\u2605";
+  const app = await open(".", { width: 1200, height: 1500, colorScheme: "light" });
 
   await createUidSpace(app, "123450542");
   await createUidSpace(app, "123450541");
 
-  // Empty UID: one guided empty state instead of four fake zero-draw cards.
+  // Empty UID: one centered guided empty state, header actions stay hidden.
   await app.press("id:nav-wishes");
-  expect(app.texts()).toContain("当前游戏 UID：123450541");
+  await app.waitFor("id:wishes-empty-state");
   expect(app.texts()).toContain("UID 123450541 暂无祈愿记录");
-  expect(app.texts()).toContain("UIGF 规范");
   expect(app.texts()).toContain("导入 UIGF 记录");
   expect(app.shows("id:wish-import-open")).toBe(false);
   expect(app.shows("id:wish-export-open")).toBe(false);
-  expect(app.shows("id:wish-export-menu")).toBe(false);
-  expect(app.texts().join("\n")).not.toContain("UIGF 代码");
+  expect(app.shows("id:wish-more-open")).toBe(false);
+  expect(app.shows("id:wish-overview")).toBe(false);
   for (const card of [
     "wish-pool-standard",
     "wish-pool-character",
@@ -2447,226 +2488,181 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
     expect(app.shows(`id:${card}`)).toBe(false);
   }
 
-  // Single recognized group with an existing UID: skip preview, back up, and import directly.
-  await app.press("导入 UIGF 记录");
-  expect(app.texts()).toContain("选择文件…");
+  // Importing now always lands on the 3-cell incremental confirmation dialog.
+  await openWishImport(app);
   expect(app.shows("id:uigf-file-label >> text:UIGF 文件路径")).toBe(true);
   expect(app.shows("id:uigf-file-field >> label:UIGF 文件路径")).toBe(true);
+  await app.clear("uigf-file");
   await app.type("uigf-file", "tests/data/uigf-v4.0-initial.json");
-  await app.press("开始导入");
-  await app.waitUntil(() =>
-    app.texts().some(t => t.startsWith("已导入 UID 123450541 的祈愿记录：新增 11，重复 0，冲突 0。导入前备份：")),
-  );
+  await app.press("id:wish-import-start");
+  await app.waitFor("id:wish-import-dialog");
+  expect(app.texts()).toContain("确认导入 UIGF 祈愿记录");
+  expect(app.texts()).toContain("新增");
+  expect(app.texts()).toContain("重复");
+  expect(app.texts()).toContain("冲突");
+  expect(countsText(app)).toEqual(["新增", "11", "重复", "0", "冲突", "0"]);
+  await confirmUigfImport(app);
+  const directLine = await readReceiptLine(app, "已导入 UID 123450541 的祈愿记录：新增 11，重复 0，冲突 0");
+  expect(directLine).toContain("导入前备份：");
+  const backupPath = directLine.split("导入前备份：")[1] ?? "";
+  expect(backupPath).not.toBe("");
   expect(app.shows("id:wish-import-dialog")).toBe(false);
   expect(app.shows("id:wish-import-panel")).toBe(false);
-  expect(app.shows("id:wish-import-preview")).toBe(false);
-  const directLine = app.texts().find(t =>
-    t.startsWith("已导入 UID 123450541 的祈愿记录：新增 11，重复 0，冲突 0。导入前备份："),
-  );
-  const backupPath = directLine?.split("导入前备份：")[1] ?? "";
-  expect(backupPath).not.toBe("");
 
   expect(app.texts()).toContain("祈愿统计 · 共 11 抽");
   expect(app.shows("id:wish-import-open")).toBe(true);
   expect(app.shows("id:wish-export-open")).toBe(true);
-  expect(app.shows("id:wish-estimate-toggle")).toBe(false);
-  expect(app.texts().join("\n")).not.toContain("UIGF 代码");
-  expect(app.texts().join("\n")).not.toContain("保底估算要求最近一次");
-  expect(app.shows("id:wish-detail-toggle")).toBe(true);
-  expect(app.shows("id:wish-detail-content")).toBe(false);
-  await app.press("id:wish-detail-toggle");
-  expect(app.shows("id:wish-detail-content")).toBe(true);
+  expect(app.shows("id:wish-more-open")).toBe(true);
+  expect(app.shows("id:wish-detail-card")).toBe(true);
+  expect(app.shows("id:wish-detail-toggle")).toBe(false);
   const wishTable = findAccessibilityNode(app, "table", "抽卡明细");
   expect(wishTable).toBeDefined();
   const wishTableNodes = accessibilityNodes(wishTable ?? null);
-  for (const column of ["物品", "类型", "星级", "当次水位", "祈愿时间"]) {
+  for (const column of ["物品", "所属卡池", "类型", "星级", "当次水位", "祈愿时间"]) {
     expect(
       wishTableNodes.some(
         (node) => node.role === "columnheader" && node.name === column,
       ),
     ).toBe(true);
   }
-  expect(
-    wishTableNodes.some(
-      (node) =>
-        node.role === "row" &&
-        accessibilityNodes(node).some(
-          (cell) => cell.role === "cell" && cell.name.includes("神里绫华"),
-        ),
-    ),
-  ).toBe(true);
   expect(app.shows("id:wish-search-label >> text:筛选抽卡明细")).toBe(true);
   expect(app.shows("id:wish-search-field >> label:筛选抽卡明细")).toBe(true);
-  expect(app.texts()).toContain("UID 123450541 的抽卡明细");
+  expect(app.shows("id:wish-search")).toBe(true);
   expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
   expect(app.shows("id:wish-detail-row-1002 >> text:神里绫华")).toBe(true);
+  expect(app.shows("id:wish-detail-row-1002 >> text:角色池")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:角色")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:5 星")).toBe(true);
-  expect(app.shows("id:wish-detail-row-1002 >> text:2025-10-01 08:01:00")).toBe(true);
-  expect(app.shows("id:wish-detail-icon-1002")).toBe(true);
-  expect(app.shows("id:wish-detail-placeholder-1002")).toBe(true);
-  expect(app.shows("id:wish-detail-image-1002")).toBe(false);
-  for (const glyph of ["神", "刻", "迪"]) {
-    expect(app.texts()).not.toContain(glyph);
-  }
+  expect(app.texts().join("\n")).not.toContain("暂无对应资料");
+  expect(app.texts().join("\n")).not.toContain("查看资料");
 
-  await app.press("id:wish-detail-link-1002");
+  // Whole detail rows open the game library and keep their selected surface.
+  await app.scroll("id:wishes-page-scroll", 900);
+  await app.press("id:wish-detail-row-1002");
   expect(app.shows("id:encyclopedia-detail-characters-kamisatoayaka")).toBe(true);
   expect(app.texts().join("\n")).toContain("角色 神里绫华");
   await app.press("id:encyclopedia-detail-back");
   expect(app.shows("id:launcher-page-title >> text:祈愿分析")).toBe(true);
-  expect(app.texts()).toContain("UID 123450541 的抽卡明细");
   expect(app.shows("id:wish-detail-row-1002 >> text:≥2/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-1001 >> text:—")).toBe(true);
   expect(app.shows("id:wish-detail-row-1003 >> text:≥3/10")).toBe(true);
   expect(app.shows("id:wish-detail-row-1004 >> text:2/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-3001 >> text:≥1/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-3002 >> text:?")).toBe(true);
+  expect(
+    app.viewStyle("id:wish-detail-row-1002")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${LIGHT.navActiveBg.toLowerCase()}ff`);
 
-  // Filters survive a round trip into the game library and back.
+  // Filters preserve their state across a round trip into the game library.
   await app.press("id:wish-filter-pool-character");
   expect(app.texts()).toContain("共 5 条 · 第 1/1 页 · 时间 UTC+8");
-  await app.press("id:wish-detail-link-1002");
+  expect(
+    app.viewStyle("id:wish-pool-character")?.borderColors?.[0]?.toLowerCase(),
+  ).toBe(`${LIGHT.accent.toLowerCase()}ff`);
+  await app.press("id:wish-detail-row-1002");
   expect(app.shows("id:encyclopedia-detail-characters-kamisatoayaka")).toBe(true);
   await app.press("id:encyclopedia-detail-back");
-  expect(app.shows("id:launcher-page-title >> text:祈愿分析")).toBe(true);
   expect(app.texts()).toContain("共 5 条 · 第 1/1 页 · 时间 UTC+8");
-  expect(app.shows("id:wish-detail-row-1002 >> text:神里绫华")).toBe(true);
   await app.press("id:wish-filter-pool-all");
   expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
-  expect(app.shows("id:wish-estimate-toggle")).toBe(false);
-  expect(app.texts().join("\n")).not.toContain("保底估算要求最近一次");
-  expect(app.texts().join("\n")).not.toContain("UIGF 代码");
+
+  // Search, star filters and clear filters drive the persistent table.
+  await app.press("id:wish-filter-rarity-5");
+  expect(app.texts()).toContain("共 3 条 · 第 1/1 页 · 时间 UTC+8");
+  await app.press("id:wish-filter-rarity-all");
+  await app.type("wish-search", "神里");
+  expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC+8");
+  expect(app.shows("id:wish-detail-row-1002 >> text:神里绫华")).toBe(true);
+  await app.press("id:wish-filter-clear");
+  expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
+
+  // Pool cards keep four statistics rows visible and expose character small pity.
   expect(app.shows("id:wish-pool-chronicled >> text:集录与溯光祈愿")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:5 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-character-stats")).toBe(false);
-  expect(app.shows("id:wish-pool-character >> text:5 星 统计")).toBe(false);
-  await app.press("id:wish-pool-character-stats-toggle");
   expect(app.shows("id:wish-pool-character-stats")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:起止日期：2025-10-01")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:5 星 平均 / UP")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:2.0 / UP - (0)")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:5 星 统计")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:2 [40.00%]")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:4 星 统计")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:1 [20.00%]")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:3 星 统计")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:2 [40.00%]")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:距上次五星：1 / 90 抽 · 最多再抽 89 次")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:刻晴")).toBe(true);
-  expect(app.shows("id:wish-progress-link-character-0")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:歪")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:神里绫华")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:≥2")).toBe(true);
-  // 2025-10-01 lies inside a known banner window, and the pack schedule does
-  // not list either five star, so both are off-banner.
-  expect(app.count("id:wish-pool-character >> text:歪")).toBe(2);
-  expect(app.shows("id:wish-pool-character >> text:up!")).toBe(false);
+  expect(app.shows("id:wish-pool-character-small-pity")).toBe(true);
+  expect(app.texts().some((text) => text.includes("小保底不歪率"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("当前大保底"))).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:2 抽")).toBe(true);
   expect(app.shows("id:wish-pool-weapon >> text:距上次五星未知（80 抽上限）· 缺少五星记录 · 已导入末尾至少 2 抽未出五星")).toBe(true);
-  expect(app.shows("id:wish-pool-weapon >> text:暂无 5 星记录")).toBe(true);
-  await app.press("id:wish-pool-weapon-stats-toggle");
-  expect(app.shows("id:wish-pool-weapon >> text:起止日期：2025-10-02")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:3 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:距上次五星未知（90 抽上限）· 近期有星级未知记录 · 已导入末尾至少 1 抽未出五星")).toBe(true);
+  expect(app.shows("id:wish-pool-weapon >> text:暂无 5" + star + " 记录")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:歪")).toBe(true);
+  expect(app.count("id:wish-pool-character >> text:歪")).toBe(2);
+  expect(app.shows("id:wish-pool-character >> text:up!")).toBe(false);
   expect(app.shows("id:wish-pool-chronicled >> text:迪卢克")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:≥1")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:up!")).toBe(false);
-  expect(app.shows("id:wish-pool-chronicled >> text:歪")).toBe(false);
-  await app.press("id:wish-pool-chronicled-stats-toggle");
-  expect(app.shows("id:wish-pool-chronicled >> text:起止日期：2025-10-03")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:5 星 统计")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:1 [33.33%]")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:星级未知")).toBe(true);
-  expect(app.shows("id:wish-pool-standard >> text:1 抽")).toBe(true);
-  await app.press("id:wish-pool-standard-stats-toggle");
-  expect(app.shows("id:wish-pool-standard >> text:起止日期：2025-10-04")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:起止日期：2025-10-03 · 星级未知 1 [33.33%]")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:4" + star + " 2/10")).toBe(true);
 
-  // The in-card 5 星 / 4 星 switch updates both the pity bar and the progress rows.
+  // The flat 5-star / 4-star switch updates both the pity bar and the record rows.
   await app.press("wish-pool-character-four-star");
   expect(app.shows("id:wish-pool-character >> text:距上次四星：2 / 10 抽")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:诺艾尔")).toBe(true);
-  expect(app.shows("id:wish-pool-character >> text:≥3")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:刻晴")).toBe(false);
   await app.press("wish-pool-character-five-star");
-  expect(app.shows("id:wish-pool-character >> text:刻晴")).toBe(true);
-  await app.press("wish-pool-standard-four-star");
-  expect(app.shows("id:wish-pool-standard >> text:安柏")).toBe(true);
-  expect(app.shows("id:wish-pool-standard >> text:距上次四星：0 / 10 抽")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:歪")).toBe(true);
   await app.press("wish-pool-chronicled-four-star");
-  expect(app.shows("id:wish-pool-chronicled >> text:暂无 4 星记录")).toBe(true);
-  expect(app.shows("id:wish-pool-chronicled >> text:距上次四星未知 · 近期有星级未知记录 · 已导入末尾至少 1 抽未出四星")).toBe(true);
+  expect(app.shows("id:wish-pool-chronicled >> text:暂无 4" + star + " 记录")).toBe(true);
 
-  // The backup path from the summary is readable on disk.
-  await app.press("导入 UIGF");
-  await app.type("uigf-file", backupPath);
-  await app.press("开始导入");
-  await app.waitUntil(() =>
-    app.texts().some(t => t.startsWith("导入至 UID 123450541：新增 0，重复 0，冲突 0")),
-  );
-  await app.press("取消");
+  // The backup file imports cleanly and shows zero incremental counts.
+  await startUigfImport(app, backupPath);
+  await app.waitFor("id:wish-import-dialog");
+  expect(countsText(app)).toEqual(["新增", "0", "重复", "0", "冲突", "0"]);
+  expect(app.texts().some((t) => t.includes("没有可导入的新增记录"))).toBe(true);
+  await app.press("id:wish-import-dialog-cancel");
+  await app.waitFor("id:wish-import-dialog", { state: "gone" });
+  await readReceiptLine(app, "已取消 UIGF 导入，本机祈愿记录未变更");
 
-  // Multi-group file: modal ownership selection, skipped games, then direct backup + write.
-  await app.press("导入 UIGF");
-  await app.type("uigf-file", "tests/data/uigf-v4.1-multi.json");
-  await app.press("开始导入");
-  expect(app.shows("id:wish-import-dialog")).toBe(true);
-  expect(app.texts()).toContain("选择 UIGF 导入归属");
+  // Multi-group file: ownership selection + 3-cell counts + backup confirm.
+  await startUigfImport(app, "tests/data/uigf-v4.1-multi.json");
+  await app.waitFor("id:wish-import-dialog");
   expect(app.texts()).toContain("已跳过其他游戏数据：崩坏：星穹铁道、绝区零");
   expect(app.texts()).toContain("目标 UID：123450541");
-  expect(app.texts()).toContain("导入至 UID 123450541：新增 2，重复 1，冲突 1");
+  expect(countsText(app)).toEqual(["新增", "2", "重复", "1", "冲突", "1"]);
   expect(app.texts()).toContain("冲突记录将跳过，已保存记录会保留");
-  await app.press("备份并导入");
-  await app.waitUntil(() =>
-    app.texts().some(t => t.startsWith("已导入 UID 123450541 的祈愿记录：新增 2，重复 1，冲突 1。导入前备份：")),
-  );
-  expect(app.shows("id:wish-import-dialog")).toBe(false);
+  await confirmUigfImport(app);
+  await readReceiptLine(app, "已导入 UID 123450541 的祈愿记录：新增 2，重复 1，冲突 1");
   expect(app.texts()).toContain("祈愿统计 · 共 13 抽");
   expect(app.shows("id:wish-pool-character >> text:6 抽")).toBe(true);
-  await app.press("id:wish-pool-character-stats-toggle");
-  expect(app.shows("id:wish-pool-character >> text:2.00 / - (0)")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:温迪")).toBe(true);
-  expect(app.count("id:wish-pool-character >> text:歪")).toBe(3);
-  expect(app.shows("id:wish-pool-character >> text:up!")).toBe(false);
   expect(app.shows("id:wish-pool-weapon >> text:天空之翼")).toBe(true);
-  expect(app.shows("id:wish-pool-weapon >> text:≥3")).toBe(true);
+  expect(app.shows("id:wish-detail-row-2003 >> text:武器池")).toBe(true);
 
-  // Unrecognized group: choose a target UID explicitly, then back up and write.
-  await app.press("导入 UIGF");
-  await app.type("uigf-file", "tests/data/uigf-v4.1-multi.json");
-  await app.press("开始导入");
+  // Unrecognized group: choose a target UID explicitly, then backup and write.
+  await startUigfImport(app, "tests/data/uigf-v4.1-multi.json");
+  await app.waitFor("id:wish-import-dialog");
   await app.press("记录组 2（UID 无法识别 · 2 条）");
   expect(app.texts()).toContain("文件 UID 无法识别，请明确选择导入目标");
   await app.press("导入至 UID 123450542");
   expect(app.texts()).toContain("已选目标 UID 123450542");
-  expect(app.texts()).toContain("导入至 UID 123450542：新增 2，重复 0，冲突 0");
-  await app.press("备份并导入");
-  await app.waitUntil(() =>
-    app.texts().some(t => t.startsWith("已导入 UID 123450542 的祈愿记录：新增 2，重复 0，冲突 0。导入前备份：")),
-  );
+  expect(countsText(app)).toEqual(["新增", "2", "重复", "0", "冲突", "0"]);
+  await confirmUigfImport(app);
+  await readReceiptLine(app, "已导入 UID 123450542 的祈愿记录：新增 2，重复 0，冲突 0");
 
-  // Esc closes the ownership modal without writing anything.
-  await app.press("导入 UIGF");
-  await app.type("uigf-file", "tests/data/uigf-v4.1-multi.json");
-  await app.press("开始导入");
-  expect(app.shows("id:wish-import-dialog")).toBe(true);
+  // Esc closes the import dialog without writing.
+  await startUigfImport(app, "tests/data/uigf-v4.1-multi.json");
+  await app.waitFor("id:wish-import-dialog");
   await app.keyboard.press("escape");
   expect(app.shows("id:wish-import-dialog")).toBe(false);
-  expect(app.texts()).toContain("已取消 UIGF 导入，本机祈愿记录未变更");
+  await readReceiptLine(app, "已取消 UIGF 导入，本机祈愿记录未变更");
   expect(app.texts()).toContain("祈愿统计 · 共 13 抽");
-  await app.press("取消");
 
-  // The detail table combines pool, rarity, item-kind, and keyword filters.
-  expect(app.texts()).toContain("UID 123450541 的抽卡明细");
-  await app.press("id:wish-detail-toggle");
-  expect(app.texts()).toContain("共 13 条 · 第 1/1 页 · 时间 UTC+8");
+  // The detail table filters by keyword, pool and rarity.
   await app.type("wish-search", "15501");
   expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC+8");
-  expect(app.texts().some(t => t.includes("天空之翼"))).toBe(true);
+  expect(app.shows("id:wish-detail-row-2003 >> text:天空之翼")).toBe(true);
   await app.clear("wish-search");
   await app.type("wish-search", "1006");
   expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC+8");
-  expect(app.texts().some(t => t.includes("温迪"))).toBe(true);
+  expect(app.shows("id:wish-detail-row-1006 >> text:温迪")).toBe(true);
   await app.clear("wish-search");
   expect(app.texts()).toContain("共 13 条 · 第 1/1 页 · 时间 UTC+8");
   await app.press("id:wish-filter-pool-weapon");
@@ -2675,191 +2671,134 @@ windowsTest("analyzes single-page wish overview, filters records, and imports UI
   expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC+8");
   expect(app.shows("id:wish-detail-row-2003 >> text:天空之翼")).toBe(true);
   expect(app.shows("id:wish-detail-row-2001 >> text:西风剑")).toBe(false);
-  await app.press("id:wish-filter-kind-character");
-  expect(app.texts()).toContain("当前筛选条件下没有匹配的祈愿记录");
-  await app.press("id:wish-filter-rarity-all");
-  await app.press("id:wish-filter-kind-all");
-  expect(app.texts()).toContain("共 3 条 · 第 1/1 页 · 时间 UTC+8");
-  await app.type("wish-search", "天空");
+  await app.press("id:wish-filter-rarity-4");
   expect(app.texts()).toContain("共 1 条 · 第 1/1 页 · 时间 UTC+8");
-  expect(app.texts().some(t => t.includes("天空之翼"))).toBe(true);
-  expect(app.texts().some(t => t.includes("西风剑"))).toBe(false);
-  await app.press("清空筛选");
+  expect(app.shows("id:wish-detail-row-2001 >> text:西风剑")).toBe(true);
+  await app.press("id:wish-filter-pool-all");
+  await app.press("id:wish-filter-rarity-all");
   expect(app.texts()).toContain("共 13 条 · 第 1/1 页 · 时间 UTC+8");
 
-  // Leave a filter active; switching UID must start from the new UID's full table.
+  // Active pool filter is reset on UID switch.
   await app.press("id:wish-filter-pool-character");
   expect(app.texts()).toContain("共 6 条 · 第 1/1 页 · 时间 UTC+8");
   await switchUidSpace(app, "123450542");
   await app.press("id:nav-wishes");
+  await app.waitFor("id:wish-overview-grid");
   expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
-  await app.press("id:wish-detail-toggle");
-  expect(app.texts()).toContain("UID 123450542 的抽卡明细");
   expect(app.texts()).toContain("共 2 条 · 第 1/1 页 · 时间 UTC+8");
-  expect(app.texts().some(t => t.includes("匣里灭辰"))).toBe(true);
-  expect(app.texts().some(t => t.includes("胡桃"))).toBe(true);
-  expect(app.texts().some(t => t.includes("天空之翼"))).toBe(false);
+  expect(app.shows("id:wish-detail-row-9002 >> text:匣里灭辰")).toBe(true);
+  expect(app.shows("id:wish-detail-row-9001 >> text:胡桃")).toBe(true);
+  expect(app.shows("id:wish-detail-row-9001 >> text:角色池")).toBe(true);
+  expect(app.shows("id:wish-detail-row-9002 >> text:武器池")).toBe(true);
   expect(app.shows("id:wish-detail-row-9002 >> text:2025-10-06 08:01:00")).toBe(true);
   expect(app.shows("id:wish-detail-row-9002 >> text:4 星")).toBe(true);
+  expect(app.texts().some((text) => text.includes("天空之翼"))).toBe(false);
 
   // Reopen, verify persisted records, and round-trip UIGF export.
-  const reopened = await open(".", { width: 1024, height: 1000 });
+  const reopened = await open(".", { width: 1200, height: 1500 });
   await reopened.press("id:nav-wishes");
-  expect(reopened.texts()).toContain("当前游戏 UID：123450542");
+  await reopened.waitFor("id:wish-overview-grid");
   expect(reopened.texts()).toContain("祈愿统计 · 共 2 抽");
+  expect(reopened.texts().some((text) => text.startsWith("UID 123450542"))).toBe(true);
   expect(reopened.shows("id:wish-export-menu")).toBe(false);
   await reopened.press("id:wish-export-open");
-  expect(reopened.shows("id:wish-export-menu")).toBe(true);
-  // The export menu moves focus to its first item; Escape closes it and
-  // restores focus to the trigger, so Enter reopens it from the keyboard.
+  await reopened.waitFor("id:wish-export-menu");
+  expect(reopened.shows("id:wish-export-meta")).toBe(true);
+  expect(reopened.texts()).toContain("UIGF v4.2 · 2 条");
+  expect(reopened.shows("id:wish-export-cancel")).toBe(false);
   await reopened.keyboard.press("escape");
-  expect(reopened.shows("id:wish-export-menu")).toBe(false);
+  await reopened.waitFor("id:wish-export-menu", { state: "gone" });
   await reopened.keyboard.press("enter");
-  expect(reopened.shows("id:wish-export-menu")).toBe(true);
+  await reopened.waitFor("id:wish-export-menu");
+  await reopened.wait(120);
   await reopened.keyboard.press("enter");
-  expect(reopened.shows("id:wish-export-menu")).toBe(false);
-  await reopened.waitUntil(() =>
-    reopened.texts().some(t => t.startsWith("UID 123450542 的祈愿记录已导出：")),
-  );
-  const exportLine = reopened.texts().find(t => t.startsWith("UID 123450542 的祈愿记录已导出："));
-  expect(exportLine ?? "").not.toContain("v4.2");
-  expect(exportLine).toBeDefined();
-  const exportPath = exportLine?.split("已导出：")[1] ?? "";
-  await reopened.press("导入 UIGF");
-  await reopened.type("uigf-file", exportPath);
-  await reopened.press("开始导入");
-  await reopened.waitUntil(() =>
-    reopened.texts().some(t => t.startsWith("导入至 UID 123450542：新增 0，重复 2，冲突 0")),
-  );
-  expect(reopened.texts().some(t => t.includes("没有可导入的新增记录"))).toBe(true);
-  expect(reopened.shows("id:wish-import-dialog")).toBe(false);
-  await reopened.press("取消");
+  await reopened.waitFor("id:wish-export-menu", { state: "gone" });
+  const exportLine = await readReceiptLine(reopened, "UID 123450542 的祈愿记录已导出：");
+  const exportPath = exportLine.split("已导出：")[1] ?? "";
+  expect(exportPath).not.toBe("");
+
+  await startUigfImport(reopened, exportPath);
+  await reopened.waitFor("id:wish-import-dialog");
+  expect(countsText(reopened)).toEqual(["新增", "0", "重复", "2", "冲突", "0"]);
+  expect(reopened.texts().some((t) => t.includes("没有可导入的新增记录"))).toBe(true);
+  expect(reopened.accessibility("id:wish-import-dialog-confirm")?.disabled).toBe(true);
+  await reopened.press("id:wish-import-dialog-cancel");
+  await reopened.waitFor("id:wish-import-dialog", { state: "gone" });
 
   await switchUidSpace(reopened, "123450541");
   await reopened.press("id:nav-wishes");
+  await reopened.waitFor("id:wish-overview-grid");
   expect(reopened.texts()).toContain("祈愿统计 · 共 13 抽");
 }, 60000);
 
-windowsTest("shows every wish pity record without nested scrolling", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
+windowsTest("shows fixed-height wish record viewports with 42px rows and full detail table", async () => {
+  const star = "\u2605";
+  const app = await open(".", { width: 1200, height: 1500 });
 
   await createUidSpace(app, "123450543");
   await app.press("id:nav-wishes");
-  await app.press("导入 UIGF 记录");
-  await app.type("uigf-file", "tests/data/uigf-v4.2-pity-history.json");
-  await app.press("开始导入");
-  await app.waitUntil(() =>
-    app.texts().some(t => t.startsWith("已导入 UID 123450543 的祈愿记录：新增 30，重复 0，冲突 0")),
-  );
+  await app.waitFor("id:wishes-empty-state");
+  await startUigfImport(app, "tests/data/uigf-v4.2-pity-history.json");
+  await app.waitFor("id:wish-import-dialog");
+  expect(countsText(app)).toEqual(["新增", "30", "重复", "0", "冲突", "0"]);
+  await confirmUigfImport(app);
+  await readReceiptLine(app, "已导入 UID 123450543 的祈愿记录：新增 30，重复 0，冲突 0");
 
-  // 10 five-star records: the card shows the first six with an explicit
-  // expand toggle instead of a nested scroll area that clips later rows.
-  expect(app.shows("id:wish-pool-character-progress >> text:测试五星十")).toBe(true);
-  expect(app.shows("id:wish-pool-character-progress >> text:测试五星一")).toBe(false);
+  const viewport = app.layout("id:wish-pool-character-progress");
+  expect(viewport).toBeDefined();
+  expect(Math.abs((viewport?.height ?? 0) - 468)).toBeLessThanOrEqual(1);
+  expect(app.shows("id:wish-pool-character-progress-toggle")).toBe(false);
+  expect(app.shows("id:wish-pool-character-progress >> text:" + "测试五星十")).toBe(true);
   expect(app.shows("id:wish-pool-character-progress >> text:歪")).toBe(true);
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:展开全部")).toBe(true);
-  const collapsedFive = app.layout("id:wish-pool-character-progress");
-  if (!collapsedFive) {
-    throw new Error("five-star progress layout missing");
-  }
-  expect(Math.abs(collapsedFive.height - (6 * 32 + 5 * 4))).toBeLessThanOrEqual(1);
-  expect(app.shows("id:wish-progress-row-character-6")).toBe(false);
-  const lastCollapsedFive = app.layout("id:wish-progress-row-character-5");
-  if (!lastCollapsedFive) {
-    throw new Error("collapsed five-star row layout missing");
-  }
-  expect(lastCollapsedFive.y + lastCollapsedFive.height).toBeLessThanOrEqual(
-    collapsedFive.y + collapsedFive.height + 0.5,
-  );
+  const row0 = app.layout("id:wish-progress-row-character-0");
+  const row1 = app.layout("id:wish-progress-row-character-1");
+  expect(row0?.height).toBe(42);
+  expect(row1?.height).toBe(42);
+  expect(Math.abs((row1?.y ?? 0) - ((row0?.y ?? 0) + (row0?.height ?? 0)) - 6)).toBeLessThanOrEqual(1);
+  const icon0 = app.layout("id:wish-progress-icon-character-0");
+  expect(icon0?.width).toBe(32);
+  expect(icon0?.height).toBe(32);
+  expect(app.shows("id:wish-progress-link-character-0")).toBe(false);
 
-  await app.press("id:wish-pool-character-progress-toggle");
-  await app.waitFor("id:wish-pool-character-progress >> text:测试五星一");
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:收起")).toBe(true);
-  const expandedFive = app.layout("id:wish-pool-character-progress");
-  if (!expandedFive) {
-    throw new Error("expanded five-star progress layout missing");
-  }
-  expect(Math.abs(expandedFive.height - (10 * 32 + 9 * 4))).toBeLessThanOrEqual(1);
-  for (let index = 0; index < 10; index++) {
-    const row = app.layout(`id:wish-progress-row-character-${index}`);
-    if (!row) {
-      throw new Error(`five-star row ${index} layout missing`);
-    }
-    expect(row.y).toBeGreaterThanOrEqual(expandedFive.y - 0.5);
-    expect(row.y + row.height).toBeLessThanOrEqual(
-      expandedFive.y + expandedFive.height + 0.5,
-    );
-  }
-  await app.press("id:wish-pool-character-progress-toggle");
-  expect(app.shows("id:wish-pool-character-progress >> text:测试五星一")).toBe(false);
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:展开全部")).toBe(true);
-
-  await app.press("id:wish-detail-toggle");
-  await app.scroll("id:wish-detail-list", 1600);
+  expect(app.shows("id:wish-pool-character-stats")).toBe(true);
+  expect(app.shows("id:wish-pool-character >> text:1.0 / UP - (0)")).toBe(true);
+  expect(app.texts()).toContain("共 30 条 · 第 1/1 页 · 时间 UTC+8");
   expect(app.shows("id:wish-detail-row-5001 >> text:测试五星一")).toBe(true);
-  expect(app.shows("id:wish-detail-row-5001 >> text:暂无对应资料")).toBe(true);
-  expect(app.shows("id:wish-detail-link-5001")).toBe(false);
-  await app.press("id:wish-pool-character-stats-toggle");
-  expect(app.shows("id:wish-pool-character >> text:1.00 / - (0)")).toBe(true);
+  expect(app.texts().join("\n")).not.toContain("暂无对应资料");
+  expect(app.shows("id:wish-detail-row-5001 >> text:角色池")).toBe(true);
 
-  // 20 four-star records use the same toggle and grow to the full adaptive
-  // height without an internal scrollbar or clipped final row.
   await app.press("wish-pool-character-four-star");
   expect(app.shows("id:wish-pool-character-progress >> text:西风剑")).toBe(true);
   expect(app.shows("id:wish-pool-character >> text:距上次四星：0 / 10 抽")).toBe(true);
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:展开全部")).toBe(true);
-  expect(app.shows("id:wish-progress-row-character-6")).toBe(false);
-  const collapsedFour = app.layout("id:wish-pool-character-progress");
-  if (!collapsedFour) {
-    throw new Error("four-star progress layout missing");
-  }
-  expect(Math.abs(collapsedFour.height - (6 * 32 + 5 * 4))).toBeLessThanOrEqual(1);
-
-  await app.press("id:wish-pool-character-progress-toggle");
-  await app.waitFor("id:wish-progress-row-character-19");
-  expect(app.shows("id:wish-pool-character-progress-toggle >> text:收起")).toBe(true);
-  const expandedFour = app.layout("id:wish-pool-character-progress");
-  if (!expandedFour) {
-    throw new Error("expanded four-star progress layout missing");
-  }
-  expect(Math.abs(expandedFour.height - (20 * 32 + 19 * 4))).toBeLessThanOrEqual(1);
-  const lastExpandedFour = app.layout("id:wish-progress-row-character-19");
-  if (!lastExpandedFour) {
-    throw new Error("last four-star row layout missing");
-  }
-  expect(lastExpandedFour.y + lastExpandedFour.height).toBeLessThanOrEqual(
-    expandedFour.y + expandedFour.height + 0.5,
-  );
+  expect(app.shows("id:wish-pool-character-progress-toggle")).toBe(false);
+  expect(app.shows("id:wish-progress-row-character-19")).toBe(true);
+  const fourViewport = app.layout("id:wish-pool-character-progress");
+  expect(Math.abs((fourViewport?.height ?? 0) - 468)).toBeLessThanOrEqual(1);
+  expect(app.shows("id:wish-pool-character >> text:4" + star + " 0/10")).toBe(false);
 }, 60000);
 
 windowsTest("paginates the wish detail table at fifty rows and shows UTC+8 times", async () => {
-  const app = await open(".", { width: 1024, height: 1000 });
+  const app = await open(".", { width: 1200, height: 1500 });
 
   await createUidSpace(app, "123450544");
   await app.press("id:nav-wishes");
-  await app.press("导入 UIGF 记录");
-  await app.type("uigf-file", "tests/data/uigf-v4.2-detail-page.json");
-  await app.press("开始导入");
-  await app.waitUntil(() =>
-    app.texts().some(t => t.startsWith("已导入 UID 123450544 的祈愿记录：新增 55，重复 0，冲突 0")),
-  );
+  await app.waitFor("id:wishes-empty-state");
+  await startUigfImport(app, "tests/data/uigf-v4.2-detail-page.json");
+  await app.waitFor("id:wish-import-dialog");
+  expect(countsText(app)).toEqual(["新增", "55", "重复", "0", "冲突", "0"]);
+  await confirmUigfImport(app);
+  await readReceiptLine(app, "已导入 UID 123450544 的祈愿记录：新增 55，重复 0，冲突 0");
 
-  await app.press("id:wish-detail-toggle");
   expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
   expect(app.shows("id:wish-detail-row-55 >> text:诺艾尔")).toBe(true);
   expect(app.shows("id:wish-detail-row-50 >> text:10/90")).toBe(true);
   expect(app.shows("id:wish-detail-row-55 >> text:2025-11-01 08:54:00")).toBe(true);
-  // The 50-row page is virtualized: off-screen rows are not mounted.
-  expect(app.shows("id:wish-detail-row-6")).toBe(false);
-  expect(app.shows("id:wish-detail-row-5")).toBe(false);
-  await app.scroll("id:wish-detail-list", 1600);
   expect(app.shows("id:wish-detail-row-6 >> text:冷刃")).toBe(true);
   expect(app.shows("id:wish-detail-row-10 >> text:≥10/90")).toBe(true);
 
-  await app.press("id:wish-filter-kind-character");
-  expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
-  expect(app.shows("id:wish-detail-row-54 >> text:冷刃")).toBe(false);
-  await app.press("id:wish-filter-kind-all");
+  await app.press("id:wish-filter-rarity-5");
+  expect(app.texts()).toContain("共 5 条 · 第 1/1 页 · 时间 UTC+8");
+  await app.press("id:wish-filter-rarity-all");
   expect(app.texts()).toContain("共 55 条 · 第 1/2 页 · 时间 UTC+8");
 
   await app.press("下一页");
@@ -2957,24 +2896,25 @@ windowsTest("syncs wish records from the local game cache with progress, cancel,
   // Cancellation during the first pool discards the run without writing.
   await app.press("id:wish-sync");
   await app.waitFor("id:wish-sync-progress");
+  expect(app.shows("id:wish-sync-steps")).toBe(true);
+  expect(app.shows("id:wish-sync-bar")).toBe(true);
   await app.waitUntil(() => app.texts().some(t => t.startsWith("正在同步角色活动祈愿（1/5）")));
   await app.press("id:wish-sync-cancel");
-  await app.waitUntil(() => app.texts().includes("已取消同步祈愿记录，本次结果未写入"));
+  await readReceiptLine(app, "已取消同步祈愿记录，本次结果未写入");
   expect(app.shows("id:wish-sync-progress")).toBe(false);
   expect(app.shows("id:wish-overview")).toBe(false);
 
   // Successful sync immediately refreshes totals, pools and details.
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("已同步 UID 123450888 的祈愿记录：新增 2 条"));
+  await readReceiptLine(app, "已同步 UID 123450888 的祈愿记录：新增 2 条");
   expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
   expect(app.shows("id:wish-pool-character >> text:2 抽")).toBe(true);
-  await app.press("id:wish-detail-toggle");
   expect(app.shows("id:wish-detail-row-1700000000000000002 >> text:神里绫华")).toBe(true);
   expect(app.shows("id:wish-detail-row-1700000000000000002 >> text:2025-10-05 12:00:00")).toBe(true);
 
   // A second sync stops at existing records and adds nothing.
   await app.press("id:wish-sync");
-  await app.waitUntil(() => app.texts().includes("已同步 UID 123450888 的祈愿记录：没有新增记录"));
+  await readReceiptLine(app, "已同步 UID 123450888 的祈愿记录：没有新增记录");
   expect(app.texts()).toContain("祈愿统计 · 共 2 抽");
   const allText = app.texts().join("\n");
   expect(allText).not.toContain("fixture-wish-token");
@@ -3035,6 +2975,26 @@ test("light palette separates surface, paper, card and border planes without wea
   expect(contrastRatio(DARK.subtleBadgeBg, DARK.card)).toBeGreaterThanOrEqual(1.2);
 });
 
+windowsTest("wish meter tiers and up/off-banner tags keep dual-theme WCAG text contrast", () => {
+  for (const palette of [LIGHT, DARK]) {
+    for (const fill of [
+      palette.meterGoodFill,
+      palette.meterMidFill,
+      palette.meterHighFill,
+    ]) {
+      expect(contrastRatio(palette.ink, fill)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrastRatio(palette.ink, palette.progressTrack)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(palette.upBadgeInk, palette.upBadgeBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(palette.lossBadgeInk, palette.lossBadgeBg)).toBeGreaterThanOrEqual(4.5);
+  }
+
+
+
+
+
+});
+
 test("icon rarity tokens cover 1-5 stars with dual-theme contrast and neutral fallback", () => {
   const rarities: readonly RarityLevel[] = [1, 2, 3, 4, 5];
   for (const palette of [LIGHT, DARK]) {
@@ -3087,6 +3047,8 @@ function badgeExpectations(palette: Palette): Record<string, BadgeExpectation> {
     warning: { background: palette.warningBg, border: palette.warningBorder, foreground: palette.warningInk },
     highlight: { background: palette.highlightBadgeBg, border: palette.border, foreground: palette.highlightBadgeInk },
     danger: { background: palette.dangerBg, border: palette.dangerBorder, foreground: palette.dangerInk },
+    limited: { background: palette.upBadgeBg, border: palette.upBadgeBorder, foreground: palette.upBadgeInk },
+    offBanner: { background: palette.lossBadgeBg, border: palette.lossBadgeBorder, foreground: palette.lossBadgeInk },
   };
 }
 
@@ -3245,3 +3207,7 @@ windowsTest("PillBadge tone tokens resolve correctly from a dark start and switc
   await app.wait(60);
   expectProbePillStyles(app, LIGHT, "light");
 });
+
+
+
+

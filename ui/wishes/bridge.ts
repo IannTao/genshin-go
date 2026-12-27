@@ -3,12 +3,15 @@
 import { NativeWishes } from "genshin-go/native";
 import type {
   BridgeNotice,
+  ClearWishesOutcome,
   DetailRequest,
   DetailResponse,
   ExportOutcome,
   ImportOutcome,
   PendingSelection,
   PickFileResponse,
+  PoolOrderOutcome,
+  SwitchUidOutcome,
   WishesSnapshot,
   WishesSubscription,
   WishSyncOutcome,
@@ -84,4 +87,16 @@ export function startWishSync(): Promise<WishSyncOutcome> {
 
 export function cancelWishSync(): Promise<{ ok: boolean }> {
   return NativeWishes.cancelSync() as Promise<{ ok: boolean }>;
+}
+
+export function setWishesPoolOrder(order: string[]): Promise<PoolOrderOutcome> {
+  return NativeWishes.setPoolOrder(order) as Promise<PoolOrderOutcome>;
+}
+
+export function clearWishes(): Promise<ClearWishesOutcome> {
+  return NativeWishes.clearWishes() as Promise<ClearWishesOutcome>;
+}
+
+export function switchWishesUid(uid: string): Promise<SwitchUidOutcome> {
+  return NativeWishes.switchUid(uid) as Promise<SwitchUidOutcome>;
 }

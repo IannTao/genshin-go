@@ -18,7 +18,9 @@ use crate::image_cache::ImageCache;
 use crate::local_db::{ArchiveBucket, LocalDb};
 use crate::page_window::PageWindow;
 use crate::profile::Profile;
+use crate::settings::Settings;
 use crate::tone::Tone;
+use chrono::{Duration, Utc};
 use nsh_core::element::{open_url, pick_paths};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
@@ -95,6 +97,9 @@ pub(crate) struct WishesBridge {
     revision: Signal<u64>,
     encyclopedia: Option<Encyclopedia>,
     image_cache: Option<ImageCache>,
+    settings: Settings,
+    pool_order: Signal<Vec<String>>,
+    last_sync: Signal<BTreeMap<String, String>>,
     wish_sync: Rc<dyn WishSyncPort>,
     sync_view: Signal<SyncView>,
     sync_cancel: Rc<RefCell<Option<Rc<Cell<bool>>>>>,
@@ -130,13 +135,20 @@ impl WishesBridge {
         encyclopedia: Option<Encyclopedia>,
         image_cache: Option<ImageCache>,
         wish_sync: Rc<dyn WishSyncPort>,
+        settings: Settings,
     ) -> Self {
+        let snapshot = settings.snapshot();
+        let pool_order = normalize_pool_order(&snapshot.wishes_pool_order);
+        let last_sync = snapshot.wishes_last_sync;
         Self {
             db,
             profile,
             revision,
             encyclopedia,
             image_cache,
+            settings,
+            pool_order: signal(pool_order),
+            last_sync: signal(last_sync),
             wish_sync,
             sync_view: signal(SyncView::default()),
             sync_cancel: Rc::new(RefCell::new(None)),
@@ -193,11 +205,21 @@ impl WishesBridge {
         self.revision_mirror.set(revision);
         let snapshot_revision = self.next_snapshot_revision();
         let sync = self.sync_view.get().projection();
+        let pool_order = self.pool_order.get();
+        let last_sync = self.last_sync.get();
+        let uids = profile.uids.clone();
+        let last_sync_for = |uid: Option<&str>| -> Value {
+            uid.and_then(|uid| last_sync.get(uid))
+                .map_or(Value::Null, |stamp| Value::String(stamp.clone()))
+        };
         let Some(uid) = profile.active_uid.clone() else {
             return json!({
                 "revision": snapshot_revision,
                 "dataRevision": revision,
                 "activeUid": Value::Null,
+                "uids": uids,
+                "poolOrder": pool_order,
+                "lastSync": Value::Null,
                 "error": Value::Null,
                 "hasRecords": false,
                 "totalRecords": 0,
@@ -212,6 +234,9 @@ impl WishesBridge {
                 "revision": snapshot_revision,
                 "dataRevision": revision,
                 "activeUid": uid,
+                "uids": uids,
+                "poolOrder": pool_order,
+                "lastSync": last_sync_for(Some(uid.as_str())),
                 "error": error,
                 "hasRecords": false,
                 "totalRecords": 0,
@@ -228,6 +253,9 @@ impl WishesBridge {
                     "revision": snapshot_revision,
                     "dataRevision": revision,
                     "activeUid": uid,
+                    "uids": uids,
+                    "poolOrder": pool_order,
+                    "lastSync": last_sync_for(Some(uid.as_str())),
                     "error": danger(error).message(),
                     "hasRecords": false,
                     "totalRecords": 0,
@@ -257,6 +285,9 @@ impl WishesBridge {
                 "revision": snapshot_revision,
                 "dataRevision": revision,
                 "activeUid": uid,
+                "uids": uids,
+                "poolOrder": pool_order,
+                "lastSync": last_sync_for(Some(uid.as_str())),
                 "error": Value::Null,
                 "hasRecords": false,
                 "totalRecords": 0,
@@ -278,6 +309,9 @@ impl WishesBridge {
                     "revision": snapshot_revision,
                     "dataRevision": revision,
                     "activeUid": uid,
+                    "uids": uids,
+                    "poolOrder": pool_order,
+                    "lastSync": last_sync_for(Some(uid.as_str())),
                     "error": Value::Null,
                     "hasRecords": true,
                     "totalRecords": total,
@@ -295,6 +329,9 @@ impl WishesBridge {
                 "revision": snapshot_revision,
                 "dataRevision": revision,
                 "activeUid": uid,
+                "uids": uids,
+                "poolOrder": pool_order,
+                "lastSync": last_sync_for(Some(uid.as_str())),
                 "error": Value::Null,
                 "hasRecords": true,
                 "totalRecords": total,
@@ -451,6 +488,9 @@ impl WishesBridge {
             None => json!({
                 "hasTarget": false,
                 "summary": Value::Null,
+                "added": 0,
+                "duplicate": 0,
+                "conflict": 0,
                 "conflicts": false,
                 "hasChanges": false,
                 "error": Value::Null,
@@ -460,6 +500,9 @@ impl WishesBridge {
                 Err(error) => json!({
                     "hasTarget": true,
                     "summary": Value::Null,
+                    "added": 0,
+                    "duplicate": 0,
+                    "conflict": 0,
                     "conflicts": false,
                     "hasChanges": false,
                     "error": danger(error).message(),
@@ -469,6 +512,9 @@ impl WishesBridge {
                     Ok(plan) => json!({
                         "hasTarget": true,
                         "summary": plan.summary(),
+                        "added": plan.additions_count(),
+                        "duplicate": plan.duplicates_count(),
+                        "conflict": plan.conflicts_count(),
                         "conflicts": plan.has_conflicts(),
                         "hasChanges": plan.has_changes(),
                         "error": Value::Null,
@@ -477,6 +523,9 @@ impl WishesBridge {
                     Err(error) => json!({
                         "hasTarget": true,
                         "summary": Value::Null,
+                        "added": 0,
+                        "duplicate": 0,
+                        "conflict": 0,
                         "conflicts": false,
                         "hasChanges": false,
                         "error": danger(error).message(),
@@ -522,20 +571,6 @@ impl WishesBridge {
             });
         }
         let profile = self.profile.get_untracked();
-        let direct_uid = match archive.groups.as_slice() {
-            [group] => group.uid.as_deref().and_then(|uid| {
-                profile
-                    .uids
-                    .iter()
-                    .any(|candidate| candidate == uid)
-                    .then(|| uid.to_owned())
-            }),
-            _ => None,
-        };
-        if let Some(uid) = direct_uid {
-            let archive = Rc::new(archive);
-            return self.import_direct(&archive, 0, &uid);
-        }
         let target = default_target(&archive, 0, &profile);
         let pending = PendingImport {
             source_path: path.to_owned(),
@@ -546,63 +581,6 @@ impl WishesBridge {
         let view = self.pending_json(&pending);
         *self.pending.borrow_mut() = Some(pending);
         json!({ "status": "pending", "pending": view })
-    }
-
-    fn import_direct(&self, archive: &Rc<Archive>, index: usize, uid: &str) -> Value {
-        let Some(group) = archive.groups.get(index) else {
-            return json!({
-                "status": "message",
-                "notice": notice_json(&danger("未找到对应的原神记录组")),
-            });
-        };
-        let db = match &self.db {
-            Ok(db) => db,
-            Err(error) => {
-                return json!({
-                    "status": "message",
-                    "notice": notice_json(&danger(error)),
-                });
-            }
-        };
-        let plan = match store::preview(db, uid, group) {
-            Ok(plan) => plan,
-            Err(error) => {
-                return json!({
-                    "status": "message",
-                    "notice": notice_json(&danger(error)),
-                });
-            }
-        };
-        if !plan.has_changes() {
-            return json!({
-                "status": "message",
-                "notice": notice_json(&Notice::info(with_skipped_note(
-                    archive,
-                    format!(
-                        "{}。没有可导入的新增记录，本机祈愿记录未变更",
-                        plan.summary()
-                    ),
-                ))),
-            });
-        }
-        match store::import(db, group, &plan) {
-            Ok(backup) => {
-                *self.pending.borrow_mut() = None;
-                self.revision.update(|revision| *revision += 1);
-                json!({
-                    "status": "imported",
-                    "notice": notice_json(&Notice::success(with_skipped_note(
-                        archive,
-                        plan.result_summary(&backup),
-                    ))),
-                    "snapshot": self.snapshot(),
-                })
-            }
-            Err(error) => json!({
-                "status": "message",
-                "notice": notice_json(&danger(format!("导入失败：{error}"))),
-            }),
-        }
     }
 
     fn select_group(&self, index: usize) -> Value {
@@ -683,6 +661,7 @@ impl WishesBridge {
         match store::import(db, group, &plan) {
             Ok(backup) => {
                 *self.pending.borrow_mut() = None;
+                self.record_last_sync(&uid);
                 self.revision.update(|revision| *revision += 1);
                 json!({
                     "status": "imported",
@@ -744,6 +723,131 @@ impl WishesBridge {
         self.sync_view.set(SyncView::default());
     }
 
+    fn record_last_sync(&self, uid: &str) {
+        let stamp = current_sync_timestamp();
+        self.last_sync.update(|map| {
+            map.insert(uid.to_owned(), stamp.clone());
+        });
+        if let Err(error) = self.settings.update(|settings| {
+            settings.wishes_last_sync.insert(uid.to_owned(), stamp);
+        }) {
+            log::warn!("保存祈愿同步时间失败：{error}");
+        }
+    }
+
+    fn forget_last_sync(&self, uid: &str) {
+        self.last_sync.update(|map| {
+            map.remove(uid);
+        });
+        if let Err(error) = self.settings.update(|settings| {
+            settings.wishes_last_sync.remove(uid);
+        }) {
+            log::warn!("清除祈愿同步时间失败：{error}");
+        }
+    }
+
+    fn set_pool_order(&self, order: &Value) -> Value {
+        let Some(values) = order.as_array() else {
+            return json!({
+                "ok": false,
+                "notice": notice_json(&Notice::warning("卡池顺序格式无效")),
+                "snapshot": self.snapshot(),
+            });
+        };
+        let requested = values
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let next = normalize_pool_order(&requested);
+        match self.settings.update(|settings| {
+            settings.wishes_pool_order.clone_from(&next);
+        }) {
+            Ok(_) => {
+                self.pool_order.set(next);
+                json!({
+                    "ok": true,
+                    "notice": Value::Null,
+                    "snapshot": self.snapshot(),
+                })
+            }
+            Err(error) => json!({
+                "ok": false,
+                "notice": notice_json(&danger(format!("保存卡池顺序失败：{error}"))),
+                "snapshot": self.snapshot(),
+            }),
+        }
+    }
+
+    fn clear_wishes(&self) -> Value {
+        let Some(db) = self.db.as_ref().ok() else {
+            return json!({
+                "status": "error",
+                "notice": notice_json(&danger("本机数据暂不可用，无法清空祈愿记录")),
+                "snapshot": self.snapshot(),
+            });
+        };
+        let Some(uid) = self.profile.get_untracked().active_uid else {
+            return json!({
+                "status": "error",
+                "notice": notice_json(&Notice::warning("请先选择游戏 UID")),
+                "snapshot": self.snapshot(),
+            });
+        };
+        match store::clear(db, &uid) {
+            Ok(cleared) => {
+                *self.pending.borrow_mut() = None;
+                self.forget_last_sync(&uid);
+                self.revision.update(|revision| *revision += 1);
+                json!({
+                    "status": "cleared",
+                    "backup": cleared.backup.display().to_string(),
+                    "removed": cleared.removed,
+                    "notice": notice_json(&Notice::success(cleared.result_summary(&uid))),
+                    "snapshot": self.snapshot(),
+                })
+            }
+            Err(error) => {
+                let notice = if error == "没有可清空的祈愿记录" {
+                    Notice::info(error)
+                } else {
+                    danger(format!("清空祈愿记录失败：{error}"))
+                };
+                json!({
+                    "status": "error",
+                    "notice": notice_json(&notice),
+                    "snapshot": self.snapshot(),
+                })
+            }
+        }
+    }
+
+    fn switch_uid(&self, uid: &str) -> Value {
+        let Some(db) = self.db.as_ref().ok() else {
+            return json!({
+                "ok": false,
+                "notice": notice_json(&danger("本机数据暂不可用，无法切换 UID")),
+                "snapshot": self.snapshot(),
+            });
+        };
+        match db.select_uid(uid, false) {
+            Ok(profile) => {
+                self.profile.set(profile);
+                self.pending.borrow_mut().take();
+                json!({
+                    "ok": true,
+                    "notice": Value::Null,
+                    "snapshot": self.snapshot(),
+                })
+            }
+            Err(error) => json!({
+                "ok": false,
+                "notice": notice_json(&danger(error)),
+                "snapshot": self.snapshot(),
+            }),
+        }
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one sync orchestration keeps progress, UID isolation, storage and notices together"
@@ -752,6 +856,8 @@ impl WishesBridge {
         if self.sync_view.get_untracked().running {
             return json!({
                 "status": "busy",
+                "code": "busy",
+                "cachedUid": Value::Null,
                 "notice": notice_json(&Notice::warning("正在同步祈愿记录，请稍候")),
                 "snapshot": self.snapshot(),
             });
@@ -761,6 +867,8 @@ impl WishesBridge {
             Err(error) => {
                 return json!({
                     "status": "error",
+                    "code": "local_data",
+                    "cachedUid": Value::Null,
                     "notice": notice_json(&danger(error)),
                     "snapshot": self.snapshot(),
                 });
@@ -810,6 +918,8 @@ impl WishesBridge {
             let notice = Notice::info("已取消同步祈愿记录，本次结果未写入");
             return json!({
                 "status": "cancelled",
+                "code": "cancelled",
+                "cachedUid": Value::Null,
                 "notice": notice_json(&notice),
                 "snapshot": self.snapshot(),
             });
@@ -824,9 +934,16 @@ impl WishesBridge {
                 } else {
                     "error"
                 };
+                let code = super::port::failure_code(&error);
+                let cached_uid = match &error {
+                    SyncError::UidMismatch { cached_uid, .. } => Value::String(cached_uid.clone()),
+                    _ => Value::Null,
+                };
                 let notice = super::port::failure_notice(&error);
                 return json!({
                     "status": status,
+                    "code": code,
+                    "cachedUid": cached_uid,
                     "notice": notice_json(&notice),
                     "snapshot": self.snapshot(),
                 });
@@ -837,6 +954,8 @@ impl WishesBridge {
             let notice = Notice::info("没有可同步的祈愿记录");
             return json!({
                 "status": "completed",
+                "code": "empty",
+                "cachedUid": Value::Null,
                 "added": 0,
                 "uid": Value::Null,
                 "notice": notice_json(&notice),
@@ -850,11 +969,13 @@ impl WishesBridge {
             self.finish_sync();
             let error = SyncError::UidMismatch {
                 active_uid: active.to_owned(),
-                cached_uid: uid,
+                cached_uid: uid.clone(),
             };
             let notice = super::port::failure_notice(&error);
             return json!({
                 "status": "error",
+                "code": "uid_mismatch",
+                "cachedUid": uid,
                 "notice": notice_json(&notice),
                 "snapshot": self.snapshot(),
             });
@@ -868,6 +989,7 @@ impl WishesBridge {
                 if let Ok(profile) = db.load_profile() {
                     self.profile.set(profile);
                 }
+                self.record_last_sync(&uid);
                 self.revision.update(|revision| *revision += 1);
                 let notice = if added == 0 {
                     Notice::info(format!("已同步 UID {uid} 的祈愿记录：没有新增记录"))
@@ -876,6 +998,8 @@ impl WishesBridge {
                 };
                 json!({
                     "status": "completed",
+                    "code": "ok",
+                    "cachedUid": Value::Null,
                     "added": added,
                     "uid": uid,
                     "notice": notice_json(&notice),
@@ -884,13 +1008,16 @@ impl WishesBridge {
             }
             Err(error) => {
                 self.finish_sync();
-                let notice = if error.contains("不一致") {
+                let mismatch = error.contains("不一致");
+                let notice = if mismatch {
                     Notice::danger(error)
                 } else {
                     danger(format!("保存祈愿记录失败：{error}"))
                 };
                 json!({
                     "status": "error",
+                    "code": if mismatch { "uid_mismatch" } else { "storage_error" },
+                    "cachedUid": Value::Null,
                     "notice": notice_json(&notice),
                     "snapshot": self.snapshot(),
                 })
@@ -908,6 +1035,9 @@ fn default_snapshot() -> Value {
         "revision": 0,
         "dataRevision": 0,
         "activeUid": Value::Null,
+        "uids": [],
+        "poolOrder": default_pool_order(),
+        "lastSync": Value::Null,
         "error": Value::Null,
         "hasRecords": false,
         "totalRecords": 0,
@@ -982,14 +1112,6 @@ fn export_notice(db: &LocalDb, uid: &str, folder: &Path) -> Value {
     notice_json(&notice)
 }
 
-fn with_skipped_note(archive: &Archive, text: String) -> String {
-    if archive.skipped.is_empty() {
-        text
-    } else {
-        format!("已跳过其他游戏数据：{}。{text}", archive.skipped.join("、"))
-    }
-}
-
 fn default_target(archive: &Archive, index: usize, profile: &Profile) -> String {
     let Some(group) = archive.groups.get(index) else {
         return String::new();
@@ -1048,6 +1170,35 @@ const fn pool_key(pool: Pool) -> &'static str {
         Pool::ChronicledAndLightrace => "chronicled",
         Pool::Beginner => "beginner",
     }
+}
+
+fn default_pool_order() -> Vec<String> {
+    Pool::OVERVIEW
+        .into_iter()
+        .map(|pool| pool_key(pool).to_owned())
+        .collect()
+}
+
+fn normalize_pool_order(order: &[String]) -> Vec<String> {
+    let defaults = default_pool_order();
+    let mut normalized = Vec::with_capacity(defaults.len());
+    for key in order {
+        if defaults.contains(key) && !normalized.contains(key) {
+            normalized.push(key.clone());
+        }
+    }
+    for key in defaults {
+        if !normalized.contains(&key) {
+            normalized.push(key);
+        }
+    }
+    normalized
+}
+
+fn current_sync_timestamp() -> String {
+    (Utc::now() + Duration::hours(8))
+        .format("%Y-%m-%d %H:%M")
+        .to_string()
 }
 
 fn pool_from_key(key: &str) -> Option<Pool> {
@@ -1238,6 +1389,12 @@ fn pool_card_json(pool: Pool, stats: Option<&PoolStatistics>, data: Option<&Data
             "threeLabel": stats.stat_label(Rarity::Three),
             "unknownLabel": (stats.rarity_count(Rarity::Unknown) > 0)
                 .then(|| stats.stat_label(Rarity::Unknown)),
+            "smallPityRate": (pool == Pool::Character)
+                .then(|| stats.small_pity_rate_label()),
+            "smallPityWins": stats.small_pity_wins(),
+            "smallPityAttempts": stats.small_pity_attempts(),
+            "guaranteeState": stats.character_guarantee().key(),
+            "guaranteeLabel": stats.character_guarantee().label(),
         },
         "pity": {
             "five": {
@@ -1261,6 +1418,7 @@ fn pool_card_json(pool: Pool, stats: Option<&PoolStatistics>, data: Option<&Data
 fn detail_row_json(wish: &Wish, watermark: &str, data: Option<&Data>) -> Value {
     let rarity = wish.rarity();
     let display_name = wish.display_name();
+    let pool = wish.pool();
     let (name, target) = resolved_item_json(
         data,
         wish.item_id(),
@@ -1273,6 +1431,8 @@ fn detail_row_json(wish: &Wish, watermark: &str, data: Option<&Data>) -> Value {
         "name": name,
         "kind": kind_key(wish.item_kind()),
         "kindLabel": wish.item_kind().label(),
+        "poolKey": pool.map_or("unknown", pool_key),
+        "poolLabel": pool.map_or("未知卡池", |pool| pool.meta().filter_label),
         "rarityKey": rarity_key(rarity),
         "rarityLabel": rarity_label(rarity),
         "rarity": rarity_number(rarity),
@@ -1508,6 +1668,8 @@ impl NativeWishes {
         let Some(bridge) = current_bridge() else {
             return json!({
                 "status": "error",
+                "code": "local_data",
+                "cachedUid": Value::Null,
                 "notice": notice_json(&danger("本机祈愿数据暂不可用")),
                 "snapshot": default_snapshot(),
             });
@@ -1518,6 +1680,52 @@ impl NativeWishes {
     /// Requests cancellation of the active wish-history sync.
     pub(crate) fn cancel_sync(_cx: &mut ModuleCx) -> Value {
         current_bridge().map_or_else(|| json!({ "ok": false }), |bridge| bridge.cancel_sync())
+    }
+
+    /// Persists the user-ordered pool overview card keys and returns the new snapshot.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "native module actions receive JSON arguments by value from TSX"
+    )]
+    pub(crate) fn set_pool_order(order: Value, _cx: &mut ModuleCx) -> Value {
+        current_bridge().map_or_else(
+            || {
+                json!({
+                    "ok": false,
+                    "notice": notice_json(&danger("本机祈愿数据暂不可用")),
+                    "snapshot": default_snapshot(),
+                })
+            },
+            |bridge| bridge.set_pool_order(&order),
+        )
+    }
+
+    /// Clears only the active UID's wish records after writing a backup file.
+    pub(crate) fn clear_wishes(_cx: &mut ModuleCx) -> Value {
+        current_bridge().map_or_else(
+            || {
+                json!({
+                    "status": "error",
+                    "notice": notice_json(&danger("本机祈愿数据暂不可用")),
+                    "snapshot": default_snapshot(),
+                })
+            },
+            |bridge| bridge.clear_wishes(),
+        )
+    }
+
+    /// Switches the active UID space in place for one-step sync error repair.
+    pub(crate) fn switch_uid(uid: String, _cx: &mut ModuleCx) -> Value {
+        current_bridge().map_or_else(
+            || {
+                json!({
+                    "ok": false,
+                    "notice": notice_json(&danger("本机祈愿数据暂不可用")),
+                    "snapshot": default_snapshot(),
+                })
+            },
+            |bridge| bridge.switch_uid(&uid),
+        )
     }
 
     /// Opens the UIGF standard page in the default browser.
@@ -1557,7 +1765,11 @@ mod tests {
         assert_eq!(card["pity"]["five"]["short"], "1 / 90");
         assert_eq!(card["pity"]["five"]["tier"], "good");
         assert_eq!(card["pity"]["four"]["label"], "距上次四星：2 / 10 抽");
-        assert_eq!(card["stats"]["averageLabel"], "2.00 / - (0)");
+        assert_eq!(card["pity"]["four"]["short"], "2 / 10");
+        assert_eq!(card["stats"]["averageLabel"], "2.0 / UP - (0)");
+        assert_eq!(card["stats"]["smallPityRate"], "—");
+        assert_eq!(card["stats"]["guaranteeState"], "unknown");
+        assert_eq!(card["stats"]["guaranteeLabel"], "未知");
         assert_eq!(card["stats"]["fiveLabel"], "2 [50.00%]");
         assert_eq!(card["fiveRecords"][0]["name"], "刻晴");
         assert_eq!(card["fiveRecords"][0]["drawsLabel"], "2");
@@ -1581,6 +1793,8 @@ mod tests {
         assert_eq!(row["name"], "刻晴");
         assert_eq!(row["kind"], "character");
         assert_eq!(row["kindLabel"], "角色");
+        assert_eq!(row["poolKey"], "character");
+        assert_eq!(row["poolLabel"], "角色池");
         assert_eq!(row["rarityKey"], "five");
         assert_eq!(row["rarityLabel"], "5 星");
         assert_eq!(row["watermark"], "2/90");
@@ -1604,6 +1818,24 @@ mod tests {
         assert_eq!(records[1].item_id(), "");
         assert_eq!(records[1].display_name(), "未收录角色");
         Ok(())
+    }
+
+    #[test]
+    fn pool_order_normalizes_defaults_and_drops_unknown_keys() {
+        assert_eq!(
+            default_pool_order(),
+            vec!["character", "weapon", "chronicled", "standard"]
+        );
+        assert_eq!(
+            normalize_pool_order(&[
+                "standard".into(),
+                "weapon".into(),
+                "standard".into(),
+                "bogus".into(),
+            ]),
+            vec!["standard", "weapon", "character", "chronicled"]
+        );
+        assert_eq!(normalize_pool_order(&[]), default_pool_order());
     }
 
     #[test]

@@ -19,7 +19,9 @@ export type BadgeTone =
   | "warning"
   | "highlight"
   | "danger"
-  | "pending";
+  | "pending"
+  | "limited"
+  | "offBanner";
 
 interface BadgeLook {
   background: string;
@@ -66,6 +68,10 @@ function badgeLook(tone: BadgeTone): BadgeLook {
       };
     case "highlight":
       return { background: c.highlightBadgeBg, border: c.border, foreground: c.highlightBadgeInk };
+    case "limited":
+      return { background: c.upBadgeBg, border: c.upBadgeBorder, foreground: c.upBadgeInk };
+    case "offBanner":
+      return { background: c.lossBadgeBg, border: c.lossBadgeBorder, foreground: c.lossBadgeInk };
     case "danger":
       return {
         background: c.dangerBg,

@@ -18,6 +18,7 @@ export function SegmentedControl(props: {
   value: string;
   onChange: (value: string) => void;
   testID?: string;
+  fullWidth?: boolean;
 }) {
   const refs: Array<ViewRef | null> = [];
   const geometry = props.options.map(() => ({ x: signal(0), width: signal(0) }));
@@ -47,7 +48,7 @@ export function SegmentedControl(props: {
       role="radiogroup"
       accessibilityLabel={props.label}
       style={{
-        alignSelf: "flex-start",
+        alignSelf: props.fullWidth ? "stretch" : "flex-start",
         position: "relative",
         flexDirection: "row",
         alignItems: "center",
@@ -100,7 +101,13 @@ export function SegmentedControl(props: {
               select(props.options.length - 1);
             }
           }}
-          style={{ position: "relative", zIndex: 1, flexDirection: "row" }}
+          style={{
+            position: "relative",
+            zIndex: 1,
+            flexDirection: "row",
+            flex: props.fullWidth ? 1 : undefined,
+            minWidth: props.fullWidth ? 0 : undefined,
+          }}
         >
           <BaseButton
             ref={(node) => {
@@ -126,6 +133,8 @@ export function SegmentedControl(props: {
             }}
             style={{
               minHeight: 28,
+              flex: props.fullWidth ? 1 : undefined,
+              justifyContent: props.fullWidth ? "center" : undefined,
               paddingHorizontal: SPACE_3,
               paddingVertical: SPACE_1,
               borderRadius: RADIUS_INNER,

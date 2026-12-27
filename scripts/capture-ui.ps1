@@ -196,16 +196,18 @@ test("capture ui wide dual-theme screenshots", async () => {
       }
     }
     if (seeded && target.key === "wishes") {
-      const standard = app.layout("id:wish-pool-standard");
       const character = app.layout("id:wish-pool-character");
       const weapon = app.layout("id:wish-pool-weapon");
       const chronicled = app.layout("id:wish-pool-chronicled");
-      if (!standard || !character || !weapon || !chronicled) {
+      const standard = app.layout("id:wish-pool-standard");
+      if (!character || !weapon || !chronicled || !standard) {
         throw new Error("wishes: pool cards layout missing");
       }
-      const ys = [standard.y, character.y, weapon.y, chronicled.y];
-      if (Math.max(...ys) - Math.min(...ys) > 0.5 || character.x < standard.x + standard.width - 0.5 || weapon.x < character.x + character.width - 0.5 || chronicled.x < weapon.x + weapon.width - 0.5) {
-        throw new Error("wishes: wide desktop must keep four pool cards in one row: " + JSON.stringify([standard, character, weapon, chronicled]));
+      const cards = [character, weapon, chronicled, standard];
+      const ys = cards.map((card) => card.y);
+      const bottoms = cards.map((card) => card.y + card.height);
+      if (Math.max(...ys) - Math.min(...ys) > 0.5 || weapon.x < character.x + character.width - 0.5 || chronicled.x < weapon.x + weapon.width - 0.5 || standard.x < chronicled.x + chronicled.width - 0.5 || Math.max(...bottoms) - Math.min(...bottoms) > 1) {
+        throw new Error("wishes: wide desktop must keep four equal-height ordered pool cards: " + JSON.stringify(cards));
       }
     }
     if (seeded && target.key === "encyclopedia") {

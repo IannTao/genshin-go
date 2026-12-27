@@ -1007,6 +1007,7 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         encyclopedia.clone(),
         image_cache.clone(),
         wish_sync_port,
+        settings_module.clone(),
     );
     settings
         .preferences()

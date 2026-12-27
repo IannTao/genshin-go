@@ -39,15 +39,19 @@ function Probe() {
         alignItems: "flex-start",
       }}
     >
-      <ProbeBadge tone="neutral" />
-      <ProbeBadge tone="accent" />
-      <ProbeBadge tone="positive" />
-      <ProbeBadge tone="pending" />
-      <ProbeBadge tone="negative" />
-      <ProbeBadge tone="info" />
-      <ProbeBadge tone="warning" />
-      <ProbeBadge tone="highlight" />
-      <ProbeBadge tone="danger" />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
+        <ProbeBadge tone="neutral" />
+        <ProbeBadge tone="accent" />
+        <ProbeBadge tone="positive" />
+        <ProbeBadge tone="pending" />
+        <ProbeBadge tone="negative" />
+        <ProbeBadge tone="info" />
+        <ProbeBadge tone="warning" />
+        <ProbeBadge tone="highlight" />
+        <ProbeBadge tone="danger" />
+        <ProbeBadge tone="limited" />
+        <ProbeBadge tone="offBanner" />
+      </View>
       <RarityBadge rarity={5} testID="badge-rarity-5" />
       <RarityBadge rarity={4} testID="badge-rarity-4" />
       <RarityBadge rarity={3} testID="badge-rarity-3" />

@@ -109,10 +109,10 @@ impl Pool {
     ];
 
     pub const OVERVIEW: [Self; 4] = [
-        Self::Standard,
         Self::Character,
         Self::Weapon,
         Self::ChronicledAndLightrace,
+        Self::Standard,
     ];
 
     pub fn meta(self) -> PoolMeta {

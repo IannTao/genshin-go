@@ -17,7 +17,9 @@ export function EmptyState(props: {
   title: string;
   message?: string;
   action?: JSX.Element;
+  centered?: boolean;
 }) {
+  const centered = () => props.centered === true;
   return (
     <Card
       testID={props.testID}
@@ -26,7 +28,7 @@ export function EmptyState(props: {
         minWidth: 0,
         padding: SPACE_4,
         gap: SPACE_3,
-        alignItems: "flex-start",
+        alignItems: centered() ? "center" : "flex-start",
       }}
     >
       {props.icon ? <Icon markup={props.icon} color={p().mutedInk} size={ICON_LARGE} /> : null}
@@ -39,6 +41,7 @@ export function EmptyState(props: {
           fontSize: CARD_HEADING,
           fontWeight: "600",
           color: p().ink,
+          textAlign: centered() ? "center" : "left",
         }}
       >
         {props.title}
@@ -50,13 +53,21 @@ export function EmptyState(props: {
             minWidth: 0,
             fontSize: BODY,
             color: p().mutedInk,
+            textAlign: centered() ? "center" : "left",
           }}
         >
           {props.message}
         </Text>
       ) : null}
       {props.action ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: SPACE_2,
+            justifyContent: centered() ? "center" : "flex-start",
+          }}
+        >
           {props.action}
         </View>
       ) : null}

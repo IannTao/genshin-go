@@ -38,6 +38,11 @@ export interface PoolStatisticsProjection {
   fourLabel: string;
   threeLabel: string;
   unknownLabel: string | null;
+  smallPityRate: string | null;
+  smallPityWins: number;
+  smallPityAttempts: number;
+  guaranteeState: "small" | "large" | "unknown";
+  guaranteeLabel: string;
 }
 
 export interface PityProjection {
@@ -83,6 +88,9 @@ export interface WishesSnapshot {
   revision: number;
   dataRevision: number;
   activeUid: string | null;
+  uids: string[];
+  poolOrder: string[];
+  lastSync: string | null;
   error: string | null;
   hasRecords: boolean;
   totalRecords: number;
@@ -105,9 +113,31 @@ export interface WishSyncProgress {
 
 export interface WishSyncOutcome {
   status: "completed" | "cancelled" | "error" | "busy";
+  code?: string | null;
+  cachedUid?: string | null;
   notice: BridgeNotice | null;
   added?: number;
   uid?: string | null;
+  snapshot?: WishesSnapshot;
+}
+
+export interface PoolOrderOutcome {
+  ok: boolean;
+  notice: BridgeNotice | null;
+  snapshot?: WishesSnapshot;
+}
+
+export interface ClearWishesOutcome {
+  status: "cleared" | "error";
+  backup?: string;
+  removed?: number;
+  notice: BridgeNotice | null;
+  snapshot?: WishesSnapshot;
+}
+
+export interface SwitchUidOutcome {
+  ok: boolean;
+  notice: BridgeNotice | null;
   snapshot?: WishesSnapshot;
 }
 
@@ -122,6 +152,8 @@ export interface DetailRow {
   name: string;
   kind: "character" | "weapon" | "unknown";
   kindLabel: string;
+  poolKey: string;
+  poolLabel: string;
   rarityKey: RarityKey;
   rarityLabel: string;
   rarity: number;
@@ -163,6 +195,9 @@ export interface PendingTargetOption {
 export interface PendingPlan {
   hasTarget: boolean;
   summary: string | null;
+  added: number;
+  duplicate: number;
+  conflict: number;
   conflicts: boolean;
   hasChanges: boolean;
   error: string | null;

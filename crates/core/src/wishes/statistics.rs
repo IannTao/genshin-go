@@ -73,9 +73,36 @@ impl DrawCost {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FiveStarOutcome {
+pub enum FiveStarOutcome {
     Up,
     OffBanner,
+}
+
+/// Current character-banner guarantee state derived only from known outcomes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GuaranteeState {
+    Small,
+    Large,
+    #[default]
+    Unknown,
+}
+
+impl GuaranteeState {
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Large => "large",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Small => "小保底",
+            Self::Large => "大保底",
+            Self::Unknown => "未知",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,6 +162,9 @@ pub struct PoolStatistics {
     five_exact_draws: usize,
     five_exact_count: usize,
     up_exact_count: usize,
+    last_five_outcome: Option<FiveStarOutcome>,
+    small_pity_wins: usize,
+    small_pity_attempts: usize,
 }
 
 impl PoolStatistics {
@@ -165,13 +195,25 @@ impl PoolStatistics {
         });
     }
 
-    fn push_five_record(&mut self, record: PityRecord) {
+    fn push_five_record(&mut self, record: PityRecord, track_character_outcome: bool) {
         if let DrawCost::Exact(draws) = record.cost {
             self.five_exact_draws += draws;
             self.five_exact_count += 1;
             if record.up == Some(FiveStarOutcome::Up) {
                 self.up_exact_count += 1;
             }
+        }
+        if track_character_outcome {
+            if let (Some(previous), Some(outcome)) = (self.last_five_outcome, record.up)
+                && previous == FiveStarOutcome::Up
+                && matches!(record.cost, DrawCost::Exact(_))
+            {
+                self.small_pity_attempts += 1;
+                if outcome == FiveStarOutcome::Up {
+                    self.small_pity_wins += 1;
+                }
+            }
+            self.last_five_outcome = record.up;
         }
         self.five_records.push(record);
     }
@@ -240,11 +282,54 @@ impl PoolStatistics {
     pub fn up_summary_label(&self) -> String {
         // The average and count both cover only exact UP samples.
         format!(
-            "{} / {} ({})",
+            "{} / UP {} ({})",
             self.five_average_label(),
             average_label(self.five_exact_draws, self.up_exact_count),
             self.up_exact_count
         )
+    }
+
+    pub fn small_pity_attempts(&self) -> usize {
+        self.small_pity_attempts
+    }
+
+    pub fn small_pity_wins(&self) -> usize {
+        self.small_pity_wins
+    }
+
+    /// Character-banner win rate over exact 小保底 attempts only. Attempts
+    /// with missing history or unknown outcomes are never counted or guessed.
+    pub fn small_pity_rate_label(&self) -> String {
+        if self.small_pity_attempts == 0 {
+            return "—".into();
+        }
+        let tenths = (u64::try_from(self.small_pity_wins)
+            .unwrap_or(u64::MAX)
+            .saturating_mul(1000)
+            + u64::try_from(self.small_pity_attempts).unwrap_or(u64::MAX) / 2)
+            / u64::try_from(self.small_pity_attempts)
+                .unwrap_or(u64::MAX)
+                .max(1);
+        format!(
+            "{}.{}% ({}/{})",
+            tenths / 10,
+            tenths % 10,
+            self.small_pity_wins,
+            self.small_pity_attempts
+        )
+    }
+
+    /// Current guarantee state is only reported when the newest known outcome
+    /// is exact and no unknown-rank record exists after it.
+    pub fn character_guarantee(&self) -> GuaranteeState {
+        if self.five_pity.boundary != TargetBoundary::Found {
+            return GuaranteeState::Unknown;
+        }
+        match self.last_five_outcome {
+            Some(FiveStarOutcome::Up) => GuaranteeState::Small,
+            Some(FiveStarOutcome::OffBanner) => GuaranteeState::Large,
+            None => GuaranteeState::Unknown,
+        }
     }
 
     pub fn five_pity_label(&self, pool: Pool) -> String {
@@ -281,13 +366,13 @@ impl PoolStatistics {
             return "—".into();
         };
         if self.five_pity.draws >= limit {
-            "?".into()
+            format!("? / {limit}")
         } else if self.five_pity.boundary == TargetBoundary::Found {
             format!("{} / {limit}", self.five_pity.draws)
         } else if self.five_pity.draws > 0 {
-            format!("≥{}", self.five_pity.draws)
+            format!("≥{} / {limit}", self.five_pity.draws)
         } else {
-            "?".into()
+            format!("? / {limit}")
         }
     }
 
@@ -314,7 +399,7 @@ impl PoolStatistics {
 
     pub fn four_pity_short(&self) -> String {
         if self.four_plus_pity.draws >= FOUR_STAR_LIMIT {
-            return "?".into();
+            return format!("? / {FOUR_STAR_LIMIT}");
         }
         if self.four_pity.boundary == TargetBoundary::Found {
             if self.four_pity.draws >= FOUR_STAR_LIMIT {
@@ -323,9 +408,9 @@ impl PoolStatistics {
                 format!("{} / {FOUR_STAR_LIMIT}", self.four_pity.draws)
             }
         } else if self.four_pity.draws > 0 {
-            format!("≥{}", self.four_pity.draws)
+            format!("≥{} / {FOUR_STAR_LIMIT}", self.four_pity.draws)
         } else {
-            "?".into()
+            format!("? / {FOUR_STAR_LIMIT}")
         }
     }
 }
@@ -373,8 +458,8 @@ fn average_label(draws: usize, count: usize) -> String {
     }
     let draws = u64::try_from(draws).unwrap_or(u64::MAX);
     let count = u64::try_from(count).unwrap_or(u64::MAX).max(1);
-    let hundredths = (draws.saturating_mul(100) + count / 2) / count;
-    format!("{}.{:02}", hundredths / 100, hundredths % 100)
+    let tenths = (draws.saturating_mul(10) + count / 2) / count;
+    format!("{}.{}", tenths / 10, tenths % 10)
 }
 
 fn ratio_width(count: usize, total: usize) -> f32 {
@@ -469,17 +554,20 @@ pub fn summarize(
                     DrawCost::AtLeast(draws)
                 };
                 if let Some(stats) = pools.get_mut(&pool) {
-                    stats.push_five_record(PityRecord {
-                        item_id: wish.item_id().to_owned(),
-                        item_kind: wish.item_kind(),
-                        name: wish.display_name(),
-                        cost,
-                        up: if pool == Pool::Character {
-                            growth.and_then(|growth| five_star_outcome(wish, growth))
-                        } else {
-                            None
+                    stats.push_five_record(
+                        PityRecord {
+                            item_id: wish.item_id().to_owned(),
+                            item_kind: wish.item_kind(),
+                            name: wish.display_name(),
+                            cost,
+                            up: if pool == Pool::Character {
+                                growth.and_then(|growth| five_star_outcome(wish, growth))
+                            } else {
+                                None
+                            },
                         },
-                    });
+                        pool == Pool::Character,
+                    );
                 }
                 five_tracker.saw_five = true;
                 five_tracker.saw_unknown = false;
@@ -699,8 +787,8 @@ mod tests {
         assert_eq!(char_stats.stat_label(Rarity::Four), "1 [16.67%]");
         assert_eq!(char_stats.stat_label(Rarity::Three), "3 [50.00%]");
         assert_eq!(char_stats.date_range_label(), "2025-10-10");
-        assert_eq!(char_stats.five_average_label(), "2.00");
-        assert_eq!(char_stats.up_summary_label(), "2.00 / - (0)");
+        assert_eq!(char_stats.five_average_label(), "2.0");
+        assert_eq!(char_stats.up_summary_label(), "2.0 / UP - (0)");
         assert!((char_stats.five_pity_ratio(Pool::Character) - 2.0 / 90.0).abs() < 0.001);
         assert_eq!(
             char_stats.five_pity_label(Pool::Character),
@@ -880,8 +968,8 @@ mod tests {
         assert_eq!(five[3].name(), "刻晴");
         assert_eq!(five[3].draws_label(), "≥1");
         assert_eq!(five[3].up_label(), Some("up!"));
-        assert_eq!(stats.five_average_label(), "2.50");
-        assert_eq!(stats.up_summary_label(), "2.50 / 5.00 (1)");
+        assert_eq!(stats.five_average_label(), "2.5");
+        assert_eq!(stats.up_summary_label(), "2.5 / UP 5.0 (1)");
         Ok(())
     }
 
@@ -1104,7 +1192,7 @@ mod tests {
         assert_eq!(empty.date_range_label(), "暂无记录");
         assert_eq!(empty.stat_label(Rarity::Five), "0 [0.00%]");
         assert_eq!(empty.five_average_label(), "-");
-        assert_eq!(empty.up_summary_label(), "- / - (0)");
+        assert_eq!(empty.up_summary_label(), "- / UP - (0)");
         assert_eq!(empty.five_pity_ratio(Pool::Standard), 0.0);
 
         let mut early = wish_json("1", "11301", Some("冷刃"), "301", Some("3"), None)?;
@@ -1113,6 +1201,99 @@ mod tests {
         late.time = "2025-03-04 00:00:00".into();
         let stats = &summarize_pools(&[late, early])?[&Pool::Character];
         assert_eq!(stats.date_range_label(), "2025-01-02 至 2025-03-04");
+        Ok(())
+    }
+
+    #[test]
+    fn character_small_pity_rate_and_guarantee_use_exact_known_intervals() -> Result<(), String> {
+        // Chronological outcomes: 刻晴 UP (first record is a lower bound),
+        // 琴 歪 (小保底 #1 loss), 玛薇卡 UP (大保底, excluded),
+        // 玛薇卡 UP (小保底 #2 win). Newest first as stored by the database.
+        let mut records = vec![
+            timed(
+                wish_json("4", "10000106", Some("玛薇卡"), "301", Some("5"), None)?,
+                "2025-01-04 00:00:00",
+            ),
+            timed(
+                wish_json("3", "10000106", Some("玛薇卡"), "301", Some("5"), None)?,
+                "2025-01-03 00:00:00",
+            ),
+            timed(
+                wish_json("2", "10000003", Some("琴"), "301", Some("5"), None)?,
+                "2025-01-02 00:00:00",
+            ),
+            timed(
+                wish_json("1", "10000042", Some("刻晴"), "301", Some("5"), None)?,
+                "2021-02-17 10:30:00",
+            ),
+        ];
+        let stats = &summarize_pools(&records)?[&Pool::Character];
+        let outcomes: Vec<_> = stats
+            .five_star_records()
+            .iter()
+            .map(PityRecord::up_label)
+            .collect();
+        assert_eq!(
+            outcomes,
+            vec![Some("up!"), Some("up!"), Some("歪"), Some("up!")]
+        );
+        assert_eq!(stats.small_pity_attempts(), 2);
+        assert_eq!(stats.small_pity_wins(), 1);
+        assert_eq!(stats.small_pity_rate_label(), "50.0% (1/2)");
+        assert_eq!(stats.character_guarantee(), GuaranteeState::Small);
+
+        // A newest 歪 moves the current state to 大保底 and counts as a failed
+        // 小保底 attempt after the previous UP.
+        records.insert(
+            0,
+            timed(
+                wish_json("5", "10000003", Some("琴"), "301", Some("5"), None)?,
+                "2025-01-05 00:00:00",
+            ),
+        );
+        let stats = &summarize_pools(&records)?[&Pool::Character];
+        assert_eq!(stats.small_pity_attempts(), 3);
+        assert_eq!(stats.small_pity_wins(), 1);
+        assert_eq!(stats.small_pity_rate_label(), "33.3% (1/3)");
+        assert_eq!(stats.character_guarantee(), GuaranteeState::Large);
+
+        // An item without a resolvable outcome cannot be classified; never
+        // guess the current state or count it.
+        records.insert(
+            0,
+            timed(
+                wish_json(
+                    "6",
+                    "not-a-number",
+                    Some("未知五星"),
+                    "301",
+                    Some("5"),
+                    None,
+                )?,
+                "2025-01-06 00:00:00",
+            ),
+        );
+        let stats = &summarize_pools(&records)?[&Pool::Character];
+        assert_eq!(stats.character_guarantee(), GuaranteeState::Unknown);
+        assert_eq!(stats.small_pity_attempts(), 3);
+
+        // A newer unknown-rank record also invalidates the current state.
+        let with_unknown = vec![
+            wish_json("7", "11301", Some("冷刃"), "301", None, None)?,
+            timed(
+                wish_json("4", "10000002", Some("神里绫华"), "301", Some("5"), None)?,
+                "2021-03-06 00:00:00",
+            ),
+        ];
+        let stats = &summarize_pools(&with_unknown)?[&Pool::Character];
+        assert_eq!(stats.character_guarantee(), GuaranteeState::Unknown);
+
+        // Without outcome classification no rate is fabricated.
+        let unclassified = summarize(&records, None)?;
+        let stats = &unclassified[&Pool::Character];
+        assert_eq!(stats.small_pity_attempts(), 0);
+        assert_eq!(stats.small_pity_rate_label(), "—");
+        assert_eq!(stats.character_guarantee(), GuaranteeState::Unknown);
         Ok(())
     }
 

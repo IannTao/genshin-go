@@ -66,6 +66,12 @@ export interface Palette {
   infoBadgeInk: string;
   highlightBadgeBg: string;
   highlightBadgeInk: string;
+  upBadgeBg: string;
+  upBadgeBorder: string;
+  upBadgeInk: string;
+  lossBadgeBg: string;
+  lossBadgeBorder: string;
+  lossBadgeInk: string;
   rarityFiveBg: string;
   rarityFiveInk: string;
   rarityFourBg: string;
@@ -156,6 +162,12 @@ export const LIGHT: Palette = {
   infoBadgeInk: "#1d4e89",
   highlightBadgeBg: "#fff4d6",
   highlightBadgeInk: "#8b6413",
+  upBadgeBg: "#fdf5e4",
+  upBadgeBorder: "#e5cea0",
+  upBadgeInk: "#8a560b",
+  lossBadgeBg: "#f7e4e3",
+  lossBadgeBorder: "#dfa8a6",
+  lossBadgeInk: "#b13832",
   rarityFiveBg: "#fef3c7",
   rarityFiveInk: "#b45309",
   rarityFourBg: "#f3e8ff",
@@ -255,6 +267,12 @@ export const DARK: Palette = {
   infoBadgeInk: "#94c6f5",
   highlightBadgeBg: "#4b3d1a",
   highlightBadgeInk: "#e8c46a",
+  upBadgeBg: "#2c2316",
+  upBadgeBorder: "#5e4724",
+  upBadgeInk: "#f3c87c",
+  lossBadgeBg: "#3d2225",
+  lossBadgeBorder: "#70454a",
+  lossBadgeInk: "#f29b95",
   rarityFiveBg: "#4a3b16",
   rarityFiveInk: "#fbbf24",
   rarityFourBg: "#362548",

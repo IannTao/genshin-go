@@ -46,6 +46,7 @@ export function DataTable<T>(props: {
   onSortChange?: (sort: DataTableSort) => void;
   testID?: string;
   rowTestID?: (row: T) => string;
+  minWidth?: number;
 }) {
   const selected = (row: T) =>
     props.selectedKey != null && String(props.selectedKey) === String(props.rowKey(row));
@@ -98,7 +99,7 @@ export function DataTable<T>(props: {
       accessibilityLabel={props.label}
       style={{
         width: "100%",
-        minWidth: 0,
+        minWidth: props.minWidth ?? 0,
         borderRadius: RADIUS_CONTROL,
         borderWidth: 1,
         borderColor: p().border,

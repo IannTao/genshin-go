@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -229,6 +230,10 @@ pub struct LauncherSettings {
     pub updates: UpdateSettings,
     /// Local logging preferences.
     pub logging: LoggingSettings,
+    /// User-ordered wishes pool card keys (empty uses the default order).
+    pub wishes_pool_order: Vec<String>,
+    /// Last successful wishes sync/import timestamp in UTC+8 per game UID.
+    pub wishes_last_sync: BTreeMap<String, String>,
 }
 
 impl Default for LauncherSettings {
@@ -241,6 +246,8 @@ impl Default for LauncherSettings {
             startup: StartupSettings::default(),
             updates: UpdateSettings::default(),
             logging: LoggingSettings::default(),
+            wishes_pool_order: Vec::new(),
+            wishes_last_sync: BTreeMap::new(),
         }
     }
 }
@@ -980,6 +987,53 @@ mod tests {
             .get("logging")
             .ok_or_else(|| std::io::Error::other("logging"))?;
         assert_eq!(logging.get("level").and_then(|v| v.as_str()), Some("info"));
+        assert_eq!(
+            value
+                .get("wishes_pool_order")
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len),
+            Some(0)
+        );
+        assert!(
+            value
+                .get("wishes_last_sync")
+                .and_then(serde_json::Value::as_object)
+                .is_some()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn wishes_pool_order_and_last_sync_round_trip_additively()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = sandbox("wishes-preferences")?;
+        let path = root.join("settings.json");
+        fs::write(&path, br#"{"version":1}"#)?;
+        let loaded = load_at(&path).settings;
+        assert_eq!(loaded.wishes_pool_order, Vec::<String>::new());
+        assert_eq!(loaded.wishes_last_sync, BTreeMap::new());
+
+        let mut settings = LauncherSettings {
+            wishes_pool_order: vec!["weapon".into(), "character".into()],
+            ..LauncherSettings::default()
+        };
+        settings
+            .wishes_last_sync
+            .insert("123456789".into(), "2026-12-27 10:30".into());
+        save_at(&path, &settings)?;
+
+        let stored: LauncherSettings = serde_json::from_slice(&read(&path)?)?;
+        assert_eq!(
+            stored.wishes_pool_order,
+            vec!["weapon".to_owned(), "character".to_owned()]
+        );
+        assert_eq!(
+            stored.wishes_last_sync.get("123456789").map(String::as_str),
+            Some("2026-12-27 10:30")
+        );
+        let reopened = load_at(&path).settings;
+        assert_eq!(reopened.wishes_pool_order, stored.wishes_pool_order);
+        assert_eq!(reopened.wishes_last_sync, stored.wishes_last_sync);
         Ok(())
     }
 

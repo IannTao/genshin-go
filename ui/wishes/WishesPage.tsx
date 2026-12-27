@@ -1,33 +1,43 @@
-//! TSX wishes page: pool overview, pity bars, virtualized record details,
-//! UIGF archive import/export and cross-page encyclopedia links.
+//! TSX wishes page: 4-column reorderable pool overview, fixed-height record
+//! lists, persistent full-width detail table, UIGF import/export and sync
+//! repair flows.
 
 import type { JSX, ViewRef, ViewStyle } from "nsh";
-import { List, Overlay, Scroll, Text, View, computed, effect, signal } from "nsh";
+import { Scroll, Text, View, computed, effect, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import {
   AlertBanner,
   Button,
   Card,
   CardHeading,
+  CompactField,
   ConfirmDialog,
-  DisclosureSection,
+  DataTable,
+  DragHandle,
   EmptyState,
   FilterChip,
   FormRow,
-  NoticeBanner,
-  PageHeader,
+  Icon,
+  ICON_SMALL,
   Pagination,
+  PageHeader,
+  PageToolbar,
   PillBadge,
+  Popover,
   ProgressBar,
   PropertyRow,
-  QuietLink,
   RarityBadge,
   RarityIcon,
   SegmentedControl,
+  StepIndicator,
+  SubtleCell,
   TextInput,
   focusRing,
+  type DataTableColumn,
 } from "../design/components";
 import {
+  ICON_CHEVRON_RIGHT,
+  ICON_MORE,
   ICON_PACKAGE,
   ICON_SWORD,
   ICON_USER,
@@ -45,14 +55,16 @@ import {
   SPACE_4,
   SPACE_7,
 } from "../design/spacing";
-import { p } from "../design/tokens";
+import { p, type Tone } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { PageKey } from "../shell/navigation";
+import { pushNotification } from "../shell/notifications";
 import {
   cancelImport,
   cancelWishSync,
   clearImport,
+  clearWishes,
   confirmImport,
   detailWishes,
   exportDefault,
@@ -63,9 +75,11 @@ import {
   pickImportFile,
   selectImportGroup,
   selectImportTarget,
+  setWishesPoolOrder,
   startImport,
   startWishSync,
   subscribeWishes,
+  switchWishesUid,
   unsubscribeWishes,
 } from "./bridge";
 import type {
@@ -79,6 +93,7 @@ import type {
   PickFileResponse,
   PityProjection,
   PoolCard,
+  PoolKey,
   ProgressRecord,
   TierKey,
   WishesSnapshot,
@@ -86,17 +101,42 @@ import type {
   WishSyncProgress,
 } from "./types";
 
-const PROGRESS_VISIBLE_COUNT = 6;
-const EMPTY_PROGRESS_HEIGHT = 88;
-const DETAIL_TABLE_MIN_WIDTH = 720;
-const DETAIL_LIST_HEIGHT = 460;
-const DETAIL_ITEM_MIN_WIDTH = 220;
-const DETAIL_KIND_WIDTH = 72;
-const DETAIL_RARITY_WIDTH = 72;
-const DETAIL_WATERMARK_WIDTH = 104;
-const DETAIL_TIME_WIDTH = 170;
+const STAR = "\u2605";
+const DEFAULT_POOL_ORDER: PoolKey[] = [
+  "character",
+  "weapon",
+  "chronicled",
+  "standard",
+];
+const POOL_ORDER_KEYS: readonly string[] = DEFAULT_POOL_ORDER;
+const PROGRESS_VIEWPORT_HEIGHT = 468;
+const PROGRESS_ROW_HEIGHT = 42;
+const PROGRESS_ROW_GAP = 6;
+const PROGRESS_ICON_SIZE = 32;
+const PITY_LABEL_HEIGHT = 32;
+const DETAIL_TABLE_MIN_WIDTH = 980;
+const DETAIL_ICON_SIZE = 24;
+
+const SYNC_STEPS = [
+  { label: "定位缓存", testID: "wish-sync-step-cache" },
+  { label: "拉取记录", testID: "wish-sync-step-fetch" },
+  { label: "写入记录", testID: "wish-sync-step-write" },
+] as const;
 
 type CardRarity = "five" | "four";
+
+interface SyncErrorState {
+  code: string;
+  message: string;
+  cachedUid: string | null;
+}
+
+interface PageAlert {
+  testID: string;
+  tone: Tone;
+  message: string;
+  sync?: SyncErrorState;
+}
 
 function tierColor(tier: TierKey): string {
   switch (tier) {
@@ -135,20 +175,6 @@ function rarityNumber(rarityKey: string): number {
   }
 }
 
-function exportMenuRowStyle(): ViewStyle {
-  return {
-    width: "100%",
-    minWidth: 0,
-    minHeight: 32,
-    paddingHorizontal: SPACE_2,
-    paddingVertical: SPACE_1,
-    borderRadius: RADIUS_INNER,
-    backgroundColor: "transparent",
-    flexDirection: "row",
-    alignItems: "center",
-  };
-}
-
 function kindIcon(kind: string): string {
   switch (kind) {
     case "character":
@@ -167,6 +193,64 @@ function clampRatio(ratio: number): number {
 
 function percentWidth(ratio: number): `${number}%` {
   return `${Math.round(clampRatio(ratio) * 1000) / 10}%` as `${number}%`;
+}
+
+function receiptTone(tone: string): Tone {
+  switch (tone) {
+    case "accent":
+      return "accent";
+    case "warning":
+      return "warning";
+    case "danger":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+function normalizePoolOrder(order: readonly string[]): PoolKey[] {
+  const result: PoolKey[] = [];
+  for (const key of order) {
+    if (
+      POOL_ORDER_KEYS.includes(key) &&
+      !result.includes(key as PoolKey)
+    ) {
+      result.push(key as PoolKey);
+    }
+  }
+  for (const key of DEFAULT_POOL_ORDER) {
+    if (!result.includes(key)) result.push(key);
+  }
+  return result;
+}
+
+function guaranteeInline(state: string): string {
+  switch (state) {
+    case "small":
+      return "当前小保底";
+    case "large":
+      return "当前大保底";
+    default:
+      return "当前保底状态未知";
+  }
+}
+
+function compactFourPity(short: string): string {
+  return short.replaceAll(" / ", "/");
+}
+
+function menuRowStyle(): ViewStyle {
+  return {
+    width: "100%",
+    minWidth: 0,
+    minHeight: 32,
+    paddingHorizontal: SPACE_2,
+    paddingVertical: SPACE_1,
+    borderRadius: RADIUS_INNER,
+    backgroundColor: "transparent",
+    flexDirection: "row",
+    alignItems: "center",
+  };
 }
 
 function WishIcon(props: {
@@ -215,7 +299,12 @@ function WishIcon(props: {
   );
 }
 
-function PityBar(props: { pity: () => PityProjection }) {
+function PityBar(props: {
+  poolKey: string;
+  pity: () => PityProjection;
+  fourShort: () => string;
+  showFourNote: () => boolean;
+}) {
   return (
     <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
       <View
@@ -262,36 +351,45 @@ function PityBar(props: { pity: () => PityProjection }) {
           </Text>
         </View>
       </View>
-      <Text
+      <View
         style={{
           width: "100%",
           minWidth: 0,
-          fontSize: META,
-          color: p().mutedInk,
-          fontVariant: ["tabular-nums"],
+          height: PITY_LABEL_HEIGHT,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: SPACE_2,
         }}
       >
-        {props.pity().label}
-      </Text>
+        <Text
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontSize: META,
+            color: p().mutedInk,
+            fontVariant: ["tabular-nums"],
+            numberOfLines: 2,
+            textOverflow: "ellipsis",
+          }}
+        >
+          {props.pity().label}
+        </Text>
+        <If when={props.showFourNote()}>
+          <Text
+            testID={`wish-pool-${props.poolKey}-four-note`}
+            style={{
+              flexShrink: 0,
+              fontSize: META,
+              color: p().mutedInk,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {`4${STAR} ${compactFourPity(props.fourShort())}`}
+          </Text>
+        </If>
+      </View>
     </View>
-  );
-}
-
-function RarityToggle(props: {
-  pool: () => PoolCard;
-  rarity: () => CardRarity;
-  onChange: (rarity: CardRarity) => void;
-}) {
-  return (
-    <SegmentedControl
-      label="星级切换"
-      value={props.rarity()}
-      options={[
-        { value: "five", label: "5 星", testID: props.pool().fiveToggleTestId },
-        { value: "four", label: "4 星", testID: props.pool().fourToggleTestId },
-      ]}
-      onChange={(value) => props.onChange(value as CardRarity)}
-    />
   );
 }
 
@@ -302,19 +400,20 @@ function ProgressRow(props: {
   rarity: number;
   onOpenTarget: (target: LinkProjection) => void;
 }) {
-  return (
-    <View
-      testID={`wish-progress-row-${props.poolKey}-${props.index()}`}
-      style={{
-        position: "relative",
-        width: "100%",
-        height: 32,
-        flexShrink: 0,
-        borderRadius: RADIUS_CONTROL,
-        overflow: "hidden",
-        backgroundColor: p().progressTrack,
-      }}
-    >
+  const hovered = signal(false);
+  const rowStyle = (): ViewStyle => ({
+    position: "relative",
+    width: "100%",
+    minWidth: 0,
+    height: PROGRESS_ROW_HEIGHT,
+    flexShrink: 0,
+    borderRadius: RADIUS_CONTROL,
+    overflow: "hidden",
+    backgroundColor: p().progressTrack,
+    cursor: props.record().target ? "pointer" : "default",
+  });
+  const content = (
+    <>
       <View
         style={{
           position: "absolute",
@@ -344,7 +443,7 @@ function ProgressRow(props: {
           kind={props.record().kind}
           rarity={props.rarity}
           accessibilityLabel={`${props.record().name} · ${props.rarity} 星`}
-          size={20}
+          size={PROGRESS_ICON_SIZE}
         />
         <Text
           testID={`wish-progress-name-${props.poolKey}-${props.index()}`}
@@ -359,22 +458,13 @@ function ProgressRow(props: {
         >
           {props.record().name}
         </Text>
-        <If when={props.record().target}>
-          {(target) => (
-            <QuietLink
-              testID={`wish-progress-link-${props.poolKey}-${props.index()}`}
-              label="资料"
-              onPress={() => props.onOpenTarget(target())}
-            />
-          )}
-        </If>
         <If when={props.record().upLabel}>
           {(label) => (
             <View style={{ flexShrink: 0 }}>
               <PillBadge
                 testID={`wish-progress-up-${props.poolKey}-${props.index()}`}
                 label={label()}
-                tone={label() === "up!" ? "positive" : "negative"}
+                tone={label() === "up!" ? "limited" : "offBanner"}
               />
             </View>
           )}
@@ -391,20 +481,63 @@ function ProgressRow(props: {
         >
           {props.record().drawsLabel}
         </Text>
+        <If when={hovered() && props.record().target}>
+          <View
+            testID={`wish-progress-arrow-${props.poolKey}-${props.index()}`}
+            style={{
+              width: 16,
+              height: 16,
+              flexShrink: 0,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Icon markup={ICON_CHEVRON_RIGHT} color={p().navActiveInk} size={ICON_SMALL} />
+          </View>
+        </If>
       </View>
-    </View>
+    </>
+  );
+  return (
+    <If
+      when={props.record().target}
+      else={
+        <View
+          testID={`wish-progress-row-${props.poolKey}-${props.index()}`}
+          style={rowStyle()}
+        >
+          {content}
+        </View>
+      }
+    >
+      {(target) => (
+        <BaseButton
+          testID={`wish-progress-row-${props.poolKey}-${props.index()}`}
+          role="button"
+          accessibilityLabel={`打开${props.record().name}游戏资料库`}
+          onMouseEnter={() => hovered.set(true)}
+          onMouseLeave={() => hovered.set(false)}
+          onPress={() => props.onOpenTarget(target())}
+          style={rowStyle()}
+          hoverStyle={{ backgroundColor: p().progressTrack }}
+          activeStyle={{ backgroundColor: p().progressTrack }}
+          focusVisibleStyle={focusRing()}
+        >
+          {content}
+        </BaseButton>
+      )}
+    </If>
   );
 }
 
-function ProgressEmpty(props: { rarity: () => CardRarity; poolKey: string }) {
+function ProgressEmpty(props: { rarity: () => CardRarity }) {
   return (
     <View
       style={{
         width: "100%",
-        height: EMPTY_PROGRESS_HEIGHT,
+        height: PROGRESS_VIEWPORT_HEIGHT,
         alignItems: "center",
         justifyContent: "center",
-        gap: SPACE_1,
       }}
     >
       <Text
@@ -414,13 +547,87 @@ function ProgressEmpty(props: { rarity: () => CardRarity; poolKey: string }) {
           fontVariant: ["tabular-nums"],
         }}
       >
-        {`暂无 ${props.rarity() === "four" ? 4 : 5} 星记录`}
+        {`暂无 ${props.rarity() === "four" ? `4${STAR}` : `5${STAR}`} 记录`}
       </Text>
-      <If when={props.poolKey === "chronicled" && props.rarity() === "five"}>
-        <Text style={{ fontSize: META, color: p().mutedInk }}>
-          集录与溯光共享 90 抽保底
-        </Text>
-      </If>
+    </View>
+  );
+}
+
+function StatsBlock(props: {
+  pool: () => PoolCard;
+  smallPitySlotTestID: string;
+}) {
+  const stats = () => props.pool().stats;
+  return (
+    <View
+      testID={`${props.pool().cardTestId}-stats`}
+      style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
+    >
+      <Text
+        style={{
+          width: "100%",
+          minWidth: 0,
+          fontSize: META,
+          color: p().mutedInk,
+          fontVariant: ["tabular-nums"],
+          numberOfLines: 1,
+          textOverflow: "ellipsis",
+        }}
+      >
+        {stats().unknownLabel
+          ? `${stats().dateRange} · 星级未知 ${stats().unknownLabel}`
+          : stats().dateRange}
+      </Text>
+      <PropertyRow
+        variant="compact"
+        emphasis
+        label={stats().averageTitle}
+        value={stats().averageLabel}
+      />
+      <PropertyRow
+        variant="compact"
+        emphasis
+        label="5 星 统计"
+        value={stats().fiveLabel}
+      />
+      <PropertyRow
+        variant="compact"
+        emphasis
+        label="4 星 统计"
+        value={stats().fourLabel}
+      />
+      <PropertyRow
+        variant="compact"
+        emphasis
+        label="3 星 统计"
+        value={stats().threeLabel}
+      />
+      <View
+        testID={props.smallPitySlotTestID}
+        style={{
+          width: "100%",
+          minWidth: 0,
+          height: 18,
+          justifyContent: "center",
+        }}
+      >
+        <If when={props.pool().key === "character"}>
+          <Text
+            testID={`${props.pool().cardTestId}-small-pity`}
+            style={{
+              width: "100%",
+              minWidth: 0,
+              fontSize: META,
+              color: p().mutedInk,
+              fontVariant: ["tabular-nums"],
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
+            {`小保底不歪率 ${stats().smallPityRate ?? "—"} · ${guaranteeInline(stats().guaranteeState)}`}
+          </Text>
+        </If>
+      </View>
     </View>
   );
 }
@@ -429,18 +636,23 @@ function PoolCardView(props: {
   pool: () => PoolCard;
   rarity: () => CardRarity;
   onRarityChange: (rarity: CardRarity) => void;
-  statsOpen: () => boolean;
-  onToggleStats: () => void;
-  progressOpen: () => boolean;
-  onToggleProgress: () => void;
+  onSelectPool: (key: PoolKey) => void;
+  highlighted: () => boolean;
+  dragOver: () => boolean;
+  onDropPool: (draggedKey: string, targetKey: PoolKey) => void;
+  draggingKey: () => PoolKey | null;
+  onDragStart: (key: PoolKey) => void;
+  onDragEnd: () => void;
+  onPanEnd: (key: PoolKey, tx: number, ty: number, cancelled: boolean) => void;
+  onDragEnter: () => void;
+  onDragLeave: () => void;
+  onCardLayout: (key: PoolKey, height: number) => void;
+  onShiftPool: (key: PoolKey, delta: number) => void;
+  gripRef: (key: PoolKey, node: ViewRef | null) => void;
   onOpenTarget: (target: LinkProjection) => void;
 }) {
   const records = () =>
     props.rarity() === "four" ? props.pool().fourRecords : props.pool().fiveRecords;
-  const visibleRecords = () =>
-    props.progressOpen()
-      ? records()
-      : records().slice(0, PROGRESS_VISIBLE_COUNT);
   const pity = () =>
     props.rarity() === "four" ? props.pool().pity.four : props.pool().pity.five;
   return (
@@ -450,22 +662,90 @@ function PoolCardView(props: {
         width: "100%",
         minWidth: 0,
         alignItems: "stretch",
-        overflow: "hidden",
         padding: SPACE_4,
         gap: SPACE_2,
+        borderColor:
+          props.highlighted() || props.dragOver() ? p().accent : p().border,
+      }}
+      onMouseEnter={() => {
+        if (props.draggingKey() !== null) props.onDragEnter();
+      }}
+      onMouseLeave={() => props.onDragLeave()}
+      onLayout={(event) => props.onCardLayout(props.pool().key, event.bounds.size.height)}
+      onMouseUp={() => {
+        const dragged = props.draggingKey();
+        if (dragged !== null && dragged !== props.pool().key) {
+          props.onDropPool(dragged, props.pool().key);
+        } else {
+          props.onDragEnd();
+        }
       }}
     >
-      <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
-        <View
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          height: 24,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE_1,
+        }}
+      >
+        <DragHandle
+          testID={`${props.pool().cardTestId}-grip`}
+          label={`调整${props.pool().label}顺序`}
+          controlRef={(node) => props.gripRef(props.pool().key, node)}
+          onPressDown={() => props.onDragStart(props.pool().key)}
+          onPanStart={() => props.onDragStart(props.pool().key)}
+          onPanEnd={(event) =>
+            props.onPanEnd(
+              props.pool().key,
+              event.translation.x,
+              event.translation.y,
+              event.cancelled,
+            )
+          }
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft") props.onShiftPool(props.pool().key, -1);
+            else if (event.key === "ArrowRight") props.onShiftPool(props.pool().key, 1);
+          }}
+        />
+        <BaseButton
           testID={`${props.pool().cardTestId}-title`}
-          style={{ width: "100%", minWidth: 0 }}
+          role="button"
+          accessibilityLabel={`查看${props.pool().label}抽卡明细`}
+          onPress={() => props.onSelectPool(props.pool().key)}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 24,
+            paddingHorizontal: 0,
+            paddingVertical: 0,
+            borderRadius: RADIUS_INNER,
+            backgroundColor: "transparent",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "flex-start",
+          }}
+          hoverStyle={{ backgroundColor: p().cardHoverBg }}
+          activeStyle={{ backgroundColor: p().buttonPressBg }}
+          focusVisibleStyle={focusRing()}
         >
-          <CardHeading>{props.pool().label}</CardHeading>
-        </View>
+          <Text
+            style={{
+              fontSize: CARD_HEADING,
+              fontWeight: "600",
+              color: p().ink,
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
+            {props.pool().label}
+          </Text>
+        </BaseButton>
         <Text
           style={{
-            width: "100%",
-            minWidth: 0,
+            flexShrink: 0,
             fontSize: META,
             color: p().mutedInk,
             fontVariant: ["tabular-nums"],
@@ -474,212 +754,67 @@ function PoolCardView(props: {
           {`${props.pool().total} 抽`}
         </Text>
       </View>
-      <RarityToggle
-        pool={props.pool}
-        rarity={props.rarity}
-        onChange={props.onRarityChange}
+      <SegmentedControl
+        label="星级切换"
+        fullWidth
+        value={props.rarity()}
+        options={[
+          { value: "five", label: `5${STAR}`, testID: props.pool().fiveToggleTestId },
+          { value: "four", label: `4${STAR}`, testID: props.pool().fourToggleTestId },
+        ]}
+        onChange={(value) => props.onRarityChange(value as CardRarity)}
       />
-      <PityBar pity={pity} />
-      <View style={{ width: "100%", minWidth: 0 }}>
-        <If
-          when={records().length > 0}
-          else={
-            <View
-              testID={props.pool().progressTestId}
-              style={{ width: "100%", minWidth: 0 }}
-            >
-              <ProgressEmpty rarity={props.rarity} poolKey={props.pool().key} />
-            </View>
-          }
-        >
-          <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-            <View
-              testID={props.pool().progressTestId}
-              style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
-            >
-              <Each of={visibleRecords()} key="index">
-                {(record, index) => (
-                  <ProgressRow
-                    record={record}
-                    index={index}
-                    poolKey={props.pool().key}
-                    rarity={props.rarity() === "four" ? 4 : 5}
-                    onOpenTarget={props.onOpenTarget}
-                  />
-                )}
-              </Each>
-            </View>
-            <If when={records().length > PROGRESS_VISIBLE_COUNT}>
-              <Button
-                testID={`${props.pool().cardTestId}-progress-toggle`}
-                label={props.progressOpen() ? "收起" : "展开全部"}
-                variant="secondary"
-                onPress={props.onToggleProgress}
-                style={{ alignSelf: "flex-start" }}
-              />
-            </If>
+      <PityBar
+        poolKey={props.pool().key}
+        pity={pity}
+        fourShort={() => props.pool().pity.four.short}
+        showFourNote={() => props.rarity() === "five"}
+      />
+      <If
+        when={records().length > 0}
+        else={
+          <View testID={props.pool().progressTestId} style={{ width: "100%", minWidth: 0 }}>
+            <ProgressEmpty rarity={props.rarity} />
           </View>
-        </If>
-      </View>
-      <View style={{ flex: 1 }} />
-      <DisclosureSection
-        toggleTestID={`${props.pool().cardTestId}-stats-toggle`}
-        contentTestID={`${props.pool().cardTestId}-stats`}
-        title="详细统计"
-        open={props.statsOpen()}
-        onToggle={props.onToggleStats}
+        }
       >
-        <Text
+        <Scroll
+          testID={props.pool().progressTestId}
           style={{
             width: "100%",
-            minWidth: 0,
-            fontSize: META,
-            color: p().mutedInk,
-            fontVariant: ["tabular-nums"],
+            height: PROGRESS_VIEWPORT_HEIGHT,
+            flexShrink: 0,
           }}
+          contentStyle={{ gap: PROGRESS_ROW_GAP }}
         >
-          {props.pool().stats.dateRange}
-        </Text>
-        <PropertyRow
-          variant="compact"
-          emphasis
-          label={props.pool().stats.averageTitle}
-          value={props.pool().stats.averageLabel}
-        />
-        <PropertyRow variant="compact" emphasis label="5 星 统计" value={props.pool().stats.fiveLabel} />
-        <PropertyRow variant="compact" emphasis label="4 星 统计" value={props.pool().stats.fourLabel} />
-        <PropertyRow variant="compact" emphasis label="3 星 统计" value={props.pool().stats.threeLabel} />
-        <If when={props.pool().stats.unknownLabel}>
-          {(unknown) => (
-            <PropertyRow variant="compact" emphasis label="星级未知" value={unknown()} />
-          )}
-        </If>
-      </DisclosureSection>
+          <View
+            testID={`${props.pool().progressTestId}-list`}
+            style={{
+              width: "100%",
+              minWidth: 0,
+              gap: PROGRESS_ROW_GAP,
+              paddingRight: SPACE_1,
+            }}
+          >
+            <Each of={records()} key="index">
+              {(record, index) => (
+                <ProgressRow
+                  record={record}
+                  index={index}
+                  poolKey={props.pool().key}
+                  rarity={props.rarity() === "four" ? 4 : 5}
+                  onOpenTarget={props.onOpenTarget}
+                />
+              )}
+            </Each>
+          </View>
+        </Scroll>
+      </If>
+      <StatsBlock
+        pool={props.pool}
+        smallPitySlotTestID={`${props.pool().cardTestId}-small-pity-slot`}
+      />
     </Card>
-  );
-}
-
-function DetailRowView(props: {
-  row: () => DetailRow;
-  onOpenTarget: (target: LinkProjection) => void;
-}) {
-  return (
-    <View
-      testID={`wish-detail-row-${props.row().id}`}
-      role="row"
-      style={{
-        width: "100%",
-        minWidth: DETAIL_TABLE_MIN_WIDTH,
-        height: 36,
-        flexShrink: 0,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE_2,
-        paddingHorizontal: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-      }}
-    >
-      <View
-        role="cell"
-        style={{
-          flex: 1,
-          minWidth: DETAIL_ITEM_MIN_WIDTH,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
-        <WishIcon
-          iconTestID={`wish-detail-icon-${props.row().id}`}
-          imageTestID={`wish-detail-image-${props.row().id}`}
-          placeholderTestID={`wish-detail-placeholder-${props.row().id}`}
-          target={props.row().target}
-          kind={props.row().kind}
-          rarity={
-            props.row().rarity > 0
-              ? props.row().rarity
-              : rarityNumber(props.row().rarityKey)
-          }
-          accessibilityLabel={`${props.row().name} · ${props.row().rarity > 0 ? props.row().rarity : rarityNumber(props.row().rarityKey)} 星`}
-          size={20}
-        />
-        <Text
-          style={{
-            fontSize: BODY,
-            fontWeight: "600",
-            color: rarityInk(props.row().rarityKey),
-            minWidth: 0,
-            numberOfLines: 1,
-            textOverflow: "ellipsis",
-          }}
-        >
-          {props.row().name}
-        </Text>
-        <If
-          when={props.row().target}
-          else={
-            <Text
-              style={{
-                flexShrink: 0,
-                fontSize: META,
-                color: p().mutedInk,
-              }}
-            >
-              暂无对应资料
-            </Text>
-          }
-        >
-          {(target) => (
-            <QuietLink
-              testID={`wish-detail-link-${props.row().id}`}
-              label="查看资料"
-              onPress={() => props.onOpenTarget(target())}
-            />
-          )}
-        </If>
-      </View>
-      <Text
-        role="cell"
-        style={{
-          width: DETAIL_KIND_WIDTH,
-          flexShrink: 0,
-          fontSize: META,
-          color: p().mutedInk,
-        }}
-      >
-        {props.row().kindLabel}
-      </Text>
-      <View role="cell" style={{ width: DETAIL_RARITY_WIDTH, flexShrink: 0 }}>
-        <View style={{ alignSelf: "flex-start" }}>
-          <RarityBadge rarity={rarityNumber(props.row().rarityKey)} />
-        </View>
-      </View>
-      <Text
-        testID={`wish-detail-watermark-${props.row().id}`}
-        role="cell"
-        style={{
-          width: DETAIL_WATERMARK_WIDTH,
-          flexShrink: 0,
-          fontSize: META,
-          color: p().mutedInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.row().watermark}
-      </Text>
-      <Text
-        role="cell"
-        style={{
-          width: DETAIL_TIME_WIDTH,
-          flexShrink: 0,
-          fontSize: META,
-          color: p().mutedInk,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {props.row().timeUtc8}
-      </Text>
-    </View>
   );
 }
 
@@ -694,12 +829,14 @@ export function WishesPage(props: WishesPageProps) {
   const contentWidth = signal(1040);
   const poolFilter = signal<string | null>(null);
   const rarityFilter = signal<string | null>(null);
-  const kindFilter = signal<string | null>(null);
   const query = signal("");
   const page = signal(0);
-  const detailOpen = signal(false);
-  const statsOpen = signal<Record<string, boolean>>({});
-  const progressOpen = signal<Record<string, boolean>>({});
+  const selectedRow = signal<string | null>(null);
+  const poolOrder = signal<PoolKey[]>([...DEFAULT_POOL_ORDER]);
+  const dragOverKey = signal<PoolKey | null>(null);
+  const draggingPool = signal<PoolKey | null>(null);
+  const overviewWidth = signal(0);
+  const cardHeights = new Map<PoolKey, number>();
   const cardRarity = signal<Record<string, CardRarity>>({
     standard: "five",
     character: "five",
@@ -707,23 +844,60 @@ export function WishesPage(props: WishesPageProps) {
     chronicled: "five",
   });
   const message = signal<BridgeNotice | null>(null);
+  const syncError = signal<SyncErrorState | null>(null);
   const importOpen = signal(false);
   const importInput = signal("");
   const pending = signal<PendingImport | null>(null);
   const exportOpen = signal(false);
   const exportTrigger = signal<ViewRef | null>(null);
   const exportFirst = signal<ViewRef | null>(null);
-  let exportFocusPending = false;
+  const moreOpen = signal(false);
+  const moreTrigger = signal<ViewRef | null>(null);
+  const moreFirst = signal<ViewRef | null>(null);
+  const clearOpen = signal(false);
+  const importTrigger = signal<ViewRef | null>(null);
+  const importStartRef = signal<ViewRef | null>(null);
   const syncPending = signal(false);
   const groupRefs = new Map<number, ViewRef | null>();
   const targetRefs = new Map<string, ViewRef | null>();
+  const gripRefs = new Map<PoolKey, ViewRef | null>();
+  let importFocusPending = false;
+  let exportFocusPending = false;
+  let moreFocusPending = false;
+  let pendingGripFocus: PoolKey | null = null;
   let pendingFocus:
     | { kind: "group"; index: number }
     | { kind: "target"; uid: string }
     | null = null;
-
   let lastDataKey = "";
   let lastUid: string | null | undefined = undefined;
+
+  const pushReceipt = (
+    title: string,
+    notice: BridgeNotice,
+    testID: string,
+  ) => {
+    pushNotification({
+      tone: receiptTone(notice.tone),
+      title,
+      message: notice.message,
+      source: "wishes",
+      testID,
+    });
+  };
+
+  const reportNotice = (
+    title: string,
+    notice: BridgeNotice,
+    testID: string,
+    inline = true,
+  ) => {
+    pushReceipt(title, notice, testID);
+    const tone = receiptTone(notice.tone);
+    if (inline && (tone === "danger" || tone === "warning")) {
+      message.set(notice);
+    }
+  };
 
   const refreshSnapshot = () => {
     getWishesSnapshot()
@@ -742,17 +916,18 @@ export function WishesPage(props: WishesPageProps) {
     const dataChanged = key !== lastDataKey;
     const uidChanged = lastUid !== next.activeUid;
     snapshot.set(next);
+    if (dataChanged || uidChanged || poolOrder().length === 0) {
+      poolOrder.set(normalizePoolOrder(next.poolOrder ?? []));
+    }
     if (!dataChanged && !uidChanged) return;
     lastDataKey = key;
     lastUid = next.activeUid;
     poolFilter.set(null);
     rarityFilter.set(null);
-    kindFilter.set(null);
     query.set("");
     page.set(0);
-    detailOpen.set(false);
-    statsOpen.set({});
-    progressOpen.set({});
+    selectedRow.set(null);
+    dragOverKey.set(null);
     cardRarity.set({
       standard: "five",
       character: "five",
@@ -760,9 +935,14 @@ export function WishesPage(props: WishesPageProps) {
       chronicled: "five",
     });
     exportOpen.set(false);
+    moreOpen.set(false);
+    clearOpen.set(false);
     importOpen.set(false);
     importInput.set("");
-    if (uidChanged) message.set(null);
+    if (uidChanged) {
+      message.set(null);
+      syncError.set(null);
+    }
     clearPendingState();
   };
 
@@ -798,8 +978,30 @@ export function WishesPage(props: WishesPageProps) {
     if (props.active()) refreshSnapshot();
   });
 
-  // Pending-selection projection refreshes can replace option controls, so
-  // return focus to the option the user just activated instead of dropping it.
+  effect(() => {
+    if (!importOpen() || !importFocusPending) return;
+    importFocusPending = false;
+    pendingFocus = null;
+  });
+
+  effect(() => {
+    if (!exportOpen()) return;
+    const first = exportFirst();
+    if (first && exportFocusPending) {
+      exportFocusPending = false;
+      first.focus();
+    }
+  });
+
+  effect(() => {
+    if (!moreOpen()) return;
+    const first = moreFirst();
+    if (first && moreFocusPending) {
+      moreFocusPending = false;
+      first.focus();
+    }
+  });
+
   effect(() => {
     const view = pending();
     const request = pendingFocus;
@@ -812,6 +1014,14 @@ export function WishesPage(props: WishesPageProps) {
     }
   });
 
+  effect(() => {
+    const order = poolOrder();
+    const key = pendingGripFocus;
+    if (!key || !order.includes(key)) return;
+    pendingGripFocus = null;
+    gripRefs.get(key)?.focus();
+  });
+
   const syncState = computed<WishSyncProgress | null>(() => snapshot()?.sync ?? null);
   const syncBusy = computed(() => syncPending() || syncState()?.running === true);
   const syncProgressLabel = computed(() => {
@@ -820,6 +1030,10 @@ export function WishesPage(props: WishesPageProps) {
       return `正在同步${state.poolLabel}（${state.poolIndex}/${state.poolTotal}）· 已获取 ${state.fetched} 条`;
     }
     return "正在查找游戏内祈愿记录…";
+  });
+  const syncStep = computed(() => {
+    const state = syncState();
+    return state?.stage === "fetching" ? 1 : 0;
   });
   const syncProgressRatio = computed(() => {
     const state = syncState();
@@ -839,45 +1053,108 @@ export function WishesPage(props: WishesPageProps) {
   const setPoolFilter = (next: string | null) => {
     poolFilter.set(next);
     page.set(0);
+    selectedRow.set(null);
   };
   const setRarityFilter = (next: string | null) => {
     rarityFilter.set(next);
     page.set(0);
-  };
-  const setKindFilter = (next: string | null) => {
-    kindFilter.set(next);
-    page.set(0);
+    selectedRow.set(null);
   };
   const setQuery = (next: string) => {
     query.set(next);
     page.set(0);
+    selectedRow.set(null);
   };
   const hasFilters = computed(
     () =>
       poolFilter() !== null ||
       rarityFilter() !== null ||
-      kindFilter() !== null ||
       query().trim().length > 0,
   );
   const clearFilters = () => {
     poolFilter.set(null);
     rarityFilter.set(null);
-    kindFilter.set(null);
     query.set("");
     page.set(0);
+    selectedRow.set(null);
   };
 
   const detailData = computed(() => {
-    if (!detailOpen()) return null;
     const snap = snapshot();
-    if (!snap?.hasRecords) return null;
+    if (!snap || !snap.hasRecords) return null;
     return detailWishes({
       pool: poolFilter(),
       rarity: rarityFilter(),
-      kind: kindFilter(),
       query: query(),
       page: page(),
     });
+  });
+
+  const alertView = computed<PageAlert | null>(() => {
+    const snap = snapshot();
+    if (!snap) return null;
+    if (snap.error) {
+      return { testID: "wish-error", tone: "danger", message: snap.error };
+    }
+    if (snap.overviewError) {
+      return { testID: "wish-overview-error", tone: "danger", message: snap.overviewError };
+    }
+    const err = syncError();
+    if (err) {
+      return {
+        testID: "wish-sync-error",
+        tone: "danger",
+        message: err.message,
+        sync: err,
+      };
+    }
+    const notice = message();
+    if (notice && (notice.tone === "danger" || notice.tone === "warning")) {
+      return {
+        testID: "wish-notice",
+        tone: receiptTone(notice.tone),
+        message: notice.message,
+      };
+    }
+    const data = detailData();
+    if (data && !data.ok) {
+      return {
+        testID: "wish-detail-error",
+        tone: "danger",
+        message: data.error ?? "无法读取祈愿明细",
+      };
+    }
+    return null;
+  });
+
+  const orderedPools = computed((): PoolCard[] => {
+    const overview = snapshot()?.overview;
+    if (!overview) return [];
+    const order = poolOrder();
+    const rank = (key: string) => {
+      const index = order.indexOf(key as PoolKey);
+      return index < 0 ? POOL_ORDER_KEYS.length : index;
+    };
+    return [...overview.pools].sort((left, right) => rank(left.key) - rank(right.key));
+  });
+
+  const orderedPoolCounts = computed(() => {
+    const counts = snapshot()?.poolCounts ?? [];
+    const order = poolOrder();
+    const rank = (key: string) => {
+      if (key === "beginner") return POOL_ORDER_KEYS.length + 1;
+      const index = order.indexOf(key as PoolKey);
+      return index < 0 ? POOL_ORDER_KEYS.length : index;
+    };
+    return [...counts].sort((left, right) => rank(left.key) - rank(right.key));
+  });
+
+  const headerMeta = computed(() => {
+    const snap = snapshot();
+    if (!snap?.activeUid) return "";
+    const parts = [`UID ${snap.activeUid}`];
+    if (snap.lastSync) parts.push(`上次同步 ${snap.lastSync}`);
+    return parts.join(" · ");
   });
 
   const openEncyclopediaTarget = (target: LinkProjection) => {
@@ -891,57 +1168,174 @@ export function WishesPage(props: WishesPageProps) {
   };
 
   const openStandard = () => {
+    moreOpen.set(false);
     openUigfStandard()
       .then((ok) => {
         if (!ok) {
-          message.set({
+          const notice: BridgeNotice = {
             tone: "warning",
             message: "无法打开浏览器，请检查默认浏览器设置后重试。",
-          });
+          };
+          message.set(notice);
+          pushReceipt("UIGF 规范", notice, "notification-wish-standard");
         }
       })
       .catch(() => {});
   };
 
+  const movePoolOrder = (nextOrder: PoolKey[], focusKey?: PoolKey) => {
+    const normalized = normalizePoolOrder(nextOrder);
+    if (focusKey) pendingGripFocus = focusKey;
+    poolOrder.set(normalized);
+    message.set(null);
+    setWishesPoolOrder(normalized)
+      .then((result) => {
+        if (result.snapshot) applySnapshot(result.snapshot);
+        if (result.notice) {
+          reportNotice("卡池排序", result.notice, "notification-wish-order");
+        }
+        if (!result.ok) refreshSnapshot();
+      })
+      .catch(() => {
+        refreshSnapshot();
+        message.set({ tone: "danger", message: "保存卡池顺序失败，请稍后重试" });
+      });
+  };
+
+  const resetPoolOrder = () => {
+    moreOpen.set(false);
+    movePoolOrder([...DEFAULT_POOL_ORDER]);
+  };
+
+  const dropPool = (draggedKey: string, targetKey: PoolKey) => {
+    dragOverKey.set(null);
+    draggingPool.set(null);
+    if (!POOL_ORDER_KEYS.includes(draggedKey)) return;
+    const dragged = draggedKey as PoolKey;
+    if (dragged === targetKey) return;
+    const current = normalizePoolOrder(poolOrder());
+    const targetIndex = current.indexOf(targetKey);
+    if (targetIndex < 0) return;
+    const without = current.filter((key) => key !== dragged);
+    const insertAt = Math.min(targetIndex, without.length);
+    without.splice(insertAt, 0, dragged);
+    movePoolOrder(without);
+  };
+
+  const shiftPool = (key: PoolKey, delta: number) => {
+    const current = normalizePoolOrder(poolOrder());
+    const index = current.indexOf(key);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= current.length) return;
+    const next = [...current];
+    next[index] = next[target];
+    next[target] = key;
+    movePoolOrder(next, key);
+  };
+
+  const finishPoolPan = (
+    key: PoolKey,
+    tx: number,
+    ty: number,
+    cancelled: boolean,
+  ) => {
+    const wasDragging = draggingPool() === key;
+    draggingPool.set(null);
+    dragOverKey.set(null);
+    if (!wasDragging || cancelled) return;
+    const current = normalizePoolOrder(poolOrder());
+    const sourceIndex = current.indexOf(key);
+    if (sourceIndex < 0) return;
+    const count = current.length;
+    const cols = Math.max(1, Math.min(columns(), count));
+    const width = overviewWidth();
+    const gap = SPACE_3;
+    const cardWidth =
+      width > 0 ? (width - gap * (cols - 1)) / cols : 0;
+    if (cardWidth <= 0) return;
+    const stepX = cardWidth + gap;
+    const height = cardHeights.get(key) ?? 0;
+    const stepY = height > 0 ? height + gap : 0;
+    const rows = Math.max(1, Math.ceil(count / cols));
+    const sourceCol = sourceIndex % cols;
+    const sourceRow = Math.floor(sourceIndex / cols);
+    const targetCol = Math.max(
+      0,
+      Math.min(cols - 1, sourceCol + Math.round(tx / stepX)),
+    );
+    const targetRow =
+      stepY > 0
+        ? Math.max(
+            0,
+            Math.min(rows - 1, sourceRow + Math.round(ty / stepY)),
+          )
+        : sourceRow;
+    const targetIndex = Math.min(count - 1, targetRow * cols + targetCol);
+    if (targetIndex === sourceIndex) return;
+    const targetKey = current[targetIndex];
+    dropPool(key, targetKey);
+  };
+
   const closeExportMenu = () => {
-    exportFocusPending = false;
+    exportFirst.set(null);
     exportOpen.set(false);
-    exportTrigger()?.focus();
   };
   const toggleExportMenu = () => {
     if (exportOpen()) {
       closeExportMenu();
       return;
     }
+    moreOpen.set(false);
     exportFocusPending = true;
     exportOpen.set(true);
+  };
+  const closeMoreMenu = () => {
+    moreFirst.set(null);
+    moreOpen.set(false);
+  };
+  const toggleMoreMenu = () => {
+    if (moreOpen()) {
+      closeMoreMenu();
+      return;
+    }
+    exportOpen.set(false);
+    moreFocusPending = true;
+    moreOpen.set(true);
   };
   const exportCurrent = () => {
     closeExportMenu();
     exportDefault()
       .then((result) => {
-        if (result.notice) message.set(result.notice);
+        if (result.notice) {
+          reportNotice("导出 UIGF", result.notice, "notification-wish-export");
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        const notice: BridgeNotice = { tone: "danger", message: "导出祈愿记录失败，请稍后重试" };
+        message.set(notice);
+        pushReceipt("导出 UIGF", notice, "notification-wish-export");
+      });
   };
   const exportPicker = () => {
     closeExportMenu();
     exportWithPicker()
       .then((result: ExportOutcome) => {
-        if (result.notice) message.set(result.notice);
+        if (result.notice) {
+          reportNotice("导出 UIGF", result.notice, "notification-wish-export");
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        const notice: BridgeNotice = { tone: "danger", message: "导出祈愿记录失败，请稍后重试" };
+        message.set(notice);
+        pushReceipt("导出 UIGF", notice, "notification-wish-export");
+      });
   };
 
-  effect(() => {
-    if (!exportOpen()) return;
-    const first = exportFirst();
-    if (first && exportFocusPending) {
-      exportFocusPending = false;
-      first.focus();
-    }
-  });
-
+  const openImportPanel = () => {
+    message.set(null);
+    importFocusPending = true;
+    importOpen.set(true);
+  };
   const closeImportPanel = () => {
     importOpen.set(false);
     importInput.set("");
@@ -949,11 +1343,8 @@ export function WishesPage(props: WishesPageProps) {
     clearPendingState();
   };
   const toggleImportPanel = () => {
-    if (importOpen()) {
-      closeImportPanel();
-    } else {
-      importOpen.set(true);
-    }
+    if (importOpen()) closeImportPanel();
+    else openImportPanel();
   };
   const onImportInputChange = (value: string) => {
     importInput.set(value);
@@ -967,19 +1358,22 @@ export function WishesPage(props: WishesPageProps) {
           pending.set(result.pending);
           return;
         }
-        if (result.notice) message.set(result.notice);
+        if (result.notice) {
+          reportNotice("导入 UIGF", result.notice, "notification-wish-import");
+        }
         if (result.status === "imported") {
           importOpen.set(false);
           importInput.set("");
           pending.set(null);
-          if (result.snapshot) {
-            applySnapshot(result.snapshot);
-          } else {
-            refreshSnapshot();
-          }
+          if (result.snapshot) applySnapshot(result.snapshot);
+          else refreshSnapshot();
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        const notice: BridgeNotice = { tone: "danger", message: "读取 UIGF 文件失败，请稍后重试" };
+        message.set(notice);
+        pushReceipt("导入 UIGF", notice, "notification-wish-import");
+      });
   };
   const startImportFromInput = () => {
     runStartImport(importInput());
@@ -988,7 +1382,9 @@ export function WishesPage(props: WishesPageProps) {
     pickImportFile()
       .then((result: PickFileResponse) => {
         if (result.error) {
-          message.set({ tone: "danger", message: result.error });
+          const notice: BridgeNotice = { tone: "danger", message: result.error };
+          message.set(notice);
+          pushReceipt("导入 UIGF", notice, "notification-wish-import");
           return;
         }
         if (result.path) {
@@ -1031,18 +1427,17 @@ export function WishesPage(props: WishesPageProps) {
   const confirmPendingImport = () => {
     confirmImport()
       .then((result: ImportOutcome) => {
-        if (result.notice) message.set(result.notice);
+        if (result.notice) {
+          reportNotice("导入 UIGF", result.notice, "notification-wish-import");
+        }
         if (result.status === "imported" || result.status === "closed") {
           pending.set(null);
           if (result.status === "imported") {
             importOpen.set(false);
             importInput.set("");
           }
-          if (result.snapshot) {
-            applySnapshot(result.snapshot);
-          } else {
-            refreshSnapshot();
-          }
+          if (result.snapshot) applySnapshot(result.snapshot);
+          else refreshSnapshot();
         } else if (result.status === "none") {
           pending.set(null);
         }
@@ -1053,7 +1448,9 @@ export function WishesPage(props: WishesPageProps) {
     pending.set(null);
     cancelImport()
       .then((result: ImportOutcome) => {
-        if (result.notice) message.set(result.notice);
+        if (result.notice) {
+          reportNotice("导入 UIGF", result.notice, "notification-wish-import", false);
+        }
       })
       .catch(() => {});
   };
@@ -1066,26 +1463,49 @@ export function WishesPage(props: WishesPageProps) {
   };
   const openAccount = () => props.onNavigate("account");
 
+  const handleSyncOutcome = (result: WishSyncOutcome) => {
+    if (result.snapshot) applySnapshot(result.snapshot);
+    else refreshSnapshot();
+    if (result.status === "error") {
+      const notice = result.notice;
+      const messageText = notice?.message ?? "祈愿记录同步失败，请稍后重试";
+      syncError.set({
+        code: result.code ?? "unknown",
+        message: messageText,
+        cachedUid: result.cachedUid ?? null,
+      });
+      pushReceipt(
+        "祈愿同步失败",
+        notice ?? { tone: "danger", message: messageText },
+        "notification-wish-sync",
+      );
+      return;
+    }
+    syncError.set(null);
+    if (result.notice) {
+      pushReceipt(
+        result.status === "cancelled" ? "祈愿同步已取消" : "祈愿同步",
+        result.notice,
+        "notification-wish-sync",
+      );
+    }
+  };
+
   const startSync = () => {
     if (syncBusy()) return;
     syncPending.set(true);
     message.set(null);
+    syncError.set(null);
     startWishSync()
       .then((result: WishSyncOutcome) => {
         syncPending.set(false);
-        if (result.snapshot) {
-          applySnapshot(result.snapshot);
-        } else {
-          refreshSnapshot();
-        }
-        if (result.notice) message.set(result.notice);
+        handleSyncOutcome(result);
       })
       .catch(() => {
         syncPending.set(false);
-        message.set({
-          tone: "danger",
-          message: "祈愿记录同步失败，请稍后重试",
-        });
+        const notice: BridgeNotice = { tone: "danger", message: "祈愿记录同步失败，请稍后重试" };
+        syncError.set({ code: "network", message: notice.message, cachedUid: null });
+        pushReceipt("祈愿同步失败", notice, "notification-wish-sync");
       });
   };
 
@@ -1094,15 +1514,162 @@ export function WishesPage(props: WishesPageProps) {
     cancelWishSync().catch(() => {});
   };
 
-  const toggleStats = (key: string) => {
-    statsOpen.update((current) => ({ ...current, [key]: current[key] !== true }));
+  const runSyncRepair = (err: SyncErrorState) => {
+    const cached = err.cachedUid ?? "";
+    const known = snapshot()?.uids ?? [];
+    if (err.code === "uid_mismatch" && cached !== "" && known.includes(cached)) {
+      message.set(null);
+      switchWishesUid(cached)
+        .then((result) => {
+          if (result.snapshot) applySnapshot(result.snapshot);
+          if (!result.ok) {
+            if (result.notice) {
+              reportNotice("切换 UID", result.notice, "notification-wish-switch-uid");
+            }
+            return;
+          }
+          syncError.set(null);
+          startSync();
+        })
+        .catch(() => {});
+      return;
+    }
+    if (err.code === "uid_mismatch") {
+      props.onNavigate("account");
+      return;
+    }
+    if (err.code === "game_dir_not_found") {
+      props.onNavigate("game");
+      return;
+    }
+    startSync();
   };
-  const toggleProgress = (key: string) => {
-    progressOpen.update((current) => ({ ...current, [key]: current[key] !== true }));
+
+  const syncRepairLabel = (err: SyncErrorState): string => {
+    const cached = err.cachedUid ?? "";
+    const known = snapshot()?.uids ?? [];
+    if (err.code === "uid_mismatch" && cached !== "") {
+      return known.includes(cached) ? `切换至 UID ${cached}` : "前往账号管理";
+    }
+    if (err.code === "game_dir_not_found") return "前往游戏管理";
+    return "重新同步";
   };
+
+  const openClearDialog = () => {
+    moreOpen.set(false);
+    message.set(null);
+    clearOpen.set(true);
+  };
+
+  const confirmClearWishes = () => {
+    clearOpen.set(false);
+    clearWishes()
+      .then((result) => {
+        if (result.snapshot) applySnapshot(result.snapshot);
+        else refreshSnapshot();
+        if (result.notice) {
+          reportNotice(
+            result.status === "cleared" ? "祈愿记录已清空" : "清空祈愿记录失败",
+            result.notice,
+            "notification-wish-clear",
+          );
+        }
+      })
+      .catch(() => {
+        const notice: BridgeNotice = { tone: "danger", message: "清空祈愿记录失败，请稍后重试" };
+        message.set(notice);
+        pushReceipt("清空祈愿记录失败", notice, "notification-wish-clear");
+      });
+  };
+
   const setPoolRarity = (key: string, rarity: CardRarity) => {
     cardRarity.update((current) => ({ ...current, [key]: rarity }));
   };
+
+  const detailColumns: readonly DataTableColumn<DetailRow>[] = [
+    {
+      key: "item",
+      label: "物品",
+      flex: 3,
+      minWidth: 220,
+      render: (row, state) => (
+        <View
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE_2,
+          }}
+        >
+          <WishIcon
+            iconTestID={`wish-detail-icon-${row.id}`}
+            imageTestID={`wish-detail-image-${row.id}`}
+            placeholderTestID={`wish-detail-placeholder-${row.id}`}
+            target={row.target}
+            kind={row.kind}
+            rarity={row.rarity > 0 ? row.rarity : rarityNumber(row.rarityKey)}
+            accessibilityLabel={`${row.name} · ${row.rarity > 0 ? row.rarity : rarityNumber(row.rarityKey)} 星`}
+            size={DETAIL_ICON_SIZE}
+          />
+          <Text
+            style={{
+              flexShrink: 1,
+              minWidth: 0,
+              fontSize: BODY,
+              fontWeight: "600",
+              color: state.selected ? p().navActiveInk : rarityInk(row.rarityKey),
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
+            {row.name}
+          </Text>
+        </View>
+      ),
+    },
+    {
+      key: "pool",
+      label: "所属卡池",
+      flex: 1,
+      minWidth: 88,
+      value: (row) => row.poolLabel,
+    },
+    {
+      key: "kind",
+      label: "类型",
+      flex: 1,
+      minWidth: 60,
+      value: (row) => row.kindLabel,
+    },
+    {
+      key: "rarity",
+      label: "星级",
+      flex: 1,
+      minWidth: 68,
+      render: (row) => (
+        <View style={{ alignItems: "flex-start" }}>
+          <RarityBadge rarity={rarityNumber(row.rarityKey)} />
+        </View>
+      ),
+    },
+    {
+      key: "watermark",
+      label: "当次水位",
+      numeric: true,
+      flex: 1,
+      minWidth: 84,
+      value: (row) => row.watermark,
+    },
+    {
+      key: "time",
+      label: "祈愿时间",
+      numeric: true,
+      flex: 2,
+      minWidth: 164,
+      value: (row) => row.timeUtc8,
+    },
+  ];
 
   return (
     <Scroll testID="wishes-page-scroll" style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
@@ -1122,111 +1689,113 @@ export function WishesPage(props: WishesPageProps) {
             maxWidth: CONTENT_WIDE_MAX_WIDTH,
             minWidth: 0,
             padding: narrow() ? SPACE_3 : SPACE_7,
-            gap: SPACE_3,
+            gap: SPACE_4,
           }}
         >
-          <PageHeader title="祈愿分析" />
-
-          <If when={snapshot()}>
-            {(snap) => (
-              <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-                <If when={snap().error}>
-                  {(error) => (
-                    <AlertBanner
-                      testID="wish-error"
-                      tone="danger"
-                      message={error()}
+          <If
+            when={snapshot()}
+            else={<PageHeader title="祈愿分析" />}
+          >
+            {(snap) => {
+              const headerActions = () => {
+                const current = snap();
+                if (
+                  current.error ||
+                  current.activeUid === null ||
+                  !current.hasRecords
+                ) {
+                  return undefined;
+                }
+                return (
+                  <>
+                    <Button
+                      testID="wish-sync"
+                      label="同步祈愿记录"
+                      variant="primary"
+                      disabled={syncBusy()}
+                      onPress={startSync}
                     />
-                  )}
-                </If>
-                <If
-                  when={snap().error === null || snap().error === undefined}
-                >
-                  <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-                    <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-                      <View
-                        style={{
-                          width: "100%",
-                          minWidth: 0,
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: SPACE_2,
-                        }}
-                      >
-                        <If when={snap().activeUid}>
-                          {(uid) => (
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                flexWrap: "wrap",
-                                alignItems: "center",
-                                gap: SPACE_2,
-                                minWidth: 0,
-                              }}
-                            >
-                              <Text
-                                style={{
-                                  fontSize: CONTROL,
-                                  color: p().ink,
-                                  fontVariant: ["tabular-nums"],
-                                }}
-                              >
-                                {`当前游戏 UID：${uid()}`}
-                              </Text>
-                              <Button
-                                testID="wish-switch-uid"
-                                label="切换 UID"
-                                variant="secondary"
-                                onPress={openAccount}
-                              />
-                            </View>
-                          )}
-                        </If>
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            flexWrap: "wrap",
-                            alignItems: "center",
-                            gap: SPACE_2,
-                          }}
-                        >
-                          <Button
-                            testID="wish-standard-link"
-                            label="UIGF 规范"
-                            variant="secondary"
-                            onPress={openStandard}
+                    <Button
+                      testID="wish-import-open"
+                      label="导入 UIGF"
+                      variant="secondary"
+                      expanded={importOpen()}
+                      controlRef={(node) => importTrigger.set(node)}
+                      onPress={toggleImportPanel}
+                    />
+                    <Button
+                      testID="wish-export-open"
+                      label="导出 UIGF"
+                      variant="secondary"
+                      expanded={exportOpen()}
+                      controlRef={(node) => exportTrigger.set(node)}
+                      onPress={toggleExportMenu}
+                    />
+                    <Button
+                      testID="wish-more-open"
+                      label="更多"
+                      variant="secondary"
+                      expanded={moreOpen()}
+                      icon={ICON_MORE}
+                      controlRef={(node) => moreTrigger.set(node)}
+                      onPress={toggleMoreMenu}
+                    />
+                  </>
+                );
+              };
+              const metaControl = () => {
+                const current = snap();
+                if (current.activeUid === null) return undefined;
+                return (
+                  <Button
+                    testID="wish-switch-uid"
+                    label="切换 UID"
+                    variant="ghost"
+                    onPress={openAccount}
+                    style={{
+                      minHeight: 28,
+                      paddingHorizontal: SPACE_2,
+                      paddingVertical: SPACE_1,
+                    }}
+                  />
+                );
+              };
+              return (
+                <View style={{ width: "100%", minWidth: 0, gap: SPACE_4 }}>
+                  <PageHeader
+                    title="祈愿分析"
+                    meta={headerMeta()}
+                    metaTestID="wish-header-meta"
+                    metaControl={metaControl()}
+                    actions={headerActions()}
+                  />
+                  <If when={alertView()}>
+                    {(alert) => (
+                      <If
+                        when={alert().sync}
+                        else={
+                          <AlertBanner
+                            testID={alert().testID}
+                            tone={alert().tone}
+                            message={alert().message}
                           />
-                          <If when={snap().hasRecords}>
-                            <Button
-                              testID="wish-sync"
-                              label="同步祈愿记录"
-                              variant="primary"
-                              disabled={syncBusy()}
-                              onPress={startSync}
-                            />
-                          </If>
-                          <If when={snap().hasRecords}>
-                            <Button
-                              testID="wish-export-open"
-                              label="导出 UIGF"
-                              variant="secondary"
-                              expanded={exportOpen()}
-                              controlRef={(node) => {
-                                exportTrigger.set(node);
-                              }}
-                              onPress={toggleExportMenu}
-                            />
-                            <Button
-                              testID="wish-import-open"
-                              label="导入 UIGF"
-                              variant="secondary"
-                              onPress={toggleImportPanel}
-                            />
-                          </If>
-                        </View>
-                      </View>
+                        }
+                      >
+                        {(sync) => (
+                          <AlertBanner
+                            testID="wish-sync-error"
+                            tone="danger"
+                            message={alert().message}
+                            actionLabel={syncRepairLabel(sync())}
+                            actionTestID="wish-sync-repair"
+                            onAction={() => runSyncRepair(sync())}
+                          />
+                        )}
+                      </If>
+                    )}
+                  </If>
+                  <If when={!snap().error}>
+                    <View style={{ width: "100%", minWidth: 0, gap: SPACE_4 }}>
                       <If when={syncBusy()}>
                         <Card
                           testID="wish-sync-progress"
@@ -1234,7 +1803,7 @@ export function WishesPage(props: WishesPageProps) {
                             width: "100%",
                             minWidth: 0,
                             padding: SPACE_3,
-                            gap: SPACE_2,
+                            gap: SPACE_3,
                             alignItems: "stretch",
                           }}
                         >
@@ -1249,25 +1818,18 @@ export function WishesPage(props: WishesPageProps) {
                               gap: SPACE_2,
                             }}
                           >
-                            <View style={{ flex: 1, minWidth: 0, gap: SPACE_1 }}>
-                              <Text
-                                testID="wish-sync-progress-label"
-                                style={{
-                                  width: "100%",
-                                  minWidth: 0,
-                                  fontSize: BODY,
-                                  color: p().ink,
-                                  fontVariant: ["tabular-nums"],
-                                }}
-                              >
-                                {syncProgressLabel()}
-                              </Text>
-                              <ProgressBar
-                                testID="wish-sync-bar"
-                                label="祈愿记录同步进度"
-                                value={syncProgressRatio()}
-                              />
-                            </View>
+                            <Text
+                              testID="wish-sync-progress-label"
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                fontSize: BODY,
+                                color: p().ink,
+                                fontVariant: ["tabular-nums"],
+                              }}
+                            >
+                              {syncProgressLabel()}
+                            </Text>
                             <Button
                               testID="wish-sync-cancel"
                               label={
@@ -1280,500 +1842,320 @@ export function WishesPage(props: WishesPageProps) {
                               onPress={cancelSync}
                             />
                           </View>
+                          <StepIndicator
+                            testID="wish-sync-steps"
+                            label="祈愿记录同步阶段"
+                            steps={SYNC_STEPS}
+                            current={syncStep()}
+                          />
+                          <ProgressBar
+                            testID="wish-sync-bar"
+                            label="祈愿记录同步进度"
+                            value={syncProgressRatio()}
+                          />
                         </Card>
                       </If>
-                      <If when={exportOpen() && snap().hasRecords}>
-                        <Overlay
-                          anchor={exportTrigger()}
-                          placement="bottom"
-                          align="end"
-                          offset={4}
-                          onPressOutside={closeExportMenu}
-                          onCancel={closeExportMenu}
-                        >
-                          <View
-                            testID="wish-export-menu"
-                            style={{
-                              width: 240,
-                              padding: SPACE_1,
-                              gap: 2,
-                              borderRadius: RADIUS_CONTROL,
-                              borderWidth: 1,
-                              borderColor: p().border,
-                              backgroundColor: p().dialogSurface,
-                            }}
-                          >
-                            <BaseButton
-                              ref={(node) => {
-                                exportFirst.set(node);
-                              }}
-                              testID="wish-export-default"
-                              role="button"
-                              accessibilityLabel="导出到本机数据目录"
-                              onPress={exportCurrent}
-                              style={exportMenuRowStyle()}
-                              hoverStyle={{ backgroundColor: p().controlHoverBg }}
-                              activeStyle={{ backgroundColor: p().buttonPressBg }}
-                              focusVisibleStyle={focusRing()}
-                            >
-                              <Text style={{ fontSize: BODY, color: p().ink }}>
-                                导出到本机数据目录
-                              </Text>
-                            </BaseButton>
-                            <BaseButton
-                              testID="wish-export-picker"
-                              role="button"
-                              accessibilityLabel="选择其他目录…"
-                              onPress={exportPicker}
-                              style={exportMenuRowStyle()}
-                              hoverStyle={{ backgroundColor: p().controlHoverBg }}
-                              activeStyle={{ backgroundColor: p().buttonPressBg }}
-                              focusVisibleStyle={focusRing()}
-                            >
-                              <Text style={{ fontSize: BODY, color: p().ink }}>
-                                选择其他目录…
-                              </Text>
-                            </BaseButton>
-                            <BaseButton
-                              testID="wish-export-cancel"
-                              role="button"
-                              accessibilityLabel="取消"
-                              onPress={closeExportMenu}
-                              style={exportMenuRowStyle()}
-                              hoverStyle={{ backgroundColor: p().controlHoverBg }}
-                              activeStyle={{ backgroundColor: p().buttonPressBg }}
-                              focusVisibleStyle={focusRing()}
-                            >
-                              <Text style={{ fontSize: BODY, color: p().ink }}>
-                                取消
-                              </Text>
-                            </BaseButton>
-                          </View>
-                        </Overlay>
-                      </If>
-                      <NoticeBanner testID="wish-notice" notice={message()} />
-                    </View>
 
-                    <Card
-                      testID="wish-import-panel"
-                      style={{
-                        width: "100%",
-                        minWidth: 0,
-                        flexDirection: "column",
-                        padding: SPACE_3,
-                        gap: SPACE_2,
-                        alignItems: "stretch",
-                        display: importOpen() ? "flex" : "none",
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: CONTROL,
-                          fontWeight: "500",
-                          color: p().ink,
-                          fontVariant: ["tabular-nums"],
-                        }}
-                      >
-                        导入 UIGF
-                      </Text>
-                      <FormRow
-                        label="UIGF 文件路径"
-                        testID="uigf-file-field"
-                        labelTestID="uigf-file-label"
-                      >
-                        <TextInput
-                          testID="uigf-file"
-                          accessibilityLabel="UIGF 文件路径"
-                          placeholder="选择或输入 UIGF 文件路径"
-                          value={importInput()}
-                          onChange={({ value }) => onImportInputChange(value)}
-                          style={{ width: 360, maxWidth: "100%" }}
-                        />
-                      </FormRow>
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                          gap: SPACE_2,
-                        }}
-                      >
-                        <Button
-                          testID="wish-import-browse"
-                          label="选择文件…"
-                          variant="secondary"
-                          onPress={browseImportFile}
-                        />
-                        <Button
-                          testID="wish-import-start"
-                          label="开始导入"
-                          variant="secondary"
-                          onPress={startImportFromInput}
-                        />
-                        <Button
-                          testID="wish-import-panel-cancel"
-                          label="取消"
-                          variant="secondary"
-                          onPress={closeImportPanel}
-                        />
-                      </View>
-                    </Card>
-
-                    <If when={snap().activeUid === null}>
-                      <EmptyState
-                        testID="wishes-empty-state"
-                        title="尚未选择游戏 UID"
-                        action={
-                          <Button
-                            testID="wish-open-account"
-                            label="前往账号管理"
-                            variant="primary"
-                            onPress={openAccount}
-                          />
-                        }
-                      />
-                    </If>
-
-                    <If when={snap().activeUid !== null && !snap().hasRecords}>
-                      <EmptyState
-                        testID="wishes-empty-state"
-                        title={`UID ${snap().activeUid ?? ""} 暂无祈愿记录`}
-                        action={
-                          <>
-                            <Button
-                              testID="wish-sync"
-                              label="同步祈愿记录"
-                              variant="primary"
-                              disabled={syncBusy()}
-                              onPress={startSync}
-                            />
-                            <Button
-                              testID="wish-import-empty-open"
-                              label="导入 UIGF 记录"
-                              variant="secondary"
-                              onPress={() => importOpen.set(true)}
-                            />
-                          </>
-                        }
-                      />
-                    </If>
-
-                    <If when={snap().overviewError}>
-                      {(error) => (
-                        <AlertBanner
-                          testID="wish-overview-error"
-                          tone="danger"
-                          message={error()}
-                        />
-                      )}
-                    </If>
-
-                    <If when={snap().overview}>
-                      {(overview) => (
-                        <View
-                          testID="wish-overview"
-                          style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
-                        >
-                          <Text
-                            style={{
-                              width: "100%",
-                              minWidth: 0,
-                              fontSize: CARD_HEADING,
-                              fontWeight: "600",
-                              color: p().ink,
-                              fontVariant: ["tabular-nums"],
-                            }}
-                          >
-                            {`祈愿统计 · 共 ${overview().total} 抽`}
-                          </Text>
-                          <View
-                            testID="wish-overview-grid"
-                            style={{
-                              width: "100%",
-                              minWidth: 0,
-                              display: "grid",
-                              gridTemplateColumns: `repeat(${columns()}, minmax(0, 1fr))`,
-                              gap: SPACE_3,
-                            }}
-                          >
-                            <Each
-                              of={overview().pools}
-                              key={(pool) => pool.key}
-                            >
-                              {(pool) => (
-                                <PoolCardView
-                                  pool={pool}
-                                  rarity={() =>
-                                    cardRarity()[pool().key] ?? "five"
-                                  }
-                                  onRarityChange={(rarity) =>
-                                    setPoolRarity(pool().key, rarity)
-                                  }
-                                  statsOpen={() => statsOpen()[pool().key] === true}
-                                  onToggleStats={() => toggleStats(pool().key)}
-                                  progressOpen={() =>
-                                    progressOpen()[
-                                      `${pool().key}-${cardRarity()[pool().key] ?? "five"}`
-                                    ] === true
-                                  }
-                                  onToggleProgress={() =>
-                                    toggleProgress(
-                                      `${pool().key}-${cardRarity()[pool().key] ?? "five"}`,
-                                    )
-                                  }
-                                  onOpenTarget={openEncyclopediaTarget}
-                                />
-                              )}
-                            </Each>
-                          </View>
-                        </View>
-                      )}
-                    </If>
-
-                    <If when={snap().hasRecords}>
                       <Card
-                        testID="wish-detail-card"
+                        testID="wish-import-panel"
                         style={{
                           width: "100%",
                           minWidth: 0,
-                          padding: SPACE_4,
+                          flexDirection: "column",
+                          padding: SPACE_3,
                           gap: SPACE_2,
                           alignItems: "stretch",
+                          display: importOpen() ? "flex" : "none",
                         }}
                       >
-                        <DisclosureSection
-                          toggleTestID="wish-detail-toggle"
-                          contentTestID="wish-detail-content"
-                          title={`UID ${snap().activeUid ?? ""} 的抽卡明细`}
-                          summary={`共 ${snap().totalRecords} 条`}
-                          open={detailOpen()}
-                          onToggle={() =>
-                            detailOpen.update((open) => !open)
-                          }
+                        <FormRow
+                          label="UIGF 文件路径"
+                          testID="uigf-file-field"
+                          labelTestID="uigf-file-label"
                         >
+                          <TextInput
+                            testID="uigf-file"
+                            accessibilityLabel="UIGF 文件路径"
+                            placeholder="选择或输入 UIGF 文件路径"
+                            value={importInput()}
+                            onChange={({ value }) => onImportInputChange(value)}
+                            style={{ width: 360, maxWidth: "100%" }}
+                          />
+                        </FormRow>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            gap: SPACE_2,
+                          }}
+                        >
+                          <Button
+                            testID="wish-import-browse"
+                            label="选择文件…"
+                            variant="secondary"
+                            onPress={browseImportFile}
+                          />
+                          <Button
+                            testID="wish-import-start"
+                            label="开始导入"
+                            variant="secondary"
+                            controlRef={(node) => importStartRef.set(node)}
+                            onPress={startImportFromInput}
+                          />
+                          <Button
+                            testID="wish-import-panel-cancel"
+                            label="取消"
+                            variant="secondary"
+                            onPress={closeImportPanel}
+                          />
+                        </View>
+                      </Card>
+
+                      <If when={snap().activeUid === null}>
+                        <EmptyState
+                          testID="wishes-empty-state"
+                          title="尚未选择游戏 UID"
+                          centered
+                          action={
+                            <Button
+                              testID="wish-open-account"
+                              label="前往账号管理"
+                              variant="primary"
+                              onPress={openAccount}
+                            />
+                          }
+                        />
+                      </If>
+
+                      <If when={snap().activeUid !== null && !snap().hasRecords}>
+                        <EmptyState
+                          testID="wishes-empty-state"
+                          title={`UID ${snap().activeUid ?? ""} 暂无祈愿记录`}
+                          centered
+                          action={
+                            <>
+                              <Button
+                                testID="wish-sync"
+                                label="同步祈愿记录"
+                                variant="primary"
+                                disabled={syncBusy()}
+                                onPress={startSync}
+                              />
+                              <Button
+                                testID="wish-import-empty-open"
+                                label="导入 UIGF 记录"
+                                variant="secondary"
+                                controlRef={(node) => importTrigger.set(node)}
+                                onPress={openImportPanel}
+                              />
+                            </>
+                          }
+                        />
+                      </If>
+
+                      <If when={snap().overview}>
+                        {(overview) => (
                           <View
-                            style={{
-                              width: "100%",
-                              minWidth: 0,
-                              gap: SPACE_1,
-                              alignItems: "flex-start",
-                            }}
+                            testID="wish-overview"
+                            style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
                           >
-                            <View
-                              testID="wish-filter-pool-group"
+                            <Text
                               style={{
                                 width: "100%",
                                 minWidth: 0,
-                                flexDirection: "row",
-                                flexWrap: "wrap",
-                                alignItems: "flex-start",
-                                gap: SPACE_2,
+                                fontSize: CARD_HEADING,
+                                fontWeight: "600",
+                                color: p().ink,
+                                fontVariant: ["tabular-nums"],
                               }}
                             >
-                              <View
-                                style={{
-                                  width: 56,
-                                  height: 28,
-                                  flexShrink: 0,
-                                  justifyContent: "center",
-                                }}
+                              {`祈愿统计 · 共 ${overview().total} 抽`}
+                            </Text>
+                            <View
+                              testID="wish-overview-grid"
+                              onLayout={(event) => {
+                                const measured = event.bounds.size.width;
+                                if (measured > 0 && Math.abs(measured - overviewWidth()) > 0.5) {
+                                  overviewWidth.set(measured);
+                                }
+                              }}
+                              style={{
+                                width: "100%",
+                                minWidth: 0,
+                                display: "grid",
+                                gridTemplateColumns: `repeat(${columns()}, minmax(0, 1fr))`,
+                                alignItems: "stretch",
+                                gap: SPACE_3,
+                              }}
+                            >
+                              <Each of={orderedPools()} key={(pool) => pool.key}>
+                                {(pool) => (
+                                  <PoolCardView
+                                    pool={pool}
+                                    rarity={() => cardRarity()[pool().key] ?? "five"}
+                                    onRarityChange={(rarity) =>
+                                      setPoolRarity(pool().key, rarity)
+                                    }
+                                    onSelectPool={(key) => setPoolFilter(key)}
+                                    highlighted={() => poolFilter() === pool().key}
+                                    dragOver={() => dragOverKey() === pool().key}
+                                    onDropPool={dropPool}
+                                    draggingKey={() => draggingPool()}
+                                    onDragStart={(key) => {
+                                      draggingPool.set(key);
+                                      dragOverKey.set(key);
+                                    }}
+                                    onDragEnd={() => {
+                                      draggingPool.set(null);
+                                      dragOverKey.set(null);
+                                    }}
+                                    onPanEnd={finishPoolPan}
+                                    onDragEnter={() => dragOverKey.set(pool().key)}
+                                    onDragLeave={() => {
+                                      if (dragOverKey() === pool().key) {
+                                        dragOverKey.set(null);
+                                      }
+                                    }}
+                                    onCardLayout={(key, height) => {
+                                      if (height > 0) cardHeights.set(key, height);
+                                    }}
+                                    onShiftPool={shiftPool}
+                                    gripRef={(key, node) => {
+                                      if (node) gripRefs.set(key, node);
+                                      else gripRefs.delete(key);
+                                    }}
+                                    onOpenTarget={openEncyclopediaTarget}
+                                  />
+                                )}
+                              </Each>
+                            </View>
+                          </View>
+                        )}
+                      </If>
+
+                      <If when={snap().hasRecords}>
+                        <Card
+                          testID="wish-detail-card"
+                          style={{
+                            width: "100%",
+                            minWidth: 0,
+                            padding: SPACE_4,
+                            gap: SPACE_3,
+                            alignItems: "stretch",
+                          }}
+                        >
+                          <PageToolbar
+                            testID="wish-detail-toolbar"
+                            style={{ alignItems: "center", gap: SPACE_2 }}
+                          >
+                            <CardHeading>抽卡明细</CardHeading>
+                            <View
+                              testID="wish-filter-pool-group"
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                flexDirection: "row",
+                                flexWrap: "wrap",
+                                alignItems: "center",
+                                gap: SPACE_1,
+                              }}
+                            >
+                              <FilterChip
+                                testID="wish-filter-pool-all"
+                                label={`全部 ${snap().totalRecords}`}
+                                selected={poolFilter() === null}
+                                onPress={() => setPoolFilter(null)}
+                              />
+                              <Each
+                                of={orderedPoolCounts()}
+                                key={(pool) => pool.key}
                               >
-                                <Text style={{ fontSize: META, color: p().mutedInk }}>
-                                  卡池
-                                </Text>
-                              </View>
-                              <View
-                                style={{
-                                  flex: 1,
-                                  minWidth: 0,
-                                  flexDirection: "row",
-                                  flexWrap: "wrap",
-                                  alignItems: "center",
-                                  gap: SPACE_2,
-                                }}
-                              >
-                                <FilterChip
-                                  testID="wish-filter-pool-all"
-                                  label={`全部卡池 · ${snap().totalRecords} 抽`}
-                                  selected={poolFilter() === null}
-                                  onPress={() => setPoolFilter(null)}
-                                />
-                                <Each
-                                  of={snap().poolCounts}
-                                  key={(pool) => pool.key}
-                                >
-                                  {(pool) => (
-                                    <FilterChip
-                                      testID={pool().testId}
-                                      label={`${pool().label} · ${pool().count} 抽`}
-                                      selected={poolFilter() === pool().key}
-                                      onPress={() => setPoolFilter(pool().key)}
-                                    />
-                                  )}
-                                </Each>
-                              </View>
+                                {(pool) => (
+                                  <FilterChip
+                                    testID={pool().testId}
+                                    label={`${pool().label} ${pool().count}`}
+                                    selected={poolFilter() === pool().key}
+                                    onPress={() => setPoolFilter(pool().key)}
+                                  />
+                                )}
+                              </Each>
                             </View>
                             <View
                               testID="wish-filter-rarity-group"
                               style={{
-                                width: "100%",
-                                minWidth: 0,
+                                flexShrink: 0,
                                 flexDirection: "row",
-                                flexWrap: "wrap",
-                                alignItems: "flex-start",
-                                gap: SPACE_2,
+                                alignItems: "center",
+                                gap: SPACE_1,
                               }}
                             >
-                              <View
-                                style={{
-                                  width: 56,
-                                  height: 28,
-                                  flexShrink: 0,
-                                  justifyContent: "center",
-                                }}
-                              >
-                                <Text style={{ fontSize: META, color: p().mutedInk }}>
-                                  星级
-                                </Text>
-                              </View>
-                              <View
-                                style={{
-                                  flex: 1,
-                                  minWidth: 0,
-                                  flexDirection: "row",
-                                  flexWrap: "wrap",
-                                  alignItems: "center",
-                                  gap: SPACE_2,
-                                }}
-                              >
-                                <FilterChip
-                                  testID="wish-filter-rarity-all"
-                                  label="全部星级"
-                                  selected={rarityFilter() === null}
-                                  onPress={() => setRarityFilter(null)}
-                                />
-                                <FilterChip
-                                  testID="wish-filter-rarity-5"
-                                  label="5 星"
-                                  selected={rarityFilter() === "5"}
-                                  onPress={() => setRarityFilter("5")}
-                                />
-                                <FilterChip
-                                  testID="wish-filter-rarity-4"
-                                  label="4 星"
-                                  selected={rarityFilter() === "4"}
-                                  onPress={() => setRarityFilter("4")}
-                                />
-                                <FilterChip
-                                  testID="wish-filter-rarity-3"
-                                  label="3 星"
-                                  selected={rarityFilter() === "3"}
-                                  onPress={() => setRarityFilter("3")}
-                                />
-                              </View>
+                              <FilterChip
+                                testID="wish-filter-rarity-all"
+                                label="全部"
+                                selected={rarityFilter() === null}
+                                onPress={() => setRarityFilter(null)}
+                              />
+                              <FilterChip
+                                testID="wish-filter-rarity-5"
+                                label={`5${STAR}`}
+                                selected={rarityFilter() === "5"}
+                                onPress={() => setRarityFilter("5")}
+                              />
+                              <FilterChip
+                                testID="wish-filter-rarity-4"
+                                label={`4${STAR}`}
+                                selected={rarityFilter() === "4"}
+                                onPress={() => setRarityFilter("4")}
+                              />
+                              <FilterChip
+                                testID="wish-filter-rarity-3"
+                                label={`3${STAR}`}
+                                selected={rarityFilter() === "3"}
+                                onPress={() => setRarityFilter("3")}
+                              />
                             </View>
-                            <View
-                              testID="wish-filter-kind-group"
-                              style={{
-                                width: "100%",
-                                minWidth: 0,
-                                flexDirection: "row",
-                                flexWrap: "wrap",
-                                alignItems: "flex-start",
-                                gap: SPACE_2,
-                              }}
-                            >
-                              <View
-                                style={{
-                                  width: 56,
-                                  height: 28,
-                                  flexShrink: 0,
-                                  justifyContent: "center",
-                                }}
-                              >
-                                <Text style={{ fontSize: META, color: p().mutedInk }}>
-                                  物品类型
-                                </Text>
-                              </View>
-                              <View
-                                style={{
-                                  flex: 1,
-                                  minWidth: 0,
-                                  flexDirection: "row",
-                                  flexWrap: "wrap",
-                                  alignItems: "center",
-                                  gap: SPACE_2,
-                                }}
-                              >
-                                <FilterChip
-                                  testID="wish-filter-kind-all"
-                                  label="全部类型"
-                                  selected={kindFilter() === null}
-                                  onPress={() => setKindFilter(null)}
-                                />
-                                <FilterChip
-                                  testID="wish-filter-kind-character"
-                                  label="角色"
-                                  selected={kindFilter() === "character"}
-                                  onPress={() => setKindFilter("character")}
-                                />
-                                <FilterChip
-                                  testID="wish-filter-kind-weapon"
-                                  label="武器"
-                                  selected={kindFilter() === "weapon"}
-                                  onPress={() => setKindFilter("weapon")}
-                                />
-                              </View>
-                            </View>
-                            <FormRow
+                            <CompactField
                               label="筛选抽卡明细"
                               testID="wish-search-field"
                               labelTestID="wish-search-label"
+                              style={{ width: 280, maxWidth: "100%", flexShrink: 0 }}
                             >
                               <TextInput
                                 testID="wish-search"
+                                dense
                                 accessibilityLabel="筛选抽卡明细"
-                                placeholder="按名称、物品 ID 或记录 ID 搜索"
+                                placeholder="搜索角色或武器名…"
                                 value={query()}
                                 onChange={({ value }) => setQuery(value)}
-                                style={{ width: 320, maxWidth: "100%" }}
+                                onClear={() => setQuery("")}
+                                clearTestID="wish-search-clear"
+                                style={{ width: "100%" }}
                               />
-                            </FormRow>
+                            </CompactField>
                             <If when={hasFilters()}>
                               <Button
                                 testID="wish-filter-clear"
                                 label="清空筛选"
-                                variant="secondary"
+                                variant="ghost"
                                 onPress={clearFilters}
+                                style={{
+                                  minHeight: 28,
+                                  paddingHorizontal: SPACE_2,
+                                  paddingVertical: SPACE_1,
+                                }}
                               />
                             </If>
-                          </View>
+                          </PageToolbar>
 
                           <If when={detailData()}>
                             {(data) => (
-                              <View
-                                style={{
-                                  width: "100%",
-                                  minWidth: 0,
-                                  gap: SPACE_2,
-                                }}
-                              >
-                                <If when={!data().ok}>
-                                  <AlertBanner
-                                    testID="wish-detail-error"
-                                    tone="danger"
-                                    message={data().error ?? "无法读取祈愿明细"}
-                                  />
-                                </If>
-                                <If
-                                  when={
-                                    data().ok &&
-                                    data().total === 0
-                                  }
-                                >
+                              <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+                                <If when={data().ok && data().total === 0}>
                                   <EmptyState
                                     testID="wish-detail-empty"
                                     title="当前筛选条件下没有匹配的祈愿记录"
+                                    centered
                                     action={
                                       <Button
                                         testID="wish-detail-clear"
@@ -1787,8 +2169,10 @@ export function WishesPage(props: WishesPageProps) {
                                 <If when={data().ok && data().total > 0}>
                                   <Text
                                     style={{
-                                      fontSize: CONTROL,
-                                      color: p().ink,
+                                      width: "100%",
+                                      minWidth: 0,
+                                      fontSize: META,
+                                      color: p().mutedInk,
                                       fontVariant: ["tabular-nums"],
                                     }}
                                   >
@@ -1797,118 +2181,22 @@ export function WishesPage(props: WishesPageProps) {
                                   <Scroll
                                     testID="wish-detail-scroll"
                                     horizontal
-                                    style={{
-                                      width: "100%",
-                                      minWidth: 0,
-                                    }}
+                                    style={{ width: "100%", minWidth: 0 }}
                                   >
-                                    <View
+                                    <DataTable
                                       testID="wish-detail-table"
-                                      role="table"
-                                      accessibilityLabel="抽卡明细"
-                                      style={{
-                                        width: "100%",
-                                        minWidth: DETAIL_TABLE_MIN_WIDTH,
-                                        gap: SPACE_1,
+                                      label="抽卡明细"
+                                      columns={detailColumns}
+                                      rows={data().rows}
+                                      rowKey={(row) => row.id}
+                                      rowTestID={(row) => `wish-detail-row-${row.id}`}
+                                      selectedKey={selectedRow()}
+                                      minWidth={DETAIL_TABLE_MIN_WIDTH}
+                                      onRowPress={(row) => {
+                                        selectedRow.set(row.id);
+                                        if (row.target) openEncyclopediaTarget(row.target);
                                       }}
-                                    >
-                                      <View
-                                        role="row"
-                                        style={{
-                                          width: "100%",
-                                          height: 36,
-                                          flexDirection: "row",
-                                          alignItems: "center",
-                                          gap: SPACE_2,
-                                          paddingHorizontal: SPACE_2,
-                                          borderRadius: RADIUS_CONTROL,
-                                          borderWidth: 1,
-                                          borderColor: p().border,
-                                          backgroundColor: p().tableHeader,
-                                        }}
-                                      >
-                                        <Text
-                                          role="columnheader"
-                                          style={{
-                                            flex: 1,
-                                            minWidth: DETAIL_ITEM_MIN_WIDTH,
-                                            fontSize: META,
-                                            fontWeight: "500",
-                                            color: p().mutedInk,
-                                          }}
-                                        >
-                                          物品
-                                        </Text>
-                                        <Text
-                                          role="columnheader"
-                                          style={{
-                                            width: DETAIL_KIND_WIDTH,
-                                            flexShrink: 0,
-                                            fontSize: META,
-                                            fontWeight: "500",
-                                            color: p().mutedInk,
-                                          }}
-                                        >
-                                          类型
-                                        </Text>
-                                        <Text
-                                          role="columnheader"
-                                          style={{
-                                            width: DETAIL_RARITY_WIDTH,
-                                            flexShrink: 0,
-                                            fontSize: META,
-                                            fontWeight: "500",
-                                            color: p().mutedInk,
-                                          }}
-                                        >
-                                          星级
-                                        </Text>
-                                        <Text
-                                          role="columnheader"
-                                          style={{
-                                            width: DETAIL_WATERMARK_WIDTH,
-                                            flexShrink: 0,
-                                            fontSize: META,
-                                            fontWeight: "500",
-                                            color: p().mutedInk,
-                                          }}
-                                        >
-                                          当次水位
-                                        </Text>
-                                        <Text
-                                          role="columnheader"
-                                          style={{
-                                            width: DETAIL_TIME_WIDTH,
-                                            flexShrink: 0,
-                                            fontSize: META,
-                                            fontWeight: "500",
-                                            color: p().mutedInk,
-                                          }}
-                                        >
-                                          祈愿时间
-                                        </Text>
-                                      </View>
-                                      <List
-                                        testID="wish-detail-list"
-                                        each={data().rows}
-                                        keyExtractor={(row) => row.id}
-                                        estimatedItemSize={36}
-                                        style={{
-                                          width: "100%",
-                                          height: DETAIL_LIST_HEIGHT,
-                                        }}
-                                        separator={
-                                          <View style={{ height: SPACE_1 }} />
-                                        }
-                                      >
-                                        {(row) => (
-                                          <DetailRowView
-                                            row={row}
-                                            onOpenTarget={openEncyclopediaTarget}
-                                          />
-                                        )}
-                                      </List>
-                                    </View>
+                                    />
                                   </Scroll>
                                   <Pagination
                                     testID="wish-detail-pager"
@@ -1918,33 +2206,157 @@ export function WishesPage(props: WishesPageProps) {
                                     nextTestID="wish-detail-next"
                                     showStatus={false}
                                     hideDisabled
-                                    onChange={(next) => page.set(next)}
+                                    onChange={(next) => {
+                                      selectedRow.set(null);
+                                      page.set(next);
+                                    }}
                                   />
                                 </If>
                               </View>
                             )}
                           </If>
-                        </DisclosureSection>
-                      </Card>
-                    </If>
-                  </View>
-                </If>
-              </View>
-            )}
+                        </Card>
+                      </If>
+                    </View>
+                  </If>
+                </View>
+              );
+            }}
           </If>
         </View>
       </View>
+
+      <Popover
+        open={exportOpen() && snapshot()?.hasRecords === true}
+        onOpenChange={(open) => {
+          if (!open) exportFirst.set(null);
+          exportOpen.set(open);
+        }}
+        anchor={exportTrigger()}
+        label="导出 UIGF"
+        testID="wish-export-menu"
+        placement="bottom"
+        align="end"
+        offset={4}
+        width={240}
+        padding={SPACE_1}
+        style={{ gap: 2 }}
+      >
+        <Text
+          testID="wish-export-meta"
+          style={{
+            paddingHorizontal: SPACE_2,
+            paddingVertical: SPACE_1,
+            fontSize: META,
+            color: p().mutedInk,
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {`UIGF v4.2 · ${snapshot()?.totalRecords ?? 0} 条`}
+        </Text>
+        <BaseButton
+          ref={(node) => {
+            exportFirst.set(node);
+          }}
+          testID="wish-export-default"
+          role="button"
+          accessibilityLabel="导出到本机数据目录"
+          onPress={exportCurrent}
+          style={menuRowStyle()}
+          hoverStyle={{ backgroundColor: p().controlHoverBg }}
+          activeStyle={{ backgroundColor: p().buttonPressBg }}
+          focusVisibleStyle={focusRing()}
+        >
+          <Text style={{ fontSize: BODY, color: p().ink }}>导出到本机数据目录</Text>
+        </BaseButton>
+        <BaseButton
+          testID="wish-export-picker"
+          role="button"
+          accessibilityLabel="选择其他目录…"
+          onPress={exportPicker}
+          style={menuRowStyle()}
+          hoverStyle={{ backgroundColor: p().controlHoverBg }}
+          activeStyle={{ backgroundColor: p().buttonPressBg }}
+          focusVisibleStyle={focusRing()}
+        >
+          <Text style={{ fontSize: BODY, color: p().ink }}>选择其他目录…</Text>
+        </BaseButton>
+      </Popover>
+
+      <Popover
+        open={moreOpen()}
+        onOpenChange={(open) => {
+          if (!open) moreFirst.set(null);
+          moreOpen.set(open);
+        }}
+        anchor={moreTrigger()}
+        label="更多"
+        testID="wish-more-menu"
+        placement="bottom"
+        align="end"
+        offset={4}
+        width={240}
+        padding={SPACE_1}
+        style={{ gap: 2 }}
+      >
+        <BaseButton
+          ref={(node) => {
+            moreFirst.set(node);
+          }}
+          testID="wish-more-standard"
+          role="button"
+          accessibilityLabel="UIGF 规范"
+          onPress={openStandard}
+          style={menuRowStyle()}
+          hoverStyle={{ backgroundColor: p().controlHoverBg }}
+          activeStyle={{ backgroundColor: p().buttonPressBg }}
+          focusVisibleStyle={focusRing()}
+        >
+          <Text style={{ fontSize: BODY, color: p().ink }}>UIGF 规范</Text>
+        </BaseButton>
+        <BaseButton
+          testID="wish-more-reset-order"
+          role="button"
+          accessibilityLabel="恢复默认排序"
+          onPress={resetPoolOrder}
+          style={menuRowStyle()}
+          hoverStyle={{ backgroundColor: p().controlHoverBg }}
+          activeStyle={{ backgroundColor: p().buttonPressBg }}
+          focusVisibleStyle={focusRing()}
+        >
+          <Text style={{ fontSize: BODY, color: p().ink }}>恢复默认排序</Text>
+        </BaseButton>
+        <BaseButton
+          testID="wish-more-clear"
+          role="button"
+          accessibilityLabel="清空当前账号祈愿记录"
+          onPress={openClearDialog}
+          style={menuRowStyle()}
+          hoverStyle={{ backgroundColor: p().dangerBg }}
+          activeStyle={{ backgroundColor: p().dangerBg }}
+          focusVisibleStyle={focusRing()}
+        >
+          <Text style={{ fontSize: BODY, color: p().dangerInk }}>
+            清空当前账号祈愿记录
+          </Text>
+        </BaseButton>
+      </Popover>
 
       <ConfirmDialog
         testID="wish-import-dialog"
         cardTestID="wish-import-card"
         open={pending() !== null}
-        title="选择 UIGF 导入归属"
-        cancelLabel="取消导入"
+        title="确认导入 UIGF 祈愿记录"
+        cancelLabel="取消"
         confirmLabel="备份并导入"
         destructive={false}
         confirmDisabled={pending()?.plan.hasChanges !== true}
         width={560}
+        restoreFocus={() => {
+          const start = importStartRef();
+          if (start) start.focus();
+          else importTrigger()?.focus();
+        }}
         onCancel={cancelPendingImport}
         onConfirm={confirmPendingImport}
       >
@@ -2057,6 +2469,40 @@ export function WishesPage(props: WishesPageProps) {
                     </View>
                   </If>
                 </View>
+                <If when={view().plan.hasTarget}>
+                  <View
+                    testID="wish-import-counts"
+                    style={{
+                      width: "100%",
+                      minWidth: 0,
+                      display: "grid",
+                      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                      gap: SPACE_2,
+                    }}
+                  >
+                    <SubtleCell
+                      testID="wish-import-added"
+                      label="新增"
+                      labelTestID="wish-import-added-label"
+                      value={`${view().plan.added}`}
+                      valueTestID="wish-import-added-value"
+                    />
+                    <SubtleCell
+                      testID="wish-import-duplicate"
+                      label="重复"
+                      labelTestID="wish-import-duplicate-label"
+                      value={`${view().plan.duplicate}`}
+                      valueTestID="wish-import-duplicate-value"
+                    />
+                    <SubtleCell
+                      testID="wish-import-conflict"
+                      label="冲突"
+                      labelTestID="wish-import-conflict-label"
+                      value={`${view().plan.conflict}`}
+                      valueTestID="wish-import-conflict-value"
+                    />
+                  </View>
+                </If>
                 <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
                   <If when={view().plan.note}>
                     {(note) => (
@@ -2067,19 +2513,6 @@ export function WishesPage(props: WishesPageProps) {
                   </If>
                   <If when={view().plan.error}>
                     {(error) => <AlertBanner tone="danger" message={error()} />}
-                  </If>
-                  <If when={view().plan.summary}>
-                    {(summary) => (
-                      <Text
-                        style={{
-                          fontSize: CONTROL,
-                          color: p().ink,
-                          fontVariant: ["tabular-nums"],
-                        }}
-                      >
-                        {summary()}
-                      </Text>
-                    )}
                   </If>
                   <If when={view().plan.conflicts}>
                     <Text style={{ fontSize: BODY, color: p().mutedInk }}>
@@ -2099,7 +2532,7 @@ export function WishesPage(props: WishesPageProps) {
                       color: p().mutedInk,
                     }}
                   >
-                    确认后将先备份目标 UID 的现有祈愿记录，再写入新增记录。
+                    导入前会自动备份目标 UID 的现有祈愿记录
                   </Text>
                 </View>
               </View>
@@ -2107,6 +2540,22 @@ export function WishesPage(props: WishesPageProps) {
           }}
         </If>
       </ConfirmDialog>
+
+      <ConfirmDialog
+        testID="wish-clear-dialog"
+        cardTestID="wish-clear-card"
+        open={clearOpen()}
+        title={`清空 UID ${snapshot()?.activeUid ?? ""} 的祈愿记录？`}
+        description={`将清空 UID ${snapshot()?.activeUid ?? ""} 在本机保存的 ${snapshot()?.totalRecords ?? 0} 条祈愿记录，且无法恢复。清空前会先备份当前祈愿记录。成就、已拥有角色、背包快照与米游社授权不受影响。`}
+        cancelLabel="取消"
+        confirmLabel="清空祈愿记录"
+        destructive
+        width={520}
+        restoreFocus={() => moreTrigger()?.focus()}
+        onCancel={() => clearOpen.set(false)}
+        onConfirm={confirmClearWishes}
+      />
     </Scroll>
   );
 }
+
