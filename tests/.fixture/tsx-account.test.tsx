@@ -41,6 +41,9 @@ async function switchUid(app: TestApp, uid: string) {
 
 async function openReceipts(app: TestApp) {
   if (!app.shows("id:launcher-notification-center")) {
+    // Let a closing MotionDialog finish its exit animation before pressing
+    // outside the top modal layer.
+    await app.wait(200);
     await app.press("id:launcher-notifications-toggle");
     await app.waitFor("id:launcher-notification-center");
   }

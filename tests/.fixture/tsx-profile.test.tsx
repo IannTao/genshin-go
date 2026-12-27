@@ -91,13 +91,25 @@ test(
     await app.waitFor("id:preset-selected-wear", { timeout: 12000 });
     await app.waitFor("id:profile-character-detail-preset-0-name >> text:混合配装");
     expect(app.shows("id:profile-character-detail-presets")).toBe(true);
+    expect(app.shows("id:preset-list-card")).toBe(true);
+    expect(app.shows("id:profile-preset-list-item-1-name >> text:混合配装")).toBe(true);
     expectText(app, "profile-character-detail-preset-0-name", "混合配装");
-    expectText(
-      app,
-      "profile-character-detail-preset-0-slots",
-      "生之花：未识别的圣遗物 +20 生命值（缺失） ｜ 死之羽：未识别的圣遗物 +20 生命值（缺失） ｜ 时之沙：未识别的圣遗物 +20 生命值（缺失） ｜ 空之杯：未识别的圣遗物 +20 生命值（缺失） ｜ 理之冠：未识别的圣遗物 +20 生命值（缺失）",
-    );
-    expect(app.shows("id:profile-character-detail-preset-0-slot-icons")).toBe(true);
+    expect(app.shows("id:profile-preset-slot-table")).toBe(true);
+    expectText(app, "profile-preset-slot-table-header-slot", "部位图");
+    expectText(app, "profile-preset-slot-table-header-artifact", "绑定圣遗物");
+    expectText(app, "profile-preset-slot-table-header-mainStat", "主词条");
+    expectText(app, "profile-preset-slot-table-header-owner", "当前归属");
+    expectText(app, "profile-preset-slot-table-header-status", "校验状态");
+    for (const slot of ["flower", "plume", "sands", "goblet", "circlet"]) {
+      expect(app.shows(`id:profile-preset-slot-row-${slot}`)).toBe(true);
+      expect(app.shows(`id:profile-preset-slot-icon-${slot}`)).toBe(true);
+    }
+    expectText(app, "profile-preset-slot-set-flower", "未识别的圣遗物");
+    expectText(app, "profile-preset-slot-main-flower", "生命值");
+    expectText(app, "profile-preset-slot-owner-flower", "安柏");
+    expectText(app, "profile-preset-slot-status-flower", "从安柏转移");
+    expectText(app, "profile-preset-slot-status-sands", "实例缺失");
+    expectText(app, "profile-preset-slot-status-goblet", "指纹不符");
     expect(app.shows("id:profile-character-detail-preset-create")).toBe(true);
     expect(app.shows("id:profile-preset-error")).toBe(false);
     expect(app.shows("id:profile-character-detail-preset-readonly")).toBe(false);
@@ -108,15 +120,17 @@ test(
     await app.press("id:profile-character-detail-preset-create");
     await app.waitFor("id:profile-preset-editor", { timeout: 12000 });
     await app.waitFor("id:profile-preset-editor-name-field >> label:预设名称");
-    expectText(app, "profile-preset-editor", "新建圣遗物预设");
+    expectText(app, "profile-preset-editor", "新建圣遗物预设 · 旅行者");
     expect(app.viewStyle("id:profile-preset-editor")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
     );
     expect(
-      app.viewStyle("id:profile-preset-editor-slots")?.backgroundColor?.toLowerCase(),
+      app.viewStyle("id:profile-preset-editor-candidates")?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(LIGHT.subtleCellBg));
     expectText(app, "profile-preset-editor-name-label", "预设名称");
     expect(app.shows("id:profile-preset-editor-name-field >> label:预设名称")).toBe(true);
+    expect(app.shows("id:profile-preset-editor-candidates-empty")).toBe(false);
+    expect(app.shows("id:profile-preset-picker-title >> text:仓库候选：生之花")).toBe(true);
     await app.type("profile-preset-editor-name", "测试配装");
     await app.press("id:profile-preset-editor-save");
     await app.waitUntil(() =>
@@ -125,33 +139,48 @@ test(
 
     await app.press("id:profile-preset-editor-current-flower");
     await app.waitFor(
-      "id:profile-preset-editor-slot-flower-selected >> text:已选：未识别的圣遗物 +20 生命值",
+      "id:profile-preset-editor-slot-flower-selected >> text:生命值 · 归属：旅行者",
+    );
+    expectText(
+      app,
+      "profile-preset-editor-slot-flower-summary",
+      "生之花 · 未识别的圣遗物",
     );
     await app.press("id:profile-preset-editor-clear-flower");
     await app.waitFor(
-      "id:profile-preset-editor-slot-flower-summary >> text:生之花：空位",
+      "id:profile-preset-editor-slot-flower-summary >> text:生之花 · 空位",
       { timeout: 12000 },
     );
     expectText(
       app,
       "profile-preset-editor-slot-flower-summary",
-      "生之花：空位",
+      "生之花 · 空位",
+    );
+    expectText(
+      app,
+      "profile-preset-editor-slot-flower-selected",
+      "未绑定圣遗物",
     );
     await app.press("id:profile-preset-editor-warehouse-flower");
-    await app.waitFor("id:profile-preset-picker-title >> text:从仓库选择：生之花", {
+    await app.waitFor("id:profile-preset-picker-title >> text:仓库候选：生之花", {
       timeout: 12000,
     });
     await app.waitFor(
-      "id:profile-preset-picker-artifact-0-summary >> text:未识别的圣遗物 · +20 · 主词条：生命值 · 副词条：暴击率 +6.6",
+      "id:profile-preset-picker-artifact-0-summary >> text:未识别的圣遗物 · +20 · 主词条：生命值",
     );
     expectText(
       app,
       "profile-preset-picker-artifact-0-summary",
-      "未识别的圣遗物 · +20 · 主词条：生命值 · 副词条：暴击率 +6.6",
+      "未识别的圣遗物 · +20 · 主词条：生命值",
+    );
+    expectText(
+      app,
+      "profile-preset-picker-artifact-0-substats",
+      "副词条：暴击率 +6.6",
     );
     await app.press("id:profile-preset-picker-sort");
     await app.waitFor(
-      "id:profile-preset-picker-artifact-0-summary >> text:未识别的圣遗物 · +4 · 主词条：生命值 · 副词条：暴击率 +6.6",
+      "id:profile-preset-picker-artifact-0-summary >> text:未识别的圣遗物 · +4 · 主词条：生命值",
       { timeout: 12000 },
     );
     await pressWhenReady(app, "id:profile-preset-picker-filter-0");
@@ -165,13 +194,13 @@ test(
     await waitForGone(app, "id:profile-preset-picker");
     expect(app.shows("id:profile-preset-picker")).toBe(false);
     await app.waitFor(
-      "id:profile-preset-editor-slot-flower-selected >> text:已选：未识别的圣遗物 +20 生命值",
+      "id:profile-preset-editor-slot-flower-selected >> text:生命值 · 归属：旅行者",
       { timeout: 12000 },
     );
     expectText(
       app,
-      "profile-preset-editor-slot-flower-selected",
-      "已选：未识别的圣遗物 +20 生命值",
+      "profile-preset-editor-slot-flower-summary",
+      "生之花 · 未识别的圣遗物",
     );
     await app.press("id:profile-preset-editor-save");
     await waitForGone(app, "id:profile-preset-editor");
@@ -179,8 +208,8 @@ test(
     await app.waitFor("id:profile-character-detail-preset-1-name >> text:测试配装", {
       timeout: 12000,
     });
-    expectText(app, "profile-character-detail-preset-0-name", "混合配装");
-    expectText(app, "profile-character-detail-preset-1-name", "测试配装");
+    expect(app.shows("id:profile-preset-list-item-1-name >> text:混合配装")).toBe(true);
+    expect(app.shows("id:profile-preset-list-item-2-name >> text:测试配装")).toBe(true);
 
     await app.press("id:profile-character-detail-preset-1-edit");
     await app.clear("profile-preset-editor-name");
@@ -200,8 +229,11 @@ test(
     expectText(app, "profile-character-detail-preset-1-name", "重命名配装");
     await app.press("id:profile-character-detail-preset-1-delete");
     await pressWhenReady(app, "id:profile-preset-delete-confirm");
-    await waitForGone(app, "id:profile-character-detail-preset-1-name");
-    expect(app.shows("id:profile-character-detail-preset-1-name")).toBe(false);
+    await app.waitFor(
+      "id:profile-character-detail-preset-0-name >> text:混合配装",
+    );
+    expect(app.shows("id:profile-preset-list-item-2-name")).toBe(false);
+    expect(app.shows("id:preset-list-count >> text:1 套")).toBe(true);
 
     await app.press("id:profile-character-detail-preset-0-auto-config");
     await app.waitFor("id:profile-character-detail-preset-0-auto-panel", {
@@ -213,7 +245,7 @@ test(
     ).toBe(resolvedColor(LIGHT.subtleCellBg));
     await app.press("id:profile-character-detail-preset-0-auto-toggle");
     await app.waitFor(
-      "id:profile-character-detail-preset-0-automation >> text:自动穿戴：已开启（等待全局自动穿戴开启）",
+      "id:profile-character-detail-preset-0-automation >> text:已开启",
     );
     expectText(app, "profile-character-detail-preset-0-scene-input-label", "场景编号");
     expect(
@@ -221,21 +253,21 @@ test(
     ).toBe(true);
     await app.press("id:profile-character-detail-preset-0-scene-add-current");
     await app.waitFor(
-      "id:profile-character-detail-preset-0-auto-scenes >> text:场景条件：2001",
+      "id:profile-character-detail-preset-0-auto-scenes >> text:场景：2001",
     );
     await app.press("id:profile-character-detail-preset-0-team-member-0");
     await app.waitFor(
-      "id:profile-character-detail-preset-0-auto-team >> text:队伍条件：旅行者 + 安柏",
+      "id:profile-character-detail-preset-0-auto-team >> text:队伍：旅行者 + 安柏",
     );
 
-    await app.press("id:profile-character-detail-preset-0-wear");
-    await app.waitFor("id:profile-character-detail-preset-0-wear-picker", {
-      timeout: 12000,
-    });
     expect(app.shows("id:profile-character-detail-preset-0-actions")).toBe(true);
     expect(
       app.viewStyle("id:profile-character-detail-preset-0-wear")?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(LIGHT.primaryBg));
+    await app.press("id:profile-character-detail-preset-0-wear");
+    await app.waitFor("id:profile-character-detail-preset-0-wear-picker", {
+      timeout: 12000,
+    });
     const wearBox = app.layout("id:profile-character-detail-preset-0-wear");
     const editBox = app.layout("id:profile-character-detail-preset-0-edit");
     expect(wearBox && editBox).toBeTruthy();
@@ -445,19 +477,27 @@ test(
     );
     expect(app.shows("id:planner-save-dialog")).toBe(false);
 
-    // The saved preset appears in the presets tab for the selected character.
+    // The saved preset appears in the preset list for the selected character.
     await app.press("id:profile-tab-roster");
     await app.waitFor("id:profile-character-detail-manage-presets", {
       timeout: 12000,
     });
     await app.press("id:profile-character-detail-manage-presets");
     await app.waitFor("id:profile-character-detail-presets", { timeout: 12000 });
-    await waitForText(app, "旅行者 · 主C配装");
+    await app.waitFor(
+      "id:profile-preset-list-item-2-name >> text:旅行者 · 主C配装",
+      { timeout: 12000 },
+    );
     expect(app.texts()).toContain("旅行者 · 主C配装");
-    await app.waitFor("id:profile-character-detail-preset-1-slots", {
-      timeout: 12000,
-    });
-    expect(app.shows("id:profile-character-detail-preset-1-slots")).toBe(true);
+    expect(app.shows("id:profile-preset-list-item-2-name >> text:旅行者 · 主C配装")).toBe(
+      true,
+    );
+    await app.press("id:profile-preset-list-item-2");
+    await app.waitFor(
+      "id:profile-character-detail-preset-1-name >> text:旅行者 · 主C配装",
+      { timeout: 12000 },
+    );
+    expect(app.shows("id:profile-preset-slot-table")).toBe(true);
   },
   60000,
 );

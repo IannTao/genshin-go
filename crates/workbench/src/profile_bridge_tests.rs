@@ -2,7 +2,10 @@
 
 use super::*;
 use crate::encyclopedia::{Data, Encyclopedia, bundled_bytes};
-use crate::game_proxy::{GameProxyAccess, GameProxyPort, GameProxyStatus};
+use crate::game_proxy::{
+    AGENT_PROTOCOL_VERSION, GameProxyAccess, GameProxyPort, GameProxyStatus, ProxyConnection,
+    protocol::{Artifact as AgentArtifact, ArtifactSlot},
+};
 use crate::inventory::archive::{Artifact, Inventory, Substat, Weapon};
 use crate::local_db::TempDb;
 use crate::presets::auto_wear::AutoWearSession;
@@ -111,9 +114,44 @@ fn sample_inventory(weapon_key: &str, character_key: &str) -> Inventory {
     }
 }
 
+struct ConnectedPort {
+    artifacts: Vec<AgentArtifact>,
+}
+
+impl GameProxyPort for ConnectedPort {
+    fn status(&self) -> GameProxyStatus {
+        GameProxyStatus::Connected(ProxyConnection {
+            agent_version: "1.0.0".into(),
+            game_build: "5.0.0".into(),
+            protocol_version: AGENT_PROTOCOL_VERSION.into(),
+        })
+    }
+
+    fn active_uid(&self) -> Option<String> {
+        Some(UID_A.to_owned())
+    }
+
+    fn artifacts(&self) -> Result<Vec<AgentArtifact>, String> {
+        Ok(self.artifacts.clone())
+    }
+
+    fn scene_id(&self) -> Option<u32> {
+        Some(2001)
+    }
+}
+
 fn with_bridge_harness<T>(
     temp: &TempDb,
     initial: Profile,
+    test: impl FnOnce(&ProfileBridge, Signal<Profile>, RoleDataRevisions) -> Result<T, String>,
+) -> Result<T, String> {
+    with_bridge_harness_port(temp, initial, Rc::new(TestPort), test)
+}
+
+fn with_bridge_harness_port<T>(
+    temp: &TempDb,
+    initial: Profile,
+    port: Rc<dyn GameProxyPort>,
     test: impl FnOnce(&ProfileBridge, Signal<Profile>, RoleDataRevisions) -> Result<T, String>,
 ) -> Result<T, String> {
     let runtime = Runtime::default();
@@ -121,7 +159,6 @@ fn with_bridge_harness<T>(
     let database = temp.deref().clone();
     let encyclopedia = Encyclopedia::open(temp.app_data())?;
     let (owner, result) = create_root(move || {
-        let port: Rc<dyn GameProxyPort> = Rc::new(TestPort);
         let proxy = GameProxyAccess::new(port, Rc::new(|| true), Rc::new(|| true));
         let auto_wear = AutoWearSession::for_tests(
             Some(database.clone()),
@@ -579,7 +616,7 @@ fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String>
 
         genshin_go_core::test_metrics::reset();
         perf_metrics::reset();
-        let _ = with_bridge(ProfileBridge::open_create);
+        let _ = with_bridge(|bridge| bridge.open_create("1001", "KamisatoAyaka"));
         assert_eq!(perf_metrics::snapshot().0, 1);
         Ok(())
     })
@@ -778,4 +815,289 @@ fn growth_dashboard_reuses_revision_cache_and_invalidates_on_mutation() -> Resul
         let _ = bridge;
         Ok(())
     })
+}
+
+fn board_characters() -> Vec<Character> {
+    let mut traveler = character("1001", "Traveler", "Anemo");
+    traveler.config_id = Some("10000005".to_owned());
+    let mut amber = character("1002", "Amber", "Pyro");
+    amber.config_id = Some("10000021".to_owned());
+    vec![traveler, amber]
+}
+
+fn binding_with(slot: Slot, guid: &str, set_key: &str, main_stat_key: &str) -> PresetSlotBinding {
+    PresetSlotBinding {
+        slot,
+        instance_guid: guid.to_owned(),
+        fingerprint: guid.to_owned(),
+        set_key: set_key.to_owned(),
+        rarity: 5,
+        level: 20,
+        main_stat_key: main_stat_key.to_owned(),
+    }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one projection contract keeps slot statuses, editor defaults, picker rows and automation copy together"
+)]
+#[test]
+fn preset_checklist_and_editor_project_statuses_owner_main_stat_and_automation()
+-> Result<(), String> {
+    let temp = TempDb::with_uids("profile-preset-board", &[UID_A])?;
+    let characters = board_characters();
+    crate::roster::save_captured(
+        &temp,
+        UID_A,
+        &characters,
+        1_760_000_000_000,
+        1_760_000_000_100,
+    )?;
+    let inventory = Inventory {
+        weapons: vec![weapon("DullBlade", "Traveler")],
+        artifacts: vec![
+            artifact("GladiatorsFinale", "flower", "hp", Some("Traveler")),
+            artifact("GladiatorsFinale", "plume", "atk", Some("Amber")),
+            artifact("GladiatorsFinale", "sands", "atk_", Some("Traveler")),
+            artifact("GladiatorsFinale", "goblet", "pyro_dmg_", None),
+        ],
+        materials: BTreeMap::new(),
+    };
+    crate::inventory::save_captured_inventory(&temp, UID_A, &inventory, 1_760_000_000_000)?;
+    let projection = crate::inventory::equipment_projection(&temp, UID_A)?;
+    let artifacts = projection
+        .artifacts
+        .as_ref()
+        .map_err(Clone::clone)?
+        .as_ref()
+        .ok_or_else(|| "missing artifact projection".to_owned())?
+        .warehouse
+        .clone();
+    let warehouse_guid = |slot_key: &str| -> Result<String, String> {
+        artifacts
+            .iter()
+            .find(|artifact| artifact.slot_key == slot_key)
+            .map(|artifact| artifact.instance_guid.clone())
+            .ok_or_else(|| format!("missing warehouse artifact for {slot_key}"))
+    };
+    let preset_id = crate::presets::save_preset(
+        &temp,
+        &PresetDraft {
+            uid: UID_A.to_owned(),
+            character_guid: "1001".to_owned(),
+            config_id: "10000005".to_owned(),
+            character_name: "Traveler".to_owned(),
+            name: "棋盘预设".to_owned(),
+            slots: vec![
+                binding_with(
+                    Slot::Flower,
+                    &warehouse_guid("flower")?,
+                    "GladiatorsFinale",
+                    "hp",
+                ),
+                binding_with(
+                    Slot::Plume,
+                    &warehouse_guid("plume")?,
+                    "GladiatorsFinale",
+                    "atk",
+                ),
+                binding_with(
+                    Slot::Sands,
+                    &warehouse_guid("sands")?,
+                    "GladiatorsFinale",
+                    "hp",
+                ),
+                binding_with(Slot::Goblet, "missing-instance", "GladiatorsFinale", "hp"),
+            ],
+        },
+    )?;
+    crate::presets::save_automation(
+        &temp,
+        UID_A,
+        preset_id,
+        &crate::presets::Automation {
+            enabled: true,
+            scene_ids: vec!["2001".to_owned()],
+            team_members: vec!["1002".to_owned()],
+        },
+    )?;
+
+    with_bridge_harness(&temp, profile(UID_A), |bridge, _profile, _revisions| {
+        bridge.prime_cache();
+        let snapshot = with_bridge(|bridge| {
+            *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
+        });
+        let card = &snapshot["detail"]["presets"]["cards"][0];
+        assert_eq!(card["characterIdentity"], "1001");
+        assert_eq!(card["characterKey"], "Traveler");
+        assert_eq!(card["characterName"], "旅行者");
+        assert_eq!(card["characterIcon"]["kind"], "gacha");
+        assert!(
+            card["setSummary"]
+                .as_str()
+                .is_some_and(|text| text.contains("4 件"))
+        );
+        assert_eq!(card["wearLabel"], "一键穿戴");
+        assert_eq!(card["editLabel"], "编辑预设");
+        assert_eq!(card["deleteLabel"], "删除");
+        let rows = card["slotRows"]
+            .as_array()
+            .ok_or_else(|| "missing slot rows".to_owned())?;
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0]["slotKey"], "flower");
+        assert_eq!(rows[0]["statusKey"], "ready");
+        assert_eq!(rows[0]["statusTone"], "positive");
+        assert_eq!(rows[0]["owner"], "旅行者");
+        assert_eq!(rows[0]["mainStatLabel"], "生命值");
+        assert_eq!(rows[0]["levelLabel"], "+20");
+        assert_eq!(rows[0]["icon"]["kind"], "artifact");
+        assert_eq!(rows[1]["statusKey"], "borrow");
+        assert_eq!(rows[1]["statusLabel"], "从安柏转移");
+        assert_eq!(rows[1]["owner"], "安柏");
+        assert_eq!(rows[2]["statusKey"], "mismatch");
+        assert_eq!(rows[2]["statusLabel"], "指纹不符");
+        assert_eq!(rows[3]["statusKey"], "missing");
+        assert_eq!(rows[3]["statusLabel"], "实例缺失");
+        assert_eq!(rows[3]["owner"], "缺失");
+        assert_eq!(rows[4]["statusKey"], "empty");
+        assert_eq!(rows[4]["statusLabel"], "空位保留");
+        assert_eq!(rows[4]["mainStatLabel"], "—");
+        assert!(rows[4]["level"].is_null());
+        assert_eq!(card["automation"]["statusLabel"], "已开启");
+        assert_eq!(
+            card["automation"]["summaryText"],
+            "场景：2001 · 队伍：旅行者 + 安柏"
+        );
+        assert_eq!(card["automation"]["globalHint"], "等待首页全局总开关开启");
+        assert_eq!(card["automation"]["enabledLabel"], "已开启");
+
+        let created = with_bridge(|bridge| {
+            bridge.open_create("1001", "Traveler");
+        });
+        let editor = &created["detail"]["presets"]["editor"];
+        assert_eq!(editor["title"], "新建圣遗物预设 · 旅行者");
+        assert_eq!(editor["characterName"], "旅行者");
+        assert_eq!(editor["characterIcon"]["kind"], "gacha");
+        assert_eq!(editor["activeSlotKey"], "flower");
+        assert_eq!(editor["activeSlotLabel"], "生之花");
+        assert_eq!(editor["slots"][0]["active"], true);
+        assert_eq!(editor["slots"][0]["summary"], "生之花 · 空位");
+        assert_eq!(editor["slots"][0]["selected"], "未绑定圣遗物");
+        assert_eq!(editor["picker"]["title"], "仓库候选：生之花");
+        let picker_rows = editor["picker"]["artifacts"]
+            .as_array()
+            .ok_or_else(|| "missing picker artifacts".to_owned())?;
+        assert_eq!(picker_rows.len(), 1);
+        assert_eq!(picker_rows[0]["icon"]["kind"], "artifact");
+        assert!(
+            picker_rows[0]["substatsLabel"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("副词条："))
+        );
+
+        let preset = crate::presets::read_preset(&temp, UID_A, preset_id)?
+            .ok_or_else(|| "missing saved preset".to_owned())?;
+        let edited = with_bridge(|bridge| {
+            bridge.open_edit(&preset, "Traveler");
+        });
+        let editor = &edited["detail"]["presets"]["editor"];
+        assert_eq!(editor["title"], "编辑圣遗物预设 · 旅行者");
+        assert!(
+            editor["slots"][0]["summary"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("生之花 · "))
+        );
+        assert!(
+            editor["slots"][0]["selected"]
+                .as_str()
+                .is_some_and(|text| text.ends_with("归属：旅行者"))
+        );
+        assert_eq!(editor["slots"][4]["selected"], "未绑定圣遗物");
+        Ok(())
+    })
+}
+
+#[test]
+fn preset_checklist_uses_agent_artifacts_for_borrow_ready_mismatch_and_missing()
+-> Result<(), String> {
+    let temp = TempDb::with_uids("profile-preset-agent-board", &[UID_A])?;
+    let characters = board_characters();
+    crate::roster::save_captured(
+        &temp,
+        UID_A,
+        &characters,
+        1_760_000_000_000,
+        1_760_000_000_100,
+    )?;
+    let preset_id = crate::presets::save_preset(
+        &temp,
+        &PresetDraft {
+            uid: UID_A.to_owned(),
+            character_guid: "1001".to_owned(),
+            config_id: "10000005".to_owned(),
+            character_name: "Traveler".to_owned(),
+            name: "代理校验".to_owned(),
+            slots: vec![
+                binding_with(Slot::Flower, "7001", "GladiatorsFinale", "hp"),
+                binding_with(Slot::Plume, "7005", "GladiatorsFinale", "atk"),
+                binding_with(Slot::Sands, "7002", "GladiatorsFinale", "atk_"),
+                binding_with(Slot::Goblet, "7003", "GladiatorsFinale", "hp"),
+                binding_with(Slot::Circlet, "7004", "GladiatorsFinale", "critDMG_"),
+            ],
+        },
+    )?;
+    let artifacts = vec![
+        agent_artifact(7001, ArtifactSlot::Flower, "7001", Some(1002)),
+        agent_artifact(7005, ArtifactSlot::Plume, "7005", None),
+        agent_artifact(7003, ArtifactSlot::Goblet, "changed", None),
+        agent_artifact(7004, ArtifactSlot::Circlet, "7004", None),
+    ];
+    with_bridge_harness_port(
+        &temp,
+        profile(UID_A),
+        Rc::new(ConnectedPort { artifacts }),
+        |bridge, _profile, _revisions| {
+            bridge.prime_cache();
+            let snapshot = with_bridge(|bridge| {
+                *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
+            });
+            let card = &snapshot["detail"]["presets"]["cards"][0];
+            assert_eq!(card["id"], json!(preset_id));
+            let rows = card["slotRows"]
+                .as_array()
+                .ok_or_else(|| "missing slot rows".to_owned())?;
+            assert_eq!(rows[0]["statusKey"], "borrow");
+            assert_eq!(rows[0]["statusLabel"], "从安柏转移");
+            assert_eq!(rows[0]["owner"], "安柏");
+            assert_eq!(rows[1]["statusKey"], "ready");
+            assert_eq!(rows[1]["owner"], "未装备");
+            assert_eq!(rows[2]["statusKey"], "missing");
+            assert_eq!(rows[2]["statusLabel"], "实例缺失");
+            assert_eq!(rows[3]["statusKey"], "mismatch");
+            assert_eq!(rows[3]["statusLabel"], "指纹不符");
+            assert_eq!(rows[4]["statusKey"], "ready");
+            Ok(())
+        },
+    )
+}
+
+fn agent_artifact(
+    guid: u64,
+    slot: ArtifactSlot,
+    fingerprint: &str,
+    equipped_by: Option<u64>,
+) -> AgentArtifact {
+    AgentArtifact {
+        guid,
+        config_id: 2000,
+        set_id: 150,
+        slot,
+        level: 20,
+        rarity: 5,
+        main_stat: "hp".to_owned(),
+        sub_stats: Vec::new(),
+        equipped_by,
+        locked: false,
+        fingerprint: fingerprint.to_owned(),
+    }
 }

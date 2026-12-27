@@ -7,7 +7,10 @@
 
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia, EntryRef};
 use crate::error_text::{Notice, danger, local_db, tone_key};
-use crate::game_proxy::{EquippedSlot, GameProxyAccess, GameProxyStatus, protocol::ArtifactSlot};
+use crate::game_proxy::{
+    EquippedSlot, GameProxyAccess, GameProxyStatus,
+    protocol::{Artifact as AgentArtifact, ArtifactSlot},
+};
 use crate::image_cache::{ImageCache, ImageCategory, ImageOutcome, Placeholder};
 use crate::inventory::{ArtifactEntry, EquipmentProjection, EquippedArtifact, stat_label};
 use crate::local_db::LocalDb;
@@ -28,11 +31,27 @@ use std::{
     sync::atomic::Ordering,
 };
 
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct EditorState {
     preset_id: Option<i64>,
+    character_guid: String,
+    character_key: String,
+    active_slot: Slot,
     slots: BTreeMap<Slot, PresetSlotBinding>,
     picker: Option<PickerState>,
+}
+
+impl Default for EditorState {
+    fn default() -> Self {
+        Self {
+            preset_id: None,
+            character_guid: String::new(),
+            character_key: String::new(),
+            active_slot: Slot::Flower,
+            slots: BTreeMap::new(),
+            picker: None,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -256,6 +275,7 @@ struct PresetCtx<'a> {
     warehouse: &'a [ArtifactEntry],
     status: &'a GameProxyStatus,
     current_scene_id: Option<u32>,
+    agent_artifacts: Option<&'a [AgentArtifact]>,
 }
 
 struct Description {
@@ -370,9 +390,13 @@ impl ProfileBridge {
     }
 
     fn current_target(&self) -> Option<Target> {
+        let selected = self.0.selected.borrow().clone()?;
+        self.target_for_identity(&selected)
+    }
+
+    fn target_for_identity(&self, selected: &str) -> Option<Target> {
         let uid = self.0.profile.get_untracked().active_uid?;
         let db = self.0.db.as_ref().ok()?.clone();
-        let selected = self.0.selected.borrow().clone()?;
         let roster_revision = self.0.revisions.roster.get_untracked();
         let roster = self
             .roster_source_cached(&db, &uid, roster_revision)
@@ -385,7 +409,7 @@ impl ProfileBridge {
         Some(Target {
             db,
             uid,
-            identity: selected,
+            identity: selected.to_owned(),
             character,
             roster: roster.characters.clone(),
         })
@@ -825,18 +849,18 @@ impl ProfileBridge {
             "constellations": constellations,
             "stats": static_stats_json(view, &artifacts),
             "artifacts": artifacts,
-            "presets": self.presets_json(view, status, &identity),
+            "presets": self.presets_json(view, status),
         })
     }
 
-    fn presets_json(
-        &self,
-        view: &DetailView<'_>,
-        status: &GameProxyStatus,
-        identity: &str,
-    ) -> Value {
+    fn presets_json(&self, view: &DetailView<'_>, status: &GameProxyStatus) -> Value {
         let writable = status.writable();
         let current_scene_id = self.0.game_proxy.scene_id();
+        let agent_artifacts: Option<Vec<AgentArtifact>> = if writable {
+            self.0.game_proxy.artifacts().ok()
+        } else {
+            None
+        };
         let (warehouse, warehouse_error): (&[ArtifactEntry], Option<Notice>) =
             match &view.equipment.artifacts {
                 Ok(Some(projection)) => (projection.warehouse.as_slice(), None),
@@ -853,7 +877,7 @@ impl ProfileBridge {
             "writable": writable,
             "warehouseError": warehouse_error.as_ref().map(notice_json),
             "readonlyText": if writable { Value::Null } else { json!("代理离线或版本不匹配，当前只读。") },
-            "createLabel": "新建圣遗物预设",
+            "createLabel": "新建预设",
             "disabledLabel": "新建圣遗物预设（代理未连接，只读）",
             "error": self.0.error.borrow().as_ref().map(notice_json),
             "notice": self.0.notice.borrow().as_ref().map(notice_json),
@@ -870,13 +894,14 @@ impl ProfileBridge {
         let editor_state = self.0.editor.borrow().clone();
         let wear_state = self.0.wear.borrow().clone();
         let auto_config = *self.0.auto_config.borrow();
-        match presets::list_character_presets(view.db, view.uid, identity) {
+        match presets::list_presets(view.db, view.uid) {
             Ok(stored) => {
                 let ctx = PresetCtx {
                     view,
                     warehouse,
                     status,
                     current_scene_id,
+                    agent_artifacts: agent_artifacts.as_deref(),
                 };
                 let cards = stored
                     .iter()
@@ -913,7 +938,10 @@ impl ProfileBridge {
         }
         if let Some(state) = editor_state.as_ref() {
             let name = self.0.name.borrow();
-            object.insert("editor".into(), editor_json(view, warehouse, state, &name));
+            object.insert(
+                "editor".into(),
+                editor_json(view, warehouse, state, &name, agent_artifacts.as_deref()),
+            );
         }
         presets
     }
@@ -2046,7 +2074,7 @@ fn scene_summary(automation: &Automation) -> String {
 
 fn team_summary(
     preset: &Preset,
-    character: &Character,
+    owner_name: &str,
     roster: &[Character],
     data: Option<&Data>,
 ) -> String {
@@ -2069,12 +2097,346 @@ fn team_summary(
     if teammates.is_empty() {
         "队伍条件：不限制".into()
     } else {
-        format!(
-            "队伍条件：{} + {}",
-            display_name(character, data),
-            teammates.join("、")
-        )
+        format!("队伍条件：{} + {}", owner_name, teammates.join("、"))
     }
+}
+
+fn team_names(preset: &Preset, roster: &[Character], data: Option<&Data>) -> Vec<String> {
+    preset
+        .automation
+        .team_members
+        .iter()
+        .map(|member| member.trim())
+        .filter(|member| !member.is_empty() && *member != preset.character_guid.trim())
+        .map(|guid| {
+            roster
+                .iter()
+                .find(|member| identity(member) == guid)
+                .map_or_else(
+                    || "未识别的角色".to_owned(),
+                    |member| display_name(member, data),
+                )
+        })
+        .collect()
+}
+
+fn automation_conditions_summary(
+    preset: &Preset,
+    owner_name: &str,
+    roster: &[Character],
+    data: Option<&Data>,
+) -> String {
+    let scenes = if preset.automation.scene_ids.is_empty() {
+        "不限".to_owned()
+    } else {
+        preset.automation.scene_ids.join("、")
+    };
+    let teammates = team_names(preset, roster, data);
+    let team = if teammates.is_empty() {
+        "不限".to_owned()
+    } else {
+        format!("{owner_name} + {}", teammates.join("、"))
+    };
+    format!("场景：{scenes} · 队伍：{team}")
+}
+
+fn preset_owner<'a>(roster: &'a [Character], preset: &Preset) -> Option<&'a Character> {
+    roster
+        .iter()
+        .find(|character| identity(character) == preset.character_guid)
+}
+
+fn owner_name_for(view: &DetailView<'_>, preset: &Preset) -> String {
+    preset_owner(view.roster, preset).map_or_else(
+        || preset.character_name.clone(),
+        |character| display_name(character, view.data),
+    )
+}
+
+fn owner_from_guid(roster: &[Character], data: Option<&Data>, guid: u64) -> String {
+    roster
+        .iter()
+        .find(|character| wear_guid(character) == Some(guid))
+        .map_or_else(
+            || "其他角色".to_owned(),
+            |character| display_name(character, data),
+        )
+}
+
+fn owner_from_location(roster: &[Character], data: Option<&Data>, location: &str) -> String {
+    roster
+        .iter()
+        .find(|character| character.key == location)
+        .map_or_else(
+            || location.to_owned(),
+            |character| display_name(character, data),
+        )
+}
+
+fn character_icon_json(data: Option<&Data>, character: &Character) -> Value {
+    json!({
+        "kind": "gacha",
+        "key": character.key,
+        "configId": character.config_id,
+        "rarity": character_rarity(data, &character.key),
+    })
+}
+
+fn preset_set_summary(preset: &Preset, data: Option<&Data>) -> String {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for binding in &preset.slots {
+        if let Some(entry) = counts
+            .iter_mut()
+            .find(|(set_key, _)| set_key == &binding.set_key)
+        {
+            entry.1 += 1;
+        } else {
+            counts.push((binding.set_key.clone(), 1));
+        }
+    }
+    if counts.is_empty() {
+        return "未绑定圣遗物".to_owned();
+    }
+    counts.sort_by(|first, second| second.1.cmp(&first.1).then_with(|| first.0.cmp(&second.0)));
+    counts
+        .into_iter()
+        .map(|(set_key, count)| {
+            let name = artifact_name(data, &set_key);
+            if count >= 2 {
+                format!("{name} {count} 件")
+            } else {
+                name
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+fn slot_status_meta(status_key: &str) -> (&'static str, &'static str) {
+    match status_key {
+        "ready" => ("就绪", "positive"),
+        "borrow" => ("从其他角色转移", "info"),
+        "empty" => ("空位保留", "neutral"),
+        "mismatch" => ("指纹不符", "warning"),
+        "missing" => ("实例缺失", "danger"),
+        _ => ("待核验", "pending"),
+    }
+}
+
+struct SlotValidation {
+    owner: String,
+    status_key: &'static str,
+    status_label: String,
+    status_tone: &'static str,
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one slot validator keeps agent and local warehouse status, owner and tone rules together"
+)]
+fn validate_slot(
+    preset: &Preset,
+    binding: &PresetSlotBinding,
+    ctx: &PresetCtx<'_>,
+) -> SlotValidation {
+    if let Some(artifacts) = ctx.agent_artifacts {
+        let Ok(guid) = binding.instance_guid.trim().parse::<u64>() else {
+            return SlotValidation {
+                owner: "缺失".to_owned(),
+                status_key: "missing",
+                status_label: slot_status_meta("missing").0.to_owned(),
+                status_tone: slot_status_meta("missing").1,
+            };
+        };
+        let Some(artifact) = artifacts.iter().find(|artifact| artifact.guid == guid) else {
+            return SlotValidation {
+                owner: "缺失".to_owned(),
+                status_key: "missing",
+                status_label: slot_status_meta("missing").0.to_owned(),
+                status_tone: slot_status_meta("missing").1,
+            };
+        };
+        let owner = artifact
+            .equipped_by
+            .map(|owner_guid| owner_from_guid(ctx.view.roster, ctx.view.data, owner_guid));
+        if artifact.fingerprint != binding.expected_fingerprint() {
+            return SlotValidation {
+                owner: owner.unwrap_or_else(|| "未装备".to_owned()),
+                status_key: "mismatch",
+                status_label: slot_status_meta("mismatch").0.to_owned(),
+                status_tone: slot_status_meta("mismatch").1,
+            };
+        }
+        if let Some(owner_guid) = artifact.equipped_by {
+            let owned_by_target = preset_owner(ctx.view.roster, preset)
+                .and_then(wear_guid)
+                .is_some_and(|target| target == owner_guid);
+            let owner_name = owner_from_guid(ctx.view.roster, ctx.view.data, owner_guid);
+            if owned_by_target {
+                return SlotValidation {
+                    owner: owner_name,
+                    status_key: "ready",
+                    status_label: slot_status_meta("ready").0.to_owned(),
+                    status_tone: slot_status_meta("ready").1,
+                };
+            }
+            return SlotValidation {
+                owner: owner_name.clone(),
+                status_key: "borrow",
+                status_label: format!("从{owner_name}转移"),
+                status_tone: slot_status_meta("borrow").1,
+            };
+        }
+        return SlotValidation {
+            owner: "未装备".to_owned(),
+            status_key: "ready",
+            status_label: slot_status_meta("ready").0.to_owned(),
+            status_tone: slot_status_meta("ready").1,
+        };
+    }
+    if ctx.warehouse.is_empty() {
+        return SlotValidation {
+            owner: "未知".to_owned(),
+            status_key: "pending",
+            status_label: slot_status_meta("pending").0.to_owned(),
+            status_tone: slot_status_meta("pending").1,
+        };
+    }
+    let Some(artifact) = ctx
+        .warehouse
+        .iter()
+        .find(|artifact| artifact.instance_guid == binding.instance_guid)
+    else {
+        return SlotValidation {
+            owner: "缺失".to_owned(),
+            status_key: "missing",
+            status_label: slot_status_meta("missing").0.to_owned(),
+            status_tone: slot_status_meta("missing").1,
+        };
+    };
+    let location = artifact.location.as_deref();
+    let owner =
+        location.map(|location| owner_from_location(ctx.view.roster, ctx.view.data, location));
+    if artifact.set_key != binding.set_key || artifact.main_stat_key != binding.main_stat_key {
+        return SlotValidation {
+            owner: owner.unwrap_or_else(|| "未装备".to_owned()),
+            status_key: "mismatch",
+            status_label: slot_status_meta("mismatch").0.to_owned(),
+            status_tone: slot_status_meta("mismatch").1,
+        };
+    }
+    if let Some(location) = location {
+        let owned_by_target = preset_owner(ctx.view.roster, preset)
+            .is_some_and(|character| character.key == location);
+        let owner_name = owner_from_location(ctx.view.roster, ctx.view.data, location);
+        if owned_by_target {
+            return SlotValidation {
+                owner: owner_name,
+                status_key: "ready",
+                status_label: slot_status_meta("ready").0.to_owned(),
+                status_tone: slot_status_meta("ready").1,
+            };
+        }
+        return SlotValidation {
+            owner: owner_name.clone(),
+            status_key: "borrow",
+            status_label: format!("从{owner_name}转移"),
+            status_tone: slot_status_meta("borrow").1,
+        };
+    }
+    SlotValidation {
+        owner: "未装备".to_owned(),
+        status_key: "ready",
+        status_label: slot_status_meta("ready").0.to_owned(),
+        status_tone: slot_status_meta("ready").1,
+    }
+}
+
+fn slot_rows_json(preset: &Preset, ctx: &PresetCtx<'_>) -> Vec<Value> {
+    Slot::ALL
+        .into_iter()
+        .map(|slot| {
+            let test_id = format!("profile-preset-slot-{}", slot.key());
+            let Some(binding) = preset.slot(slot) else {
+                return json!({
+                    "slotKey": slot.key(),
+                    "label": slot.label(),
+                    "testId": test_id,
+                    "icon": {
+                        "kind": "artifact",
+                        "setKey": "",
+                        "slot": slot.key(),
+                        "rarity": 3,
+                    },
+                    "iconTestId": format!("profile-preset-slot-icon-{}", slot.key()),
+                    "setKey": Value::Null,
+                    "setName": "空位",
+                    "level": Value::Null,
+                    "levelLabel": Value::Null,
+                    "mainStatKey": Value::Null,
+                    "mainStatLabel": "—",
+                    "owner": "—",
+                    "statusKey": "empty",
+                    "statusLabel": "空位保留",
+                    "statusTone": "neutral",
+                    "statusTestId": format!("profile-preset-slot-status-{}", slot.key()),
+                });
+            };
+            let validation = validate_slot(preset, binding, ctx);
+            json!({
+                "slotKey": slot.key(),
+                "label": slot.label(),
+                "testId": test_id,
+                "icon": {
+                    "kind": "artifact",
+                    "setKey": binding.set_key,
+                    "slot": slot.key(),
+                    "rarity": binding.rarity,
+                },
+                "iconTestId": format!("profile-preset-slot-icon-{}", slot.key()),
+                "setKey": binding.set_key,
+                "setName": artifact_name(ctx.view.data, &binding.set_key),
+                "level": binding.level,
+                "levelLabel": format!("+{}", binding.level),
+                "mainStatKey": binding.main_stat_key,
+                "mainStatLabel": stat_label(&binding.main_stat_key),
+                "owner": validation.owner,
+                "statusKey": validation.status_key,
+                "statusLabel": validation.status_label,
+                "statusTone": validation.status_tone,
+                "statusTestId": format!("profile-preset-slot-status-{}", slot.key()),
+            })
+        })
+        .collect()
+}
+
+fn slot_editor_owner(
+    binding: &PresetSlotBinding,
+    owner: &Character,
+    ctx_roster: &[Character],
+    data: Option<&Data>,
+    warehouse: &[ArtifactEntry],
+    agent_artifacts: Option<&[AgentArtifact]>,
+) -> String {
+    if let Some(artifacts) = agent_artifacts
+        && let Ok(guid) = binding.instance_guid.trim().parse::<u64>()
+        && let Some(artifact) = artifacts.iter().find(|artifact| artifact.guid == guid)
+    {
+        return artifact.equipped_by.map_or_else(
+            || "未装备".to_owned(),
+            |owner_guid| owner_from_guid(ctx_roster, data, owner_guid),
+        );
+    }
+    if let Some(artifact) = warehouse
+        .iter()
+        .find(|artifact| artifact.instance_guid == binding.instance_guid)
+    {
+        return artifact.location.as_deref().map_or_else(
+            || "未装备".to_owned(),
+            |location| owner_from_location(ctx_roster, data, location),
+        );
+    }
+    display_name(owner, data)
 }
 
 fn result_json(index: usize, preset: &Preset) -> Value {
@@ -2136,6 +2498,7 @@ fn result_json(index: usize, preset: &Preset) -> Value {
     };
     json!({
         "line": format!("上次穿戴：{}", result.outcome.label()),
+        "outcomeKey": result.outcome.key(),
         "testId": format!("profile-character-detail-preset-{index}-result"),
         "slots": slot_rows,
         "affected": affected,
@@ -2205,8 +2568,12 @@ fn wear_picker_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>, wear: &W
     })
 }
 
-fn automation_team_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> Value {
-    let owner_name = display_name(ctx.view.character, ctx.view.data);
+fn automation_team_json(
+    index: usize,
+    preset: &Preset,
+    ctx: &PresetCtx<'_>,
+    owner_name: &str,
+) -> Value {
     let candidates = ctx
         .view
         .roster
@@ -2257,7 +2624,12 @@ fn automation_team_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> V
     })
 }
 
-fn automation_panel_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> Value {
+fn automation_panel_json(
+    index: usize,
+    preset: &Preset,
+    ctx: &PresetCtx<'_>,
+    owner_name: &str,
+) -> Value {
     let scene = json!({
         "title": "场景编号条件",
         "currentSceneId": ctx.current_scene_id,
@@ -2292,7 +2664,7 @@ fn automation_panel_json(index: usize, preset: &Preset, ctx: &PresetCtx<'_>) -> 
     json!({
         "testId": format!("profile-character-detail-preset-{index}-auto-panel"),
         "scene": scene,
-        "team": automation_team_json(index, preset, ctx),
+        "team": automation_team_json(index, preset, ctx, owner_name),
     })
 }
 
@@ -2305,15 +2677,37 @@ fn preset_card_json(
     configuring_auto: bool,
     wear: Option<&WearState>,
 ) -> Value {
+    let owner = preset_owner(ctx.view.roster, preset);
+    let owner_name = owner.map_or_else(
+        || preset.character_name.clone(),
+        |character| display_name(character, ctx.view.data),
+    );
     let enabled = preset.automation.enabled;
-    let status_text = automation_status_text(enabled, writable, shared.auto_wear.is_enabled());
+    let global_auto_enabled = shared.auto_wear.is_enabled();
+    let status_text = automation_status_text(enabled, writable, global_auto_enabled);
     let (gate_enabled, gate_reason) = wear_gate(ctx.status, &shared.game_proxy, ctx.view.uid);
+    let team_text = team_summary(preset, &owner_name, ctx.view.roster, ctx.view.data);
+    let conditions_summary =
+        automation_conditions_summary(preset, &owner_name, ctx.view.roster, ctx.view.data);
     json!({
         "index": index,
         "id": preset.id,
         "testId": format!("profile-character-detail-preset-{index}"),
         "name": preset.name,
         "nameTestId": format!("profile-character-detail-preset-{index}-name"),
+        "characterIdentity": preset.character_guid,
+        "characterKey": owner.map_or_else(String::new, |character| character.key.clone()),
+        "characterElementKey": owner
+            .and_then(|character| character.element.clone())
+            .unwrap_or_else(|| "none".to_owned()),
+        "characterName": owner_name,
+        "characterRarity": owner
+            .map_or(4, |character| character_rarity(ctx.view.data, &character.key).unwrap_or(4)),
+        "characterIcon": owner.map_or(Value::Null, |character| {
+            character_icon_json(ctx.view.data, character)
+        }),
+        "setSummary": preset_set_summary(preset, ctx.view.data),
+        "slotRows": slot_rows_json(preset, ctx),
         "slots": slot_summary(preset, ctx.view.data, ctx.warehouse),
         "slotsTestId": format!("profile-character-detail-preset-{index}-slots"),
         "slotIcons": preset.slots.iter().map(|binding| json!({
@@ -2329,18 +2723,25 @@ fn preset_card_json(
         "automation": {
             "statusText": status_text,
             "statusTestId": format!("profile-character-detail-preset-{index}-automation"),
+            "statusLabel": if enabled { "已开启" } else { "未开启" },
             "enabled": enabled,
+            "enabledLabel": if enabled { "已开启" } else { "未开启" },
             "toggleTestId": format!("profile-character-detail-preset-{index}-auto-toggle"),
             "toggleDisabled": !(enabled || writable),
             "scenesText": scene_summary(&preset.automation),
             "scenesTestId": format!("profile-character-detail-preset-{index}-auto-scenes"),
-            "teamText": team_summary(preset, ctx.view.character, ctx.view.roster, ctx.view.data),
+            "teamText": team_text,
             "teamTestId": format!("profile-character-detail-preset-{index}-auto-team"),
+            "summaryText": conditions_summary,
+            "summaryTestId": format!("profile-character-detail-preset-{index}-auto-summary"),
+            "globalEnabled": global_auto_enabled,
+            "globalHint": if global_auto_enabled { Value::Null } else { json!("等待首页全局总开关开启") },
+            "globalHintTestId": format!("profile-character-detail-preset-{index}-auto-global-hint"),
             "configLabel": if configuring_auto { "收起自动条件" } else { "配置自动条件" },
             "configTestId": format!("profile-character-detail-preset-{index}-auto-config"),
             "configOpen": configuring_auto && writable,
             "panel": if configuring_auto && writable {
-                automation_panel_json(index, preset, ctx)
+                automation_panel_json(index, preset, ctx, &owner_name)
             } else {
                 Value::Null
             },
@@ -2348,7 +2749,7 @@ fn preset_card_json(
         "result": result_json(index, preset),
         "gateEnabled": gate_enabled,
         "wearTestId": format!("profile-character-detail-preset-{index}-wear"),
-        "wearLabel": "穿戴",
+        "wearLabel": "一键穿戴",
         "wearDisabledTestId": format!(
             "profile-character-detail-preset-{index}-wear-disabled"
         ),
@@ -2358,12 +2759,12 @@ fn preset_card_json(
         "editTestId": format!("profile-character-detail-preset-{index}-edit"),
         "editLabel": "编辑预设",
         "deleteTestId": format!("profile-character-detail-preset-{index}-delete"),
-        "deleteLabel": "删除预设",
+        "deleteLabel": "删除",
     })
 }
 
 fn delete_dialog_json(view: &DetailView<'_>, preset: &Preset) -> Value {
-    let character_name = display_name(view.character, view.data);
+    let character_name = owner_name_for(view, preset);
     let preset_name = preset.name.clone();
     json!({
         "presetId": preset.id,
@@ -2455,19 +2856,22 @@ fn picker_json(
         .iter()
         .enumerate()
         .map(|(index, artifact)| {
-            let summary = format!(
-                "{} · +{} · 主词条：{} · 副词条：{}",
-                artifact_name(view.data, &artifact.set_key),
-                artifact.level,
-                stat_label(&artifact.main_stat_key),
-                substat_summary(artifact)
-            );
+            let set_name = artifact_name(view.data, &artifact.set_key);
+            let main_stat = stat_label(&artifact.main_stat_key);
+            let summary = format!("{set_name} · +{} · 主词条：{main_stat}", artifact.level);
+            let substats = format!("副词条：{}", substat_summary(artifact));
             let selected = current_guid == Some(artifact.instance_guid.as_str());
             json!({
                 "index": index,
                 "containerTestId": format!("profile-preset-picker-artifact-{index}"),
                 "summaryTestId": format!("profile-preset-picker-artifact-{index}-summary"),
                 "summary": summary,
+                "setName": set_name,
+                "level": artifact.level,
+                "levelLabel": format!("+{}", artifact.level),
+                "mainStatLabel": main_stat,
+                "substatsLabel": substats,
+                "rarity": artifact.rarity,
                 "icon": {
                     "kind": "artifact",
                     "setKey": artifact.set_key,
@@ -2483,7 +2887,8 @@ fn picker_json(
     json!({
         "testId": "profile-preset-picker",
         "titleTestId": "profile-preset-picker-title",
-        "title": format!("从仓库选择：{}", slot.label()),
+        "title": format!("仓库候选：{}", slot.label()),
+        "slotKey": slot.key(),
         "filters": filters,
         "sortTestId": "profile-preset-picker-sort",
         "sortLabel": if picker.descending {
@@ -2508,63 +2913,97 @@ fn editor_json(
     warehouse: &[ArtifactEntry],
     state: &EditorState,
     name: &str,
+    agent_artifacts: Option<&[AgentArtifact]>,
 ) -> Value {
-    let title = if state.preset_id.is_some() {
+    let owner = view
+        .roster
+        .iter()
+        .find(|character| identity(character) == state.character_guid)
+        .unwrap_or(view.character);
+    let owner_name = display_name(owner, view.data);
+    let action = if state.preset_id.is_some() {
         "编辑圣遗物预设"
     } else {
         "新建圣遗物预设"
     };
+    let title = format!("{action} · {owner_name}");
     let slots = Slot::ALL
         .into_iter()
         .map(|slot| {
             let test_id = format!("profile-preset-editor-slot-{}", slot.key());
             let binding = state.slots.get(&slot);
-            let summary = binding.map_or_else(
-                || format!("{}：空位", slot.label()),
+            let (summary, selected, icon, level) = binding.map_or_else(
+                || {
+                    (
+                        format!("{} · 空位", slot.label()),
+                        "未绑定圣遗物".to_owned(),
+                        Value::Null,
+                        Value::Null,
+                    )
+                },
                 |binding| {
-                    format!(
-                        "{}：{}",
-                        slot.label(),
-                        binding_text(view.data, binding, warehouse)
+                    let owner_label = slot_editor_owner(
+                        binding,
+                        owner,
+                        view.roster,
+                        view.data,
+                        warehouse,
+                        agent_artifacts,
+                    );
+                    (
+                        format!(
+                            "{} · {}",
+                            slot.label(),
+                            artifact_name(view.data, &binding.set_key)
+                        ),
+                        format!(
+                            "{} · 归属：{owner_label}",
+                            stat_label(&binding.main_stat_key)
+                        ),
+                        json!({
+                            "kind": "artifact",
+                            "setKey": binding.set_key,
+                            "slot": slot.key(),
+                            "rarity": binding.rarity,
+                        }),
+                        json!(binding.level),
                     )
                 },
             );
-            let selected = binding.map_or_else(
-                || "尚未选择圣遗物".to_owned(),
-                |binding| format!("已选：{}", binding_text(view.data, binding, warehouse)),
-            );
-            let icon = binding.map_or(Value::Null, |binding| {
-                json!({
-                    "kind": "artifact",
-                    "setKey": binding.set_key,
-                    "slot": slot.key(),
-                    "rarity": binding.rarity,
-                })
-            });
             json!({
                 "slotKey": slot.key(),
                 "label": slot.label(),
                 "testId": test_id,
+                "active": slot == state.active_slot,
                 "summaryTestId": format!("{test_id}-summary"),
                 "summary": summary,
                 "selectedTestId": format!("{test_id}-selected"),
                 "selected": selected,
                 "icon": icon,
+                "level": level,
                 "warehouseTestId": format!("profile-preset-editor-warehouse-{}", slot.key()),
-                "warehouseLabel": "从圣遗物仓库选择",
+                "warehouseLabel": "替换",
                 "currentTestId": format!("profile-preset-editor-current-{}", slot.key()),
                 "currentLabel": "填入当前",
                 "clearTestId": format!("profile-preset-editor-clear-{}", slot.key()),
-                "clearLabel": "清空为空位",
+                "clearLabel": "设为空位",
             })
         })
         .collect::<Vec<_>>();
+    let active_slot = state
+        .picker
+        .as_ref()
+        .map_or(state.active_slot, |picker| picker.slot);
     let picker = state
         .picker
         .as_ref()
         .map(|picker| picker_json(view, warehouse, state, picker));
     json!({
         "title": title,
+        "characterName": owner_name,
+        "characterIcon": character_icon_json(view.data, owner),
+        "activeSlotKey": active_slot.key(),
+        "activeSlotLabel": active_slot.label(),
         "nameLabel": "预设名称",
         "namePlaceholder": "例如：深渊输出",
         "nameTestId": "profile-preset-editor-name",
@@ -2579,25 +3018,43 @@ fn editor_json(
 }
 
 impl ProfileBridge {
-    fn open_create(&self) {
+    fn open_create(&self, character_guid: &str, character_key: &str) {
         self.0.name.borrow_mut().clear();
         *self.0.error.borrow_mut() = None;
         *self.0.confirm_delete.borrow_mut() = None;
-        *self.0.editor.borrow_mut() = Some(EditorState::default());
+        *self.0.editor.borrow_mut() = Some(EditorState {
+            preset_id: None,
+            character_guid: character_guid.to_owned(),
+            character_key: character_key.to_owned(),
+            active_slot: Slot::Flower,
+            slots: BTreeMap::new(),
+            picker: Some(PickerState {
+                slot: Slot::Flower,
+                set_key: None,
+                descending: true,
+            }),
+        });
     }
 
-    fn open_edit(&self, preset: &Preset) {
+    fn open_edit(&self, preset: &Preset, owner_key: &str) {
         self.0.name.borrow_mut().clone_from(&preset.name);
         *self.0.error.borrow_mut() = None;
         *self.0.confirm_delete.borrow_mut() = None;
         *self.0.editor.borrow_mut() = Some(EditorState {
             preset_id: Some(preset.id),
+            character_guid: preset.character_guid.clone(),
+            character_key: owner_key.to_owned(),
+            active_slot: Slot::Flower,
             slots: preset
                 .slots
                 .iter()
                 .map(|binding| (binding.slot, binding.clone()))
                 .collect(),
-            picker: None,
+            picker: Some(PickerState {
+                slot: Slot::Flower,
+                set_key: None,
+                descending: true,
+            }),
         });
     }
 
@@ -3040,8 +3497,16 @@ impl NativeProfile {
     }
 
     /// Opens a blank preset editor for the selected character.
-    pub(crate) fn preset_create(_cx: &mut ModuleCx) -> Value {
-        with_bridge(ProfileBridge::open_create)
+    pub(crate) fn preset_create(request: Value, _cx: &mut ModuleCx) -> Value {
+        with_bridge(|bridge| {
+            let explicit = request.get("identity").and_then(Value::as_str);
+            let target = explicit
+                .and_then(|identity| bridge.target_for_identity(identity))
+                .or_else(|| bridge.current_target());
+            if let Some(target) = target {
+                bridge.open_create(&target.identity, &target.character.key);
+            }
+        })
     }
 
     /// Opens the preset editor for one saved preset id.
@@ -3054,7 +3519,15 @@ impl NativeProfile {
                 return;
             };
             if let Some(preset) = read_current_preset(&target, id) {
-                bridge.open_edit(&preset);
+                let owner_key = target
+                    .roster
+                    .iter()
+                    .find(|character| identity(character) == preset.character_guid)
+                    .map_or_else(
+                        || target.character.key.clone(),
+                        |character| character.key.clone(),
+                    );
+                bridge.open_edit(&preset, &owner_key);
             }
         })
     }
@@ -3081,6 +3554,7 @@ impl NativeProfile {
             };
             *bridge.0.error.borrow_mut() = None;
             bridge.update_editor(|state| {
+                state.active_slot = slot;
                 state.picker = Some(PickerState {
                     slot,
                     set_key: None,
@@ -3099,13 +3573,21 @@ impl NativeProfile {
             let Some(target) = bridge.current_target() else {
                 return;
             };
+            let Some(editor) = bridge.editor_clone() else {
+                return;
+            };
             *bridge.0.error.borrow_mut() = None;
             let inventory_revision = bridge.0.revisions.inventory.get_untracked();
             let equipment = bridge.equipment_or_error(&target.db, &target.uid, inventory_revision);
+            let character_key = if editor.character_key.is_empty() {
+                target.character.key.as_str()
+            } else {
+                editor.character_key.as_str()
+            };
             match &equipment.artifacts {
                 Ok(Some(projection)) => {
                     if let Some(artifact) = projection
-                        .for_character(&target.character.key)
+                        .for_character(character_key)
                         .iter()
                         .find(|artifact| artifact.slot_key == slot.key())
                     {
@@ -3120,7 +3602,6 @@ impl NativeProfile {
                         };
                         bridge.update_editor(|state| {
                             state.slots.insert(slot, binding);
-                            state.picker = None;
                         });
                     } else {
                         *bridge.0.error.borrow_mut() = Some(Notice::danger(format!(
@@ -3246,17 +3727,24 @@ impl NativeProfile {
             let result = if let Some(preset_id) = state.preset_id {
                 presets::update_preset(&target.db, &target.uid, preset_id, &name, &slots)
             } else {
+                let owner = target
+                    .roster
+                    .iter()
+                    .find(|character| identity(character) == state.character_guid)
+                    .cloned()
+                    .unwrap_or_else(|| target.character.clone());
+                let character_guid = if state.character_guid.is_empty() {
+                    target.identity.clone()
+                } else {
+                    state.character_guid.clone()
+                };
                 presets::save_preset(
                     &target.db,
                     &PresetDraft {
                         uid: target.uid.clone(),
-                        character_guid: target.identity.clone(),
-                        config_id: target
-                            .character
-                            .config_id
-                            .clone()
-                            .unwrap_or_else(|| target.character.key.clone()),
-                        character_name: target.character.key.clone(),
+                        character_guid,
+                        config_id: owner.config_id.clone().unwrap_or_else(|| owner.key.clone()),
+                        character_name: owner.key.clone(),
                         name,
                         slots,
                     },
@@ -3337,9 +3825,12 @@ impl NativeProfile {
                 return;
             };
             *bridge.0.error.borrow_mut() = None;
+            let target_guid = read_current_preset(&target, preset_id)
+                .map(|preset| preset.character_guid)
+                .unwrap_or(target.identity);
             *bridge.0.wear.borrow_mut() = Some(WearState {
                 preset_id,
-                target_guid: target.identity,
+                target_guid,
             });
         })
     }

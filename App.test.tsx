@@ -1941,7 +1941,7 @@ windowsTest("browses imported inventory snapshots, links details and returns to 
 }, 90000);
 
 test("opens the launcher home and reaches installation controls", async () => {
-  const app = await open(".");
+  const app = await open(".", { width: 1040, height: 720 });
   expect(app.texts()).toContain("Windows · 国服官服");
   expect(app.texts()).not.toContain("原神启动器");
   expect(app.shows("id:home-empty-install")).toBe(false);

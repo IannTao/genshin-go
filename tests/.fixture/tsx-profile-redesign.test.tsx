@@ -131,7 +131,7 @@ test("shows growth dashboard columns, 3-to-1 craft badges and conversion popover
   await app.keyboard.press("escape");
 }, 60000);
 
-test("keeps presets wear panel, collapsed automation rules and split editor", async () => {
+test("keeps presets wear panel, slot checklist, collapsed automation rules and split editor", async () => {
   const app = await open("./ProfileApp.tsx", {
     width: 1920,
     height: 1280,
@@ -145,7 +145,36 @@ test("keeps presets wear panel, collapsed automation rules and split editor", as
   expect(app.texts()).toContain("霜尘规划");
   await app.waitFor("id:profile-character-detail-presets");
   expect(app.shows("id:preset-character-strip")).toBe(true);
+  expect(app.shows("id:preset-character-filter-all")).toBe(true);
+  expect(app.shows("id:preset-character-filter-1001")).toBe(true);
+  expect(app.shows("id:profile-character-detail-preset-create")).toBe(true);
+  expect(app.shows("id:profile-character-detail-preset-create >> text:新建预设")).toBe(true);
+  expect(app.shows("id:preset-list-card")).toBe(true);
+  expect(app.shows("id:preset-list-title")).toBe(true);
+  expect(app.texts()).toContain("圣遗物预设列表");
+  expect(app.shows("id:preset-list-count >> text:1 套")).toBe(true);
+  expect(app.shows("id:profile-preset-list-item-1-name >> text:混合配装")).toBe(true);
+  expect(app.shows("id:profile-preset-list-status-1 >> text:异常")).toBe(true);
+  expect(app.shows("id:profile-character-detail-preset-0-name >> text:混合配装")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-table")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-table-header-slot >> text:部位图")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-table-header-artifact >> text:绑定圣遗物")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-table-header-mainStat >> text:主词条")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-table-header-owner >> text:当前归属")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-table-header-status >> text:校验状态")).toBe(true);
+  for (const slot of ["flower", "plume", "sands", "goblet", "circlet"]) {
+    expect(app.shows(`id:profile-preset-slot-row-${slot}`)).toBe(true);
+    expect(app.shows(`id:profile-preset-slot-icon-${slot}`)).toBe(true);
+  }
+  expect(app.shows("id:profile-preset-slot-status-flower >> text:从安柏转移")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-status-plume >> text:就绪")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-status-sands >> text:实例缺失")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-status-goblet >> text:指纹不符")).toBe(true);
+  expect(app.shows("id:profile-preset-slot-status-circlet >> text:就绪")).toBe(true);
   expect(app.shows("id:profile-character-detail-preset-0-actions")).toBe(true);
+  expect(app.shows("id:profile-character-detail-preset-0-edit >> text:编辑预设")).toBe(true);
+  expect(app.shows("id:profile-character-detail-preset-0-delete >> text:删除")).toBe(true);
+  expect(app.shows("id:profile-character-detail-preset-0-wear >> text:一键穿戴")).toBe(true);
   const presetWear = app.layout("id:profile-character-detail-preset-0-wear");
   const presetEdit = app.layout("id:profile-character-detail-preset-0-edit");
   expect(presetWear && presetEdit).toBeTruthy();
@@ -154,6 +183,20 @@ test("keeps presets wear panel, collapsed automation rules and split editor", as
   ).toBeLessThanOrEqual(1.5);
   expect(app.shows("id:profile-character-detail-preset-0-auto-panel")).toBe(false);
   expect(app.shows("id:profile-character-detail-preset-0-auto-config")).toBe(true);
+  expect(
+    app.shows("id:profile-character-detail-preset-0-automation >> text:未开启"),
+  ).toBe(true);
+  expect(
+    app.shows(
+      "id:profile-character-detail-preset-0-auto-summary >> text:场景：不限制",
+    ),
+  ).toBe(true);
+  expect(
+    app.shows(
+      "id:profile-character-detail-preset-0-auto-summary >> text:队伍：不限制",
+    ),
+  ).toBe(true);
+  expect(app.shows("id:profile-character-detail-preset-0-auto-global-hint")).toBe(true);
   await app.press("id:profile-character-detail-preset-0-auto-config");
   await app.waitFor("id:profile-character-detail-preset-0-auto-panel");
   expect(app.shows("id:profile-character-detail-preset-0-auto-global-link")).toBe(true);
@@ -163,10 +206,15 @@ test("keeps presets wear panel, collapsed automation rules and split editor", as
   expect(app.shows("id:profile-preset-editor-split")).toBe(true);
   expect(app.shows("id:profile-preset-editor-slots")).toBe(true);
   expect(app.shows("id:profile-preset-editor-candidates")).toBe(true);
-  expect(app.shows("id:profile-preset-editor-candidates-empty")).toBe(true);
+  expect(app.shows("id:profile-preset-editor-candidates-empty")).toBe(false);
+  expect(app.shows("id:profile-preset-editor-slot-flower-icon")).toBe(true);
+  expect(app.shows("id:profile-preset-picker")).toBe(true);
+  expect(app.shows("id:profile-preset-picker-title >> text:仓库候选：生之花")).toBe(true);
+  expect(app.layout("id:profile-preset-picker-artifact-0-icon")?.width).toBe(48);
   await app.press("id:profile-preset-editor-clear-flower");
+  await app.press("id:profile-preset-picker-close");
+  await app.waitFor("id:profile-preset-editor-candidates-empty");
   await app.press("id:profile-preset-editor-warehouse-flower");
   await app.waitFor("id:profile-preset-picker");
   expect(app.shows("id:profile-preset-editor-candidates")).toBe(true);
-  expect(app.layout("id:profile-preset-picker-artifact-0-icon")?.width).toBe(48);
 }, 60000);

@@ -97,8 +97,10 @@ export function backToRoster(): Promise<ProfileSnapshot> {
   return asSnapshotPromise(NativeProfile.backToRoster());
 }
 
-export function presetCreate(): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.presetCreate());
+export function presetCreate(identity?: string): Promise<ProfileSnapshot> {
+  return asSnapshotPromise(
+    NativeProfile.presetCreate(identity ? { identity } : {}),
+  );
 }
 
 export function presetEdit(presetId: number): Promise<ProfileSnapshot> {

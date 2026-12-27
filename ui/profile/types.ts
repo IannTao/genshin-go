@@ -1,6 +1,7 @@
 //! Typed projections crossed between the Rust profile bridge and TSX.
 
 import type { EncyclopediaCategoryKey } from "../encyclopedia/types";
+import type { BadgeTone } from "../design/components";
 
 export interface ProfileNotice {
   tone: string;
@@ -170,6 +171,7 @@ export interface PresetResultSlot {
 
 export interface PresetResult {
   line: string;
+  outcomeKey: string;
   testId: string;
   slots: PresetResultSlot[];
   affected: { testId: string; text: string } | null;
@@ -263,13 +265,20 @@ export interface AutomationPanel {
 export interface PresetAutomation {
   statusText: string;
   statusTestId: string;
+  statusLabel: string;
   enabled: boolean;
+  enabledLabel: string;
   toggleTestId: string;
   toggleDisabled: boolean;
   scenesText: string;
   scenesTestId: string;
   teamText: string;
   teamTestId: string;
+  summaryText: string;
+  summaryTestId: string;
+  globalEnabled: boolean;
+  globalHint: string | null;
+  globalHintTestId: string;
   configLabel: string;
   configTestId: string;
   configOpen: boolean;
@@ -282,12 +291,47 @@ export interface PresetCardSlotIcon {
   icon: IconRef | null;
 }
 
+export type PresetSlotStatusKey =
+  | "ready"
+  | "borrow"
+  | "empty"
+  | "mismatch"
+  | "missing"
+  | "pending";
+
+export interface PresetSlotRow {
+  slotKey: string;
+  label: string;
+  testId: string;
+  icon: IconRef | null;
+  iconTestId: string;
+  setKey: string | null;
+  setName: string;
+  level: number | null;
+  levelLabel: string | null;
+  mainStatKey: string | null;
+  mainStatLabel: string;
+  owner: string;
+  statusKey: PresetSlotStatusKey;
+  statusLabel: string;
+  statusTone: BadgeTone;
+  statusTestId: string;
+}
+
 export interface PresetCard {
   index: number;
   id: number;
   testId: string;
   name: string;
   nameTestId: string;
+  characterIdentity: string;
+  characterKey: string;
+  characterElementKey: string;
+  characterName: string;
+  characterRarity: number | null;
+  characterIcon: IconRef | null;
+  setSummary: string;
+  slotRows: PresetSlotRow[];
   slots: string;
   slotsTestId: string;
   slotIcons: PresetCardSlotIcon[];
@@ -318,6 +362,12 @@ export interface PickerArtifact {
   containerTestId: string;
   summaryTestId: string;
   summary: string;
+  setName: string;
+  level: number;
+  levelLabel: string;
+  mainStatLabel: string;
+  substatsLabel: string;
+  rarity: number;
   icon: IconRef | null;
   selectTestId: string;
   selectLabel: string;
@@ -328,6 +378,7 @@ export interface PresetPicker {
   testId: string;
   titleTestId: string;
   title: string;
+  slotKey: string;
   filters: PickerFilter[];
   sortTestId: string;
   sortLabel: string;
@@ -342,11 +393,13 @@ export interface EditorSlot {
   slotKey: string;
   label: string;
   testId: string;
+  active: boolean;
   summaryTestId: string;
   summary: string;
   selectedTestId: string;
   selected: string;
   icon: IconRef | null;
+  level: number | null;
   warehouseTestId: string;
   warehouseLabel: string;
   currentTestId: string;
@@ -357,6 +410,10 @@ export interface EditorSlot {
 
 export interface PresetEditor {
   title: string;
+  characterName: string;
+  characterIcon: IconRef | null;
+  activeSlotKey: string;
+  activeSlotLabel: string;
   nameLabel: string;
   namePlaceholder: string;
   nameTestId: string;

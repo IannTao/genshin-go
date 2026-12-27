@@ -96,12 +96,37 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   await app.press("id:profile-tab-planner");
   await app.waitFor("id:profile-planner-panel");
   await app.waitFor("id:profile-character-detail-presets");
+  const presetList = required(app, "id:preset-list-card");
+  const presetDetail = required(app, "id:profile-character-detail-preset-0");
+  expect(Math.abs(presetList.width - 364)).toBeLessThanOrEqual(1);
+  expect(presetDetail.x).toBeGreaterThanOrEqual(presetList.x + presetList.width - 0.5);
+  expect(presetDetail.x + presetDetail.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  const slotTable = required(app, "id:profile-preset-slot-table");
+  expect(slotTable.width).toBeLessThanOrEqual(presetDetail.width + 0.5);
+  expect(required(app, "id:profile-preset-slot-icon-flower").width).toBe(32);
+  expect(required(app, "id:preset-list-card").width).toBeGreaterThanOrEqual(363.5);
+  expect(
+    app.viewStyle("id:profile-character-detail-preset-0-wear")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.primaryBg));
+  expect(
+    app.viewStyle("id:profile-character-detail-preset-create")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.card));
+  const editAction = required(app, "id:profile-character-detail-preset-0-edit");
+  const deleteAction = required(app, "id:profile-character-detail-preset-0-delete");
+  const wearAction = required(app, "id:profile-character-detail-preset-0-wear");
+  expect(editAction.x + editAction.width).toBeLessThanOrEqual(deleteAction.x + 0.5);
+  expect(deleteAction.x + deleteAction.width).toBeLessThanOrEqual(wearAction.x + 0.5);
   expect(app.shows("id:profile-character-detail-preset-0-auto-panel")).toBe(false);
   await app.press("id:profile-character-detail-preset-create");
   await app.waitFor("id:profile-preset-editor");
+  const editorCard = required(app, "id:profile-preset-editor");
+  expect(editorCard.x).toBeGreaterThanOrEqual(presetList.x + presetList.width - 0.5);
   const editorSlots = required(app, "id:profile-preset-editor-slots");
   const candidates = required(app, "id:profile-preset-editor-candidates");
   expect(candidates.x).toBeGreaterThanOrEqual(editorSlots.x + editorSlots.width - 0.5);
+  expect(app.shows("id:profile-preset-picker")).toBe(true);
+  expect(app.layout("id:profile-preset-picker-artifact-0-icon")?.width).toBe(48);
+  expect(app.layout("id:profile-preset-editor-slot-flower-icon")?.width).toBe(32);
   await app.press("id:profile-preset-editor-clear-flower");
   await app.press("id:profile-preset-editor-warehouse-flower");
   await app.waitFor("id:profile-preset-picker");
