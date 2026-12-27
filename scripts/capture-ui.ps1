@@ -24,8 +24,9 @@ $pageCatalog = [ordered]@{
     settings     = 'nav-settings'
 }
 # Each page's centered content ceiling at the 1920x1280 review viewport:
-# settings uses CONTENT_NARROW_MAX_WIDTH (1120), standard pages use
-# CONTENT_MAX_WIDTH (1440), and dense data pages use CONTENT_WIDE_MAX_WIDTH (1600).
+# settings uses the standard CONTENT_MAX_WIDTH (1440) two-column panels,
+# standard pages use CONTENT_MAX_WIDTH (1440), and dense data pages use
+# CONTENT_WIDE_MAX_WIDTH (1600).
 $pageMaxWidth = @{
     home         = 1440
     game         = 1440
@@ -36,7 +37,7 @@ $pageMaxWidth = @{
     achievements = 1600
     encyclopedia = 1600
     plugins      = 1440
-    settings     = 1120
+    settings     = 1440
 }
 $pageAliases = @{
     playtime  = 'game'

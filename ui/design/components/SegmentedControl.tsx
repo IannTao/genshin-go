@@ -19,6 +19,10 @@ export function SegmentedControl(props: {
   onChange: (value: string) => void;
   testID?: string;
   fullWidth?: boolean;
+  /** Optional access to each option control, used to restore trigger focus. */
+  optionRef?: (value: string, node: ViewRef | null) => void;
+  /** Let programmatic focus reach a non-selected option after a dialog closes. */
+  allOptionsFocusable?: boolean;
 }) {
   const refs: Array<ViewRef | null> = [];
   const geometry = props.options.map(() => ({ x: signal(0), width: signal(0) }));
@@ -112,6 +116,7 @@ export function SegmentedControl(props: {
           <BaseButton
             ref={(node) => {
               refs[index] = node;
+              props.optionRef?.(option.value, node);
             }}
             testID={
               option.testID ??
@@ -119,7 +124,7 @@ export function SegmentedControl(props: {
             }
             role="radio"
             selected={props.value === option.value}
-            focusable={props.value === option.value}
+            focusable={props.allOptionsFocusable === true || props.value === option.value}
             accessibilityLabel={option.label}
             accessibilityState={{
               checked: props.value === option.value,

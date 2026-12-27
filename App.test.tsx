@@ -70,6 +70,16 @@ async function waitReceipt(app: TestApp, text: string, timeout = 8000) {
   await closeReceipts(app);
 }
 
+async function waitReceiptMatching(
+  app: TestApp,
+  predicate: (line: string) => boolean,
+  timeout = 8000,
+) {
+  await openReceipts(app);
+  await app.waitUntil(() => app.texts().some(predicate), { timeout });
+  await closeReceipts(app);
+}
+
 async function readReceiptLine(app: TestApp, prefix: string, timeout = 8000): Promise<string> {
   await openReceipts(app);
   await app.waitUntil(
@@ -460,30 +470,49 @@ windowsTest("keeps the topbar content row clear of platform inset overrides acro
   }
 });
 
-windowsTest("rebuilds Settings with General, Updates, Library and About tabs and no backup entry", async () => {
+windowsTest("rebuilds Settings with four grouped tabs, two-column cards and no fake read-only fields", async () => {
   const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
   await app.press("id:nav-settings");
   expect(app.texts()).not.toContain("备份与恢复");
   expect(app.shows("id:settings-tab-backup")).toBe(false);
+  expect(app.shows("id:settings-tab-library")).toBe(false);
   expect(app.shows("id:settings-tab-general")).toBe(true);
+  expect(app.shows("id:settings-tab-storage")).toBe(true);
   expect(app.shows("id:settings-tab-update")).toBe(true);
-  expect(app.shows("id:settings-tab-library")).toBe(true);
   expect(app.shows("id:settings-tab-about")).toBe(true);
+  expect(app.texts()).toContain("通用与启动");
+  expect(app.texts()).toContain("存储与资料");
+  expect(app.texts()).toContain("应用更新");
+  expect(app.texts()).toContain("关于与致谢");
   expect(app.shows("id:settings-general")).toBe(true);
-  expect(app.texts()).toContain("简体中文");
-  expect(app.texts()).toContain("启动与窗口");
+  expect(app.texts()).not.toContain("简体中文");
+  expect(app.texts()).not.toContain("显示首页");
+  expect(app.texts()).not.toContain("管理员权限");
+  expect(app.texts()).not.toContain("高级选项");
+  expect(app.shows("id:settings-advanced-toggle")).toBe(false);
+  expect(app.shows("id:settings-advanced-section")).toBe(false);
+  expect(app.texts()).toContain("外观与窗口");
+  expect(app.texts()).toContain("启动与权限");
   expect(app.shows("id:startup-close-quit")).toBe(true);
   expect(app.shows("id:startup-close-tray")).toBe(true);
   expect(app.shows("id:startup-launch-at-login")).toBe(true);
-  expect(app.texts()).toContain("显示首页");
-  expect(app.texts()).not.toContain("启动游戏");
-  expect(app.shows("id:settings-open-data-directory")).toBe(true);
-  expect(app.texts().some(t => t.startsWith("本地数据大小"))).toBe(true);
+  expect(app.shows("id:startup-login-status")).toBe(true);
+  const refresh = app.layout("id:startup-login-refresh");
+  expect(refresh?.width).toBe(30);
+  expect(refresh?.height).toBe(30);
+  expect(app.shows("id:startup-launch-as-admin")).toBe(true);
+  expect(app.shows("id:startup-admin-label >> text:管理员启动")).toBe(true);
+  expect(app.shows("id:startup-admin-restart")).toBe(false);
+  expect(app.shows("id:settings-window-size")).toBe(true);
+  expect(app.shows("id:window-size-dirty-bar")).toBe(false);
+  expect(app.enabled("id:window-size-save")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("本地数据大小");
+  expect(app.shows("id:settings-export-diagnostics")).toBe(false);
 
   const generalIndicator = app.viewStyle("id:settings-tab-indicator-general")?.backgroundColor;
-  const libraryIndicator = app.viewStyle("id:settings-tab-indicator-library")?.backgroundColor;
+  const storageIndicator = app.viewStyle("id:settings-tab-indicator-storage")?.backgroundColor;
   expect(generalIndicator).toBeTruthy();
-  expect(generalIndicator).not.toBe(libraryIndicator);
+  expect(generalIndicator).not.toBe(storageIndicator);
 
   await app.press("id:settings-tab-update");
   expect(app.shows("id:update-version")).toBe(true);
@@ -494,12 +523,17 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.shows("id:update-check")).toBe(true);
   expect(app.shows("id:update-status")).toBe(true);
   expect(app.shows("id:update-message")).toBe(false);
+  expect(app.shows("id:settings-reset-update-state")).toBe(true);
   expect(app.shows("id:encyclopedia-auto-check")).toBe(false);
   expect(app.texts().join("\n")).not.toContain("资料包会自动检查更新");
-  await app.press("id:settings-tab-general");
 
-  await app.press("id:settings-tab-library");
-  expect(app.viewStyle("id:settings-tab-indicator-library")?.backgroundColor).toBeTruthy();
+  await app.press("id:settings-tab-storage");
+  expect(app.viewStyle("id:settings-tab-indicator-storage")?.backgroundColor).toBeTruthy();
+  expect(app.shows("id:settings-storage")).toBe(true);
+  expect(app.texts()).toContain("游戏资料包");
+  expect(app.texts()).toContain("图片缓存");
+  expect(app.texts()).toContain("存储位置");
+  expect(app.texts()).toContain("本地诊断");
   expect(app.shows("id:encyclopedia-auto-check")).toBe(true);
   expect(app.shows("id:encyclopedia-reset")).toBe(true);
   expect(app.texts().join("\n")).not.toContain("重置会删除已下载的资料包");
@@ -507,6 +541,16 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.texts().some(t => t.startsWith("已用 "))).toBe(true);
   expect(app.texts()).toContain("缓存空间上限");
   expect(app.texts()).toContain("已用 0.0 MB / 256 MB");
+  expect(app.shows("id:settings-database-size")).toBe(true);
+  expect(app.shows("id:settings-data-directory")).toBe(true);
+  expect(app.shows("id:settings-log-directory")).toBe(true);
+  expect(app.shows("id:settings-copy-data-directory")).toBe(true);
+  expect(app.shows("id:settings-copy-log-directory")).toBe(true);
+  expect(app.count("id:settings-open-log-directory")).toBe(1);
+  expect(app.shows("id:settings-open-data-directory")).toBe(true);
+  expect(app.shows("id:settings-export-diagnostics")).toBe(true);
+  expect(app.shows("id:log-level")).toBe(true);
+  expect(app.enabled("id:image-cache-clear")).toBe(false);
   await app.press("id:image-cache-limit-512");
   expect(app.texts()).toContain("已用 0.0 MB / 512 MB");
   const selectedLimit = app.spanStyle("id:image-cache-limit-512 >> text:512 MB");
@@ -527,6 +571,12 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
   expect(app.texts().filter(t => t === "数据致谢")).toHaveLength(1);
   expect(app.shows("id:about-license-anime-game-data")).toBe(true);
   expect(app.shows("id:about-license-anime-game-data-badge")).toBe(true);
+  expect(app.shows("id:about-env-language >> text:简体中文")).toBe(true);
+  expect(app.shows("id:about-env-startup >> text:显示首页")).toBe(true);
+  expect(app.shows("id:about-env-library")).toBe(true);
+  expect(app.shows("id:about-env-permission")).toBe(true);
+  expect(app.shows("id:about-export-diagnostics")).toBe(true);
+  expect(app.shows("id:about-open-release")).toBe(true);
   expect(app.texts().some(t => t.startsWith("版本 "))).toBe(true);
   expect(app.texts().join("\n")).not.toContain("本地优先的原神记录与养成工作台");
 
@@ -539,12 +589,14 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
       }
       await app.press("id:settings-tab-general");
       expect(app.shows("id:settings-tab-general")).toBe(true);
+      expect(app.shows("id:settings-tab-storage")).toBe(true);
       expect(app.shows("id:settings-tab-update")).toBe(true);
-      expect(app.shows("id:settings-tab-library")).toBe(true);
       expect(app.shows("id:settings-tab-about")).toBe(true);
       await app.press("id:settings-tab-update");
       expect(app.shows("id:update-auto-check")).toBe(true);
       expect(app.texts().join("\n")).not.toContain("资料包会自动检查更新");
+      await app.press("id:settings-tab-storage");
+      expect(app.shows("id:encyclopedia-auto-check")).toBe(true);
       await app.press("id:settings-tab-about");
       expect(app.shows("id:about-license-genshin-db")).toBe(true);
       expect(app.shows("id:about-license-snap-metadata")).toBe(true);
@@ -561,7 +613,7 @@ windowsTest("rebuilds Settings with General, Updates, Library and About tabs and
 
   const reopened = await open(".", { width: 1040, height: 900 });
   await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-tab-library");
+  await reopened.press("id:settings-tab-storage");
   expect(reopened.texts()).toContain("已用 0.0 MB / 512 MB");
   const reopenedSelected = reopened.spanStyle("id:image-cache-limit-512 >> text:512 MB");
   const reopenedUnselected = reopened.spanStyle("id:image-cache-limit-128 >> text:128 MB");
@@ -584,12 +636,19 @@ windowsTest("drives the Updates tab through ready, skipped, failed and up-to-dat
   expect(match).toBeTruthy();
   const nextVersion = `${match![1]}.${match![2]}.${Number(match![3]) + 1}`;
   expect(app.texts()).toContain("尚未检查更新");
+  const primaryBg = resolvedColor(LIGHT.primaryBg);
+  expect(app.viewStyle("id:update-check")?.backgroundColor?.toLowerCase()).toBe(primaryBg);
+  expect(app.viewStyle("id:settings-reset-update-state")?.backgroundColor?.toLowerCase()).not.toBe(primaryBg);
 
   await app.press("id:update-check");
   await app.waitUntil(() => app.texts().some(text => text.startsWith(`版本 ${nextVersion} 已下载`)));
   expect(app.shows("id:update-install")).toBe(true);
   expect(app.shows("id:update-install-on-quit")).toBe(true);
   expect(app.shows("id:update-skip")).toBe(true);
+  expect(app.viewStyle("id:update-install")?.backgroundColor?.toLowerCase()).toBe(primaryBg);
+  expect(app.viewStyle("id:update-install-on-quit")?.backgroundColor?.toLowerCase()).not.toBe(primaryBg);
+  expect(app.viewStyle("id:update-check")?.backgroundColor?.toLowerCase()).not.toBe(primaryBg);
+  expect(app.viewStyle("id:update-skip")?.backgroundColor?.toLowerCase()).not.toBe(primaryBg);
   await app.press("id:update-notes-toggle");
   expect(app.shows("id:update-notes")).toBe(true);
   expect(app.texts()).toContain("离线夹具更新说明");
@@ -604,17 +663,29 @@ windowsTest("drives the Updates tab through ready, skipped, failed and up-to-dat
   await app.press("id:update-check");
   await app.waitUntil(() => app.texts().some(text => text.includes("更新未完成")));
   expect(app.shows("id:update-message")).toBe(true);
+  const alerts = accessibilityNodes(app.accessibility("id:settings-updates")).filter(
+    node => node.role === "alert",
+  );
+  expect(alerts.length).toBe(1);
 
   await app.press("id:update-check");
   await app.waitUntil(() => app.texts().some(text => text.includes("检查更新超时")));
+  expect(app.shows("id:update-message")).toBe(true);
 
   await app.press("id:update-check");
   await app.waitUntil(() => app.texts().some(text => text === "已是最新版本"));
   expect(app.shows("id:update-install")).toBe(false);
+  expect(app.shows("id:update-message")).toBe(false);
+  expect(app.shows("id:update-status >> text:已是最新版本")).toBe(true);
+  await waitReceipt(app, "已是最新版本");
 
   await app.press("id:update-channel-beta");
   expect(app.shows("id:update-beta-dialog")).toBe(true);
-  expect(app.texts()).toContain("体验版可能不稳定，遇到问题时可以回滚或切回稳定版；切回稳定版要等稳定版版本追上体验版。");
+  expect(app.texts()).toContain("将执行");
+  expect(app.texts()).toContain("会保留");
+  expect(app.texts()).toContain("切换到体验版通道并重新检查更新");
+  expect(app.texts()).toContain("体验版可能不稳定");
+  expect(app.texts()).toContain("可随时回滚或切回稳定版");
   await app.press("id:update-beta-cancel");
   expect(app.shows("id:update-beta-dialog")).toBe(false);
   expect(app.spanStyle("id:update-channel-stable >> text:稳定版").fontWeight).toBe(500);
@@ -656,7 +727,7 @@ windowsTest("persists theme, sidebar and encyclopedia auto-check across restarts
   await app.press("id:nav-settings");
   await app.press("id:theme-option-dark");
   await app.press("id:sidebar-option-collapsed");
-  await app.press("id:settings-tab-library");
+  await app.press("id:settings-tab-storage");
   const enabledColor = app.viewStyle("id:encyclopedia-auto-check")?.backgroundColor;
   expect(enabledColor).toBeTruthy();
   await app.press("id:encyclopedia-auto-check");
@@ -667,14 +738,14 @@ windowsTest("persists theme, sidebar and encyclopedia auto-check across restarts
   expect(reopened.shows("id:launcher-topbar >> label:切换浅色模式")).toBe(true);
   expect(reopened.shows("id:launcher-topbar >> label:展开侧栏")).toBe(true);
   await reopened.press("id:nav-settings");
-  await reopened.press("id:settings-tab-library");
+  await reopened.press("id:settings-tab-storage");
   expect(reopened.viewStyle("id:encyclopedia-auto-check")?.backgroundColor).toBe(disabledColor);
 
   // Leave shared test data in the default appearance for later tests.
   await reopened.press("id:settings-tab-general");
   await reopened.press("id:sidebar-option-expanded");
   await reopened.press("id:theme-option-system");
-  await reopened.press("id:settings-tab-library");
+  await reopened.press("id:settings-tab-storage");
   await reopened.press("id:encyclopedia-auto-check");
   expect(reopened.viewStyle("id:encyclopedia-auto-check")?.backgroundColor)
     .not.toBe(disabledColor);
@@ -684,14 +755,14 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
   const fixtureVersion = "9.9-fixture";
   const app = await open(".", { width: 1040, height: 900 });
   await app.press("id:nav-settings");
-  await app.press("id:settings-tab-library");
+  await app.press("id:settings-tab-storage");
   expect(app.texts()).toContain("内置资料包");
   const bundledVersion = app.texts().find((line) => /^\d+\.\d+$/.test(line)) ?? "";
   expect(bundledVersion).not.toBe("");
   expect(bundledVersion).not.toBe(fixtureVersion);
   expect(app.texts()).toContain(bundledVersion);
   await app.press("id:encyclopedia-refresh");
-  await app.waitFor(`资料包已更新到版本 ${fixtureVersion}`);
+  await waitReceipt(app, `资料包已更新到版本 ${fixtureVersion}`);
   expect(app.texts()).toContain("在线更新");
   expect(app.texts()).toContain(fixtureVersion);
   expect(app.texts()).not.toContain(bundledVersion);
@@ -700,6 +771,7 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
 
   await app.press("id:encyclopedia-refresh");
   await app.waitUntil(() => app.texts().some(t => t.includes("新资料包暂时不可用")));
+  expect(app.shows("id:encyclopedia-warning")).toBe(true);
   expect(app.texts().join("\n")).toContain(`已继续使用在线更新（版本 ${fixtureVersion}）`);
   expect(app.texts().join("\n")).not.toContain("SHA-256");
   expect(app.texts()).toContain("在线更新");
@@ -714,9 +786,11 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
   await app.press("id:encyclopedia-reset");
   expect(app.shows("id:encyclopedia-reset-dialog")).toBe(true);
   expect(app.texts()).toContain("确认重置资料包缓存？");
-  expect(app.texts()).toContain(
-    "会删除已下载的资料包并回退到内置资料，不影响你的游戏记录与图片缓存。",
-  );
+  expect(app.texts()).toContain("将执行");
+  expect(app.texts()).toContain("会保留");
+  expect(app.texts()).toContain("删除已下载的资料包缓存");
+  expect(app.texts()).toContain("回退到内置资料包");
+  expect(app.texts()).toContain("图片缓存");
   expect(app.texts()).toContain(fixtureVersion);
   await app.press("id:encyclopedia-reset-cancel");
   expect(app.shows("id:encyclopedia-reset-dialog")).toBe(false);
@@ -724,113 +798,228 @@ windowsTest("checks encyclopedia updates through the local fixture and keeps off
 
   await app.press("id:encyclopedia-reset");
   await app.press("id:encyclopedia-reset-confirm");
-  await app.waitFor("已重置资料包缓存，当前使用内置资料");
+  await waitReceipt(app, "已重置资料包缓存，当前使用内置资料");
   expect(app.texts()).toContain("内置资料包");
   expect(app.texts()).toContain(bundledVersion);
   expect(app.texts()).not.toContain(fixtureVersion);
 });
 
-windowsTest("persists custom window size, clamps and explains launch effect through TSX settings", async () => {
+windowsTest("tracks custom window size drafts, inline validation and receipts through TSX settings", async () => {
   const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
   await app.press("id:nav-settings");
   expect(app.shows("id:settings-window-size")).toBe(true);
   expect(app.shows("id:window-size-1920x1280")).toBe(true);
   expect(app.shows("id:window-size-1280x720")).toBe(true);
+  expect(app.shows("id:window-size-custom")).toBe(true);
   expect(app.texts().join("\n")).toContain("默认 1920 × 1280");
   expect(app.texts().join("\n")).toContain("最小 760 × 600");
   expect(app.texts().join("\n")).toContain("下次启动生效");
+  expect(app.shows("id:window-size-dirty-bar")).toBe(false);
+  expect(app.enabled("id:window-size-save")).toBe(false);
 
   await app.press("id:window-size-1280x720");
-  await app.waitUntil(() =>
-    app.texts().some((text) => text.includes("窗口大小已保存为 1280 × 720")),
-  );
+  await waitReceipt(app, "窗口大小已保存为 1280 × 720，下次启动生效");
   expect(app.spanStyle("id:window-size-1280x720 >> text:1280 × 720").fontWeight).toBe(500);
+  expect(app.value("id:window-size-width-input")).toBe("1280");
+  expect(app.value("id:window-size-height-input")).toBe("720");
+  expect(app.shows("id:window-size-dirty-bar")).toBe(false);
+  expect(app.enabled("id:window-size-save")).toBe(false);
 
   await app.clear("window-size-width-input");
   await app.type("window-size-width-input", "100");
   await app.clear("window-size-height-input");
   await app.type("window-size-height-input", "80");
+  expect(app.shows("id:window-size-dirty-bar")).toBe(true);
+  expect(app.texts()).toContain("未保存更改");
+  expect(app.shows("id:window-size-revert")).toBe(true);
+  expect(app.enabled("id:window-size-save")).toBe(true);
   await app.press("id:window-size-save");
-  await app.waitUntil(() =>
-    app.texts().some((text) => text.includes("按允许范围调整为 760 × 600")),
-  );
+  await waitReceipt(app, "窗口大小已按允许范围调整为 760 × 600，下次启动生效");
+  expect(app.value("id:window-size-width-input")).toBe("760");
+  expect(app.value("id:window-size-height-input")).toBe("600");
+  expect(app.shows("id:window-size-dirty-bar")).toBe(false);
+  expect(app.enabled("id:window-size-save")).toBe(false);
 
   await app.clear("window-size-width-input");
   await app.type("window-size-width-input", "abc");
   await app.clear("window-size-height-input");
   await app.type("window-size-height-input", "600");
-  await app.press("id:window-size-save");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("整数像素")));
+  expect(app.shows("id:window-size-width-error")).toBe(true);
+  expect(app.texts()).toContain("窗口宽度需为正整数像素");
+  expect(app.shows("id:window-size-dirty-bar")).toBe(true);
+  expect(app.enabled("id:window-size-save")).toBe(false);
+  expect(
+    app.viewStyle("id:window-size-width-input-shell")?.borderColors?.[0]?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.dangerInk));
+  await app.press("id:window-size-revert");
+  expect(app.shows("id:window-size-dirty-bar")).toBe(false);
+  expect(app.shows("id:window-size-width-error")).toBe(false);
+  expect(app.value("id:window-size-width-input")).toBe("760");
+  expect(app.value("id:window-size-height-input")).toBe("600");
+  expect(app.enabled("id:window-size-save")).toBe(false);
 
   await app.clear("window-size-width-input");
   await app.type("window-size-width-input", "1360");
   await app.clear("window-size-height-input");
   await app.type("window-size-height-input", "768");
+  expect(app.shows("id:window-size-dirty-bar")).toBe(true);
+  expect(app.shows("id:window-size-height-error")).toBe(false);
   await app.press("id:window-size-save");
-  await app.waitUntil(() =>
-    app.texts().some((text) => text.includes("窗口大小已保存为 1360 × 768")),
-  );
+  await waitReceipt(app, "窗口大小已保存为 1360 × 768，下次启动生效");
+  expect(app.spanStyle("id:window-size-custom >> text:自定义").fontWeight).toBe(500);
+  expect(app.shows("id:window-size-dirty-bar")).toBe(false);
 
   const reopened = await open(".", { width: 1040, height: 900, colorScheme: "light" });
   await reopened.press("id:nav-settings");
+  expect(reopened.value("id:window-size-width-input")).toBe("1360");
+  expect(reopened.value("id:window-size-height-input")).toBe("768");
   expect(reopened.shows("id:window-size-message")).toBe(false);
-  await reopened.press("id:window-size-save");
-  await reopened.waitUntil(() =>
-    reopened.texts().some((text) => text.includes("窗口大小已保存为 1360 × 768")),
-  );
+  expect(reopened.shows("id:window-size-dirty-bar")).toBe(false);
+  expect(reopened.enabled("id:window-size-save")).toBe(false);
   await reopened.press("id:window-size-1920x1280");
-  await reopened.waitUntil(() =>
-    reopened.texts().some((text) => text.includes("窗口大小已保存为 1920 × 1280")),
-  );
+  await waitReceipt(reopened, "窗口大小已保存为 1920 × 1280，下次启动生效");
 });
 
-windowsTest("expands advanced options, updates log level and resets update state through TSX settings", async () => {
+windowsTest("keeps log level and update-state reset permanently visible without advanced options", async () => {
   const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
   await app.press("id:nav-settings");
+  expect(app.shows("id:startup-login-status")).toBe(true);
+  await app.press("id:startup-login-refresh");
+  expect(app.shows("id:settings-startup-learn-more-toggle")).toBe(false);
+  expect(app.shows("id:settings-advanced-toggle")).toBe(false);
+  expect(app.shows("id:settings-advanced-section")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("隔离数据目录");
+  expect(app.texts().join("\n")).not.toContain("环境变量覆盖");
+  expect(app.texts().join("\n")).not.toContain("高级选项");
+
+  await app.press("id:settings-tab-storage");
   expect(app.shows("id:settings-data-directory")).toBe(true);
   expect(app.shows("id:settings-log-directory")).toBe(true);
   expect(app.shows("id:settings-export-diagnostics")).toBe(true);
-  expect(app.shows("id:startup-login-status")).toBe(true);
-  await app.press("id:startup-login-refresh");
-
-  expect(app.shows("id:settings-startup-learn-more-toggle")).toBe(false);
-  expect(app.texts().join("\n")).not.toContain("隔离数据目录");
-  expect(app.texts().join("\n")).not.toContain("环境变量覆盖");
-  expect(app.shows("id:settings-advanced-toggle >> text:高级选项")).toBe(true);
-  expect(app.texts().some(t => t.startsWith("本地数据大小"))).toBe(true);
-
-  await app.press("id:settings-advanced-toggle");
+  expect(app.count("id:settings-open-log-directory")).toBe(1);
+  expect(app.shows("id:log-level")).toBe(true);
+  await app.scroll("id:launcher-settings-scroll", 1600);
   await app.press("id:log-level-debug");
   await app.waitUntil(() =>
     app.spanStyle("id:log-level-debug >> text:调试").fontWeight === 500,
   );
+  expect(app.texts().join("\n")).not.toContain("环境变量覆盖");
+  await app.scroll("id:launcher-settings-scroll", -2000);
 
+  await app.press("id:settings-tab-update");
+  expect(app.shows("id:settings-reset-update-state")).toBe(true);
   await app.press("id:settings-reset-update-state");
   expect(app.shows("id:update-state-reset-dialog")).toBe(true);
   expect(app.texts()).toContain("确认重置更新状态？");
-  expect(app.texts()).toContain(
-    "会删除更新状态文件，让启动器在下次启动时重新检查更新；已下载的安装包会保留，不会删除数据库、日志或游戏文件。",
-  );
+  expect(app.texts()).toContain("将执行");
+  expect(app.texts()).toContain("会保留");
+  expect(app.texts()).toContain("删除更新状态文件，下次启动重新检查更新");
+  expect(app.texts()).toContain("已下载的安装包");
   await app.press("id:update-state-reset-cancel");
   expect(app.shows("id:update-state-reset-dialog")).toBe(false);
 
   await app.press("id:settings-reset-update-state");
   await app.press("id:update-state-reset-confirm");
-  await app.waitUntil(() =>
-    app.texts().some(
-      (text) =>
-        (text.includes("已重置更新状态") || text.includes("没有可重置的更新状态")) &&
-        text.includes("个已下载安装包"),
-    ),
+  await waitReceiptMatching(
+    app,
+    (text) =>
+      (text.includes("已重置更新状态") || text.includes("没有可重置的更新状态")) &&
+      text.includes("个已下载安装包"),
   );
   expect(app.shows("id:update-state-reset-dialog")).toBe(false);
 
+  await app.press("id:settings-tab-storage");
+  await app.scroll("id:launcher-settings-scroll", 1600);
   await app.press("id:log-level-info");
   await app.waitUntil(() =>
     app.spanStyle("id:log-level-info >> text:信息").fontWeight === 500,
   );
   expect(app.texts().join("\n")).not.toContain("环境变量覆盖");
-  await app.press("id:settings-advanced-toggle");
+  await app.scroll("id:launcher-settings-scroll", -2000);
+});
+
+windowsTest("lays out Settings as symmetric two-column panels within the 1440px ceiling", async () => {
+  const app = await open(".", { width: 1920, height: 1280, colorScheme: "light" });
+  await app.press("id:nav-settings");
+  const shell = app.layout("id:launcher-page-shell");
+  if (!shell) throw new Error("settings shell missing");
+  expect(Math.abs(shell.width - 1440)).toBeLessThanOrEqual(1);
+
+  const appearance = app.layout("id:settings-card-appearance");
+  const startup = app.layout("id:settings-card-startup");
+  if (!appearance || !startup) throw new Error("general settings cards missing");
+  expect(startup.x).toBeGreaterThanOrEqual(appearance.x + appearance.width);
+  expect(Math.abs(appearance.y - startup.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(appearance.width - startup.width)).toBeLessThanOrEqual(1);
+  expect(app.viewStyle("id:settings-card-appearance")?.boxShadow ?? []).toEqual([]);
+  expect(app.viewStyle("id:settings-card-startup")?.boxShadow ?? []).toEqual([]);
+  expect(app.viewStyle("id:window-size-save")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.primaryBg),
+  );
+
+  await app.press("id:settings-tab-storage");
+  const encyclopedia = app.layout("id:settings-card-encyclopedia");
+  const imageCache = app.layout("id:settings-card-image-cache");
+  const locations = app.layout("id:settings-card-storage-locations");
+  const diagnostics = app.layout("id:settings-card-local-diagnostics");
+  if (!encyclopedia || !imageCache || !locations || !diagnostics) {
+    throw new Error("storage settings cards missing");
+  }
+  expect(Math.abs(encyclopedia.y - imageCache.y)).toBeLessThanOrEqual(1);
+  expect(imageCache.x).toBeGreaterThanOrEqual(encyclopedia.x + encyclopedia.width);
+  expect(Math.abs(encyclopedia.width - imageCache.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(locations.y - diagnostics.y)).toBeLessThanOrEqual(1);
+  expect(diagnostics.x).toBeGreaterThanOrEqual(locations.x + locations.width);
+  expect(Math.abs(locations.width - diagnostics.width)).toBeLessThanOrEqual(1);
+  expect(locations.y).toBeGreaterThanOrEqual(encyclopedia.y + encyclopedia.height);
+
+  await app.press("id:settings-tab-update");
+  const updateCard = app.layout("id:settings-card-update");
+  const maintenance = app.layout("id:settings-card-update-maintenance");
+  if (!updateCard || !maintenance) throw new Error("update settings cards missing");
+  expect(Math.abs(updateCard.y - maintenance.y)).toBeLessThanOrEqual(1);
+  expect(maintenance.x).toBeGreaterThanOrEqual(updateCard.x + updateCard.width);
+  expect(Math.abs(updateCard.width - maintenance.width)).toBeLessThanOrEqual(1);
+
+  await app.press("id:settings-tab-about");
+  const environment = app.layout("id:settings-card-environment");
+  const aboutApp = app.layout("id:settings-card-about-app");
+  const licenses = app.layout("id:settings-card-licenses");
+  if (!environment || !aboutApp || !licenses) throw new Error("about settings cards missing");
+  expect(aboutApp.y).toBeGreaterThanOrEqual(environment.y + environment.height);
+  expect(Math.abs(aboutApp.y - licenses.y)).toBeLessThanOrEqual(1);
+  expect(licenses.x).toBeGreaterThanOrEqual(aboutApp.x + aboutApp.width);
+  expect(Math.abs(aboutApp.width - licenses.width)).toBeLessThanOrEqual(1);
+  const language = app.layout("id:about-env-language");
+  const startupPage = app.layout("id:about-env-startup");
+  const libraryEnv = app.layout("id:about-env-library");
+  const permission = app.layout("id:about-env-permission");
+  if (!language || !startupPage || !libraryEnv || !permission) {
+    throw new Error("environment summary cells missing");
+  }
+  expect(Math.abs(language.y - startupPage.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(language.y - libraryEnv.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(language.y - permission.y)).toBeLessThanOrEqual(1);
+  expect(startupPage.x).toBeGreaterThanOrEqual(language.x + language.width);
+  expect(libraryEnv.x).toBeGreaterThanOrEqual(startupPage.x + startupPage.width);
+  expect(permission.x).toBeGreaterThanOrEqual(libraryEnv.x + libraryEnv.width);
+  const db1 = app.layout("id:about-license-genshin-db");
+  const db2 = app.layout("id:about-license-snap-metadata");
+  if (!db1 || !db2) throw new Error("license grid missing");
+  expect(Math.abs(db1.y - db2.y)).toBeLessThanOrEqual(1);
+  expect(db2.x).toBeGreaterThanOrEqual(db1.x + db1.width);
+  expect(app.viewStyle("id:about-license-genshin-db-badge")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
+  expect(
+    app.viewStyle("id:about-license-genshin-db-badge")?.borderColors?.map((c) => c.toLowerCase()),
+  ).toEqual([
+    resolvedColor(LIGHT.border),
+    resolvedColor(LIGHT.border),
+    resolvedColor(LIGHT.border),
+    resolvedColor(LIGHT.border),
+  ]);
+  expect(app.viewStyle("id:about-license-genshin-db-badge")?.boxShadow ?? []).toEqual([]);
 });
 
 windowsTest("preserves collapsed sidebar tooltips, active highlight, bottom Settings, and theme across pages", async () => {

@@ -21,6 +21,7 @@ test("shared PropertyRow rows keep the 96px label spine on Settings in a real Wi
     colorScheme: "light",
   });
   await app.press("id:nav-settings");
+  await app.press("id:settings-tab-storage");
   expect(app.texts()).toContain("本地数据大小");
   expect(app.texts()).toContain("数据目录");
 

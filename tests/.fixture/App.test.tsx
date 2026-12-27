@@ -2594,7 +2594,7 @@ test("persists the administrator launch switch and records a declined UAC once",
   await app.press("模拟取消管理员启动");
   await app.press("id:startup-launch-as-admin");
   await app.press("id:nav-settings");
-  await app.waitFor("已取消提权，当前以普通权限运行。");
+  await waitReceipt(app, "已取消提权，当前以普通权限运行。");
   expect(app.texts()).toContain("管理员重启次数：1");
   await app.wait(500);
   expect(app.texts()).toContain("管理员重启次数：1");
@@ -2607,7 +2607,7 @@ test("persists the administrator launch switch and records a declined UAC once",
   await app.press("重新打开启动器");
   await app.press("id:nav-settings");
   await app.waitFor("管理员重启次数：3");
-  await app.waitFor("正在请求以管理员身份重启启动器…");
+  await waitReceipt(app, "正在请求以管理员身份重启启动器…");
   await app.wait(500);
   expect(app.texts()).toContain("管理员重启次数：3");
 });
@@ -2627,7 +2627,7 @@ test("keeps login-item starts non-elevated and allows an explicit manual restart
   expect(app.texts()).toContain("管理员重启次数：1");
 
   await app.press("id:startup-admin-restart");
-  await app.waitFor("正在请求以管理员身份重启启动器…");
+  await waitReceipt(app, "正在请求以管理员身份重启启动器…");
   expect(app.texts()).toContain("管理员重启次数：2");
 });
 
@@ -2639,6 +2639,23 @@ test("does not prompt when the launcher is already elevated", async () => {
   await app.press("id:nav-settings");
   await app.waitFor("当前已以管理员身份运行。");
   expect(app.texts()).toContain("管理员重启次数：0");
+});
+
+test("routes Settings directory and path receipts to the notification center", async () => {
+  const app = await open(".", { width: 1040, height: 900 });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-tab-storage");
+  expect(app.count("id:settings-open-log-directory")).toBe(1);
+  await app.press("id:settings-open-data-directory");
+  await waitReceipt(app, "已在文件管理器中打开数据目录");
+  await app.press("id:settings-open-log-directory");
+  await waitReceipt(app, "已在文件管理器中打开日志文件夹");
+  await app.press("id:settings-copy-data-directory");
+  await waitReceipt(app, "已复制数据目录路径。");
+  await app.press("id:settings-copy-log-directory");
+  await waitReceipt(app, "已复制日志目录路径。");
+  expect(app.shows("id:settings-data-message")).toBe(false);
+  expect(app.shows("id:settings-notice")).toBe(false);
 });
 test("syncs wish records from the cache with progress, cancel and dedupe refresh", async () => {
   const app = await open(".", { clock: {}, width: 1040, height: 900 });
