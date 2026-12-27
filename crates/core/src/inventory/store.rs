@@ -1,6 +1,7 @@
 use super::{
-    ArtifactEntry, ArtifactSubstat, EquippedArtifact, EquippedArtifacts, MaterialSnapshot,
-    archive::{Archive, Artifact, CaptureTime, Inventory},
+    ArtifactEntry, ArtifactProjection, ArtifactSubstat, EquipmentProjection, EquippedArtifact,
+    EquippedArtifacts, EquippedWeapon, EquippedWeapons, MaterialSnapshot,
+    archive::{Archive, Artifact, CaptureTime, Inventory, Weapon},
 };
 use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx};
 use rusqlite::params;
@@ -293,6 +294,36 @@ pub fn latest_materials(db: &LocalDb, uid: &str) -> Result<Option<MaterialSnapsh
     })
 }
 
+/// Reads only the requested GOOD material quantities from the newest material snapshot.
+pub fn latest_materials_for_keys(
+    db: &LocalDb,
+    uid: &str,
+    keys: &[&str],
+) -> Result<Option<BTreeMap<String, u32>>, String> {
+    db.read(|tx| {
+        let Some(id) = tx.query_optional(
+            "SELECT id FROM inventory_snapshots
+             WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
+            params![uid, super::MATERIALS],
+            |row| row.get::<_, i64>(0),
+        )?
+        else {
+            return Ok(None);
+        };
+        let mut found = BTreeMap::new();
+        for key in keys {
+            if let Some(quantity) = tx.query_optional(
+                "SELECT quantity FROM inventory_materials WHERE snapshot_id = ?1 AND good_key = ?2",
+                params![id, key],
+                |row| row.get::<_, u32>(0),
+            )? {
+                found.insert((*key).to_owned(), quantity);
+            }
+        }
+        Ok(Some(found))
+    })
+}
+
 /// Loads the newest available weapons, artifacts, and materials for one UID,
 /// merging category snapshots so later partial imports do not hide earlier
 /// data. Returns `None` when the UID has no saved snapshot yet.
@@ -361,6 +392,60 @@ pub fn write_latest_export(
     })
 }
 
+/// Loads the weapon equipped by `character_key` from the newest weapon snapshot.
+pub fn equipped_weapons(
+    db: &LocalDb,
+    uid: &str,
+    character_key: &str,
+) -> Result<Option<Vec<EquippedWeapon>>, String> {
+    db.read(|tx| {
+        let Some(json) = tx.query_optional(
+            "SELECT weapons_json FROM inventory_snapshots
+             WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
+            params![uid, super::WEAPONS],
+            |row| row.get::<_, String>(0),
+        )?
+        else {
+            return Ok(None);
+        };
+        let weapons = decode_inventory_weapons(&json).map_err(DbError::from)?;
+        Ok(Some(
+            weapons
+                .into_iter()
+                .filter(|weapon| weapon.location.as_deref() == Some(character_key))
+                .map(equipped_weapon)
+                .collect(),
+        ))
+    })
+}
+
+/// Loads the newest weapon and artifact snapshots together in one read transaction.
+pub fn equipment_projection(db: &LocalDb, uid: &str) -> Result<EquipmentProjection, String> {
+    db.read(|tx| {
+        let weapon_json = tx.query_optional(
+            "SELECT weapons_json FROM inventory_snapshots
+             WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
+            params![uid, super::WEAPONS],
+            |row| row.get::<_, String>(0),
+        )?;
+        let weapons = weapon_json.map_or(Ok(None), |json| match decode_inventory_weapons(&json) {
+            Ok(weapons) => Ok(Some(group_weapons(&weapons))),
+            Err(error) => Err(error),
+        });
+        let artifact_row = tx.query_optional(
+            "SELECT captured_at, artifacts_json FROM inventory_snapshots
+             WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
+            params![uid, super::ARTIFACTS],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
+        let artifacts = artifact_row.map_or(Ok(None), |(captured_at, json)| {
+            decode_snapshot_artifacts(&json)
+                .map(|artifacts| Some(project_artifacts(captured_at, &artifacts)))
+        });
+        Ok(EquipmentProjection { weapons, artifacts })
+    })
+}
+
 /// Loads the artifacts equipped by `character_key` from the latest artifact snapshot.
 pub fn equipped_artifacts(
     db: &LocalDb,
@@ -399,27 +484,101 @@ fn latest_artifacts(
     tx: &ReadTx<'_>,
     uid: &str,
 ) -> Result<Option<(String, Vec<ArtifactEntry>)>, DbError> {
-    let Some((id, captured_at)) = tx.query_optional(
-        "SELECT id, captured_at FROM inventory_snapshots
+    let Some((_id, captured_at, json)) = tx.query_optional(
+        "SELECT id, captured_at, artifacts_json FROM inventory_snapshots
          WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
         params![uid, super::ARTIFACTS],
-        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        },
     )?
     else {
         return Ok(None);
     };
-    let json: String = tx.query_row(
-        "SELECT artifacts_json FROM inventory_snapshots WHERE id = ?1 AND uid = ?2",
-        params![id, uid],
-        |row| row.get(0),
-    )?;
-    let artifacts: Vec<Artifact> = serde_json::from_str(&json).map_err(|error| {
-        DbError::from(format!(
+    let artifacts = decode_snapshot_artifacts(&json).map_err(DbError::from)?;
+    Ok(Some((captured_at, artifact_entries(&artifacts))))
+}
+
+fn decode_inventory_weapons(json: &str) -> Result<Vec<Weapon>, String> {
+    crate::test_metrics::record_json_decode();
+    serde_json::from_str(json).map_err(|error| {
+        format!(
+            "无法读取已保存的背包记录：{}",
+            crate::player_error::json(&error)
+        )
+    })
+}
+
+fn decode_inventory_artifacts(json: &str) -> Result<Vec<Artifact>, String> {
+    crate::test_metrics::record_json_decode();
+    serde_json::from_str(json).map_err(|error| {
+        format!(
+            "无法读取已保存的背包记录：{}",
+            crate::player_error::json(&error)
+        )
+    })
+}
+
+fn decode_snapshot_artifacts(json: &str) -> Result<Vec<Artifact>, String> {
+    crate::test_metrics::record_json_decode();
+    serde_json::from_str(json).map_err(|error| {
+        format!(
             "无法读取已保存的圣遗物快照：{}",
             crate::player_error::json(&error)
-        ))
-    })?;
-    Ok(Some((captured_at, artifact_entries(&artifacts))))
+        )
+    })
+}
+
+fn equipped_weapon(weapon: Weapon) -> EquippedWeapon {
+    EquippedWeapon {
+        key: weapon.key,
+        level: weapon.level,
+        ascension: weapon.ascension,
+        refinement: weapon.refinement,
+    }
+}
+
+fn group_weapons(weapons: &[Weapon]) -> EquippedWeapons {
+    let mut by_character: BTreeMap<String, Vec<EquippedWeapon>> = BTreeMap::new();
+    for weapon in weapons {
+        if let Some(location) = weapon.location.as_deref() {
+            by_character
+                .entry(location.to_owned())
+                .or_default()
+                .push(equipped_weapon(weapon.clone()));
+        }
+    }
+    EquippedWeapons { by_character }
+}
+
+fn project_artifacts(captured_at: String, artifacts: &[Artifact]) -> ArtifactProjection {
+    let warehouse = artifact_entries(artifacts);
+    let mut by_character: BTreeMap<String, Vec<EquippedArtifact>> = BTreeMap::new();
+    for artifact in &warehouse {
+        if let Some(location) = artifact.location.as_deref() {
+            by_character
+                .entry(location.to_owned())
+                .or_default()
+                .push(EquippedArtifact {
+                    instance_guid: artifact.instance_guid.clone(),
+                    slot_key: artifact.slot_key.clone(),
+                    set_key: artifact.set_key.clone(),
+                    rarity: artifact.rarity,
+                    level: artifact.level,
+                    main_stat_key: artifact.main_stat_key.clone(),
+                    substats: artifact.substats.clone(),
+                });
+        }
+    }
+    ArtifactProjection {
+        captured_at,
+        warehouse,
+        by_character,
+    }
 }
 
 fn artifact_entries(artifacts: &[Artifact]) -> Vec<ArtifactEntry> {
@@ -499,15 +658,11 @@ pub fn inventory(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<Inventory, DbErr
         params![uid, id],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
-    let decode_error = |error: serde_json::Error| {
-        DbError::from(format!(
-            "无法读取已保存的背包记录：{}",
-            crate::player_error::json(&error)
-        ))
-    };
+    let weapons = decode_inventory_weapons(&weapons).map_err(DbError::from)?;
+    let artifacts = decode_inventory_artifacts(&artifacts).map_err(DbError::from)?;
     Ok(Inventory {
-        weapons: serde_json::from_str(&weapons).map_err(decode_error)?,
-        artifacts: serde_json::from_str(&artifacts).map_err(decode_error)?,
+        weapons,
+        artifacts,
         materials: materials(tx, id)?,
     })
 }

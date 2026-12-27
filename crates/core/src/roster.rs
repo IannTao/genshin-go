@@ -95,6 +95,7 @@ pub fn load(db: &LocalDb, uid: &str) -> Result<Option<Roster>, String> {
         )
     })?;
     row.map(|(source_ms, received_ms, json)| {
+        crate::test_metrics::record_json_decode();
         let characters = serde_json::from_str(&json).map_err(|_| "本机角色记录无效".to_owned())?;
         Ok(Roster {
             source_ms,

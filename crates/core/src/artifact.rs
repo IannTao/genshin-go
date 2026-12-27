@@ -141,10 +141,14 @@ pub fn latest_artifact_materials(
     uid: &str,
 ) -> Result<ArtifactMaterialQuantities, String> {
     validate_uid(uid)?;
-    let Some(snapshot) = crate::inventory::latest_materials(db, uid)? else {
+    let keys: Vec<&str> = ArtifactMaterial::ALL
+        .iter()
+        .flat_map(|material| material.lookup_keys().iter().copied())
+        .collect();
+    let Some(found) = crate::inventory::store::latest_materials_for_keys(db, uid, &keys)? else {
         return Ok(ArtifactMaterialQuantities::default());
     };
-    Ok(artifact_material_quantities(&snapshot.quantities))
+    Ok(artifact_material_quantities(&found))
 }
 
 /// Reads one artifact material quantity from the latest material snapshot.
@@ -495,6 +499,7 @@ fn snapshot_artifacts(
 }
 
 fn decode_snapshot_artifacts(json: &str) -> Result<Vec<Artifact>, String> {
+    crate::test_metrics::record_json_decode();
     let raw: Vec<CapturedArtifact> = serde_json::from_str(json).map_err(|error| {
         format!(
             "无法读取已保存的圣遗物快照：{}",

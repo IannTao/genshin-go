@@ -823,6 +823,7 @@ fn snapshot_success_json(
     uid: Option<&str>,
     data: Option<&Data>,
     state: &PlannerUiState,
+    roster_override: Option<&[Character]>,
 ) -> Value {
     let meta = meta_json(data);
     let Some(uid) = uid else {
@@ -875,10 +876,16 @@ fn snapshot_success_json(
             Some(format!("无法读取同时使用场景：{}", local_db(&error))),
         ),
     };
-    let characters = roster::load(db, uid)
-        .ok()
-        .flatten()
-        .map_or_else(Vec::new, |roster| roster.characters);
+    let loaded_characters;
+    let characters = if let Some(characters) = roster_override {
+        characters
+    } else {
+        loaded_characters = roster::load(db, uid)
+            .ok()
+            .flatten()
+            .map_or_else(Vec::new, |roster| roster.characters);
+        &loaded_characters
+    };
     let snapshot_header = genshin_go_core::inventory::store::list(db, uid)
         .ok()
         .and_then(|headers| {
@@ -925,7 +932,7 @@ fn snapshot_success_json(
         .as_ref()
         .filter(|run| run.uid == uid)
         .map_or(Value::Null, |run| {
-            result_json(run, data, &targets, &characters)
+            result_json(run, data, &targets, characters)
         });
     let save_confirm = state
         .save_confirm
@@ -948,10 +955,10 @@ fn snapshot_success_json(
         "hasSnapshot": has_snapshot,
         "hasRoster": !characters.is_empty(),
         "capturedText": captured_text,
-        "roster": roster_json(&characters, &targets, data),
+        "roster": roster_json(characters, &targets, data),
         "targets": targets
             .iter()
-            .map(|target| target_json(target, data, &characters))
+            .map(|target| target_json(target, data, characters))
             .collect::<Vec<_>>(),
         "scenarios": scenarios.iter().map(scenario_json).collect::<Vec<_>>(),
         "meta": meta,
@@ -964,6 +971,7 @@ fn snapshot_success_json(
 }
 
 /// Projects the full planner state for the active UID and transient run.
+#[cfg(test)]
 pub(crate) fn snapshot_json(
     db: Result<&LocalDb, &String>,
     uid: Option<&str>,
@@ -971,12 +979,24 @@ pub(crate) fn snapshot_json(
     state: &PlannerUiState,
 ) -> Value {
     let db = db.ok();
-    snapshot_success_json(db, uid, data, state)
+    snapshot_success_json(db, uid, data, state, None)
+}
+
+/// Projects the planner snapshot reusing an already loaded owned-character roster.
+pub(crate) fn snapshot_json_with_roster(
+    db: Result<&LocalDb, &String>,
+    uid: Option<&str>,
+    data: Option<&Data>,
+    state: &PlannerUiState,
+    characters: &[Character],
+) -> Value {
+    let db = db.ok();
+    snapshot_success_json(db, uid, data, state, Some(characters))
 }
 
 /// Projects the empty planner snapshot used before the bridge installs.
 pub(crate) fn empty_snapshot_json() -> Value {
-    snapshot_success_json(None, None, None, &PlannerUiState::default())
+    snapshot_success_json(None, None, None, &PlannerUiState::default(), None)
 }
 
 fn reason_text(reason: &InfeasibilityReason) -> String {

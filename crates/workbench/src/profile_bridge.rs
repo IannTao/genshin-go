@@ -9,7 +9,7 @@ use crate::encyclopedia::{Category as EncyclopediaCategory, Data, Encyclopedia, 
 use crate::error_text::{Notice, danger, local_db, tone_key};
 use crate::game_proxy::{EquippedSlot, GameProxyAccess, GameProxyStatus, protocol::ArtifactSlot};
 use crate::image_cache::{ImageCache, ImageCategory, ImageOutcome, Placeholder};
-use crate::inventory::{ArtifactEntry, artifact_warehouse, equipped_artifacts, stat_label};
+use crate::inventory::{ArtifactEntry, EquipmentProjection, EquippedArtifact, stat_label};
 use crate::local_db::LocalDb;
 use crate::presets::{
     self, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearOutcome,
@@ -54,6 +54,82 @@ struct RefreshedEquipment {
     slots: Vec<EquippedSlot>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct RosterSourceKey {
+    uid: String,
+    roster_revision: u64,
+}
+
+struct RosterSourceCache {
+    key: RosterSourceKey,
+    value: Result<Option<Rc<roster::Roster>>, String>,
+}
+
+struct EquipmentCache {
+    uid: String,
+    inventory_revision: u64,
+    value: Result<Rc<EquipmentProjection>, String>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct RosterJsonKey {
+    uid: String,
+    roster_revision: u64,
+    inventory_revision: u64,
+    data_present: bool,
+}
+
+struct RosterJsonCache {
+    key: RosterJsonKey,
+    source_ms: Option<i64>,
+    value: Value,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct PlannerCacheKey {
+    uid: Option<String>,
+    roster_revision: u64,
+    growth_revision: u64,
+    inventory_revision: u64,
+    planner_revision: u64,
+    data_present: bool,
+}
+
+struct PlannerCache {
+    key: PlannerCacheKey,
+    value: Value,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct GrowthDashboardKey {
+    uid: String,
+    roster_revision: u64,
+    growth_revision: u64,
+    inventory_revision: u64,
+    data_pointer: usize,
+    local_day: String,
+}
+
+struct GrowthDashboardCache {
+    key: GrowthDashboardKey,
+    value: Value,
+}
+
+#[derive(Default)]
+struct ProfileCache {
+    roster_source: Option<RosterSourceCache>,
+    equipment: Option<EquipmentCache>,
+    roster_json: Option<RosterJsonCache>,
+    planner: Option<PlannerCache>,
+    growth_dashboard: Option<GrowthDashboardCache>,
+}
+
+impl ProfileCache {
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
 struct Shared {
     db: Result<LocalDb, String>,
     profile: Signal<Profile>,
@@ -64,6 +140,8 @@ struct Shared {
     game_proxy: GameProxyAccess,
     auto_wear: AutoWearSession,
     cached_snapshot: RefCell<Option<Value>>,
+    cache: RefCell<ProfileCache>,
+    planner_revision: Cell<u64>,
     uid_initialized: RefCell<bool>,
     uid_seen: RefCell<Option<String>>,
     selected: RefCell<Option<String>>,
@@ -93,6 +171,68 @@ thread_local! {
     static NEXT_TOKEN: Cell<u32> = const { Cell::new(1) };
 }
 
+#[cfg(all(test, target_os = "windows"))]
+mod perf_metrics {
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Default)]
+    struct Counters {
+        snapshots: u64,
+        planner: u64,
+        roster_cards: u64,
+        details: u64,
+    }
+
+    thread_local! {
+        static COUNTERS: Cell<Counters> = const { Cell::new(Counters {
+            snapshots: 0,
+            planner: 0,
+            roster_cards: 0,
+            details: 0,
+        }) };
+    }
+
+    fn update(change: impl FnOnce(&mut Counters)) {
+        COUNTERS.with(|cell| {
+            let mut counters = cell.get();
+            change(&mut counters);
+            cell.set(counters);
+        });
+    }
+
+    pub(super) fn reset() {
+        update(|counters| *counters = Counters::default());
+    }
+
+    pub(super) fn snapshot() -> (u64, u64, u64, u64) {
+        COUNTERS.with(|cell| {
+            let counters = cell.get();
+            (
+                counters.snapshots,
+                counters.planner,
+                counters.roster_cards,
+                counters.details,
+            )
+        })
+    }
+
+    pub(super) fn record_snapshot() {
+        update(|counters| counters.snapshots += 1);
+    }
+
+    pub(super) fn record_planner() {
+        update(|counters| counters.planner += 1);
+    }
+
+    pub(super) fn record_roster_card() {
+        update(|counters| counters.roster_cards += 1);
+    }
+
+    pub(super) fn record_detail() {
+        update(|counters| counters.details += 1);
+    }
+}
+
 struct Target {
     db: LocalDb,
     uid: String,
@@ -108,6 +248,7 @@ struct DetailView<'a> {
     roster: &'a [Character],
     source_ms: i64,
     data: Option<&'a Data>,
+    equipment: &'a EquipmentProjection,
 }
 
 struct PresetCtx<'a> {
@@ -150,6 +291,8 @@ impl ProfileBridge {
             game_proxy,
             auto_wear,
             cached_snapshot: RefCell::new(None),
+            cache: RefCell::new(ProfileCache::default()),
+            planner_revision: Cell::new(0),
             uid_initialized: RefCell::new(false),
             uid_seen: RefCell::new(None),
             selected: RefCell::new(None),
@@ -188,7 +331,14 @@ impl ProfileBridge {
             *self.0.uid_initialized.borrow_mut() = true;
             *self.0.uid_seen.borrow_mut() = uid;
             self.reset_transient();
+            self.0.cache.borrow_mut().clear();
         }
+    }
+
+    fn invalidate_planner(&self) {
+        self.0
+            .planner_revision
+            .set(self.0.planner_revision.get().wrapping_add(1));
     }
 
     fn reset_transient(&self) {
@@ -202,13 +352,17 @@ impl ProfileBridge {
         *self.0.refreshed.borrow_mut() = None;
         *self.0.auto_config.borrow_mut() = None;
         self.0.planner.borrow_mut().clear();
+        self.invalidate_planner();
     }
 
     fn current_target(&self) -> Option<Target> {
         let uid = self.0.profile.get_untracked().active_uid?;
         let db = self.0.db.as_ref().ok()?.clone();
         let selected = self.0.selected.borrow().clone()?;
-        let roster = roster::load(&db, &uid).ok()??;
+        let roster_revision = self.0.revisions.roster.get_untracked();
+        let roster = self
+            .roster_source_cached(&db, &uid, roster_revision)
+            .ok()??;
         let character = roster
             .characters
             .iter()
@@ -219,8 +373,73 @@ impl ProfileBridge {
             uid,
             identity: selected,
             character,
-            roster: roster.characters,
+            roster: roster.characters.clone(),
         })
+    }
+
+    fn roster_source_cached(
+        &self,
+        db: &LocalDb,
+        uid: &str,
+        roster_revision: u64,
+    ) -> Result<Option<Rc<roster::Roster>>, String> {
+        let key = RosterSourceKey {
+            uid: uid.to_owned(),
+            roster_revision,
+        };
+        {
+            let cache = self.0.cache.borrow();
+            if let Some(entry) = cache.roster_source.as_ref()
+                && entry.key == key
+            {
+                return entry.value.clone();
+            }
+        }
+        let value = roster::load(db, uid).map(|loaded| loaded.map(Rc::new));
+        self.0.cache.borrow_mut().roster_source = Some(RosterSourceCache {
+            key,
+            value: value.clone(),
+        });
+        value
+    }
+
+    fn equipment_cached(
+        &self,
+        db: &LocalDb,
+        uid: &str,
+        inventory_revision: u64,
+    ) -> Result<Rc<EquipmentProjection>, String> {
+        {
+            let cache = self.0.cache.borrow();
+            if let Some(entry) = cache.equipment.as_ref()
+                && entry.uid == uid
+                && entry.inventory_revision == inventory_revision
+            {
+                return entry.value.clone();
+            }
+        }
+        let value = crate::inventory::equipment_projection(db, uid).map(Rc::new);
+        self.0.cache.borrow_mut().equipment = Some(EquipmentCache {
+            uid: uid.to_owned(),
+            inventory_revision,
+            value: value.clone(),
+        });
+        value
+    }
+
+    fn equipment_or_error(
+        &self,
+        db: &LocalDb,
+        uid: &str,
+        inventory_revision: u64,
+    ) -> Rc<EquipmentProjection> {
+        match self.equipment_cached(db, uid, inventory_revision) {
+            Ok(projection) => projection,
+            Err(error) => Rc::new(EquipmentProjection {
+                weapons: Err(error.clone()),
+                artifacts: Err(error),
+            }),
+        }
     }
 
     fn snapshot(&self) -> Value {
@@ -230,14 +449,19 @@ impl ProfileBridge {
     }
 
     fn compute_snapshot(&self) -> Value {
+        #[cfg(all(test, target_os = "windows"))]
+        perf_metrics::record_snapshot();
         let profile = self.0.profile.get();
+        let roster_revision = self.0.revisions.roster.get();
+        let growth_revision = self.0.revisions.growth.get();
+        let inventory_revision = self.0.revisions.inventory.get();
         let proxy_status = self.0.game_proxy.status();
         let _ = self.0.game_proxy.event_revision();
         let _ = self.0.auto_wear.presets_revision().get();
         let role_data = json!({
-            "roster": self.0.revisions.roster.get(),
-            "growth": self.0.revisions.growth.get(),
-            "inventory": self.0.revisions.inventory.get(),
+            "roster": roster_revision,
+            "growth": growth_revision,
+            "inventory": inventory_revision,
         });
         let uid = profile.active_uid.clone();
         self.sync_uid(uid.clone());
@@ -248,34 +472,39 @@ impl ProfileBridge {
             .as_ref()
             .and_then(|encyclopedia| encyclopedia.data().ok());
         let data = data_arc.as_deref();
-        let roster = self.roster_json(uid.as_deref(), data);
+        let roster =
+            self.roster_json_cached(uid.as_deref(), data, roster_revision, inventory_revision);
         let mut detail = Value::Null;
-        if let Some(uid) = uid.as_deref()
+        if let Some(uid_value) = uid.as_deref()
             && let Some(selected) = self.0.selected.borrow().clone()
             && let Ok(db) = self.0.db.as_ref()
-            && let Ok(Some(roster)) = roster::load(db, uid)
+            && let Ok(Some(roster)) = self.roster_source_cached(db, uid_value, roster_revision)
             && let Some(character) = roster
                 .characters
                 .iter()
                 .find(|character| identity(character) == selected)
         {
+            let equipment = self.equipment_or_error(db, uid_value, inventory_revision);
             detail = self.detail_json(
                 &DetailView {
                     db,
-                    uid,
+                    uid: uid_value,
                     character,
                     roster: &roster.characters,
                     source_ms: roster.source_ms,
                     data,
+                    equipment: &equipment,
                 },
                 &proxy_status,
             );
         }
-        let planner = crate::planner::snapshot_json(
+        let planner = self.planner_json_cached(
             self.0.db.as_ref(),
             uid.as_deref(),
             data,
-            &self.0.planner.borrow(),
+            roster_revision,
+            growth_revision,
+            inventory_revision,
         );
         let writable = proxy_status.writable();
         let proxy = json!({
@@ -295,8 +524,65 @@ impl ProfileBridge {
         })
     }
 
-    fn roster_json(&self, uid: Option<&str>, data: Option<&Data>) -> Value {
-        let Some(uid) = uid else {
+    fn planner_json_cached(
+        &self,
+        db: Result<&LocalDb, &String>,
+        uid: Option<&str>,
+        data: Option<&Data>,
+        roster_revision: u64,
+        growth_revision: u64,
+        inventory_revision: u64,
+    ) -> Value {
+        let key = PlannerCacheKey {
+            uid: uid.map(str::to_owned),
+            roster_revision,
+            growth_revision,
+            inventory_revision,
+            planner_revision: self.0.planner_revision.get(),
+            data_present: data.is_some(),
+        };
+        {
+            let cache = self.0.cache.borrow();
+            if let Some(entry) = cache.planner.as_ref()
+                && entry.key == key
+            {
+                return entry.value.clone();
+            }
+        }
+        #[cfg(all(test, target_os = "windows"))]
+        perf_metrics::record_planner();
+        let cached_roster = match (uid, db.as_ref().ok()) {
+            (Some(uid_value), Some(db_value)) => self
+                .roster_source_cached(db_value, uid_value, roster_revision)
+                .ok()
+                .flatten(),
+            _ => None,
+        };
+        let characters = cached_roster
+            .as_ref()
+            .map_or(&[][..], |roster| roster.characters.as_slice());
+        let value = crate::planner::snapshot_json_with_roster(
+            db,
+            uid,
+            data,
+            &self.0.planner.borrow(),
+            characters,
+        );
+        self.0.cache.borrow_mut().planner = Some(PlannerCache {
+            key,
+            value: value.clone(),
+        });
+        value
+    }
+
+    fn roster_json_cached(
+        &self,
+        uid: Option<&str>,
+        data: Option<&Data>,
+        roster_revision: u64,
+        inventory_revision: u64,
+    ) -> Value {
+        let Some(uid_value) = uid else {
             return json!({ "state": "noUid", "cards": [] });
         };
         let db = match self.0.db.as_ref() {
@@ -309,26 +595,60 @@ impl ProfileBridge {
                 });
             }
         };
-        match roster::load(db, uid) {
+        let key = RosterJsonKey {
+            uid: uid_value.to_owned(),
+            roster_revision,
+            inventory_revision,
+            data_present: data.is_some(),
+        };
+        {
+            let cache = self.0.cache.borrow();
+            if let Some(entry) = cache.roster_json.as_ref()
+                && entry.key == key
+            {
+                let mut value = entry.value.clone();
+                if let Some(source_ms) = entry.source_ms
+                    && let Some(object) = value.as_object_mut()
+                {
+                    object.insert("status".into(), status_json(source_ms));
+                }
+                return value;
+            }
+        }
+        let roster_result = self.roster_source_cached(db, uid_value, roster_revision);
+        let (value, source_ms) = match roster_result {
             Ok(Some(roster)) if !roster.characters.is_empty() => {
+                let equipment = self.equipment_or_error(db, uid_value, inventory_revision);
                 let cards = roster
                     .characters
                     .iter()
-                    .map(|character| roster_card_json(character, data, db, uid))
+                    .map(|character| roster_card_json(character, data, &equipment))
                     .collect::<Vec<_>>();
-                json!({
-                    "state": "list",
-                    "status": status_json(roster.source_ms),
-                    "cards": cards,
-                })
+                (
+                    json!({
+                        "state": "list",
+                        "status": status_json(roster.source_ms),
+                        "cards": cards,
+                    }),
+                    Some(roster.source_ms),
+                )
             }
-            Ok(_) => json!({ "state": "empty", "cards": [] }),
-            Err(error) => json!({
-                "state": "error",
-                "error": danger(error).message().to_owned(),
-                "cards": [],
-            }),
-        }
+            Ok(_) => (json!({ "state": "empty", "cards": [] }), None),
+            Err(error) => (
+                json!({
+                    "state": "error",
+                    "error": danger(error.as_str()).message().to_owned(),
+                    "cards": [],
+                }),
+                None,
+            ),
+        };
+        self.0.cache.borrow_mut().roster_json = Some(RosterJsonCache {
+            key,
+            source_ms,
+            value: value.clone(),
+        });
+        value
     }
 
     #[expect(
@@ -336,6 +656,8 @@ impl ProfileBridge {
         reason = "one character detail projection keeps weapon, talents, artifacts and constellations together"
     )]
     fn detail_json(&self, view: &DetailView<'_>, status: &GameProxyStatus) -> Value {
+        #[cfg(all(test, target_os = "windows"))]
+        perf_metrics::record_detail();
         let description = describe(view.character, view.data);
         let identity = identity(view.character);
         let library_link = description
@@ -501,16 +823,18 @@ impl ProfileBridge {
     ) -> Value {
         let writable = status.writable();
         let current_scene_id = self.0.game_proxy.scene_id();
-        let (warehouse, warehouse_error) = match artifact_warehouse(view.db, view.uid) {
-            Ok(warehouse) => (warehouse, None),
-            Err(error) => {
-                log::warn!("读取圣遗物仓库失败：{error}");
-                (
-                    Vec::new(),
-                    Some(danger(format!("无法读取圣遗物仓库：{}", local_db(&error)))),
-                )
-            }
-        };
+        let (warehouse, warehouse_error): (&[ArtifactEntry], Option<Notice>) =
+            match &view.equipment.artifacts {
+                Ok(Some(projection)) => (projection.warehouse.as_slice(), None),
+                Ok(None) => (&[], None),
+                Err(error) => {
+                    log::warn!("读取圣遗物仓库失败：{error}");
+                    (
+                        &[],
+                        Some(danger(format!("无法读取圣遗物仓库：{}", local_db(error)))),
+                    )
+                }
+            };
         let mut presets = json!({
             "writable": writable,
             "warehouseError": warehouse_error.as_ref().map(notice_json),
@@ -536,7 +860,7 @@ impl ProfileBridge {
             Ok(stored) => {
                 let ctx = PresetCtx {
                     view,
-                    warehouse: &warehouse,
+                    warehouse,
                     status,
                     current_scene_id,
                 };
@@ -575,7 +899,7 @@ impl ProfileBridge {
         }
         if let Some(state) = editor_state.as_ref() {
             let name = self.0.name.borrow();
-            object.insert("editor".into(), editor_json(view, &warehouse, state, &name));
+            object.insert("editor".into(), editor_json(view, warehouse, state, &name));
         }
         presets
     }
@@ -748,7 +1072,13 @@ fn status_json(source_ms: i64) -> Value {
     clippy::too_many_lines,
     reason = "one roster card projection keeps avatar, weapon, artifact and talent summaries together"
 )]
-fn roster_card_json(character: &Character, data: Option<&Data>, db: &LocalDb, uid: &str) -> Value {
+fn roster_card_json(
+    character: &Character,
+    data: Option<&Data>,
+    equipment: &EquipmentProjection,
+) -> Value {
+    #[cfg(all(test, target_os = "windows"))]
+    perf_metrics::record_roster_card();
     let element = character
         .element
         .as_deref()
@@ -777,10 +1107,7 @@ fn roster_card_json(character: &Character, data: Option<&Data>, db: &LocalDb, ui
         .map(|row| row.weapon_type.as_key());
     let weapon_type_label_value =
         weapon_type_key.map_or_else(|| "未知".to_owned(), weapon_type_label);
-    let equipped_weapon = crate::inventory::equipped_weapons(db, uid, &character.key)
-        .ok()
-        .flatten()
-        .and_then(|weapons| weapons.into_iter().next());
+    let equipped_weapon = equipment.first_weapon(&character.key);
     let weapon = equipped_weapon.map_or(Value::Null, |weapon| {
         let entry = data.and_then(|data| {
             crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Weapons, &weapon.key)
@@ -807,20 +1134,22 @@ fn roster_card_json(character: &Character, data: Option<&Data>, db: &LocalDb, ui
             },
         })
     });
-    let artifact_set = crate::inventory::equipped_artifacts(db, uid, &character.key)
+    let artifact_set = equipment
+        .artifacts
+        .as_ref()
         .ok()
-        .flatten()
-        .and_then(|snapshot| {
+        .and_then(Option::as_ref)
+        .and_then(|projection| {
+            let artifacts = projection.for_character(&character.key);
             let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-            for artifact in &snapshot.artifacts {
+            for artifact in artifacts {
                 *counts.entry(artifact.set_key.as_str()).or_default() += 1;
             }
             let best_key = counts
                 .into_iter()
                 .max_by_key(|(set_key, count)| (*count, *set_key))
                 .map(|(set_key, _)| set_key)?;
-            snapshot
-                .artifacts
+            artifacts
                 .iter()
                 .find(|artifact| artifact.set_key == best_key)
                 .map(|artifact| {
@@ -997,10 +1326,7 @@ fn weapon_json(view: &DetailView<'_>) -> Value {
         .zip(view.data)
         .and_then(|(entry, data)| data.character(entry))
         .map_or("Sword", |row| row.weapon_type.as_key());
-    let equipped = crate::inventory::equipped_weapons(view.db, view.uid, &view.character.key)
-        .ok()
-        .flatten()
-        .and_then(|weapons| weapons.into_iter().next());
+    let equipped = view.equipment.first_weapon(&view.character.key);
     let Some(weapon) = equipped else {
         return json!({
             "equipped": false,
@@ -1119,17 +1445,17 @@ fn format_fraction_stat(key: &str, value: f64) -> String {
     }
 }
 
-fn equipped_snapshot(
-    view: &DetailView<'_>,
-) -> (
-    Option<String>,
-    Vec<crate::inventory::EquippedArtifact>,
-    Option<String>,
-) {
-    match equipped_artifacts(view.db, view.uid, &view.character.key) {
-        Ok(Some(snapshot)) => (Some(snapshot.captured_at), snapshot.artifacts, None),
-        Ok(None) => (None, Vec::new(), None),
-        Err(error) => (None, Vec::new(), Some(error)),
+fn equipped_snapshot<'a>(
+    view: &'a DetailView<'_>,
+) -> (Option<&'a str>, &'a [EquippedArtifact], Option<&'a str>) {
+    match &view.equipment.artifacts {
+        Ok(Some(projection)) => (
+            Some(projection.captured_at.as_str()),
+            projection.for_character(&view.character.key),
+            None,
+        ),
+        Ok(None) => (None, &[], None),
+        Err(error) => (None, &[], Some(error.as_str())),
     }
 }
 
@@ -1244,7 +1570,7 @@ fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>)
     }
     let mut set_counts: BTreeMap<&str, usize> = BTreeMap::new();
     let mut set_first: BTreeMap<&str, &crate::inventory::EquippedArtifact> = BTreeMap::new();
-    for artifact in &artifacts {
+    for artifact in artifacts {
         *set_counts.entry(artifact.set_key.as_str()).or_default() += 1;
         set_first
             .entry(artifact.set_key.as_str())
@@ -1334,7 +1660,7 @@ fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>)
                 "slots": rows,
             })
         });
-    let (captured_text, stale) = match captured_at.as_deref() {
+    let (captured_text, stale) = match captured_at {
         Some(raw) => {
             let time = crate::profile::snapshot_time_from_raw(raw);
             let text = time.as_ref().map_or_else(
@@ -1570,10 +1896,7 @@ fn static_stats_json(view: &DetailView<'_>, artifacts: &Value) -> Value {
 }
 
 fn weapon_entry_for(view: &DetailView<'_>, data: &Data) -> Option<crate::encyclopedia::EntryRef> {
-    let equipped = crate::inventory::equipped_weapons(view.db, view.uid, &view.character.key)
-        .ok()
-        .flatten()
-        .and_then(|weapons| weapons.into_iter().next())?;
+    let equipped = view.equipment.first_weapon(&view.character.key)?;
     crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Weapons, &equipped.key)
 }
 
@@ -2719,14 +3042,12 @@ impl NativeProfile {
             if let Some(preset) = read_current_preset(&target, id) {
                 bridge.open_edit(&preset);
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Closes the preset editor and clears transient preset messages.
     pub(crate) fn preset_close_editor(_cx: &mut ModuleCx) -> Value {
-        with_bridge(ProfileBridge::close_editor);
-        current_snapshot()
+        with_bridge(ProfileBridge::close_editor)
     }
 
     /// Updates the preset editor name draft.
@@ -2752,8 +3073,7 @@ impl NativeProfile {
                     descending: true,
                 });
             });
-        });
-        current_snapshot()
+        })
     }
 
     /// Fills one editor slot from the latest equipped artifact snapshot.
@@ -2766,10 +3086,12 @@ impl NativeProfile {
                 return;
             };
             *bridge.0.error.borrow_mut() = None;
-            match equipped_artifacts(&target.db, &target.uid, &target.character.key) {
-                Ok(Some(snapshot)) => {
-                    if let Some(artifact) = snapshot
-                        .artifacts
+            let inventory_revision = bridge.0.revisions.inventory.get_untracked();
+            let equipment = bridge.equipment_or_error(&target.db, &target.uid, inventory_revision);
+            match &equipment.artifacts {
+                Ok(Some(projection)) => {
+                    if let Some(artifact) = projection
+                        .for_character(&target.character.key)
                         .iter()
                         .find(|artifact| artifact.slot_key == slot.key())
                     {
@@ -2798,11 +3120,10 @@ impl NativeProfile {
                 }
                 Err(error) => {
                     *bridge.0.error.borrow_mut() =
-                        Some(danger(format!("无法读取当前装备：{}", local_db(&error))));
+                        Some(danger(format!("无法读取当前装备：{}", local_db(error))));
                 }
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Clears one editor slot to an empty binding.
@@ -2814,8 +3135,7 @@ impl NativeProfile {
             bridge.update_editor(|state| {
                 state.slots.remove(&slot);
             });
-        });
-        current_snapshot()
+        })
     }
 
     /// Changes the active set filter of the open warehouse picker.
@@ -2830,8 +3150,7 @@ impl NativeProfile {
                     picker.set_key = set_key;
                 }
             });
-        });
-        current_snapshot()
+        })
     }
 
     /// Toggles warehouse picker level ordering.
@@ -2842,8 +3161,7 @@ impl NativeProfile {
                     picker.descending = !picker.descending;
                 }
             });
-        });
-        current_snapshot()
+        })
     }
 
     /// Selects one warehouse artifact row for the picker's slot.
@@ -2859,7 +3177,9 @@ impl NativeProfile {
             let Some(target) = bridge.current_target() else {
                 return;
             };
-            let Ok(warehouse) = artifact_warehouse(&target.db, &target.uid) else {
+            let inventory_revision = bridge.0.revisions.inventory.get_untracked();
+            let equipment = bridge.equipment_or_error(&target.db, &target.uid, inventory_revision);
+            let Ok(Some(projection)) = &equipment.artifacts else {
                 return;
             };
             let Some(state) = bridge.editor_clone() else {
@@ -2868,7 +3188,7 @@ impl NativeProfile {
             let Some(picker) = state.picker.as_ref() else {
                 return;
             };
-            let artifacts = filtered_artifacts(&warehouse, picker);
+            let artifacts = filtered_artifacts(&projection.warehouse, picker);
             let Some(artifact) = artifacts.get(index) else {
                 return;
             };
@@ -2886,8 +3206,7 @@ impl NativeProfile {
                 state.slots.insert(slot, binding);
                 state.picker = None;
             });
-        });
-        current_snapshot()
+        })
     }
 
     /// Closes the warehouse picker.
@@ -2896,8 +3215,7 @@ impl NativeProfile {
             bridge.update_editor(|state| {
                 state.picker = None;
             });
-        });
-        current_snapshot()
+        })
     }
 
     /// Validates and saves the open preset editor draft.
@@ -2941,8 +3259,7 @@ impl NativeProfile {
                     *bridge.0.error.borrow_mut() = Some(danger(error));
                 }
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Requests deletion confirmation for one preset.
@@ -2951,16 +3268,14 @@ impl NativeProfile {
             if let Some(id) = ProfileBridge::preset_preset_id(&request) {
                 *bridge.0.confirm_delete.borrow_mut() = Some(id);
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Cancels preset deletion confirmation.
     pub(crate) fn preset_delete_cancel(_cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
             *bridge.0.confirm_delete.borrow_mut() = None;
-        });
-        current_snapshot()
+        })
     }
 
     /// Confirms deletion of the preset awaiting confirmation.
@@ -2995,8 +3310,7 @@ impl NativeProfile {
                         Some(danger(format!("无法删除圣遗物预设：{}", local_db(&error))));
                 }
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Opens the wear target picker for one preset and the selected character.
@@ -3013,8 +3327,7 @@ impl NativeProfile {
                 preset_id,
                 target_guid: target.identity,
             });
-        });
-        current_snapshot()
+        })
     }
 
     /// Changes the wear target character.
@@ -3030,16 +3343,14 @@ impl NativeProfile {
                 preset_id,
                 target_guid: target_guid.to_owned(),
             });
-        });
-        current_snapshot()
+        })
     }
 
     /// Closes the wear target picker without executing.
     pub(crate) fn preset_wear_cancel(_cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
             *bridge.0.wear.borrow_mut() = None;
-        });
-        current_snapshot()
+        })
     }
 
     /// Performs a read-only pre-wear check for one preset and target character.
@@ -3193,8 +3504,7 @@ impl NativeProfile {
                         Some(danger(format!("无法穿戴圣遗物预设：{}", local_db(&error))));
                 }
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Toggles one preset's automatic wear switch.
@@ -3220,8 +3530,7 @@ impl NativeProfile {
             let mut next = preset.automation;
             next.enabled = !enabled;
             let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
-        });
-        current_snapshot()
+        })
     }
 
     /// Opens or closes the scene/team auto-wear condition editor.
@@ -3237,8 +3546,7 @@ impl NativeProfile {
                 *bridge.0.error.borrow_mut() = None;
                 *current = Some(preset_id);
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Adds the current proxy scene ID to one preset's automation conditions.
@@ -3266,8 +3574,7 @@ impl NativeProfile {
                     *bridge.0.error.borrow_mut() = Some(danger(error));
                 }
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Adds a manually entered scene ID to one preset's automation conditions.
@@ -3296,8 +3603,7 @@ impl NativeProfile {
                     *bridge.0.error.borrow_mut() = Some(danger(error));
                 }
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Removes one scene ID from one preset's automation conditions.
@@ -3319,8 +3625,7 @@ impl NativeProfile {
             let mut next = preset.automation;
             next.scene_ids = auto_wear::remove_scene_id(&next.scene_ids, scene_id);
             let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
-        });
-        current_snapshot()
+        })
     }
 
     /// Toggles one teammate in a preset's team condition.
@@ -3353,8 +3658,7 @@ impl NativeProfile {
                     *bridge.0.error.borrow_mut() = Some(danger(error));
                 }
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Clears all teammate conditions for one preset.
@@ -3372,13 +3676,13 @@ impl NativeProfile {
             let mut next = preset.automation;
             next.team_members.clear();
             let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
-        });
-        current_snapshot()
+        })
     }
 
     /// Adds one roster character's default build template as a saved target.
     pub(crate) fn planner_add_target(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3408,13 +3712,13 @@ impl NativeProfile {
                 result,
                 true,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Validates and saves one edited build target.
     pub(crate) fn planner_update_target(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3435,13 +3739,13 @@ impl NativeProfile {
                 result,
                 true,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Enables or disables one build target for optimization runs.
     pub(crate) fn planner_set_target_enabled(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3470,13 +3774,13 @@ impl NativeProfile {
                 result,
                 true,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Moves one target up or down in priority order.
     pub(crate) fn planner_move_target(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3505,13 +3809,13 @@ impl NativeProfile {
                 result,
                 true,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Deletes one test-free build target after UI confirmation.
     pub(crate) fn planner_delete_target(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3536,13 +3840,13 @@ impl NativeProfile {
                 result,
                 true,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Adds one simultaneous-use scenario.
     pub(crate) fn planner_add_scenario(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3563,13 +3867,13 @@ impl NativeProfile {
                 result,
                 true,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Updates one simultaneous-use scenario's name and policy.
     pub(crate) fn planner_update_scenario(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3590,13 +3894,13 @@ impl NativeProfile {
                 result,
                 true,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Deletes one simultaneous-use scenario.
     pub(crate) fn planner_delete_scenario(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3621,13 +3925,13 @@ impl NativeProfile {
                 result,
                 true,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Saves one solved build as an offline preset or opens overwrite confirmation.
     pub(crate) fn planner_save_preset(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3656,13 +3960,13 @@ impl NativeProfile {
                 result,
                 false,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Confirms and writes the pending preset save or overwrite.
     pub(crate) fn planner_save_preset_confirm(_cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3686,16 +3990,15 @@ impl NativeProfile {
                 result,
                 false,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Dismisses the pending preset save confirmation.
     pub(crate) fn planner_save_preset_cancel(_cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             crate::planner::cancel_save(&mut bridge.0.planner.borrow_mut());
-        });
-        current_snapshot()
+        })
     }
 
     /// Requests cooperative cancellation of the running background optimization.
@@ -3725,6 +4028,7 @@ impl NativeProfile {
     /// Recomputes immediate elixir and dust recommendations for one target.
     pub(crate) fn planner_resource_refresh(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3759,13 +4063,13 @@ impl NativeProfile {
                     error,
                 );
             }
-        });
-        current_snapshot()
+        })
     }
 
     /// Saves resource budgets, progress calibration and farming assumptions.
     pub(crate) fn planner_resource_save(request: Value, _cx: &mut ModuleCx) -> Value {
         with_bridge(|bridge| {
+            bridge.invalidate_planner();
             let context = planner_context(bridge);
             let (uid, db) = match context {
                 Ok(value) => value,
@@ -3805,8 +4109,7 @@ impl NativeProfile {
                 result,
                 false,
             );
-        });
-        current_snapshot()
+        })
     }
 
     /// Runs the H-day natural farming comparison off the UI thread.
@@ -3814,6 +4117,7 @@ impl NativeProfile {
         let Some(bridge) = current_bridge() else {
             return crate::planner::empty_snapshot_json();
         };
+        bridge.invalidate_planner();
         let Some(uid) = bridge.0.profile.get_untracked().active_uid.clone() else {
             return bridge.snapshot();
         };
@@ -3876,6 +4180,7 @@ impl NativeProfile {
                 .map_err(|error| format!("长期刷本对照失败：{error}"))
         })
         .await;
+        bridge.invalidate_planner();
         let current_uid = bridge.0.profile.get_untracked().active_uid.clone();
         if current_uid.as_deref() != Some(run_uid.as_str()) {
             return bridge.snapshot();
@@ -3898,6 +4203,7 @@ impl NativeProfile {
         let Some(bridge) = current_bridge() else {
             return crate::planner::empty_snapshot_json();
         };
+        bridge.invalidate_planner();
         let Some(uid) = bridge.0.profile.get_untracked().active_uid.clone() else {
             return bridge.snapshot();
         };
@@ -3937,9 +4243,11 @@ impl NativeProfile {
             )
         })
         .await;
+        bridge.invalidate_planner();
         let current_uid = bridge.0.profile.get_untracked().active_uid.clone();
         let mut planner = bridge.0.planner.borrow_mut();
         if current_uid.as_deref() != Some(run_uid.as_str()) {
+            drop(planner);
             return bridge.snapshot();
         }
         match result {
@@ -3973,7 +4281,28 @@ impl NativeProfile {
         else {
             return json!({ "ok": false, "error": "游戏资料包数据不可用，无法汇总养成计划" });
         };
-        crate::growth::bridge::dashboard(db, &data, &uid)
+        let key = GrowthDashboardKey {
+            uid: uid.clone(),
+            roster_revision: bridge.0.revisions.roster.get_untracked(),
+            growth_revision: bridge.0.revisions.growth.get_untracked(),
+            inventory_revision: bridge.0.revisions.inventory.get_untracked(),
+            data_pointer: std::sync::Arc::as_ptr(&data) as usize,
+            local_day: chrono::Local::now().date_naive().to_string(),
+        };
+        {
+            let cache = bridge.0.cache.borrow();
+            if let Some(entry) = cache.growth_dashboard.as_ref()
+                && entry.key == key
+            {
+                return entry.value.clone();
+            }
+        }
+        let value = crate::growth::bridge::dashboard(db, &data, &uid);
+        bridge.0.cache.borrow_mut().growth_dashboard = Some(GrowthDashboardCache {
+            key,
+            value: value.clone(),
+        });
+        value
     }
 
     /// Deletes one saved growth plan for the active bridge database.
@@ -3981,6 +4310,7 @@ impl NativeProfile {
         let Some(bridge) = current_bridge() else {
             return json!({ "ok": false, "error": "unavailable" });
         };
+        bridge.0.cache.borrow_mut().growth_dashboard = None;
         let Some(db) = bridge.0.db.as_ref().ok() else {
             return json!({ "ok": false, "error": "本地数据服务不可用" });
         };
@@ -4086,6 +4416,7 @@ impl NativeProfile {
         let Some(bridge) = current_bridge() else {
             return json!({ "ok": false, "notice": { "tone": "danger", "message": "unavailable" } });
         };
+        bridge.0.cache.borrow_mut().growth_dashboard = None;
         let uid = request
             .get("uid")
             .and_then(Value::as_str)
@@ -4197,7 +4528,8 @@ mod tests {
             1_760_000_000_100,
         )?;
 
-        let card = roster_card_json(&characters[0], Some(&data), &temp, uid);
+        let equipment = crate::inventory::equipment_projection(&temp, uid)?;
+        let card = roster_card_json(&characters[0], Some(&data), &equipment);
         assert_eq!(card["weapon"]["key"], "MistsplitterReforged");
         assert_eq!(card["weapon"]["icon"]["kind"], "weapon");
         assert_eq!(card["artifactSet"]["setKey"], "BlizzardStrayer");
@@ -4211,6 +4543,7 @@ mod tests {
             roster: &characters,
             source_ms: 1_760_000_000_000,
             data: Some(&data),
+            equipment: &equipment,
         };
         let weapon = weapon_json(&view);
         assert_eq!(weapon["equipped"], true);
@@ -4376,3 +4709,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(all(test, target_os = "windows"))]
+#[path = "profile_bridge_tests.rs"]
+mod cached_tests;

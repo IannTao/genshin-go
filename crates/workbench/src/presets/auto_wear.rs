@@ -652,6 +652,26 @@ pub(crate) struct AutoWearSession {
 }
 
 impl AutoWearSession {
+    /// Builds a signal-only session for profile bridge tests without launcher effects.
+    #[cfg(test)]
+    pub(crate) fn for_tests(
+        db: Option<LocalDb>,
+        proxy: GameProxyAccess,
+        encyclopedia: Option<Encyclopedia>,
+    ) -> Self {
+        Self {
+            db,
+            proxy,
+            encyclopedia,
+            state: signal(GlobalAutoWear::default()),
+            confirming: signal(false),
+            error: signal(None),
+            presets_revision: signal(0_u64),
+            stopped: Rc::new(Cell::new(false)),
+            tracker: Rc::new(RefCell::new(TriggerTracker::default())),
+        }
+    }
+
     /// Opens persisted global automatic wear settings and subscribes to proxy triggers.
     pub(crate) fn new(
         db: Option<LocalDb>,

@@ -455,6 +455,18 @@ fn stock_json(db: &LocalDb, uid: &str, data: &Data) -> (Value, Option<CapturedSt
 
 /// Computes requirement rows, stock comparison and link targets for one draft.
 pub(crate) fn preview(db: &LocalDb, data: &Data, uid: &str, request: &Value) -> Value {
+    let (stock_value, stock) = stock_json(db, uid, data);
+    preview_with_stock(db, data, uid, request, &stock_value, stock.as_ref())
+}
+
+fn preview_with_stock(
+    _db: &LocalDb,
+    data: &Data,
+    _uid: &str,
+    request: &Value,
+    stock_value: &Value,
+    stock: Option<&CapturedStock>,
+) -> Value {
     let kind_key = request
         .get("kind")
         .and_then(Value::as_str)
@@ -470,7 +482,6 @@ pub(crate) fn preview(db: &LocalDb, data: &Data, uid: &str, request: &Value) -> 
     let Some(item) = catalog.items.iter().find(|item| item.key == item_key) else {
         return json!({ "ok": false, "error": "未找到对应的养成项目" });
     };
-    let (stock_value, stock) = stock_json(db, uid, data);
     let parsed = parse_progress(kind, "当前", &parse_fields(request.get("current"), kind))
         .and_then(|current| {
             Ok(Plan {
@@ -495,7 +506,7 @@ pub(crate) fn preview(db: &LocalDb, data: &Data, uid: &str, request: &Value) -> 
     let rows = needed
         .materials
         .iter()
-        .map(|(&id, &amount)| material_row_json(data, stock.as_ref(), id, amount))
+        .map(|(&id, &amount)| material_row_json(data, stock, id, amount))
         .collect::<Vec<_>>();
     let remaining_gap = rows
         .iter()
@@ -503,7 +514,7 @@ pub(crate) fn preview(db: &LocalDb, data: &Data, uid: &str, request: &Value) -> 
         .sum::<u64>();
     let no_materials = rows.is_empty();
     let experience = (needed.experience.needed > 0)
-        .then(|| experience_json(kind, data, needed.experience, stock.as_ref()));
+        .then(|| experience_json(kind, data, needed.experience, stock));
     let experience_shortfall = experience
         .as_ref()
         .and_then(|value| value.get("shortfall").and_then(Value::as_u64))
@@ -577,6 +588,10 @@ fn experience_json(
     clippy::too_many_lines,
     reason = "one dashboard projection aggregates saved plans, today's domains and multi-plan material gaps"
 )]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one dashboard pass receives shared stock projection alongside the requested kind"
+)]
 fn dashboard_project(
     db: &LocalDb,
     data: &Data,
@@ -584,6 +599,8 @@ fn dashboard_project(
     kind: Kind,
     kind_key: &str,
     summary: &mut std::collections::BTreeMap<i32, (u32, u32, bool, bool)>,
+    stock_value: &Value,
+    stock: Option<&CapturedStock>,
 ) -> Result<(Vec<Value>, Vec<Value>), String> {
     let catalog = catalog(kind, data);
     let saved = store::load(db, uid, kind)?;
@@ -601,7 +618,7 @@ fn dashboard_project(
             "current": current,
             "target": target,
         });
-        let preview_value = preview(db, data, uid, &preview_request);
+        let preview_value = preview_with_stock(db, data, uid, &preview_request, stock_value, stock);
         let materials = preview_value
             .get("materials")
             .and_then(Value::as_array)
@@ -746,16 +763,32 @@ pub(crate) fn dashboard(db: &LocalDb, data: &Data, uid: &str) -> Value {
     }
     let (stock_value, stock) = stock_json(db, uid, data);
     let mut summary = std::collections::BTreeMap::new();
-    let (character_plans, mut upgradeable) =
-        match dashboard_project(db, data, uid, Kind::Character, "character", &mut summary) {
-            Ok(result) => result,
-            Err(error) => return json!({ "ok": false, "error": danger(&error).message() }),
-        };
-    let (weapon_plans, weapon_upgradeable) =
-        match dashboard_project(db, data, uid, Kind::Weapon, "weapon", &mut summary) {
-            Ok(result) => result,
-            Err(error) => return json!({ "ok": false, "error": danger(&error).message() }),
-        };
+    let (character_plans, mut upgradeable) = match dashboard_project(
+        db,
+        data,
+        uid,
+        Kind::Character,
+        "character",
+        &mut summary,
+        &stock_value,
+        stock.as_ref(),
+    ) {
+        Ok(result) => result,
+        Err(error) => return json!({ "ok": false, "error": danger(&error).message() }),
+    };
+    let (weapon_plans, weapon_upgradeable) = match dashboard_project(
+        db,
+        data,
+        uid,
+        Kind::Weapon,
+        "weapon",
+        &mut summary,
+        &stock_value,
+        stock.as_ref(),
+    ) {
+        Ok(result) => result,
+        Err(error) => return json!({ "ok": false, "error": danger(&error).message() }),
+    };
     upgradeable.extend(weapon_upgradeable);
     let today_index = Local::now().weekday().num_days_from_monday();
     let weekday_labels = [

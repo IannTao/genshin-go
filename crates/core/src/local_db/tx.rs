@@ -104,7 +104,12 @@ impl<'a> ReadTx<'a> {
         params: P,
         map: impl FnOnce(&Row<'_>) -> rusqlite::Result<T>,
     ) -> Result<T, DbError> {
-        self.conn.query_row(sql, params, map).map_err(DbError::from)
+        let row = self
+            .conn
+            .query_row(sql, params, map)
+            .map_err(DbError::from)?;
+        crate::test_metrics::record_query(1);
+        Ok(row)
     }
 
     pub fn query_optional<T, P: Params>(
@@ -113,10 +118,13 @@ impl<'a> ReadTx<'a> {
         params: P,
         map: impl FnOnce(&Row<'_>) -> rusqlite::Result<T>,
     ) -> Result<Option<T>, DbError> {
-        self.conn
+        let row = self
+            .conn
             .query_row(sql, params, map)
             .optional()
-            .map_err(DbError::from)
+            .map_err(DbError::from)?;
+        crate::test_metrics::record_query(usize::from(row.is_some()));
+        Ok(row)
     }
 
     pub fn query_vec<T, P: Params>(
@@ -127,7 +135,9 @@ impl<'a> ReadTx<'a> {
     ) -> Result<Vec<T>, DbError> {
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map(params, |row| map(row))?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+        let rows = rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)?;
+        crate::test_metrics::record_query(rows.len());
+        Ok(rows)
     }
 
     pub fn query_collect<C, T, P>(
@@ -141,8 +151,15 @@ impl<'a> ReadTx<'a> {
         P: Params,
     {
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map(params, |row| map(row))?;
-        rows.collect::<Result<C, _>>().map_err(DbError::from)
+        let mut count = 0_usize;
+        let rows = stmt.query_map(params, |row| {
+            let value = map(row)?;
+            count += 1;
+            Ok(value)
+        })?;
+        let rows = rows.collect::<Result<C, _>>().map_err(DbError::from)?;
+        crate::test_metrics::record_query(count);
+        Ok(rows)
     }
 
     pub fn query_try_collect<C, T, P, R>(
@@ -157,8 +174,15 @@ impl<'a> ReadTx<'a> {
         P: Params,
     {
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map(params, |row| extract(row))?;
-        rows.map(|row| decode(row?)).collect()
+        let mut count = 0_usize;
+        let rows = stmt.query_map(params, |row| {
+            let value = extract(row)?;
+            count += 1;
+            Ok(value)
+        })?;
+        let collected = rows.map(|row| decode(row?)).collect();
+        crate::test_metrics::record_query(count);
+        collected
     }
 }
 

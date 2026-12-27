@@ -788,11 +788,13 @@ impl LocalDb {
         }
         .map_err(|error| migrations::database_error(&error))?;
         migrations::configure_connection(&conn, read_only)?;
+        crate::test_metrics::record_connection();
         Ok(conn)
     }
 
     pub fn read<T>(&self, f: impl FnOnce(&ReadTx<'_>) -> Result<T, DbError>) -> Result<T, String> {
         let mut conn = self.open_connection(true)?;
+        crate::test_metrics::record_read_transaction();
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)
             .map_err(|error| migrations::database_error(&error))?;
@@ -887,6 +889,7 @@ impl LocalDb {
         f: impl FnOnce(&mut WriteTx<'_>) -> Result<T, DbError>,
     ) -> Result<T, String> {
         let mut conn = self.open_connection(false)?;
+        crate::test_metrics::record_write_transaction();
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|error| migrations::database_error(&error))?;

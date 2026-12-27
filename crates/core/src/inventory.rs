@@ -220,6 +220,7 @@ pub struct ArtifactEntry {
 }
 
 /// One artifact equipped by a character in the latest artifact snapshot.
+#[derive(Clone, Debug, PartialEq)]
 pub struct EquippedArtifact {
     /// Stable artifact identity.
     pub instance_guid: String,
@@ -250,31 +251,79 @@ pub struct EquippedWeapon {
     pub refinement: u8,
 }
 
+/// Weapon records grouped by equipped character from the newest weapon snapshot.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EquippedWeapons {
+    /// Equipped weapons keyed by the character key recorded in `location`.
+    pub by_character: BTreeMap<String, Vec<EquippedWeapon>>,
+}
+
+impl EquippedWeapons {
+    /// Returns every weapon equipped by `character_key`.
+    #[must_use]
+    pub fn for_character(&self, character_key: &str) -> &[EquippedWeapon] {
+        self.by_character
+            .get(character_key)
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+/// The newest artifact snapshot projected into preset warehouse entries and
+/// per-character equipment lists.
+#[derive(Clone, Debug)]
+pub struct ArtifactProjection {
+    /// Capture time of the newest artifact-covering snapshot.
+    pub captured_at: String,
+    /// Stable artifact warehouse entries for preset selection.
+    pub warehouse: Vec<ArtifactEntry>,
+    /// Equipped artifacts keyed by the character key recorded in `location`.
+    pub by_character: BTreeMap<String, Vec<EquippedArtifact>>,
+}
+
+impl ArtifactProjection {
+    /// Returns the artifacts equipped by `character_key` in this snapshot.
+    #[must_use]
+    pub fn for_character(&self, character_key: &str) -> &[EquippedArtifact] {
+        self.by_character
+            .get(character_key)
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Weapon and artifact projections loaded together from one store read.
+#[derive(Clone, Debug)]
+pub struct EquipmentProjection {
+    /// Newest weapon coverage snapshot, or the weapon payload decode error.
+    pub weapons: Result<Option<EquippedWeapons>, String>,
+    /// Newest artifact coverage snapshot, or the artifact payload decode error.
+    pub artifacts: Result<Option<ArtifactProjection>, String>,
+}
+
+impl EquipmentProjection {
+    /// Returns the first weapon equipped by `character_key`, swallowing decode errors.
+    #[must_use]
+    pub fn first_weapon(&self, character_key: &str) -> Option<&EquippedWeapon> {
+        self.weapons
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .and_then(|weapons| weapons.for_character(character_key).first())
+    }
+}
+
+/// Loads the newest weapon and artifact snapshots in one read transaction,
+/// decoding each category JSON at most once and never reading material rows.
+pub fn equipment_projection(db: &LocalDb, uid: &str) -> Result<EquipmentProjection, String> {
+    store::equipment_projection(db, uid)
+}
+
 /// Loads the weapon equipped by `character_key` in the latest weapon snapshot.
 pub fn equipped_weapons(
     db: &LocalDb,
     uid: &str,
     character_key: &str,
 ) -> Result<Option<Vec<EquippedWeapon>>, String> {
-    let Some((_captured_at, inventory, coverage)) = store::latest_export_inventory(db, uid)? else {
-        return Ok(None);
-    };
-    if coverage & WEAPONS == 0 {
-        return Ok(None);
-    }
-    Ok(Some(
-        inventory
-            .weapons
-            .into_iter()
-            .filter(|weapon| weapon.location.as_deref() == Some(character_key))
-            .map(|weapon| EquippedWeapon {
-                key: weapon.key,
-                level: weapon.level,
-                ascension: weapon.ascension,
-                refinement: weapon.refinement,
-            })
-            .collect(),
-    ))
+    store::equipped_weapons(db, uid, character_key)
 }
 
 /// The five-slot equipment recorded for one character in a captured snapshot.
@@ -555,6 +604,141 @@ mod tests {
         assert_eq!(archive.inventory.artifacts.len(), 1);
         assert_eq!(archive.inventory.materials.get("Mora"), Some(&500));
         assert_eq!(archive.inventory.materials.get("HerosWit"), None);
+        Ok(())
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one projection test covers multi-snapshot weapons, artifacts and targeted material reads"
+    )]
+    #[test]
+    fn equipment_projection_reads_latest_weapon_and_artifact_snapshots_without_materials()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = TempDb::with_uids("genshin-go-equipment-projection", &[UID_A])?;
+        let piece = |slot_key: &str, set_key: &str, location: Option<&str>| Artifact {
+            set_key: set_key.to_owned(),
+            slot_key: slot_key.to_owned(),
+            rarity: 5,
+            main_stat_key: "hp".to_owned(),
+            level: 20,
+            substats: Vec::new(),
+            unactivated_substats: Vec::new(),
+            location: location.map(str::to_owned),
+            lock: Some(true),
+            extra: BTreeMap::new(),
+        };
+        let equipped_weapon = |key: &str, location: &str| Weapon {
+            key: key.to_owned(),
+            level: 90,
+            ascension: 6,
+            refinement: 1,
+            location: Some(location.to_owned()),
+            lock: Some(true),
+            extra: BTreeMap::new(),
+        };
+        let original = Inventory {
+            weapons: vec![equipped_weapon("DullBlade", "HuTao")],
+            artifacts: vec![
+                piece("flower", "GladiatorsFinale", Some("HuTao")),
+                piece("plume", "GladiatorsFinale", None),
+            ],
+            materials: BTreeMap::from([("Mora".to_owned(), 100)]),
+        };
+        save_captured_inventory(&temp, UID_A, &original, 1_760_000_000_000)?;
+        let newer_artifacts = Inventory {
+            weapons: Vec::new(),
+            artifacts: vec![
+                piece("flower", "BlizzardStrayer", Some("HuTao")),
+                piece("sands", "BlizzardStrayer", Some("HuTao")),
+                piece("plume", "NoblesseOblige", None),
+            ],
+            materials: BTreeMap::new(),
+        };
+        save_captured_inventory(&temp, UID_A, &newer_artifacts, 1_760_000_001_000)?;
+        let newer_weapons = Inventory {
+            weapons: vec![equipped_weapon("StaffOfHoma", "HuTao")],
+            artifacts: Vec::new(),
+            materials: BTreeMap::new(),
+        };
+        save_captured_inventory(&temp, UID_A, &newer_weapons, 1_760_000_002_000)?;
+        let newer_materials = Inventory {
+            weapons: Vec::new(),
+            artifacts: Vec::new(),
+            materials: (0_u32..200)
+                .map(|index| (format!("Material{index}"), index + 1))
+                .collect(),
+        };
+        save_captured_inventory(&temp, UID_A, &newer_materials, 1_760_000_003_000)?;
+
+        crate::test_metrics::reset();
+        let projection = equipment_projection(&temp, UID_A)?;
+        let metrics = crate::test_metrics::snapshot();
+        assert_eq!(metrics.connections, 1);
+        assert_eq!(metrics.read_transactions, 1);
+        assert_eq!(metrics.queries, 2);
+        assert_eq!(metrics.rows, 2);
+        assert_eq!(metrics.json_decodes, 2);
+
+        let weapons = projection
+            .weapons
+            .as_ref()
+            .map_err(Clone::clone)?
+            .as_ref()
+            .ok_or("missing weapon projection")?;
+        assert_eq!(weapons.for_character("HuTao").len(), 1);
+        assert_eq!(weapons.for_character("HuTao")[0].key, "StaffOfHoma");
+        assert_eq!(weapons.for_character("Missing").len(), 0);
+
+        let artifacts = projection
+            .artifacts
+            .as_ref()
+            .map_err(Clone::clone)?
+            .as_ref()
+            .ok_or("missing artifact projection")?;
+        assert_eq!(artifacts.for_character("HuTao").len(), 2);
+        assert!(
+            artifacts
+                .for_character("HuTao")
+                .iter()
+                .all(|artifact| artifact.set_key == "BlizzardStrayer")
+        );
+        assert_eq!(artifacts.warehouse.len(), 3);
+        assert_eq!(
+            artifacts
+                .warehouse
+                .iter()
+                .filter(|artifact| artifact.location.is_none())
+                .count(),
+            1
+        );
+        assert!(artifacts.captured_at.starts_with("2025-10-09T08:53:21"));
+        let warehouse = artifact_warehouse(&temp, UID_A)?;
+        assert_eq!(
+            warehouse
+                .iter()
+                .map(|artifact| artifact.instance_guid.as_str())
+                .collect::<Vec<_>>(),
+            artifacts
+                .warehouse
+                .iter()
+                .map(|artifact| artifact.instance_guid.as_str())
+                .collect::<Vec<_>>()
+        );
+
+        crate::test_metrics::reset();
+        let found = crate::inventory::store::latest_materials_for_keys(
+            &temp,
+            UID_A,
+            &["Material5", "Material199", "Missing"],
+        )?
+        .ok_or("missing material snapshot")?;
+        let metrics = crate::test_metrics::snapshot();
+        assert_eq!(found.get("Material5"), Some(&6));
+        assert_eq!(found.get("Material199"), Some(&200));
+        assert!(!found.contains_key("Missing"));
+        assert_eq!(metrics.connections, 1);
+        assert_eq!(metrics.rows, 3);
+        assert_eq!(metrics.json_decodes, 0);
         Ok(())
     }
 }

@@ -49,5 +49,11 @@ pub mod settings;
 /// Shared sign-in values neutral to community and game sign-in protocols.
 #[doc(hidden)]
 pub mod sign_in;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_metrics;
+#[cfg(not(any(test, feature = "test-support")))]
+#[path = "test_metrics_disabled.rs"]
+mod test_metrics;
 #[doc(hidden)]
 pub mod wishes;
