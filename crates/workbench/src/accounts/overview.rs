@@ -8,7 +8,17 @@ use crate::role_data::RoleDataRevisions;
 use genshin_go_core::miyoushe::game_record::{GameRecordFailure, GameRecordRequest};
 use genshin_go_core::model::{AccountProfileCache, UidOverviewMetrics};
 use nsh_core::prelude::*;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Clone, PartialEq, Eq)]
+struct ReloadKey {
+    target_uid: Option<String>,
+    metrics_uid: Option<String>,
+    wishes: u64,
+    achievements: u64,
+    inventory: u64,
+    roster: u64,
+}
 
 /// Shared reactive state backing both the sidebar account card and the 「账号管理」 overview.
 #[derive(Clone)]
@@ -29,6 +39,7 @@ pub(crate) struct AccountOverviewSession {
     uid_panel_open: Signal<bool>,
     auto_refreshed_key: Signal<Option<String>>,
     generation: Signal<u64>,
+    loaded_key: Rc<RefCell<Option<ReloadKey>>>,
 }
 
 impl AccountOverviewSession {
@@ -58,6 +69,7 @@ impl AccountOverviewSession {
             uid_panel_open: signal(false),
             auto_refreshed_key: signal(None),
             generation: signal(0),
+            loaded_key: Rc::new(RefCell::new(None)),
         };
         session.mount_effects();
         session
@@ -118,13 +130,33 @@ impl AccountOverviewSession {
 
     /// Synchronously reloads cached profile and local snapshot metrics for the active UID.
     pub(crate) fn reload_now(&self) {
-        self.reload_from_db(&self.profile.get_untracked());
+        self.reload_from_db_inner(&self.profile.get_untracked(), true);
     }
 
     fn reload_from_db(&self, state: &Profile) {
+        self.reload_from_db_inner(state, false);
+    }
+
+    fn reload_key(&self, state: &Profile) -> ReloadKey {
+        ReloadKey {
+            target_uid: target_profile_uid(state),
+            metrics_uid: state.active_uid.clone(),
+            wishes: self.revisions.wishes.get_untracked(),
+            achievements: self.revisions.achievements.get_untracked(),
+            inventory: self.revisions.inventory.get_untracked(),
+            roster: self.revisions.roster.get_untracked(),
+        }
+    }
+
+    fn reload_from_db_inner(&self, state: &Profile, force: bool) {
+        let key = self.reload_key(state);
+        if !force && self.loaded_key.borrow().as_ref() == Some(&key) {
+            return;
+        }
         let Ok(db) = self.db.as_ref() else {
             self.cached_profile.set(None);
             self.metrics.set(UidOverviewMetrics::default());
+            *self.loaded_key.borrow_mut() = Some(key);
             return;
         };
         let target_uid = target_profile_uid(state);
@@ -139,6 +171,7 @@ impl AccountOverviewSession {
             .and_then(|uid| db.load_uid_overview_metrics(uid).ok())
             .unwrap_or_default();
         self.metrics.set(metrics);
+        *self.loaded_key.borrow_mut() = Some(key);
     }
 
     #[cfg(target_os = "windows")]
@@ -333,7 +366,7 @@ impl AccountOverviewSession {
                         self.refresh_notice.set(Some(danger(error)));
                     }
                 } else {
-                    self.reload_from_db(&self.profile.get_untracked());
+                    self.reload_now();
                     let cached_missing_nickname = cache.nickname.is_none()
                         && db
                             .load_account_profile_cache(&cache.uid)
@@ -412,7 +445,7 @@ impl AccountOverviewSession {
                 updated_at: 0,
             };
             if db.save_account_profile_cache(&cache).is_ok() {
-                self.reload_from_db(&self.profile.get_untracked());
+                self.reload_now();
                 return true;
             }
         }
@@ -590,4 +623,74 @@ pub(crate) fn format_sync_time(updated_at: u64) -> String {
                 .to_string()
         },
     )
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+    use crate::launcher::NoopMiyoushePort;
+    use crate::local_db::TempDb;
+    use crate::role_data::{RoleDataChanges, RoleDataRevisions};
+    use nsh_core::{ApproxTextEngine, Core, element::Root};
+    use std::{cell::RefCell, rc::Rc};
+
+    thread_local! {
+        static RESULT: RefCell<Option<Result<(), String>>> = const { RefCell::new(None) };
+    }
+
+    fn run_dedupe_check() -> Result<(), String> {
+        let temp = TempDb::open("genshin-go-overview-dedupe")?;
+        temp.select_uid("123456789", true)?;
+        temp.write(|tx| {
+            tx.execute(
+                "INSERT INTO inventory_snapshots
+                    (uid, captured_at, captured_nanos, source, good_version,
+                     weapons_json, artifacts_json, coverage)
+                 VALUES ('123456789', '2026-12-01T00:00:00Z', 1, 'Genshin-Go', 3,
+                         '[]', '[{\"setKey\":\"Set\",\"slotKey\":\"flower\",\"rarity\":5,\"mainStatKey\":\"hp\",\"level\":0,\"substats\":[],\"location\":null,\"lock\":false}]', 7)",
+                [],
+            )?;
+            Ok(())
+        })?;
+        let profile = signal(temp.load_profile()?);
+        let revisions = RoleDataRevisions::new();
+        let session = AccountOverviewSession::new(
+            Ok((*temp).clone()),
+            Rc::new(NoopMiyoushePort),
+            profile,
+            revisions,
+            None,
+        );
+        crate::local_db::reset_overview_metrics_read_count();
+        let state = profile.get_untracked();
+        session.reload_from_db(&state);
+        assert_eq!(crate::local_db::overview_metrics_read_count(), 1);
+        assert_eq!(session.metrics_value().snapshot_count, 1);
+        session.reload_from_db(&state);
+        assert_eq!(crate::local_db::overview_metrics_read_count(), 1);
+        revisions.notify(RoleDataChanges::all());
+        session.reload_from_db(&state);
+        assert_eq!(crate::local_db::overview_metrics_read_count(), 2);
+        session.reload_now();
+        assert_eq!(crate::local_db::overview_metrics_read_count(), 3);
+        session.reload_from_db(&state);
+        assert_eq!(crate::local_db::overview_metrics_read_count(), 3);
+        Ok(())
+    }
+
+    #[component]
+    fn OverviewDedupeProbe() -> impl IntoElement {
+        let result = run_dedupe_check();
+        RESULT.with(|slot| *slot.borrow_mut() = Some(result));
+        view()
+    }
+
+    #[test]
+    fn overview_reload_skips_unchanged_uid_and_revision_and_forces_explicit_reload() {
+        let mut core = Core::new(ApproxTextEngine, size(px(200.0), px(200.0)));
+        core.mount_root(&Root::of::<OverviewDedupeProbe>());
+        let _ = core.commit();
+        let result = RESULT.with(|slot| slot.borrow_mut().take());
+        assert_eq!(result, Some(Ok(())));
+    }
 }

@@ -55,6 +55,57 @@ pub struct PlaytimeSessionRecord {
     pub last_heartbeat_at: u64,
 }
 
+/// Lightweight UID space header for the account management list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UidSpaceSummary {
+    /// Game UID owning the space.
+    pub uid: String,
+    /// Cached nickname, when available.
+    pub nickname: Option<String>,
+    /// Cached server region, when available.
+    pub region_name: Option<String>,
+    /// Number of saved inventory snapshots for this UID.
+    pub snapshot_count: usize,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+mod read_counters {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static OVERVIEW_METRICS_READS: AtomicUsize = AtomicUsize::new(0);
+    static SPACE_SUMMARY_READS: AtomicUsize = AtomicUsize::new(0);
+
+    pub fn overview_metrics_read_count() -> usize {
+        OVERVIEW_METRICS_READS.load(Ordering::Relaxed)
+    }
+
+    pub fn reset_overview_metrics_read_count() {
+        OVERVIEW_METRICS_READS.store(0, Ordering::Relaxed);
+    }
+
+    pub fn space_summary_read_count() -> usize {
+        SPACE_SUMMARY_READS.load(Ordering::Relaxed)
+    }
+
+    pub fn reset_space_summary_read_count() {
+        SPACE_SUMMARY_READS.store(0, Ordering::Relaxed);
+    }
+
+    pub(super) fn record_overview_metrics_read() {
+        OVERVIEW_METRICS_READS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn record_space_summary_read() {
+        SPACE_SUMMARY_READS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub use read_counters::{
+    overview_metrics_read_count, reset_overview_metrics_read_count, reset_space_summary_read_count,
+    space_summary_read_count,
+};
+
 /// Decrypted credentials and device identifier loaded from [`LocalDb`] for remote `MiYouShe` calls.
 #[derive(Clone)]
 pub struct CommunityGrant {
@@ -670,11 +721,27 @@ impl LocalDb {
         }
     }
 
+    /// Loads lightweight nickname, region and snapshot count summaries for every UID space.
+    pub fn load_uid_space_summaries(&self) -> Result<Vec<UidSpaceSummary>, String> {
+        #[cfg(target_os = "windows")]
+        {
+            #[cfg(any(test, feature = "test-support"))]
+            read_counters::record_space_summary_read();
+            self.read(read_uid_space_summaries)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Ok(Vec::new())
+        }
+    }
+
     /// Aggregates local inventory, roster, wish, and achievement counts for `uid`.
     pub fn load_uid_overview_metrics(&self, uid: &str) -> Result<UidOverviewMetrics, String> {
         #[cfg(target_os = "windows")]
         {
             crate::model::validate_uid(uid)?;
+            #[cfg(any(test, feature = "test-support"))]
+            read_counters::record_overview_metrics_read();
             self.read(|tx| read_uid_overview_metrics(tx, uid))
         }
         #[cfg(not(target_os = "windows"))]
@@ -1112,6 +1179,27 @@ fn read_account_profile_cache(
 }
 
 #[cfg(target_os = "windows")]
+fn read_uid_space_summaries(tx: &ReadTx<'_>) -> Result<Vec<UidSpaceSummary>, DbError> {
+    tx.query_vec(
+        "SELECT s.uid, c.nickname, c.region_name,
+                (SELECT COUNT(*) FROM inventory_snapshots i WHERE i.uid = s.uid)
+         FROM uid_spaces s
+         LEFT JOIN account_profile_cache c ON c.uid = s.uid
+         ORDER BY s.uid",
+        [],
+        |row| {
+            let count: i64 = row.get(3)?;
+            Ok(UidSpaceSummary {
+                uid: row.get(0)?,
+                nickname: row.get(1)?,
+                region_name: row.get(2)?,
+                snapshot_count: usize::try_from(count).unwrap_or(0),
+            })
+        },
+    )
+}
+
+#[cfg(target_os = "windows")]
 #[expect(
     clippy::too_many_lines,
     reason = "aggregates all UID overview metrics and previous-snapshot deltas in one database read"
@@ -1234,9 +1322,14 @@ fn read_uid_overview_metrics(tx: &ReadTx<'_>, uid: &str) -> Result<UidOverviewMe
 
 #[cfg(target_os = "windows")]
 fn snapshot_weapon_count(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<usize, DbError> {
-    Ok(crate::inventory::store::inventory(tx, uid, id)?
-        .weapons
-        .len())
+    let count: i64 = tx.query_row(
+        "SELECT json_array_length(weapons_json)
+         FROM inventory_snapshots
+         WHERE uid = ?1 AND id = ?2",
+        rusqlite::params![uid, id],
+        |row| row.get(0),
+    )?;
+    Ok(usize::try_from(count).unwrap_or(0))
 }
 
 #[cfg(target_os = "windows")]
@@ -1245,11 +1338,23 @@ fn snapshot_artifact_counts(
     uid: &str,
     id: i64,
 ) -> Result<(usize, usize, usize), DbError> {
-    let artifacts = crate::inventory::store::inventory(tx, uid, id)?.artifacts;
-    let total = artifacts.len();
-    let four_star = artifacts.iter().filter(|item| item.rarity == 4).count();
-    let three_star = artifacts.iter().filter(|item| item.rarity == 3).count();
-    Ok((total, four_star, three_star))
+    let (total, four_star, three_star): (i64, i64, i64) = tx.query_row(
+        "SELECT COUNT(*),
+                COALESCE(SUM(CASE WHEN rarity = 4 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN rarity = 3 THEN 1 ELSE 0 END), 0)
+         FROM (
+             SELECT json_extract(value, '$.rarity') AS rarity
+             FROM inventory_snapshots, json_each(artifacts_json)
+             WHERE inventory_snapshots.uid = ?1 AND inventory_snapshots.id = ?2
+         )",
+        rusqlite::params![uid, id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    Ok((
+        usize::try_from(total).unwrap_or(0),
+        usize::try_from(four_star).unwrap_or(0),
+        usize::try_from(three_star).unwrap_or(0),
+    ))
 }
 
 #[cfg(target_os = "windows")]

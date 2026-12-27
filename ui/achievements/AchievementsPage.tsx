@@ -223,7 +223,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
   let batchTrigger: ViewRef | null = null;
 
   const data = computed<AchievementBrowseResponse | null>(() => {
-    props.active();
+    if (!props.active()) return null;
     props.uid();
     revision();
     return browseAchievements({

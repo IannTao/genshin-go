@@ -1823,3 +1823,223 @@ fn deleting_uid_space_rolls_back_all_changes_when_a_delete_fails()
     assert_eq!(next.uids, [OTHER]);
     Ok(())
 }
+
+fn seed_issue_311_fixture(
+    temp: &TempDb,
+    artifact_count: usize,
+    material_keys_per_snapshot: usize,
+) -> Result<(String, Vec<String>), String> {
+    use std::fmt::Write as _;
+    const ACTIVE: &str = "249917230";
+    let mut uids = Vec::new();
+    for index in 0..16 {
+        let uid = format!("{}", 249_917_230_u64 + index);
+        temp.select_uid(&uid, true)?;
+        uids.push(uid);
+    }
+    temp.select_uid(ACTIVE, false)?;
+    let mut artifacts = String::with_capacity(artifact_count * 380);
+    artifacts.push('[');
+    for index in 0..artifact_count {
+        if index > 0 {
+            artifacts.push(',');
+        }
+        let rarity = if index % 30 == 0 {
+            3
+        } else if index % 10 == 0 {
+            4
+        } else {
+            5
+        };
+        let _ = write!(
+            artifacts,
+            r#"{{"setKey":"Set{index}","slotKey":"flower","rarity":{rarity},"mainStatKey":"hp","level":20,"substats":[{{"key":"critRate","value":3.1}},{{"key":"critDMG","value":6.2}},{{"key":"atkPercent","value":4.1}},{{"key":"hpPercent","value":4.7}}],"unactivatedSubstats":[],"location":null,"lock":false}}"#
+        );
+    }
+    artifacts.push(']');
+    let mut keys = Vec::new();
+    keys.push("Primogem".to_owned());
+    keys.push("Mora".to_owned());
+    for index in 0..material_keys_per_snapshot.saturating_sub(2) {
+        keys.push(format!("Material{index}"));
+    }
+    temp.write(|tx| {
+        for key in &keys {
+            tx.execute("INSERT INTO material_catalog (good_key) VALUES (?1)", [key])?;
+        }
+        for uid in &uids {
+            tx.execute(
+                "INSERT INTO account_profile_cache
+                    (uid, nickname, region_name, updated_at)
+                 VALUES (?1, ?2, '天空岛', 1)",
+                rusqlite::params![uid, format!("玩家{uid}")],
+            )?;
+        }
+        let mut snapshot = tx.prepare(
+            "INSERT INTO inventory_snapshots
+                (uid, captured_at, captured_nanos, source, good_version,
+                 weapons_json, artifacts_json, coverage)
+             VALUES (?1, ?2, ?3, 'Genshin-Go', 3, '[]', ?4, 7)",
+        )?;
+        let mut material = tx.prepare(
+            "INSERT INTO inventory_materials (snapshot_id, good_key, quantity)
+             VALUES (?1, ?2, ?3)",
+        )?;
+        for index in 0..57_i64 {
+            let uid = &uids[if index < 12 {
+                0
+            } else {
+                1 + usize::try_from((index - 12) / 3).unwrap_or(0)
+            }];
+            snapshot.execute(rusqlite::params![
+                uid,
+                format!("2026-12-{:02}T00:00:00Z", 1 + index % 28),
+                index * 1_000_000,
+                artifacts
+            ])?;
+            let id = tx.last_insert_rowid();
+            for (position, key) in keys.iter().enumerate() {
+                let quantity = if key == "Primogem" {
+                    u32::try_from(10_000 + index * 10).unwrap_or(0)
+                } else if key == "Mora" {
+                    u32::try_from(1_000_000 + index * 1_000).unwrap_or(0)
+                } else {
+                    let position = i64::try_from(position).unwrap_or(0);
+                    u32::try_from(index * 100 + position % 100).unwrap_or(0)
+                };
+                material.execute(rusqlite::params![id, key, quantity])?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok((ACTIVE.to_owned(), uids))
+}
+
+#[test]
+fn multi_uid_large_inventory_overview_and_space_summaries_stay_light()
+-> Result<(), Box<dyn std::error::Error>> {
+    const ARTIFACTS: usize = 240;
+    let temp = TempDb::open("genshin-go-311-overview-light")?;
+    let (active, _uids) = seed_issue_311_fixture(&temp, ARTIFACTS, 16)?;
+    let target = temp
+        .load_profile()?
+        .uids
+        .into_iter()
+        .find(|uid| uid != &active)
+        .ok_or("missing non-active uid")?;
+    crate::inventory::store::reset_inventory_decode_count();
+
+    let summaries = temp.load_uid_space_summaries()?;
+    assert_eq!(summaries.len(), 16);
+    let active_summary = summaries
+        .iter()
+        .find(|summary| summary.uid == active)
+        .ok_or("missing active summary")?;
+    assert_eq!(active_summary.snapshot_count, 12);
+    assert_eq!(
+        active_summary.nickname.as_deref(),
+        Some(format!("玩家{active}").as_str())
+    );
+    assert_eq!(active_summary.region_name.as_deref(), Some("天空岛"));
+    assert!(
+        summaries
+            .iter()
+            .filter(|summary| summary.uid != active)
+            .all(|summary| summary.snapshot_count == 3)
+    );
+
+    for _ in 0..4 {
+        let metrics = temp.load_uid_overview_metrics(&active)?;
+        assert_eq!(metrics.snapshot_count, 12);
+        assert_eq!(metrics.artifact_total, Some(ARTIFACTS));
+        assert_eq!(metrics.artifact_three_star, Some(ARTIFACTS / 30));
+        assert_eq!(
+            metrics.artifact_four_star,
+            Some(ARTIFACTS / 10 - ARTIFACTS / 30)
+        );
+        assert_eq!(metrics.artifact_three_delta, Some(0));
+        assert_eq!(metrics.weapon_count, Some(0));
+        assert_eq!(metrics.primogem, Some(10_000 + 11 * 10));
+        assert_eq!(metrics.primogem_delta, Some(10));
+        assert_eq!(metrics.mora_delta, Some(1_000));
+    }
+    assert_eq!(crate::inventory::store::inventory_decode_count(), 0);
+
+    let next = temp.delete_uid_space(&target)?;
+    assert!(!next.uids.contains(&target));
+    assert_eq!(next.active_uid.as_deref(), Some(active.as_str()));
+    let summaries = temp.load_uid_space_summaries()?;
+    assert_eq!(summaries.len(), 15);
+    assert!(!summaries.iter().any(|summary| summary.uid == target));
+    assert_eq!(
+        summaries
+            .iter()
+            .find(|summary| summary.uid == active)
+            .map(|summary| summary.snapshot_count),
+        Some(12)
+    );
+    let metrics = temp.load_uid_overview_metrics(&active)?;
+    assert_eq!(metrics.snapshot_count, 12);
+    assert_eq!(metrics.artifact_total, Some(ARTIFACTS));
+    assert_eq!(crate::inventory::store::inventory_decode_count(), 0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "manual #311 performance benchmark"]
+fn benchmark_issue_311() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::open("genshin-go-311-bench")?;
+    let seed_started = std::time::Instant::now();
+    let (active, _uids) = seed_issue_311_fixture(&temp, 2_800, 1_385)?;
+    eprintln!("seed fixture: {:?}", seed_started.elapsed());
+    let profile = temp.load_profile()?;
+    crate::inventory::store::reset_inventory_decode_count();
+    let started = std::time::Instant::now();
+    let summaries = temp.load_uid_space_summaries()?;
+    eprintln!(
+        "single lightweight space summaries query: {:?} uids={}",
+        started.elapsed(),
+        summaries.len()
+    );
+    let started = std::time::Instant::now();
+    for uid in &profile.uids {
+        let _ = temp.load_account_profile_cache(uid)?;
+        let _ = temp.load_uid_overview_metrics(uid)?;
+    }
+    eprintln!(
+        "legacy per-UID spaces loop (same lightweight metrics): {:?}",
+        started.elapsed()
+    );
+    let started = std::time::Instant::now();
+    let metrics = temp.load_uid_overview_metrics(&active)?;
+    eprintln!(
+        "active overview metrics once: {:?} snapshots={} artifacts={:?}",
+        started.elapsed(),
+        metrics.snapshot_count,
+        metrics.artifact_total
+    );
+    let target = profile
+        .uids
+        .iter()
+        .find(|uid| *uid != &active)
+        .ok_or("missing non-active uid")?;
+    let started = std::time::Instant::now();
+    let next = temp.delete_uid_space(target)?;
+    eprintln!(
+        "delete non-active uid sqlite transaction: {:?} remaining={}",
+        started.elapsed(),
+        next.uids.len()
+    );
+    let started = std::time::Instant::now();
+    let metrics = temp.load_uid_overview_metrics(&active)?;
+    eprintln!(
+        "active overview metrics after delete: {:?} artifacts={:?}",
+        started.elapsed(),
+        metrics.artifact_total
+    );
+    eprintln!(
+        "persisted inventory JSON decodes during metrics/summaries: {}",
+        crate::inventory::store::inventory_decode_count()
+    );
+    Ok(())
+}

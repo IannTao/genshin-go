@@ -996,6 +996,8 @@ impl AchievementsBridge {
         reason = "one projection keeps catalog loading, filters, grouping, paging and UIAF metadata together"
     )]
     pub fn browse(request: Value) -> Value {
+        #[cfg(feature = "fixture")]
+        crate::fixture::record_achievements_browse();
         let state = bridge();
         let Ok(db) = state.db.clone() else {
             return json!({ "available": false, "error": "成就数据服务尚未就绪" });

@@ -3356,7 +3356,7 @@ export function InventoryPage(props: InventoryPageProps) {
   const resetTriggerRef: Array<ViewRef | null> = [];
 
   const data = computed<InventoryBrowseResponse | null>(() => {
-    props.active();
+    if (!props.active()) return null;
     props.uid();
     revision();
     return browseInventory({

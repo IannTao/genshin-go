@@ -35,6 +35,41 @@ mod wishes;
 const CONFIRMED_WITH_NEW_COOKIE: u32 = 7;
 const RENEWED_COOKIE: &str = "fixture-renewed-cookie";
 
+static INVENTORY_BROWSE_CALLS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+static ACHIEVEMENTS_BROWSE_CALLS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// Counts inventory bridge browse calls for isolated fixture assertions.
+pub fn inventory_browse_count() -> u32 {
+    u32::try_from(INVENTORY_BROWSE_CALLS.load(std::sync::atomic::Ordering::Relaxed))
+        .unwrap_or(u32::MAX)
+}
+
+/// Clears the fixture inventory browse counter.
+pub fn reset_inventory_browse_count() {
+    INVENTORY_BROWSE_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Counts achievement bridge browse calls for isolated fixture assertions.
+pub fn achievements_browse_count() -> u32 {
+    u32::try_from(ACHIEVEMENTS_BROWSE_CALLS.load(std::sync::atomic::Ordering::Relaxed))
+        .unwrap_or(u32::MAX)
+}
+
+/// Clears the fixture achievement browse counter.
+pub fn reset_achievements_browse_count() {
+    ACHIEVEMENTS_BROWSE_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn record_inventory_browse() {
+    INVENTORY_BROWSE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn record_achievements_browse() {
+    ACHIEVEMENTS_BROWSE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[cfg(target_os = "windows")]
 mod capture;
 

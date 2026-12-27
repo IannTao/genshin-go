@@ -1943,6 +1943,8 @@ impl InventoryBridge {
         reason = "one projection keeps validation, history, filtering, rows and sync state together"
     )]
     pub fn browse(request: Value) -> Value {
+        #[cfg(feature = "fixture")]
+        crate::fixture::record_inventory_browse();
         let bridge = bridge();
         if let Some(error) = snapshot_error(&bridge) {
             return empty_or_unavailable(error);

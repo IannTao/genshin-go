@@ -19,6 +19,7 @@ use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 use crate::tone::Tone;
 use nsh_core::prelude::*;
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Player-facing notice crossed to the TSX account page.
@@ -634,7 +635,19 @@ impl AccountBridge {
     fn spaces_snapshot(&self, state: &Profile) -> SpacesSnapshot {
         let bound_uid = state.account.as_ref().map(|account| account.uid.clone());
         let active_uid = state.active_uid.clone();
-        let db = self.db.as_ref().ok();
+        let summaries: HashMap<String, crate::local_db::UidSpaceSummary> = if state.uids.is_empty()
+        {
+            HashMap::new()
+        } else {
+            self.db
+                .as_ref()
+                .ok()
+                .and_then(|db| db.load_uid_space_summaries().ok())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|summary| (summary.uid.clone(), summary))
+                .collect()
+        };
         SpacesSnapshot {
             open: self.overview.uid_panel_open_signal().get(),
             active_uid_label: active_uid.as_ref().map_or_else(
@@ -647,12 +660,10 @@ impl AccountBridge {
                 .map(|uid| {
                     let active = active_uid.as_deref() == Some(uid.as_str());
                     let bound = bound_uid.as_deref() == Some(uid.as_str());
-                    let cache = db.and_then(|db| db.load_account_profile_cache(uid).ok().flatten());
-                    let nickname = cache.as_ref().and_then(|cache| cache.nickname.clone());
-                    let region_name = cache.and_then(|cache| cache.region_name);
-                    let snapshot_count = db
-                        .and_then(|db| db.load_uid_overview_metrics(uid).ok())
-                        .map_or(0, |metrics| metrics.snapshot_count);
+                    let summary = summaries.get(uid.as_str());
+                    let nickname = summary.and_then(|summary| summary.nickname.clone());
+                    let region_name = summary.and_then(|summary| summary.region_name.clone());
+                    let snapshot_count = summary.map_or(0, |summary| summary.snapshot_count);
                     let mut parts = Vec::new();
                     if let Some(nickname) = nickname.clone() {
                         parts.push(nickname);
@@ -683,6 +694,27 @@ impl AccountBridge {
             history_uid: active_uid,
             history_managing: self.history_managing.get(),
             message: self.spaces_message.get().as_ref().map(notice_snapshot),
+        }
+    }
+
+    fn remove_uid_space(&self, uid: &str) {
+        match self
+            .db
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|db| db.delete_uid_space(uid))
+        {
+            Ok(state) => batch(|| {
+                self.history_managing.set(false);
+                self.profile.set(state);
+                self.revisions.notify(RoleDataChanges::all());
+                self.spaces_message.set(Some(Notice::success(format!(
+                    "已移除 UID {uid} 的数据空间"
+                ))));
+            }),
+            Err(error) => self
+                .spaces_message
+                .set(Some(danger(format!("移除 UID 数据空间失败：{error}")))),
         }
     }
 }
@@ -1105,27 +1137,7 @@ impl NativeAccount {
 
     /// Atomically removes one UID data space and refreshes shared account and UID state.
     pub(crate) fn delete_uid_space(uid: String, _cx: &mut ModuleCx) -> AccountSnapshot {
-        with_bridge(|bridge| {
-            match bridge
-                .db
-                .as_ref()
-                .map_err(Clone::clone)
-                .and_then(|db| db.delete_uid_space(&uid))
-            {
-                Ok(state) => {
-                    bridge.history_managing.set(false);
-                    bridge.profile.set(state);
-                    bridge.overview.reload_now();
-                    bridge.revisions.notify(RoleDataChanges::all());
-                    bridge.spaces_message.set(Some(Notice::success(format!(
-                        "已移除 UID {uid} 的数据空间"
-                    ))));
-                }
-                Err(error) => bridge
-                    .spaces_message
-                    .set(Some(danger(format!("移除 UID 数据空间失败：{error}")))),
-            }
-        })
+        with_bridge(|bridge| bridge.remove_uid_space(&uid))
     }
 
     /// Requests a retry or reward-delivery check for today's community sign-in.
@@ -1151,5 +1163,285 @@ impl NativeAccount {
     /// Starts one manual game sign-in or retry request.
     pub(crate) fn request_manual_game_sign_in(_cx: &mut ModuleCx) -> AccountSnapshot {
         with_bridge(|bridge| bridge.game.request_manual())
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod issue_311_tests {
+    use super::*;
+    use crate::accounts::AccountOverviewSession;
+    use crate::community_sign_in::CommunitySignIn;
+    use crate::game_sign_in::GameSignIn;
+    use crate::launcher::NoopMiyoushePort;
+    use crate::local_db::TempDb;
+    use crate::role_data::RoleDataRevisions;
+    use nsh_core::{ApproxTextEngine, Core, element::Root};
+    use std::{cell::RefCell, time::Instant};
+
+    thread_local! {
+        static RESULT: RefCell<Option<Result<(), String>>> = const { RefCell::new(None) };
+    }
+
+    fn seed_fixture(
+        temp: &TempDb,
+        artifact_count: usize,
+        material_keys_per_snapshot: usize,
+    ) -> Result<(String, Vec<String>), String> {
+        use std::fmt::Write as _;
+        const ACTIVE: &str = "249917230";
+        let mut uids = Vec::new();
+        for index in 0..16 {
+            let uid = format!("{}", 249_917_230_u64 + index);
+            temp.select_uid(&uid, true)?;
+            uids.push(uid);
+        }
+        temp.select_uid(ACTIVE, false)?;
+        let mut artifacts = String::with_capacity(artifact_count * 380);
+        artifacts.push('[');
+        for index in 0..artifact_count {
+            if index > 0 {
+                artifacts.push(',');
+            }
+            let rarity = if index % 30 == 0 {
+                3
+            } else if index % 10 == 0 {
+                4
+            } else {
+                5
+            };
+            let _ = write!(
+                artifacts,
+                r#"{{"setKey":"Set{index}","slotKey":"flower","rarity":{rarity},"mainStatKey":"hp","level":20,"substats":[{{"key":"critRate","value":3.1}},{{"key":"critDMG","value":6.2}},{{"key":"atkPercent","value":4.1}},{{"key":"hpPercent","value":4.7}}],"unactivatedSubstats":[],"location":null,"lock":false}}"#
+            );
+        }
+        artifacts.push(']');
+        let mut keys = vec!["Primogem".to_owned(), "Mora".to_owned()];
+        for index in 0..material_keys_per_snapshot.saturating_sub(2) {
+            keys.push(format!("Material{index}"));
+        }
+        temp.write(|tx| {
+            for key in &keys {
+                tx.execute("INSERT INTO material_catalog (good_key) VALUES (?1)", [key])?;
+            }
+            for uid in &uids {
+                tx.execute(
+                    "INSERT INTO account_profile_cache
+                        (uid, nickname, region_name, updated_at)
+                     VALUES (?1, ?2, '天空岛', 1)",
+                    rusqlite::params![uid, format!("玩家{uid}")],
+                )?;
+            }
+            let mut snapshot = tx.prepare(
+                "INSERT INTO inventory_snapshots
+                    (uid, captured_at, captured_nanos, source, good_version,
+                     weapons_json, artifacts_json, coverage)
+                 VALUES (?1, ?2, ?3, 'Genshin-Go', 3, '[]', ?4, 7)",
+            )?;
+            let mut material = tx.prepare(
+                "INSERT INTO inventory_materials (snapshot_id, good_key, quantity)
+                 VALUES (?1, ?2, ?3)",
+            )?;
+            for index in 0..57_i64 {
+                let uid = &uids[if index < 12 {
+                    0
+                } else {
+                    1 + usize::try_from((index - 12) / 3).unwrap_or(0)
+                }];
+                snapshot.execute(rusqlite::params![
+                    uid,
+                    format!("2026-12-{:02}T00:00:00Z", 1 + index % 28),
+                    index * 1_000_000,
+                    artifacts
+                ])?;
+                let id = tx.last_insert_rowid();
+                for (position, key) in keys.iter().enumerate() {
+                    let quantity = if key == "Primogem" {
+                        u32::try_from(10_000 + index * 10).unwrap_or(0)
+                    } else if key == "Mora" {
+                        u32::try_from(1_000_000 + index * 1_000).unwrap_or(0)
+                    } else {
+                        let position = i64::try_from(position).unwrap_or(0);
+                        u32::try_from(index * 100 + position % 100).unwrap_or(0)
+                    };
+                    material.execute(rusqlite::params![id, key, quantity])?;
+                }
+            }
+            Ok(())
+        })?;
+        Ok((ACTIVE.to_owned(), uids))
+    }
+
+    fn build_bridge(temp: &TempDb) -> Result<(AccountBridge, Signal<Profile>), String> {
+        let db = Ok((*temp).clone());
+        let profile = signal(temp.load_profile()?);
+        let revisions = RoleDataRevisions::new();
+        let miyoushe: Rc<dyn MiyoushePort> = Rc::new(NoopMiyoushePort);
+        let overview =
+            AccountOverviewSession::new(db.clone(), Rc::clone(&miyoushe), profile, revisions, None);
+        let controls = AccountControls::new(profile);
+        let community = CommunitySignIn::new(db.clone(), &miyoushe, profile);
+        let game = GameSignIn::new(db.clone(), &miyoushe, profile);
+        let bridge = AccountBridge::new(
+            controls,
+            db,
+            Rc::clone(&miyoushe),
+            profile,
+            revisions,
+            overview,
+            community,
+            game,
+        );
+        Ok((bridge, profile))
+    }
+
+    fn run_regression() -> Result<(), String> {
+        const ARTIFACTS: usize = 240;
+        let temp = TempDb::open("genshin-go-311-bridge")?;
+        let (active, uids) = seed_fixture(&temp, ARTIFACTS, 16)?;
+        let (bridge, profile) = build_bridge(&temp)?;
+        let target = uids
+            .iter()
+            .find(|uid| *uid != &active)
+            .ok_or("missing non-active uid")?
+            .clone();
+
+        genshin_go_core::local_db::reset_overview_metrics_read_count();
+        genshin_go_core::local_db::reset_space_summary_read_count();
+        genshin_go_core::inventory::store::reset_inventory_decode_count();
+        let snapshot = bridge.snapshot();
+        assert_eq!(snapshot.spaces.uids.len(), 16);
+        let active_row = snapshot
+            .spaces
+            .uids
+            .iter()
+            .find(|row| row.uid == active)
+            .ok_or("missing active row")?;
+        assert_eq!(active_row.snapshot_count, 12);
+        assert!(active_row.summary.contains(&format!("玩家{active}")));
+        assert!(active_row.summary.contains("天空岛"));
+        assert!(active_row.summary.contains("12 份快照"));
+        assert_eq!(genshin_go_core::local_db::overview_metrics_read_count(), 0);
+        assert_eq!(genshin_go_core::local_db::space_summary_read_count(), 1);
+        assert_eq!(
+            genshin_go_core::inventory::store::inventory_decode_count(),
+            0
+        );
+
+        bridge.overview.reload_now();
+        assert_eq!(genshin_go_core::local_db::overview_metrics_read_count(), 1);
+        assert_eq!(
+            genshin_go_core::inventory::store::inventory_decode_count(),
+            0
+        );
+        let metrics = bridge.overview.metrics_value();
+        assert_eq!(metrics.snapshot_count, 12);
+        assert_eq!(metrics.artifact_total, Some(ARTIFACTS));
+
+        let started = Instant::now();
+        bridge.remove_uid_space(&target);
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "removing non-active UID space took {elapsed:?}"
+        );
+        assert_eq!(
+            profile.get_untracked().active_uid.as_deref(),
+            Some(active.as_str())
+        );
+        assert!(!profile.get_untracked().uids.contains(&target));
+        let snapshot = bridge.snapshot();
+        assert_eq!(snapshot.spaces.uids.len(), 15);
+        assert!(!snapshot.spaces.uids.iter().any(|row| row.uid == target));
+        let message = snapshot
+            .spaces
+            .message
+            .as_ref()
+            .ok_or("missing success message")?;
+        assert_eq!(message.message, format!("已移除 UID {target} 的数据空间"));
+        bridge.overview.reload_now();
+        let metrics = bridge.overview.metrics_value();
+        assert_eq!(metrics.snapshot_count, 12);
+        assert_eq!(metrics.artifact_total, Some(ARTIFACTS));
+        assert_eq!(
+            genshin_go_core::inventory::store::inventory_decode_count(),
+            0
+        );
+        assert_eq!(temp.load_uid_space_summaries()?.len(), 15);
+        assert_eq!(temp.load_account_profile_cache(&target)?, None);
+        assert!(temp.load_account_profile_cache(&active)?.is_some());
+        Ok(())
+    }
+
+    fn run_benchmark() -> Result<(), String> {
+        let temp = TempDb::open("genshin-go-311-bridge-bench")?;
+        let seed_started = Instant::now();
+        let (active, uids) = seed_fixture(&temp, 2_800, 1_385)?;
+        eprintln!("bridge seed fixture: {:?}", seed_started.elapsed());
+        let (bridge, _profile) = build_bridge(&temp)?;
+        genshin_go_core::local_db::reset_overview_metrics_read_count();
+        genshin_go_core::local_db::reset_space_summary_read_count();
+        genshin_go_core::inventory::store::reset_inventory_decode_count();
+        let started = Instant::now();
+        let snapshot = bridge.snapshot();
+        eprintln!(
+            "bridge snapshot once: {:?} spaces={}",
+            started.elapsed(),
+            snapshot.spaces.uids.len()
+        );
+        let started = Instant::now();
+        bridge.overview.reload_now();
+        eprintln!("overview reload_now: {:?}", started.elapsed());
+        let target = uids
+            .iter()
+            .find(|uid| *uid != &active)
+            .ok_or("missing target")?;
+        let started = Instant::now();
+        bridge.remove_uid_space(target);
+        let snapshot = bridge.snapshot();
+        eprintln!(
+            "delete uid space + snapshot: {:?} spaces={}",
+            started.elapsed(),
+            snapshot.spaces.uids.len()
+        );
+        eprintln!(
+            "reads after delete chain: overview={} summaries={} inventory_decodes={}",
+            genshin_go_core::local_db::overview_metrics_read_count(),
+            genshin_go_core::local_db::space_summary_read_count(),
+            genshin_go_core::inventory::store::inventory_decode_count()
+        );
+        Ok(())
+    }
+
+    #[component]
+    fn BridgeRegression311() -> impl IntoElement {
+        let result = run_regression();
+        RESULT.with(|slot| *slot.borrow_mut() = Some(result));
+        view()
+    }
+
+    #[component]
+    fn BridgeBenchmark311() -> impl IntoElement {
+        let result = run_benchmark();
+        RESULT.with(|slot| *slot.borrow_mut() = Some(result));
+        view()
+    }
+
+    #[test]
+    fn removing_non_active_uid_space_keeps_active_metrics_light_and_isolated() {
+        let mut core = Core::new(ApproxTextEngine, size(px(200.0), px(200.0)));
+        core.mount_root(&Root::of::<BridgeRegression311>());
+        let _ = core.commit();
+        let result = RESULT.with(|slot| slot.borrow_mut().take());
+        assert_eq!(result, Some(Ok(())));
+    }
+
+    #[test]
+    #[ignore = "manual #311 performance benchmark"]
+    fn benchmark_bridge_311() {
+        let mut core = Core::new(ApproxTextEngine, size(px(200.0), px(200.0)));
+        core.mount_root(&Root::of::<BridgeBenchmark311>());
+        let _ = core.commit();
+        let result = RESULT.with(|slot| slot.borrow_mut().take());
+        assert_eq!(result, Some(Ok(())));
     }
 }
