@@ -173,27 +173,38 @@ test("capture ui wide dual-theme screenshots", async () => {
     }
     if (seeded && target.key === "home") {
       const launch = app.layout("id:home-launch-bar");
-      const playtime = app.layout("id:home-playtime-card");
+      const daily = app.layout("id:home-daily-note-card");
       const signin = app.layout("id:home-signin-card");
+      const playtime = app.layout("id:home-playtime-card");
       const space = app.layout("id:home-current-space-card");
       const preset = app.layout("id:home-preset-card");
-      if (!launch || !playtime || !signin || !space || !preset) {
-        throw new Error("home: launch bar or 2x2 quadrant card layout missing");
+      if (!launch || !daily || !signin || !playtime || !space || !preset) {
+        throw new Error("home: launch bar or daily note / sign-in / three-column band layout missing");
       }
       if (app.shows("id:launcher-home-landscape") || app.shows("id:launcher-home-hero")) {
         throw new Error("home: legacy banner image hero must be removed");
       }
-      if (launch.y + launch.height > playtime.y + 0.5) {
-        throw new Error("home: launch bar must sit above the quadrant grid: launch=" + JSON.stringify(launch) + ", playtime=" + JSON.stringify(playtime));
+      if (!app.shows("id:home-note-lixing")) {
+        throw new Error("home: permanent lixing row must stay visible");
       }
-      if (Math.abs(playtime.y - signin.y) > 1.5 || signin.x < playtime.x + playtime.width - 0.5) {
-        throw new Error("home: top-left playtime and top-right sign-in must share the first quadrant row: " + JSON.stringify([playtime, signin]));
+      if (launch.y + launch.height > daily.y + 0.5) {
+        throw new Error("home: launch bar must sit above the 60:40 daily focus row: launch=" + JSON.stringify(launch) + ", daily=" + JSON.stringify(daily));
       }
-      if (Math.abs(space.y - preset.y) > 1.5 || preset.x < space.x + space.width - 0.5) {
-        throw new Error("home: bottom-left current space and bottom-right preset must share the second quadrant row: " + JSON.stringify([space, preset]));
+      if (Math.abs(daily.y - signin.y) > 1.5 || signin.x < daily.x + daily.width - 0.5) {
+        throw new Error("home: daily note and daily sign-in must share the 60:40 main row: " + JSON.stringify([daily, signin]));
       }
-      if (space.y < playtime.y + playtime.height - 0.5 || preset.y < signin.y + signin.height - 0.5) {
-        throw new Error("home: bottom quadrant row must follow the top row: " + JSON.stringify([playtime, space]));
+      const ratio = daily.width / (daily.width + signin.width);
+      if (Math.abs(ratio - 0.6) > 0.03) {
+        throw new Error("home: daily note to daily sign-in width ratio should be 60:40, got " + ratio.toFixed(3));
+      }
+      if (Math.abs(playtime.y - space.y) > 1.5 || Math.abs(space.y - preset.y) > 1.5 || space.x < playtime.x + playtime.width - 0.5 || preset.x < space.x + space.width - 0.5) {
+        throw new Error("home: bottom band must keep three ordered columns: " + JSON.stringify([playtime, space, preset]));
+      }
+      if (playtime.y < Math.max(daily.y + daily.height, signin.y + signin.height) - 0.5) {
+        throw new Error("home: bottom three-column band must follow the main row: " + JSON.stringify([daily, signin, playtime]));
+      }
+      if (Math.abs(playtime.height - space.height) > 1.5 || Math.abs(space.height - preset.height) > 1.5) {
+        throw new Error("home: bottom three-column cards must stay equal height: " + JSON.stringify([playtime, space, preset]));
       }
     }
     if (seeded && target.key === "wishes") {
@@ -407,6 +418,14 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.waitFor("id:encyclopedia-search-results", { state: "gone" });
 
       await app.press("id:nav-profile");
+      await app.waitFor("id:profile-tab-roster");
+      await app.press("id:profile-tab-roster");
+      await app.scroll("id:launcher-profile-scroll", -2000);
+      await app.wait(160);
+      if (app.shows("id:profile-character-detail-back")) {
+        await app.press("id:profile-character-detail-back");
+        await app.waitFor("id:profile-character-detail", { state: "gone" });
+      }
       await app.waitFor("id:roster-character-open-KamisatoAyaka-Cryo");
       await app.press("id:roster-character-open-KamisatoAyaka-Cryo");
       await app.waitFor("id:profile-character-detail");

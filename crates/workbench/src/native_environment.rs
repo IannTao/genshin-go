@@ -132,6 +132,20 @@ impl MiyoushePort for NativeMiyousheAdapter {
         })
     }
 
+    fn fetch_daily_note(
+        &self,
+        request: genshin_go_core::miyoushe::daily_note::DailyNoteRequest,
+    ) -> genshin_go_core::miyoushe::daily_note::DailyNoteOperation {
+        Box::pin(async move {
+            let transport = shared_transport().map_err(|_| {
+                genshin_go_core::miyoushe::daily_note::DailyNoteFailure::Other(
+                    "无法初始化米游社实时便签客户端".into(),
+                )
+            })?;
+            genshin_go_core::miyoushe::daily_note::fetch_daily_note(transport, request).await
+        })
+    }
+
     fn sign_in_clock(&self) -> Option<crate::sign_in::Clock> {
         sign_in_clock()
     }

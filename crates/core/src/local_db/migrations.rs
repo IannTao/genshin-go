@@ -2,7 +2,7 @@ use super::files::{AppDataDir, random_uuid};
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fs, path::Path, time::Duration};
 
-pub const SCHEMA_VERSION: u32 = 28;
+pub const SCHEMA_VERSION: u32 = 29;
 
 pub fn database_error(error: &rusqlite::Error) -> String {
     if let rusqlite::Error::SqliteFailure(code, _) = error {
@@ -268,6 +268,11 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
             .map_err(|error| database_error(&error))?;
         migration
             .execute_batch(crate::schema::PLUGIN_LOAD_LOG)
+            .map_err(|error| database_error(&error))?;
+    }
+    if version < 29 {
+        migration
+            .execute_batch(crate::schema::DAILY_NOTE_CACHE)
             .map_err(|error| database_error(&error))?;
     }
     migration

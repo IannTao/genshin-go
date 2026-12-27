@@ -612,6 +612,18 @@ impl ImageCache {
         cache
     }
 
+    /// Returns an already cached file for `url` without consulting the network
+    /// origin policy. Local real-time note icons use this so offline startup
+    /// keeps showing previously cached official artwork.
+    pub(crate) fn cached_path_if_present(&self, url: &str) -> Option<PathBuf> {
+        let state = self.inner.state.lock().ok()?;
+        let entry = state.index.entries.get(url)?;
+        let path = self.inner.objects.join(entry.file_name());
+        fs::metadata(&path)
+            .is_ok_and(|metadata| metadata.is_file() && metadata.len() == entry.bytes)
+            .then_some(path)
+    }
+
     /// Loads `url`, returning a cached file or an inline SVG placeholder.
     pub(crate) async fn load(&self, url: &str, placeholder: Placeholder) -> ImageOutcome {
         let client = self.inner.http.clone();

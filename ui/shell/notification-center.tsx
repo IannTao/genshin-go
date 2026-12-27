@@ -169,6 +169,19 @@ export function observeHomeGameSnapshot(
   next: HomeGameSnapshot,
 ) {
   if (previous === null) return;
+  if (
+    next.dailyNote.receipt != null &&
+    next.dailyNote.receiptSeq > previous.dailyNote.receiptSeq
+  ) {
+    const receipt = next.dailyNote.receipt;
+    pushNotification({
+      tone: snapshotTone(receipt.tone),
+      title: receipt.title,
+      message: receipt.message,
+      source: "daily-note",
+      testID: "notification-daily-note",
+    });
+  }
   if (!previous.launch.launching && next.launch.launching) {
     pushNotification({
       tone: "neutral",

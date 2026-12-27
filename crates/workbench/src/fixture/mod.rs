@@ -19,12 +19,21 @@ use crate::launcher::{
 use crate::local_db::{AppDataDir, LocalDb};
 use crate::settings::{Settings, backup_path};
 use crate::sign_in::{Clock, Completion, Failure};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use genshin_go_core::miyoushe::daily_note::{
+    DailyNoteFailure, DailyNoteOperation, DailyNoteRequest,
+};
+use genshin_go_core::model::{
+    DailyNoteExpedition, DailyNoteLixing, DailyNoteProgress, DailyNoteSnapshot,
+    DailyNoteTransformer,
+};
 use nsh_core::prelude::*;
+use sha2::{Digest, Sha256};
 use std::{
     cell::{Cell, RefCell},
     path::{Path, PathBuf},
     rc::Rc,
-    time::{Duration, SystemTime},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 pub mod profile;
@@ -99,6 +108,182 @@ fn claimed(completion: Completion) -> SignInResult {
     }
 }
 
+fn seed_daily_note_fixture_images(app_data: &AppDataDir) -> Result<(), String> {
+    const SLOT_ICONS: [(&str, &str); 5] = [
+        (
+            "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2026/03/23/326985891/4328202cd795d7c4a7d5cd54e331c43b_8899865024158212772.png",
+            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAW0lEQVR42mPQKl7PQEvMMGrB4LRAKW4C2XjwW/D6+3/aWQAyHIapbgGy4fgsIcsCbIbjsoRkC/AZjs0SkiwgxnB0SwaXD+gSB3RJRXTJB3TJyUOnsBut0ehqAQCE2SU/TndPUgAAAABJRU5ErkJggg==",
+        ),
+        (
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_ItemIcon_105.png",
+            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAQklEQVR42mNQrShgoCVmGLVgcFoglxRDNh6hFrz782MYWADDNLeAkEUUBRExFlElDmhuAT7xEZxMR8ui0Rpt4CwAABvWZOS6XJjAAAAAAElFTkSuQmCC",
+        ),
+        (
+            "https://upload-static.hoyoverse.com/hoyolab-wiki/2023/04/08/47826599/853777b20dff4c545de10c30b8f4543c_6516157176035038797.png",
+            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAVUlEQVR42mOYlynPQEvMMGrB4LSgKUySbDy4Lfj/4w4cU9UCZIPRMcUW4DIMlzjZFuALMrItQDcAm6vR+SPMAprHAV1SEc3zAV1y8tAr7EZrNLpaAADlm9nk53hKLgAAAABJRU5ErkJggg==",
+        ),
+        (
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_ItemIcon_102.png",
+            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAZUlEQVR42mOo8pjAQEvMMGrB4LQgxbqMbEyxBf+/P6CdBSDDYZjqFiAbjs8SsizAZjguS0i2AJuB+CwhyQJ8BuGSI9oCYsIbm5rB4wO6xAFdUhFd8gFdcjJdyiKqlaajNRpdLQAAYIJBWdLJIi8AAAAASUVORK5CYII=",
+        ),
+        (
+            "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/06/18/d7c5227477e33128bae30962e89f2716_6574911109510828760.png",
+            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAOElEQVR42mOwyXNioCVmGLVgcFpgGGVGNh6cFrz+9XoYWIALDx0LRiN51IJBbsHQK+xGazS6WgAA1I0crVzDn3sAAAAASUVORK5CYII=",
+        ),
+    ];
+    const AVATARS: [&str; 5] = [
+        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mOYZmbGQEvMMGrB4LSgWkeHbDzCLfj/+g4cU90CZMPxWTKCLaB5HIzmg4G1AFsKwhXZJFuAz3BslgwOC0ZrNLpaAAAysHT6NujicAAAAABJRU5ErkJggg==",
+        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mMwi5jGQEvMMGrB4LRAx6OabDzCLXj95T8cU90CZMPxWTKCLaB5HIzmg4G1AFsKwhXZJFuAz3BslgwOC0ZrNLpaAABVj7t88rXFrgAAAABJRU5ErkJggg==",
+        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mMwa0pgoCVmGLVgcFqgk+1PNh7hFvz/6xWOqW4BsuH4LBnBFtA8DkbzwcBagC0F4Ypski3AZzg2SwaHBaM1Gl0tAACSvKTrCLUvvwAAAABJRU5ErkJggg==",
+        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mPoSdFioCVmGLVgcFpQHKRENh7hFvz/+hCOqW4BsuH4LBnBFtA8DkbzwcBagC0F4Ypski3AZzg2SwaHBaM1Gl0tAACBXaaQYKovRAAAAABJRU5ErkJggg==",
+        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mOI8eljoCVmGLVgcFrgbVdCNh7hFnz98B+OqW4BsuH4LBnBFtA8DkbzwcBagC0F4Ypski3AZzg2SwaHBaM1Gl0tAAC0g98IY7+8EQAAAABJRU5ErkJggg==",
+    ];
+    let cache_dir = app_data.image_cache_dir();
+    let objects = cache_dir.join("objects");
+    std::fs::create_dir_all(&objects).map_err(|error| error.to_string())?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let mut entries = serde_json::Map::new();
+    let mut write_entry = |url: &str, encoded: &str| -> Result<(), String> {
+        let bytes = STANDARD
+            .decode(encoded)
+            .map_err(|error| error.to_string())?;
+        let digest = Sha256::digest(url.as_bytes());
+        let key = crate::hex::encode_lower(&digest);
+        std::fs::write(objects.join(format!("{key}.png")), &bytes)
+            .map_err(|error| error.to_string())?;
+        entries.insert(
+            url.to_owned(),
+            serde_json::json!({
+                "key": key,
+                "extension": "png",
+                "bytes": bytes.len(),
+                "lastAccessed": now,
+            }),
+        );
+        Ok(())
+    };
+    for (url, encoded) in SLOT_ICONS {
+        write_entry(url, encoded)?;
+    }
+    for (index, encoded) in AVATARS.iter().enumerate() {
+        write_entry(
+            &format!(
+                "https://act-webstatic.mihoyo.com/hk4e/e20200928calculate/item_avatar_side_icon_u1536f/avatar-{}.png",
+                index + 1
+            ),
+            encoded,
+        )?;
+    }
+    let index = serde_json::json!({
+        "limitBytes": 256_u64 * 1024 * 1024,
+        "entries": entries,
+    });
+    std::fs::write(
+        cache_dir.join("index.json"),
+        serde_json::to_vec(&index).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn fixture_expedition(
+    index: usize,
+    name: &str,
+    finished: bool,
+    remained_seconds: u64,
+) -> DailyNoteExpedition {
+    DailyNoteExpedition {
+        avatar_side_icon: Some(format!(
+            "https://act-webstatic.mihoyo.com/hk4e/e20200928calculate/item_avatar_side_icon_u1536f/avatar-{index}.png"
+        )),
+        name: Some(name.into()),
+        finished,
+        remained_seconds: Some(remained_seconds),
+    }
+}
+
+fn fixture_daily_note_normal() -> DailyNoteSnapshot {
+    DailyNoteSnapshot {
+        uid: String::new(),
+        current_resin: Some(18),
+        max_resin: Some(200),
+        resin_recovery_time: Some(87_360),
+        finished_task_num: Some(4),
+        total_task_num: Some(4),
+        is_extra_task_reward_received: Some(true),
+        remain_resin_discount_num: Some(3),
+        resin_discount_num_limit: Some(3),
+        current_expedition_num: Some(5),
+        max_expedition_num: Some(5),
+        expeditions: vec![
+            fixture_expedition(1, "班尼特", false, 44_280),
+            fixture_expedition(2, "菲谢尔", false, 44_280),
+            fixture_expedition(3, "申鹤", false, 50_700),
+            fixture_expedition(4, "夜兰", false, 50_700),
+            fixture_expedition(5, "久岐忍", false, 60_000),
+        ],
+        current_home_coin: Some(780),
+        max_home_coin: Some(2400),
+        home_coin_recovery_time: Some(194_400),
+        transformer: Some(DailyNoteTransformer {
+            obtained: true,
+            reached: false,
+            remaining_seconds: 4 * 86_400 + 6 * 3_600,
+        }),
+        lixing: Some(DailyNoteLixing {
+            period: Some(DailyNoteProgress {
+                current: 8,
+                total: 8,
+            }),
+            week: Some(DailyNoteProgress {
+                current: 5,
+                total: 5,
+            }),
+        }),
+        fetched_at: 1_760_000_000,
+    }
+}
+
+fn fixture_daily_note_alert() -> DailyNoteSnapshot {
+    let mut snapshot = fixture_daily_note_normal();
+    snapshot.current_resin = Some(194);
+    snapshot.resin_recovery_time = Some(2_880);
+    snapshot.expeditions[0].finished = true;
+    snapshot.expeditions[1].finished = true;
+    snapshot.expeditions[2].finished = true;
+    snapshot.expeditions[0].remained_seconds = Some(0);
+    snapshot.expeditions[1].remained_seconds = Some(0);
+    snapshot.expeditions[2].remained_seconds = Some(0);
+    snapshot.current_home_coin = Some(2400);
+    snapshot.home_coin_recovery_time = Some(0);
+    snapshot.finished_task_num = Some(3);
+    snapshot.is_extra_task_reward_received = Some(false);
+    snapshot.remain_resin_discount_num = Some(1);
+    snapshot.transformer = Some(DailyNoteTransformer {
+        obtained: true,
+        reached: true,
+        remaining_seconds: 0,
+    });
+    snapshot.lixing = Some(DailyNoteLixing {
+        period: Some(DailyNoteProgress {
+            current: 6,
+            total: 8,
+        }),
+        week: Some(DailyNoteProgress {
+            current: 3,
+            total: 5,
+        }),
+    });
+    snapshot
+}
+
+fn fixture_daily_note_lixing_missing() -> DailyNoteSnapshot {
+    let mut snapshot = fixture_daily_note_normal();
+    snapshot.lixing = None;
+    snapshot
+}
+
 struct Environment {
     #[cfg(target_os = "windows")]
     capture: Rc<capture::Capture>,
@@ -124,6 +309,9 @@ struct Environment {
     sign_in_attempts: Signal<u32>,
     game_sign_in_reply: Signal<Result<GameSignInResult, Failure>>,
     game_sign_in_attempts: Signal<u32>,
+    daily_note_reply: Signal<Result<DailyNoteSnapshot, DailyNoteFailure>>,
+    daily_note_attempts: Signal<u32>,
+    daily_note_delay_ms: Signal<u64>,
     uid_lookup: Signal<u32>,
     qr_status: Signal<u32>,
     slow_qr_creation: Signal<bool>,
@@ -299,6 +487,24 @@ impl MiyoushePort for Environment {
                 url: "https://user.mihoyo.com/fixture".into(),
                 ticket: "fixture".into(),
                 device: "fixture".into(),
+            })
+        })
+    }
+
+    fn fetch_daily_note(&self, request: DailyNoteRequest) -> DailyNoteOperation {
+        let uid = request.account.uid;
+        let reply = self.daily_note_reply.get_untracked();
+        let delay_ms = self.daily_note_delay_ms.get_untracked();
+        self.daily_note_attempts.update(|count| *count += 1);
+        Box::pin(async move {
+            if delay_ms > 0 {
+                nsh_core::element::timer(Duration::from_millis(delay_ms)).await;
+            }
+            reply.map(|mut snapshot| {
+                snapshot.uid = uid;
+                snapshot.fetched_at =
+                    genshin_go_core::miyoushe::unix_seconds().unwrap_or(snapshot.fetched_at);
+                snapshot
             })
         })
     }
@@ -961,6 +1167,7 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
         return view().child(text("无法初始化测试数据目录"));
     };
     let db = LocalDb::open(app_data.clone());
+    let _ = seed_daily_note_fixture_images(&app_data);
     let seed_db = db.clone();
     let plugins_dir = app_data.plugins_root();
     let database_file = app_data.database_path();
@@ -998,6 +1205,9 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
             month_signed_days: Some(12),
         })),
         game_sign_in_attempts: signal(0),
+        daily_note_reply: signal(Ok(fixture_daily_note_normal())),
+        daily_note_attempts: signal(0),
+        daily_note_delay_ms: signal(0),
         uid_lookup: signal(0),
         qr_status: signal(0),
         slow_qr_creation: signal(false),
@@ -1155,6 +1365,10 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
     let game_sign_in_reply = environment.game_sign_in_reply;
     let game_sign_in_attempts = environment.game_sign_in_attempts;
     let game_sign_in_controls = signal(false);
+    let daily_note_reply = environment.daily_note_reply;
+    let daily_note_attempts = environment.daily_note_attempts;
+    let daily_note_delay_ms = environment.daily_note_delay_ms;
+    let daily_note_controls = signal(false);
     let install_progress = environment.install_progress.clone();
     let interrupted_install = environment.install_outcome.clone();
     let completed_install = environment.install_outcome.clone();
@@ -1335,6 +1549,89 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
                     view()
                         .on_press(move || game_sign_in_reply.set(Err(Failure::Authorization)))
                         .child(text("模拟游戏签到授权失效")),
+                )
+        }))
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-controls")
+                        .on_press(move || daily_note_controls.update(|open| *open = !*open))
+                        .child(text(move || {
+                            format!("模拟便签 {}", daily_note_attempts.get())
+                        })),
+                ),
+        )
+        .child(when(move || daily_note_controls.get(), move || {
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-normal")
+                        .on_press(move || {
+                            daily_note_reply.set(Ok(fixture_daily_note_normal()));
+                        })
+                        .child(text("便签正常")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-alert")
+                        .on_press(move || {
+                            daily_note_reply.set(Ok(fixture_daily_note_alert()));
+                        })
+                        .child(text("便签高饱和")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-lixing-missing")
+                        .on_press(move || {
+                            daily_note_reply.set(Ok(fixture_daily_note_lixing_missing()));
+                        })
+                        .child(text("便签缺失砺行修远")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-auth")
+                        .on_press(move || {
+                            daily_note_reply.set(Err(DailyNoteFailure::Authorization));
+                        })
+                        .child(text("便签授权失效")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-risk")
+                        .on_press(move || {
+                            daily_note_reply.set(Err(DailyNoteFailure::Verification));
+                        })
+                        .child(text("便签风控校验")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-timeout")
+                        .on_press(move || {
+                            daily_note_reply.set(Err(DailyNoteFailure::Timeout));
+                        })
+                        .child(text("便签超时")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-slow")
+                        .on_press(move || {
+                            daily_note_delay_ms.set(900);
+                        })
+                        .child(text("便签刷新慢")),
+                )
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-fast")
+                        .on_press(move || {
+                            daily_note_delay_ms.set(0);
+                        })
+                        .child(text("便签刷新快")),
                 )
         }))
         .child(

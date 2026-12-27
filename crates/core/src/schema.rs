@@ -229,6 +229,14 @@ pub const ACCOUNT_PROFILE_CACHE: &str = "
         updated_at INTEGER NOT NULL DEFAULT 0
     );";
 
+/// Cached `MiYouShe` real-time daily note snapshot per UID space.
+pub const DAILY_NOTE_CACHE: &str = "
+    CREATE TABLE IF NOT EXISTS daily_note_cache (
+        uid TEXT PRIMARY KEY NOT NULL REFERENCES uid_spaces(uid) ON DELETE CASCADE,
+        snapshot_json TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL
+    );";
+
 /// Artifact build targets, simultaneous-use scenarios, triage settings, and
 /// resource-planning state scoped per UID.
 pub const ARTIFACT_ENGINE_CONFIG: &str = "

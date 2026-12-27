@@ -62,7 +62,7 @@ impl GameRecordFailure {
             Self::Authorization => "米游社授权已失效，请重新扫码续期".to_owned(),
             Self::Verification => "米游社要求安全验证，请前往米游社完成验证后重试".to_owned(),
             Self::Private => {
-                "米游社战绩未公开，请在米游社开启「实时便笺/战绩展示」后重试".to_owned()
+                "米游社战绩未公开，请在米游社开启「实时便签/战绩展示」后重试".to_owned()
             }
             Self::Timeout => "连接米游社战绩服务超时，请稍后重试".to_owned(),
             Self::Other(message) => message.clone(),

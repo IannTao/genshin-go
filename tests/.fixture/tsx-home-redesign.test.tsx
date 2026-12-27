@@ -1,6 +1,6 @@
-// Headless TSX contracts for issue 297 Home redesign: text launch bar,
-// 2x2 quadrants, task progress, home sign-in actions, live UID counts and the
-// topbar session notification center.
+// Headless TSX contracts for Home layout and interactions: launch bar, 60:40
+// daily note + daily sign-in main row, three-column bottom band, task progress,
+// home sign-in actions, live UID counts and the topbar notification center.
 import { expect, open, test } from "nsh/test";
 import { platform } from "process";
 import {
@@ -23,7 +23,7 @@ function requiredLayout(app: TestApp, selector: string) {
   return layout;
 }
 
-test("renders the text launch bar and a 2x2 quadrant grid without any banner image", async () => {
+test("renders the text launch bar, 60:40 daily focus row and three-column bottom band without any banner image", async () => {
   const app = await open(".", { width: 1920, height: 1280, colorScheme: "light" });
   expect(app.shows("id:home-launch-bar")).toBe(true);
   await app.waitFor("id:home-launch-bar");
@@ -36,16 +36,30 @@ test("renders the text launch bar and a 2x2 quadrant grid without any banner ima
   expect(app.texts()).toContain("Windows · 国服官服");
 
   const launch = requiredLayout(app, "id:home-launch-bar");
-  const playtime = requiredLayout(app, "id:home-playtime-card");
+  const daily = requiredLayout(app, "id:home-daily-note-card");
   const signin = requiredLayout(app, "id:home-signin-card");
+  const playtime = requiredLayout(app, "id:home-playtime-card");
   const space = requiredLayout(app, "id:home-current-space-card");
   const preset = requiredLayout(app, "id:home-preset-card");
-  expect(launch.y + launch.height).toBeLessThanOrEqual(playtime.y + 0.5);
-  expect(Math.abs(playtime.y - signin.y)).toBeLessThanOrEqual(1.5);
-  expect(signin.x).toBeGreaterThanOrEqual(playtime.x + playtime.width - 0.5);
-  expect(space.y).toBeGreaterThanOrEqual(playtime.y + playtime.height - 0.5);
+  expect(launch.y + launch.height).toBeLessThanOrEqual(daily.y + 0.5);
+  expect(Math.abs(daily.y - signin.y)).toBeLessThanOrEqual(1.5);
+  expect(signin.x).toBeGreaterThanOrEqual(daily.x + daily.width - 0.5);
+  const dailyRatio = daily.width / (daily.width + signin.width);
+  expect(Math.abs(dailyRatio - 0.6)).toBeLessThanOrEqual(0.03);
+  expect(playtime.y).toBeGreaterThanOrEqual(Math.max(daily.y + daily.height, signin.y + signin.height) - 0.5);
+  expect(Math.abs(playtime.y - space.y)).toBeLessThanOrEqual(1.5);
   expect(Math.abs(space.y - preset.y)).toBeLessThanOrEqual(1.5);
+  expect(space.x).toBeGreaterThanOrEqual(playtime.x + playtime.width - 0.5);
   expect(preset.x).toBeGreaterThanOrEqual(space.x + space.width - 0.5);
+  expect(Math.abs(playtime.height - space.height)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(space.height - preset.height)).toBeLessThanOrEqual(1.5);
+
+  // Unbound daily note empty state keeps one primary CTA and hides refresh/detail.
+  expect(app.shows("id:home-note-unbound >> text:尚未绑定米哈游账号")).toBe(true);
+  expect(app.shows("id:home-note-bind >> text:前往扫码绑定")).toBe(true);
+  expect(app.shows("id:home-note-refresh")).toBe(false);
+  expect(app.shows("id:home-note-more")).toBe(false);
+  expect(app.shows("id:home-note-lixing")).toBe(false);
 
   // Directory state lives in the launch bar metadata row (H-06).
   await confirmDirectory(app);
@@ -55,7 +69,7 @@ test("renders the text launch bar and a 2x2 quadrant grid without any banner ima
   expect(app.shows("id:home-manage-game >> text:管理游戏")).toBe(true);
   expect(app.shows("id:home-preset-auto-wear")).toBe(true);
 
-  // H-08 playtime quadrants show three tabular metrics and route to history.
+  // H-08 playtime band shows three tabular metrics and routes to history.
   expect(app.shows("id:home-playtime-total >> text:累计")).toBe(true);
   expect(app.shows("id:home-playtime-today >> text:今日")).toBe(true);
   expect(app.shows("id:home-playtime-week >> text:近 7 日")).toBe(true);
@@ -67,16 +81,20 @@ test("renders the text launch bar and a 2x2 quadrant grid without any banner ima
   await app.waitFor("id:launcher-page-title >> text:游戏资料库");
 });
 
-test("collapses the 2x2 quadrant grid into one column in the minimum width", async () => {
-  const app = await open(".", { width: 760, height: 1600 });
-  const playtime = requiredLayout(app, "id:home-playtime-card");
+test("collapses the daily focus row and three-column band into one column in the minimum width", async () => {
+  const app = await open(".", { width: 760, height: 2000 });
+  const daily = requiredLayout(app, "id:home-daily-note-card");
   const signin = requiredLayout(app, "id:home-signin-card");
+  const playtime = requiredLayout(app, "id:home-playtime-card");
   const space = requiredLayout(app, "id:home-current-space-card");
   const preset = requiredLayout(app, "id:home-preset-card");
-  expect(signin.y).toBeGreaterThanOrEqual(playtime.y + playtime.height - 0.5);
-  expect(space.y).toBeGreaterThanOrEqual(signin.y + signin.height - 0.5);
+  expect(signin.y).toBeGreaterThanOrEqual(daily.y + daily.height - 0.5);
+  expect(playtime.y).toBeGreaterThanOrEqual(signin.y + signin.height - 0.5);
+  expect(space.y).toBeGreaterThanOrEqual(playtime.y + playtime.height - 0.5);
   expect(preset.y).toBeGreaterThanOrEqual(space.y + space.height - 0.5);
-  expect(Math.abs(signin.x - playtime.x)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(signin.x - daily.x)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(playtime.x - daily.x)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(space.x - daily.x)).toBeLessThanOrEqual(0.5);
 });
 
 test("shows deterministic task progress, home sign-in quick action and empty states", async () => {

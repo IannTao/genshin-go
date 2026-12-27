@@ -1,7 +1,8 @@
-//! TSX Home page: pure-text launch bar, background task summary, 2x2 quadrant
-//! status panels and topbar notification center linkage.
+//! TSX Home page: pure-text launch bar, background task summary, real-time
+//! daily note + sign-in main row, three-column bottom status band and topbar
+//! notification center linkage.
 
-import { Scroll, Text, View, windowSize } from "nsh";
+import { Scroll, Text, View, signal, windowSize, type ViewRef } from "nsh";
 import { NativeHomeGame, type HomeGameSnapshot } from "genshin-go/native";
 import {
   Button,
@@ -48,6 +49,7 @@ import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { openNotificationCenter } from "../shell/notifications";
 import { createHomeGameController } from "../home-game/store";
+import { DailyNoteCard, DailyNoteDetailDialog } from "./daily-note";
 
 export interface HomePageProps {
   active: () => boolean;
@@ -1167,6 +1169,8 @@ function HomeBody(props: {
   collapsed: boolean;
   apply: (action: Promise<HomeGameSnapshot>) => void;
   onNavigate: (page: PageKey) => void;
+  onOpenDetail: () => void;
+  moreRef: (node: ViewRef | null) => void;
 }) {
   const snap = props.snap;
   const contentWidth = () =>
@@ -1178,6 +1182,8 @@ function HomeBody(props: {
     );
   const narrow = () => contentWidth() < NARROW_CONTENT_WIDTH;
   const twoColumn = () => contentWidth() >= OVERVIEW_TWO_COLUMN_WIDTH;
+  const refreshNote = () => props.apply(NativeHomeGame.refreshDailyNote());
+  const dailyNote = () => snap().dailyNote;
   return (
     <View testID="launcher-home" style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
       <LaunchBar
@@ -1188,24 +1194,46 @@ function HomeBody(props: {
       />
       <HomeTaskSummaryCard snap={snap} onNavigate={props.onNavigate} />
       <View
-        testID="launcher-home-quadrants"
+        testID="launcher-home-daily-focus"
         style={{
           width: "100%",
           minWidth: 0,
           display: "grid",
           gridTemplateColumns: twoColumn()
-            ? "repeat(2, minmax(0, 1fr))"
+            ? "minmax(0, 60fr) minmax(0, 40fr)"
+            : "minmax(0, 1fr)",
+          gap: SPACE_3,
+          alignItems: "stretch",
+        }}
+      >
+        <DailyNoteCard
+          note={dailyNote}
+          refresh={refreshNote}
+          onMore={props.onOpenDetail}
+          moreRef={props.moreRef}
+          onNavigate={props.onNavigate}
+          compact={narrow()}
+        />
+        <SignInCard
+          snap={snap}
+          apply={props.apply}
+          onNavigate={props.onNavigate}
+        />
+      </View>
+      <View
+        testID="launcher-home-bottom"
+        style={{
+          width: "100%",
+          minWidth: 0,
+          display: "grid",
+          gridTemplateColumns: twoColumn()
+            ? "repeat(3, minmax(0, 1fr))"
             : "minmax(0, 1fr)",
           gap: SPACE_3,
           alignItems: "stretch",
         }}
       >
         <PlaytimeCard snap={snap} onNavigate={props.onNavigate} />
-        <SignInCard
-          snap={snap}
-          apply={props.apply}
-          onNavigate={props.onNavigate}
-        />
         <CurrentSpaceCard snap={snap} onNavigate={props.onNavigate} />
         <PresetCard
           snap={snap}
@@ -1232,6 +1260,12 @@ function HomeBody(props: {
 /** TSX Home page. */
 export function HomePage(props: HomePageProps) {
   const controller = createHomeGameController(props.active);
+  const detailOpen = signal(false);
+  const moreAnchor = signal<ViewRef | null>(null);
+  const closeDetail = () => {
+    detailOpen.set(false);
+    setTimeout(() => moreAnchor()?.focus(), 0);
+  };
   const contentWidth = () =>
     Math.min(
       windowSize().width -
@@ -1241,39 +1275,49 @@ export function HomePage(props: HomePageProps) {
     );
   const narrow = () => contentWidth() < NARROW_CONTENT_WIDTH;
   return (
-    <Scroll
-      testID="launcher-home-scroll"
-      style={{ flex: 1, minHeight: 0, minWidth: 0, backgroundColor: p().paper }}
-      contentStyle={{ alignItems: "center" }}
-    >
-      <View
-        testID="launcher-page-shell"
-        style={{
-          width: "100%",
-          maxWidth: CONTENT_MAX_WIDTH,
-          minWidth: 0,
-          padding: narrow() ? SPACE_3 : SPACE_7,
-          gap: SPACE_3,
-        }}
+    <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+      <Scroll
+        testID="launcher-home-scroll"
+        style={{ flex: 1, minHeight: 0, minWidth: 0, backgroundColor: p().paper }}
+        contentStyle={{ alignItems: "center" }}
       >
-        <PageHeader
-          title="首页"
-          actions={
-            <Button
-              testID="home-library"
-              label="游戏资料库"
-              variant="secondary"
-              onPress={() => props.onNavigate("encyclopedia")}
-            />
-          }
-        />
-        <HomeBody
-          snap={controller.snapshot}
-          collapsed={props.collapsed}
-          apply={controller.apply}
-          onNavigate={props.onNavigate}
-        />
-      </View>
-    </Scroll>
+        <View
+          testID="launcher-page-shell"
+          style={{
+            width: "100%",
+            maxWidth: CONTENT_MAX_WIDTH,
+            minWidth: 0,
+            padding: narrow() ? SPACE_3 : SPACE_7,
+            gap: SPACE_3,
+          }}
+        >
+          <PageHeader
+            title="首页"
+            actions={
+              <Button
+                testID="home-library"
+                label="游戏资料库"
+                variant="secondary"
+                onPress={() => props.onNavigate("encyclopedia")}
+              />
+            }
+          />
+          <HomeBody
+            snap={controller.snapshot}
+            collapsed={props.collapsed}
+            apply={controller.apply}
+            onNavigate={props.onNavigate}
+            onOpenDetail={() => detailOpen.set(true)}
+            moreRef={(node) => moreAnchor.set(node)}
+          />
+        </View>
+      </Scroll>
+      <DailyNoteDetailDialog
+        open={() => detailOpen()}
+        note={() => controller.snapshot().dailyNote}
+        onRefresh={() => controller.apply(NativeHomeGame.refreshDailyNote())}
+        onClose={closeDetail}
+      />
+    </View>
   );
 }

@@ -23,6 +23,7 @@ pub mod bridge_host;
 )]
 mod capture;
 pub mod community_sign_in;
+mod daily_note;
 mod diagnostics;
 #[cfg(target_os = "windows")]
 mod encyclopedia;

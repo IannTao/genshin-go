@@ -313,6 +313,20 @@ pub trait MiyoushePort {
         })
     }
 
+    /// Fetches the real-time daily note for the authorized account's UID.
+    fn fetch_daily_note(
+        &self,
+        _request: genshin_go_core::miyoushe::daily_note::DailyNoteRequest,
+    ) -> genshin_go_core::miyoushe::daily_note::DailyNoteOperation {
+        Box::pin(async {
+            Err(
+                genshin_go_core::miyoushe::daily_note::DailyNoteFailure::Other(
+                    "当前仅支持 Windows 米游社实时便签同步".into(),
+                ),
+            )
+        })
+    }
+
     /// Samples the shared sign-in clock (Beijing day and cumulative suspend time).
     fn sign_in_clock(&self) -> Option<crate::sign_in::Clock> {
         None
@@ -1072,6 +1086,8 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         encyclopedia.clone(),
     );
     let (community_sign_in, game_sign_in) = sign_in_sessions(&local_db, &miyoushe, profile);
+    let daily_note =
+        crate::daily_note::DailyNoteSession::new(local_db.clone(), Rc::clone(&miyoushe), profile);
     let account_controls = crate::accounts::AccountControls::new(profile);
     let account_overview = crate::accounts::AccountOverviewSession::new(
         local_db.clone(),
@@ -1103,6 +1119,9 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         game_proxy.clone(),
         desktop_ui.as_ref().map(|ui| ui.playtime.clone()),
         Some(auto_wear.clone()),
+        daily_note.clone(),
+        encyclopedia.clone(),
+        image_cache.clone(),
     );
     #[cfg(not(target_os = "windows"))]
     let home_game_bridge = home_game_bridge::HomeGameBridge::new(
@@ -1111,6 +1130,7 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         profile,
         home_overview,
         game_proxy.clone(),
+        daily_note,
     );
     #[cfg(target_os = "windows")]
     let profile_bridge = crate::profile_bridge::ProfileBridge::new(

@@ -1040,7 +1040,7 @@ fn migrates_v25_database_with_artifact_config_tables_and_preserves_history()
 
     let db = LocalDb::open(app_data.clone())?;
     let version: u32 = db.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
-    assert_eq!(version, 28);
+    assert_eq!(version, 29);
     assert_eq!(version, super::migrations::SCHEMA_VERSION);
     let new_tables: i64 = db.read(|tx| {
         tx.query_row(
@@ -1098,7 +1098,7 @@ fn migrates_v25_database_with_artifact_config_tables_and_preserves_history()
     let reopened = LocalDb::open(app_data)?;
     let version: u32 =
         reopened.read(|tx| tx.query_row("PRAGMA user_version", [], |row| row.get(0)))?;
-    assert_eq!(version, 28);
+    assert_eq!(version, 29);
     assert_eq!(
         crate::artifact::load_resource_state(&reopened, "123456789")?,
         state
@@ -1302,6 +1302,75 @@ fn account_profile_cache_merges_partial_updates_and_survives_history_delete()
     // Deleting UID history keeps the UID space and cached profile metadata intact.
     temp.delete_uid_history("123456789")?;
     assert_eq!(temp.load_account_profile_cache("123456789")?, Some(merged));
+    Ok(())
+}
+
+#[test]
+fn daily_note_cache_round_trips_snapshot_and_preserves_missing_lixing()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::model::{
+        DailyNoteExpedition, DailyNoteLixing, DailyNoteProgress, DailyNoteSnapshot,
+        DailyNoteTransformer,
+    };
+
+    let temp = TempDb::open("genshin-go-daily-note-cache")?;
+    assert!(temp.load_daily_note_cache("invalid").is_err());
+    assert_eq!(temp.load_daily_note_cache("123456789")?, None);
+
+    let snapshot = DailyNoteSnapshot {
+        uid: "123456789".into(),
+        current_resin: Some(18),
+        max_resin: Some(200),
+        resin_recovery_time: Some(87_360),
+        finished_task_num: Some(4),
+        total_task_num: Some(4),
+        is_extra_task_reward_received: Some(true),
+        remain_resin_discount_num: Some(3),
+        resin_discount_num_limit: Some(3),
+        current_expedition_num: Some(5),
+        max_expedition_num: Some(5),
+        expeditions: vec![DailyNoteExpedition {
+            avatar_side_icon: Some("https://act-webstatic.mihoyo.com/avatar/1.png".into()),
+            name: Some("班尼特".into()),
+            finished: false,
+            remained_seconds: Some(44_280),
+        }],
+        current_home_coin: Some(780),
+        max_home_coin: Some(2400),
+        home_coin_recovery_time: Some(194_400),
+        transformer: Some(DailyNoteTransformer {
+            obtained: true,
+            reached: false,
+            remaining_seconds: 360_000,
+        }),
+        lixing: Some(DailyNoteLixing {
+            period: Some(DailyNoteProgress {
+                current: 8,
+                total: 8,
+            }),
+            week: Some(DailyNoteProgress {
+                current: 5,
+                total: 5,
+            }),
+        }),
+        fetched_at: 1_700_000_123,
+    };
+    temp.save_daily_note_cache(&snapshot)?;
+    assert_eq!(
+        temp.load_daily_note_cache("123456789")?,
+        Some(snapshot.clone())
+    );
+
+    let mut without_lixing = snapshot.clone();
+    without_lixing.lixing = None;
+    without_lixing.fetched_at = 1_700_000_456;
+    temp.save_daily_note_cache(&without_lixing)?;
+    let loaded = temp
+        .load_daily_note_cache("123456789")?
+        .ok_or("missing daily note cache")?;
+    assert_eq!(loaded.lixing, None);
+    assert_eq!(loaded.fetched_at, 1_700_000_456);
+    assert_eq!(loaded.current_resin, Some(18));
     Ok(())
 }
 

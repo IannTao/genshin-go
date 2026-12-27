@@ -3,6 +3,7 @@
 //! These types are intentionally free of any UI dependency so that other
 //! platform entry points can reuse them.
 
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Identifies the saved `MiHoYo` account and its verified game UID.
@@ -223,6 +224,90 @@ pub struct AccountProfileCache {
     pub role_combat_round: Option<u32>,
     /// Unix seconds when this cache entry was last updated.
     pub updated_at: u64,
+}
+
+/// One expedition entry from the `MiYouShe` daily note reply.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailyNoteExpedition {
+    /// Character side avatar URL returned by the daily note reply.
+    pub avatar_side_icon: Option<String>,
+    /// Optional character display name when the service or fixture provides it.
+    pub name: Option<String>,
+    /// Whether the expedition status is already finished.
+    pub finished: bool,
+    /// Remaining seconds until the expedition finishes, when reported.
+    pub remained_seconds: Option<u64>,
+}
+
+/// Parametric transformer cooldown summary from the daily note reply.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailyNoteTransformer {
+    /// Whether the account has obtained the gadget.
+    pub obtained: bool,
+    /// Whether the cooldown has completed and the gadget can be used.
+    pub reached: bool,
+    /// Remaining cooldown seconds when not yet ready.
+    pub remaining_seconds: u64,
+}
+
+/// One current/total progress pair for a `砺行修远` cycle.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailyNoteProgress {
+    /// Completed count.
+    pub current: u32,
+    /// Target count.
+    pub total: u32,
+}
+
+/// Version-activity `砺行修远` period and weekly progress, kept optional so
+/// missing service fields never fabricate zero values.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailyNoteLixing {
+    /// Current period progress.
+    pub period: Option<DailyNoteProgress>,
+    /// Current week progress.
+    pub week: Option<DailyNoteProgress>,
+}
+
+/// Parsed `MiYouShe` real-time daily note snapshot for one game UID.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailyNoteSnapshot {
+    /// Game UID owning this snapshot.
+    pub uid: String,
+    /// Current original resin amount.
+    pub current_resin: Option<u32>,
+    /// Maximum original resin capacity.
+    pub max_resin: Option<u32>,
+    /// Seconds until resin is full.
+    pub resin_recovery_time: Option<u64>,
+    /// Completed daily commissions.
+    pub finished_task_num: Option<u32>,
+    /// Total daily commissions.
+    pub total_task_num: Option<u32>,
+    /// Whether the extra commission reward has been claimed.
+    pub is_extra_task_reward_received: Option<bool>,
+    /// Remaining weekly boss resin discounts.
+    pub remain_resin_discount_num: Option<u32>,
+    /// Weekly boss resin discount limit.
+    pub resin_discount_num_limit: Option<u32>,
+    /// Current number of dispatched expeditions.
+    pub current_expedition_num: Option<u32>,
+    /// Maximum number of expeditions.
+    pub max_expedition_num: Option<u32>,
+    /// Individual expedition entries.
+    pub expeditions: Vec<DailyNoteExpedition>,
+    /// Current realm currency.
+    pub current_home_coin: Option<u32>,
+    /// Maximum realm currency capacity.
+    pub max_home_coin: Option<u32>,
+    /// Seconds until realm currency storage is full.
+    pub home_coin_recovery_time: Option<u64>,
+    /// Parametric transformer cooldown summary.
+    pub transformer: Option<DailyNoteTransformer>,
+    /// Optional version-activity progress for `砺行修远`.
+    pub lixing: Option<DailyNoteLixing>,
+    /// Unix seconds when the snapshot was fetched.
+    pub fetched_at: u64,
 }
 
 /// Aggregated local storage metrics and snapshot deltas for one game UID.

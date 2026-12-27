@@ -24,8 +24,8 @@ pub use migrations::SCHEMA_VERSION;
 pub use tx::{DbError, ReadTx, WriteTx};
 
 use crate::model::{
-    AccountProfileCache, Authorization, GameSignInRecord, GameSignInStatus, Profile,
-    UidOverviewMetrics, VerifiedAccount,
+    AccountProfileCache, Authorization, DailyNoteSnapshot, GameSignInRecord, GameSignInStatus,
+    Profile, UidOverviewMetrics, VerifiedAccount,
 };
 use std::fmt;
 use std::sync::Arc;
@@ -718,6 +718,62 @@ impl LocalDb {
         {
             let _ = cache;
             Err("本期仅支持在 Windows 保存账号资料缓存".into())
+        }
+    }
+
+    /// Loads the cached `MiYouShe` real-time daily note snapshot for `uid`.
+    pub fn load_daily_note_cache(&self, uid: &str) -> Result<Option<DailyNoteSnapshot>, String> {
+        #[cfg(target_os = "windows")]
+        {
+            crate::model::validate_uid(uid)?;
+            let row: Option<(String, i64)> = self.read(|tx| {
+                tx.query_optional(
+                    "SELECT snapshot_json, fetched_at FROM daily_note_cache WHERE uid = ?1",
+                    [uid],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+            })?;
+            let Some((json, fetched_at)) = row else {
+                return Ok(None);
+            };
+            let mut snapshot: DailyNoteSnapshot = serde_json::from_str(&json)
+                .map_err(|_| "实时便签缓存损坏，请刷新后重试".to_owned())?;
+            snapshot.fetched_at = u64::try_from(fetched_at).unwrap_or(snapshot.fetched_at);
+            Ok(Some(snapshot))
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = uid;
+            Ok(None)
+        }
+    }
+
+    /// Saves the latest successful `MiYouShe` real-time daily note snapshot.
+    pub fn save_daily_note_cache(&self, snapshot: &DailyNoteSnapshot) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            crate::model::validate_uid(&snapshot.uid)?;
+            let json =
+                serde_json::to_string(snapshot).map_err(|_| "实时便签缓存序列化失败".to_owned())?;
+            let fetched_at = i64::try_from(snapshot.fetched_at)
+                .map_err(|_| "实时便签缓存时间超出范围".to_owned())?;
+            self.write(|tx| {
+                tx.ensure_uid_space(&snapshot.uid)?;
+                tx.execute(
+                    "INSERT INTO daily_note_cache (uid, snapshot_json, fetched_at)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(uid) DO UPDATE SET
+                         snapshot_json = excluded.snapshot_json,
+                         fetched_at = excluded.fetched_at",
+                    rusqlite::params![snapshot.uid, json, fetched_at],
+                )?;
+                Ok(())
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = snapshot;
+            Err("本期仅支持在 Windows 保存实时便签缓存".into())
         }
     }
 
