@@ -504,6 +504,14 @@ fn farm_plan_is_deterministic_and_honors_progress_and_cancellation() {
         .iter()
         .find(|item| item.resource == ResourceKind::Elixir)
         .expect("elixir comparison");
+    assert_eq!(elixir.set_key.as_str(), "GladiatorsFinale");
+    assert!(
+        first
+            .comparisons
+            .iter()
+            .filter(|item| item.resource == ResourceKind::Dust)
+            .all(|item| item.set_key.as_str() == FIVE_STAR_SET)
+    );
     assert!(elixir.immediate_expected_gain > 0.0);
     assert!(elixir.after_expected_gain >= 0.0);
     assert!((0.0..=1.0).contains(&elixir.after_probability));

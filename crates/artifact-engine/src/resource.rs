@@ -506,6 +506,8 @@ pub struct FarmComparison {
     pub cost: u32,
     /// Candidate slot.
     pub slot: SlotKey,
+    /// Artifact set of the recommended customization or reshape.
+    pub set_key: ArtifactSetKey,
     /// Chosen pair of substats.
     pub locked_substats: Vec<StatKey>,
     /// Candidate artifact identity for dust reshaping, when applicable.
@@ -1037,6 +1039,7 @@ impl ResourceEngine {
                 resource: prep.resource,
                 cost: prep.cost,
                 slot: prep.slot,
+                set_key: prep.set_key,
                 locked_substats: prep.locked_substats,
                 artifact_id: prep.artifact_id,
                 immediate_expected_gain: prep.immediate_expected_gain,

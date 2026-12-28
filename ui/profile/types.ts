@@ -746,6 +746,7 @@ export interface PlannerResourceElixirRow {
   cost: number;
   affordable: boolean;
   hasRecommendation: boolean;
+  setKey: string | null;
   setLabel: string | null;
   mainStatLabel: string | null;
   substatsLabel: string | null;
@@ -757,6 +758,7 @@ export interface PlannerResourceElixirRow {
 export interface PlannerResourceDustRow {
   testId: string;
   artifactId: string;
+  setKey: string;
   setLabel: string;
   slot: string;
   slotLabel: string;
@@ -808,6 +810,7 @@ export interface PlannerFarmComparison {
   resourceLabel: string;
   cost: number;
   slot: string;
+  setKey: string | null;
   slotLabel: string;
   lockedSubstatsLabel: string;
   artifactId: string | null;

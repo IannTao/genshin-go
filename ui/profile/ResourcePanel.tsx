@@ -376,7 +376,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
           <ProfileIcon
             icon={() => ({
               kind: "artifact",
-              setKey: "",
+              setKey: row.setKey ?? "",
               slot: row.slot,
               rarity: 5,
             })}
@@ -503,7 +503,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
           <ProfileIcon
             icon={() => ({
               kind: "artifact",
-              setKey: "",
+              setKey: row.setKey ?? "",
               slot: row.slot,
               rarity: 5,
             })}
@@ -1293,7 +1293,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
                                 <ProfileIcon
                                   icon={() => ({
                                     kind: "artifact",
-                                    setKey: "",
+                                    setKey: item().setKey ?? "",
                                     slot: item().slot,
                                     rarity: 5,
                                   })}

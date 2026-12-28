@@ -619,6 +619,7 @@ fn farm_plan_json(plan: &FarmPlan, data: Option<&Data>) -> Value {
                 "resourceLabel": resource_label,
                 "cost": item.cost,
                 "slot": item.slot.as_key(),
+                "setKey": item.set_key.as_str(),
                 "slotLabel": slot_label(item.slot),
                 "lockedSubstatsLabel": locked_labels.join(" + "),
                 "artifactId": item.artifact_id.as_ref().map(artifact_engine::ArtifactId::as_str),
@@ -694,6 +695,7 @@ fn resource_json(
                         "cost": cost,
                         "affordable": cost <= elixir_budget,
                         "hasRecommendation": true,
+                        "setKey": item.set_key.as_str(),
                         "setLabel": set_name(data, item.set_key.as_str()),
                         "mainStatLabel": stat_label(item.main_stat),
                         "substatsLabel": format!(
@@ -712,6 +714,7 @@ fn resource_json(
                         "cost": cost,
                         "affordable": cost <= elixir_budget,
                         "hasRecommendation": false,
+                        "setKey": Value::Null,
                         "setLabel": Value::Null,
                         "mainStatLabel": Value::Null,
                         "substatsLabel": Value::Null,
@@ -741,6 +744,7 @@ fn resource_json(
                     json!({
                         "testId": format!("planner-resource-dust-{}", sanitized(item.artifact_id.as_str())),
                         "artifactId": item.artifact_id.as_str(),
+                        "setKey": item.set_key.as_str(),
                         "setLabel": set_name(data, item.set_key.as_str()),
                         "slot": item.slot.as_key(),
                         "slotLabel": slot_label(item.slot),
@@ -2918,12 +2922,29 @@ mod tests {
         assert_eq!(report["elixir"]["rows"][2]["cost"], 2);
         assert_eq!(report["elixir"]["rows"][3]["cost"], 4);
         assert_eq!(report["elixir"]["rows"][4]["cost"], 3);
+        let elixir_rows = report["elixir"]["rows"].as_array().expect("elixir rows");
+        assert!(
+            elixir_rows
+                .iter()
+                .any(|row| row["hasRecommendation"] == true)
+        );
+        for row in elixir_rows {
+            if row["hasRecommendation"] == true {
+                assert_eq!(row["setKey"], "GladiatorsFinale");
+            } else {
+                assert!(row["setKey"].is_null());
+            }
+        }
         assert!(report["dust"]["total"].as_u64().is_some());
         assert!(
             report["dust"]["rows"]
                 .as_array()
                 .is_some_and(|rows| !rows.is_empty())
         );
+        let dust_rows = report["dust"]["rows"].as_array().expect("dust rows");
+        for row in dust_rows {
+            assert_eq!(row["setKey"], "EmblemOfSeveredFate");
+        }
 
         refresh_resource(
             db,
@@ -3092,10 +3113,23 @@ mod tests {
                 .map(Vec::len),
             Some(5)
         );
+        let comparisons = completed["resource"]["longRun"]["result"]["comparisons"]
+            .as_array()
+            .expect("comparisons");
         assert!(
-            completed["resource"]["longRun"]["result"]["comparisons"]
-                .as_array()
-                .is_some_and(|rows| rows.iter().any(|row| row["resource"] == "elixir"))
+            comparisons
+                .iter()
+                .any(|row| row["resource"] == "elixir" && row["setKey"] == "GladiatorsFinale")
+        );
+        assert!(
+            comparisons
+                .iter()
+                .any(|row| row["resource"] == "dust" && row["setKey"] == "EmblemOfSeveredFate")
+        );
+        assert!(
+            comparisons
+                .iter()
+                .all(|row| row["setKey"].as_str().is_some_and(|key| !key.is_empty()))
         );
         assert_eq!(resource_progress_json(&state)["active"], false);
 
