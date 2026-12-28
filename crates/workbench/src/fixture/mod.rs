@@ -1386,6 +1386,16 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
                         .test_id("fixture-playtime-controls")
                         .on_press(move || playtime_controls.update(|open| *open = !*open))
                         .child(text("模拟游玩")),
+                )
+                // Share the existing row so the fixture panel keeps its height at narrow
+                // window sizes and does not clip the AppShell under test.
+                .child(
+                    view()
+                        .test_id("fixture-daily-note-controls")
+                        .on_press(move || daily_note_controls.update(|open| *open = !*open))
+                        .child(text(move || {
+                            format!("模拟便签 {}", daily_note_attempts.get())
+                        })),
                 ),
         )
         .child(when(move || playtime_controls.get(), move || {
@@ -1523,19 +1533,6 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
                         .child(text("模拟游戏签到授权失效")),
                 )
         }))
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(
-                    view()
-                        .test_id("fixture-daily-note-controls")
-                        .on_press(move || daily_note_controls.update(|open| *open = !*open))
-                        .child(text(move || {
-                            format!("模拟便签 {}", daily_note_attempts.get())
-                        })),
-                ),
-        )
         .child(when(move || daily_note_controls.get(), move || {
             view()
                 .flex_row()
