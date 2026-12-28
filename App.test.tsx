@@ -1324,17 +1324,20 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   expect(app.texts()).toContain("UID 1234505320");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
   expect(app.texts()).not.toContain("已拥有角色尚未同步");
-  expect(app.texts()).toContain("添加角色");
-  expect(app.texts()).toContain("暂无角色养成计划");
+  expect(app.texts()).toContain("添加养成对象");
+  expect(app.texts()).toContain("暂无养成计划");
   expect(app.texts().join("\n")).not.toContain("下一步：");
 
   await switchUidSpace(app, "123450531");
   await app.press("id:nav-profile");
   expect(app.texts()).toContain("UID 123450531");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
-  expect(app.texts()).toContain("添加角色");
+  expect(app.texts()).toContain("添加养成对象");
 
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("growth-search", "安柏");
+  await app.waitFor("id:growth-search-item-10000021");
   await app.press("id:growth-search-item-10000021");
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "21");
@@ -1357,8 +1360,11 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await app.press("保存养成计划");
   await app.waitFor("已保存安柏的养成计划");
 
-  await app.press("武器养成计划");
+  await app.press("id:growth-tab-weapon");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("weapon-growth-search", "13301");
+  await app.waitFor("id:weapon-growth-search-item-13301");
   await app.press("id:weapon-growth-search-item-13301");
   await app.clear("weapon-growth-target-level");
   await app.type("weapon-growth-target-level", "21");
@@ -1370,8 +1376,8 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await switchUidSpace(app, "1234505320");
   await app.press("id:nav-profile");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
-  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(500);
-  expect(app.texts()).toContain("添加武器");
+  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成").fontWeight).toBe(500);
+  expect(app.texts()).toContain("添加养成对象");
   expect(app.texts()).toContain("暂无武器养成计划");
   expect(app.texts().join("\n")).not.toContain("下一步：");
   expect(app.shows("id:growth-plan-weapon-growth-13301")).toBe(false);
@@ -1379,14 +1385,12 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await switchUidSpace(app, "123450531");
   await app.press("id:nav-profile");
   expect(app.spanStyle("id:profile-tab-growth >> text:养成计划").fontWeight).toBe(500);
-  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成计划").fontWeight).toBe(500);
-  expect(
-    app.shows("id:growth-plan-weapon-growth-13301 >> text:等级 1 → 21"),
-  ).toBe(true);
-  await app.press("角色养成计划");
-  expect(
-    app.shows("id:growth-plan-growth-10000021 >> text:等级 40 → 41"),
-  ).toBe(true);
+  expect(app.spanStyle("id:growth-tab-weapon >> text:武器养成").fontWeight).toBe(500);
+  expect(app.shows("id:growth-plan-weapon-growth-13301-step-level-value")).toBe(true);
+  expect(app.texts()).toContain("1 → 21");
+  await app.press("id:growth-tab-character");
+  expect(app.shows("id:growth-plan-growth-10000021-step-level-value")).toBe(true);
+  expect(app.texts()).toContain("40 → 41");
 
   await switchUidSpace(app, "1234505320");
 
@@ -1398,12 +1402,11 @@ windowsTest("keeps the active profile tab and refreshes data when switching betw
   await reopened.press("id:account-switch-uid-123450531");
   await reopened.press("id:nav-profile");
   await reopened.press("养成计划");
-  await reopened.press("id:growth-plan-growth-10000021");
+  await reopened.press("id:growth-plan-growth-10000021-open");
   expect(reopened.texts()).toContain("需求 10 · 库存 0 · 缺口 10");
-  await reopened.press("武器养成计划");
-  expect(
-    reopened.shows("id:growth-plan-weapon-growth-13301 >> text:等级 1 → 21"),
-  ).toBe(true);
+  await reopened.press("id:growth-tab-weapon");
+  expect(reopened.shows("id:growth-plan-weapon-growth-13301-step-level-value")).toBe(true);
+  expect(reopened.texts()).toContain("1 → 21");
 }, 60000);
 
 windowsTest("saves weapon growth without manual stock controls", async () => {
@@ -1411,8 +1414,11 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await createUidSpace(app, "123450224");
   await app.press("id:nav-profile");
   await app.press("养成计划");
-  await app.press("武器养成计划");
+  await app.press("id:growth-tab-weapon");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("weapon-growth-search", "13301");
+  await app.waitFor("id:weapon-growth-search-item-13301");
   await app.press("id:weapon-growth-search-item-13301");
   await app.clear("weapon-growth-target-level");
   await app.type("weapon-growth-target-level", "21");
@@ -1429,8 +1435,11 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await app.press("保存养成计划");
   await app.waitFor("已保存白缨枪的养成计划");
 
-  await app.press("角色养成计划");
+  await app.press("id:growth-tab-character");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("growth-search", "安柏");
+  await app.waitFor("id:growth-search-item-10000021");
   await app.press("id:growth-search-item-10000021");
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "2");
@@ -1439,8 +1448,13 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   await createUidSpace(app, "123450225");
   await app.press("id:nav-profile");
   await app.press("养成计划");
-  await app.press("武器养成计划");
+  await app.press("id:growth-tab-weapon");
   await app.waitFor("暂无武器养成计划");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
+  await app.clear("weapon-growth-search");
+  await app.type("weapon-growth-search", "13301");
+  await app.waitFor("id:weapon-growth-search-item-13301");
   await app.press("id:weapon-growth-search-item-13301");
   await app.clear("weapon-growth-target-level");
   await app.type("weapon-growth-target-level", "2");
@@ -1451,34 +1465,36 @@ windowsTest("saves weapon growth without manual stock controls", async () => {
   const reopened = await open(".", { width: 1024, height: 1000 });
   await reopened.press("id:nav-profile");
   await reopened.press("养成计划");
-  await reopened.press("武器养成计划");
-  await reopened.press("id:growth-plan-weapon-growth-13301");
+  await reopened.press("id:growth-tab-weapon");
+  await reopened.press("id:growth-plan-weapon-growth-13301-open");
   expect(reopened.texts()).toContain("强化矿折算 · 需求 400 · 缺口 400");
   await switchUidSpace(reopened, "123450224");
   await reopened.press("id:nav-profile");
-  await reopened.press("id:growth-plan-weapon-growth-13301");
+  await reopened.press("id:growth-plan-weapon-growth-13301-open");
   expect(reopened.texts()).toContain("强化矿折算 · 需求 60800 · 缺口 60800");
   expect(reopened.texts()).toContain("需求 2 · 库存 0 · 缺口 2");
   await reopened.clear("weapon-growth-current-level");
   await reopened.type("weapon-growth-current-level", "20");
   await reopened.press("保存养成计划");
-  await reopened.waitFor(
-    "id:growth-plan-weapon-growth-13301 >> text:等级 20 → 21",
-  );
-  expect(reopened.texts()).toContain("需求 5720 · 库存 0 · 缺口 5720");
+  await reopened.waitFor("id:growth-plan-weapon-growth-13301-step-level-value");
+  expect(reopened.texts()).toContain("20 → 21");
+  expect(reopened.texts()).toContain("缺 5720");
 
   await deleteUidHistoryOnAccount(reopened, "123450224");
   await reopened.press("id:nav-profile");
   await reopened.waitFor("暂无武器养成计划");
+  await reopened.press("id:growth-add-object");
+  await reopened.waitFor("id:growth-picker");
   await reopened.clear("weapon-growth-search");
   await reopened.type("weapon-growth-search", "13301");
+  await reopened.waitFor("id:weapon-growth-search-item-13301");
   await reopened.press("id:weapon-growth-search-item-13301");
   await reopened.clear("weapon-growth-target-level");
   await reopened.type("weapon-growth-target-level", "2");
   expect(reopened.texts()).toContain("需求 40 · 库存 0 · 缺口 40");
   await switchUidSpace(reopened, "123450225");
   await reopened.press("id:nav-profile");
-  await reopened.press("id:growth-plan-weapon-growth-13301");
+  await reopened.press("id:growth-plan-weapon-growth-13301-open");
 }, 60000);
 
 windowsTest("applies the four ascension phases of a one-star weapon", async () => {
@@ -1486,8 +1502,11 @@ windowsTest("applies the four ascension phases of a one-star weapon", async () =
   await createUidSpace(app, "123450226");
   await app.press("id:nav-profile");
   await app.press("养成计划");
-  await app.press("武器养成计划");
+  await app.press("id:growth-tab-weapon");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("weapon-growth-search", "无锋剑");
+  await app.waitFor("id:weapon-growth-search-item-11101");
   await app.press("id:weapon-growth-search-item-11101");
   await app.clear("weapon-growth-current-level");
   await app.type("weapon-growth-current-level", "60");
@@ -1512,8 +1531,11 @@ windowsTest("plans the Exaiphanes Blade's quest levels without enhancement mater
   await createUidSpace(app, "123450227");
   await app.press("id:nav-profile");
   await app.press("养成计划");
-  await app.press("武器养成计划");
+  await app.press("id:growth-tab-weapon");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("weapon-growth-search", "星锋剑");
+  await app.waitFor("id:weapon-growth-search-item-11521");
   await app.press("id:weapon-growth-search-item-11521");
   await app.clear("weapon-growth-target-phase");
   await app.type("weapon-growth-target-phase", "2");
@@ -1522,9 +1544,8 @@ windowsTest("plans the Exaiphanes Blade's quest levels without enhancement mater
   await app.type("weapon-growth-target-level", "40");
   await app.waitFor("无需养成材料");
   await app.press("保存养成计划");
-  await app.waitFor(
-    "id:growth-plan-weapon-growth-11521 >> text:等级 1 → 40",
-  );
+  await app.waitFor("id:growth-plan-weapon-growth-11521-step-level-value");
+  expect(app.texts()).toContain("1 → 40");
 }, 60000);
 
 windowsTest("counts experience-book rounding at ascension caps", async () => {
@@ -1532,8 +1553,11 @@ windowsTest("counts experience-book rounding at ascension caps", async () => {
   await createUidSpace(app, "123450223");
   await app.press("id:nav-profile");
   await app.press("养成计划");
-  await app.press("角色养成计划");
+  await app.press("id:growth-tab-character");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("growth-search", "安柏");
+  await app.waitFor("id:growth-search-item-10000021");
   await app.press("id:growth-search-item-10000021");
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "22");
@@ -1556,8 +1580,11 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await createUidSpace(app, "123450221");
   await app.press("id:nav-profile");
   await app.press("养成计划");
-  await app.press("角色养成计划");
+  await app.press("id:growth-tab-character");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("growth-search", "安柏");
+  await app.waitFor("id:growth-search-item-10000021");
   await app.press("id:growth-search-item-10000021");
   await app.clear("growth-current-level");
   await app.type("growth-current-level", "20");
@@ -1573,6 +1600,11 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   await createUidSpace(app, "123450222");
   await app.press("id:nav-profile");
   await app.waitFor("暂无角色养成计划");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
+  await app.clear("growth-search");
+  await app.type("growth-search", "安柏");
+  await app.waitFor("id:growth-search-item-10000021");
   await app.press("id:growth-search-item-10000021");
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "2");
@@ -1582,12 +1614,12 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   const reopened = await open(".", { width: 1024, height: 1000 });
   await reopened.press("id:nav-profile");
   await reopened.press("养成计划");
-  await reopened.press("角色养成计划");
-  await reopened.press("id:growth-plan-growth-10000021");
+  await reopened.press("id:growth-tab-character");
+  await reopened.press("id:growth-plan-growth-10000021-open");
   expect(reopened.texts()).toContain("经验书折算 · 需求 1000 · 缺口 1000");
   await switchUidSpace(reopened, "123450221");
   await reopened.press("id:nav-profile");
-  await reopened.press("id:growth-plan-growth-10000021");
+  await reopened.press("id:growth-plan-growth-10000021-open");
   expect(reopened.texts()).toContain("需求 3 · 库存 0 · 缺口 3");
   await reopened.clear("growth-current-level");
   await reopened.type("growth-current-level", "40");
@@ -1603,14 +1635,17 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   expect(reopened.texts()).toContain("需求 15 · 库存 0 · 缺口 15");
   expect(reopened.texts()).toContain("需求 49400 · 库存 0 · 缺口 49400");
   await reopened.press("保存养成计划");
-  await reopened.waitFor(
-    "id:growth-plan-growth-10000021 >> text:等级 40 → 41",
-  );
+  await reopened.waitFor("id:growth-plan-growth-10000021-step-level-value");
+  expect(reopened.texts()).toContain("40 → 41");
 
   await deleteUidHistoryOnAccount(reopened, "123450221");
   await reopened.press("id:nav-profile");
   await reopened.waitFor("暂无角色养成计划");
+  await reopened.press("id:growth-add-object");
+  await reopened.waitFor("id:growth-picker");
+  await reopened.clear("growth-search");
   await reopened.type("growth-search", "安柏");
+  await reopened.waitFor("id:growth-search-item-10000021");
   await reopened.press("id:growth-search-item-10000021");
   await reopened.clear("growth-target-level");
   await reopened.type("growth-target-level", "20");
@@ -1619,7 +1654,7 @@ windowsTest("saves a character plan and reads captured stock for the selected UI
   expect(reopened.texts()).toContain("需求 3 · 库存 0 · 缺口 3");
   await switchUidSpace(reopened, "123450222");
   await reopened.press("id:nav-profile");
-  await reopened.press("id:growth-plan-growth-10000021");
+  await reopened.press("id:growth-plan-growth-10000021-open");
   expect(reopened.texts()).toContain("经验书折算 · 需求 1000 · 缺口 1000");
 }, 60000);
 
@@ -1628,8 +1663,11 @@ windowsTest("opens material details from a growth plan and returns with edits in
   await createUidSpace(app, "123450234");
   await app.press("id:nav-profile");
   await app.press("养成计划");
-  await app.press("角色养成计划");
+  await app.press("id:growth-tab-character");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("growth-search", "安柏");
+  await app.waitFor("id:growth-search-item-10000021");
   await app.press("id:growth-search-item-10000021");
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "21");
