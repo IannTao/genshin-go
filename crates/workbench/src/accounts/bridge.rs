@@ -1444,4 +1444,72 @@ mod issue_311_tests {
         let result = RESULT.with(|slot| slot.borrow_mut().take());
         assert_eq!(result, Some(Ok(())));
     }
+
+    fn run_large_311() -> Result<(), String> {
+        const ACTIVE: &str = "123456789";
+        const REMOVED: &str = "987654321";
+        let temp = TempDb::with_uids("genshin-go-311-large-profile", &[ACTIVE, REMOVED])?;
+        let data = crate::encyclopedia::Data::parse(&crate::encyclopedia::bundled_bytes()?)?;
+        let active_fixture = crate::profile_fixture_seed::seed_large_profile(&temp, ACTIVE, &data)?;
+        let removed_fixture =
+            crate::profile_fixture_seed::seed_large_profile(&temp, REMOVED, &data)?;
+        assert_eq!(active_fixture.characters.len(), 90);
+        assert_eq!(removed_fixture.characters.len(), 90);
+        assert!(active_fixture.artifacts >= 800);
+        assert!(active_fixture.materials >= 1200);
+        temp.select_uid(ACTIVE, false)?;
+        let (bridge, profile) = build_bridge(&temp)?;
+
+        genshin_go_core::local_db::reset_overview_metrics_read_count();
+        genshin_go_core::local_db::reset_space_summary_read_count();
+        genshin_go_core::inventory::store::reset_inventory_decode_count();
+        let snapshot = bridge.snapshot();
+        assert_eq!(snapshot.spaces.uids.len(), 2);
+        assert_eq!(genshin_go_core::local_db::overview_metrics_read_count(), 0);
+        assert_eq!(
+            genshin_go_core::local_db::space_summary_read_count(),
+            1,
+            "UID spaces summary should use one lightweight SQL query"
+        );
+        assert_eq!(
+            genshin_go_core::inventory::store::inventory_decode_count(),
+            0,
+            "opening account spaces must not decode large inventory JSON"
+        );
+
+        let started = Instant::now();
+        bridge.remove_uid_space(REMOVED);
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "removing a non-active 90-character UID space took {elapsed:?}"
+        );
+        assert_eq!(profile.get_untracked().active_uid.as_deref(), Some(ACTIVE));
+        assert!(!profile.get_untracked().uids.contains(&REMOVED.to_owned()));
+        assert_eq!(
+            genshin_go_core::inventory::store::inventory_decode_count(),
+            0
+        );
+        let after = bridge.snapshot();
+        assert_eq!(after.spaces.uids.len(), 1);
+        assert_eq!(after.spaces.uids[0].uid, ACTIVE);
+        assert!(temp.load_account_profile_cache(REMOVED)?.is_none());
+        Ok(())
+    }
+
+    #[component]
+    fn BridgeLarge311() -> impl IntoElement {
+        let result = run_large_311();
+        RESULT.with(|slot| *slot.borrow_mut() = Some(result));
+        view()
+    }
+
+    #[test]
+    fn removing_non_active_large_90_character_space_stays_light() {
+        let mut core = Core::new(ApproxTextEngine, size(px(200.0), px(200.0)));
+        core.mount_root(&Root::of::<BridgeLarge311>());
+        let _ = core.commit();
+        let result = RESULT.with(|slot| slot.borrow_mut().take());
+        assert_eq!(result, Some(Ok(())));
+    }
 }

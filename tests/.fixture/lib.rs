@@ -30,6 +30,111 @@ impl FixtureMetrics {
     pub fn reset_achievements_browse_count() {
         genshin_go_workbench::fixture::reset_achievements_browse_count();
     }
+
+    /// Selects the small default two-character profile fixture.
+    pub fn use_small_profile_fixture() {
+        genshin_go_workbench::fixture::use_small_profile_fixture();
+    }
+
+    /// Selects the contract fixture with Nahida overrides and equip fallbacks.
+    pub fn use_contract_profile_fixture() {
+        genshin_go_workbench::fixture::use_contract_profile_fixture();
+    }
+
+    /// Selects the 90-character large account profile fixture.
+    pub fn use_large_profile_fixture() {
+        genshin_go_workbench::fixture::use_large_profile_fixture();
+    }
+
+    /// Selects the small fixture whose loopback images return 404.
+    pub fn use_not_found_profile_fixture() {
+        genshin_go_workbench::fixture::use_not_found_profile_fixture();
+    }
+
+    /// Selects the small fixture with an unreachable image origin.
+    pub fn use_offline_profile_fixture() {
+        genshin_go_workbench::fixture::use_offline_profile_fixture();
+    }
+
+    /// Returns the large-fixture card order metadata.
+    pub fn profile_fixture_info() -> String {
+        genshin_go_workbench::fixture::profile_fixture_info()
+    }
+
+    /// Returns the loopback image response log.
+    pub fn profile_image_request_log() -> String {
+        genshin_go_workbench::fixture::profile_image_request_log()
+    }
+
+    /// Clears the loopback image response log.
+    pub fn reset_profile_image_requests() {
+        genshin_go_workbench::fixture::reset_profile_image_requests();
+    }
+
+    /// Toggles loopback image responses between 200 and 404.
+    pub fn set_profile_image_failure(failed: bool) {
+        genshin_go_workbench::fixture::set_profile_image_failure(failed);
+    }
+
+    /// Returns how many loopback image responses returned 200.
+    pub fn profile_image_served_count() -> u32 {
+        genshin_go_workbench::fixture::profile_image_served_count()
+    }
+
+    /// Returns how many loopback image responses returned 404.
+    pub fn profile_image_not_found_count() -> u32 {
+        genshin_go_workbench::fixture::profile_image_not_found_count()
+    }
+
+    /// Resets the store and profile projection counters.
+    pub fn reset_profile_metrics() {
+        genshin_go_workbench::fixture::reset_profile_metrics();
+    }
+
+    /// Returns SQLite connections opened in the measurement window.
+    pub fn profile_store_connections() -> u32 {
+        genshin_go_workbench::fixture::profile_store_connections()
+    }
+
+    /// Returns JSON decodes in the measurement window.
+    pub fn profile_store_json_decodes() -> u32 {
+        genshin_go_workbench::fixture::profile_store_json_decodes()
+    }
+
+    /// Returns SQLite rows read in the measurement window.
+    pub fn profile_store_rows() -> u32 {
+        genshin_go_workbench::fixture::profile_store_rows()
+    }
+
+    /// Returns snapshot projections in the measurement window.
+    pub fn profile_snapshot_count() -> u32 {
+        genshin_go_workbench::fixture::profile_snapshot_count()
+    }
+
+    /// Returns planner recomputes in the measurement window.
+    pub fn profile_planner_recompute_count() -> u32 {
+        genshin_go_workbench::fixture::profile_planner_recompute_count()
+    }
+
+    /// Returns roster card projections in the measurement window.
+    pub fn profile_roster_card_count() -> u32 {
+        genshin_go_workbench::fixture::profile_roster_card_count()
+    }
+
+    /// Returns detail projections in the measurement window.
+    pub fn profile_detail_projection_count() -> u32 {
+        genshin_go_workbench::fixture::profile_detail_projection_count()
+    }
+
+    /// Returns the last character-select bridge duration in milliseconds.
+    pub fn profile_last_select_ms() -> u32 {
+        genshin_go_workbench::fixture::profile_last_select_ms()
+    }
+
+    /// Returns the optional screenshot output directory.
+    pub fn profile_screenshot_dir() -> String {
+        genshin_go_workbench::fixture::profile_screenshot_dir()
+    }
 }
 
 #[native_module("genshin-go/native")]

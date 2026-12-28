@@ -587,6 +587,9 @@ pub struct WorkbenchRuntime {
     #[cfg(target_os = "windows")]
     /// Optional scripted wish-sync port installed by the isolated fixture host.
     pub(crate) wish_sync: Option<Rc<dyn crate::wishes::port::WishSyncPort>>,
+    /// Optional image-cache origin override installed by the isolated fixture host.
+    #[cfg(feature = "fixture")]
+    pub(crate) image_cache_origin: Option<String>,
 }
 
 impl WorkbenchRuntime {
@@ -619,6 +622,8 @@ impl WorkbenchRuntime {
             settings,
             #[cfg(target_os = "windows")]
             wish_sync: None,
+            #[cfg(feature = "fixture")]
+            image_cache_origin: None,
         }
     }
 
@@ -635,6 +640,8 @@ impl WorkbenchRuntime {
             settings,
             #[cfg(target_os = "windows")]
             wish_sync: None,
+            #[cfg(feature = "fixture")]
+            image_cache_origin: None,
         }
     }
 
@@ -658,6 +665,8 @@ impl WorkbenchRuntime {
             settings,
             #[cfg(target_os = "windows")]
             wish_sync: None,
+            #[cfg(feature = "fixture")]
+            image_cache_origin: None,
         }
     }
 
@@ -805,7 +814,10 @@ struct LibraryServices {
 }
 
 /// Opens the encyclopedia and the image cache once so every page observes the same state.
-fn open_library(app_data: &Result<AppDataDir, String>) -> Option<LibraryServices> {
+fn open_library(
+    app_data: &Result<AppDataDir, String>,
+    image_cache_origin: Option<&str>,
+) -> Option<LibraryServices> {
     let directory = app_data.as_ref().ok()?;
     let encyclopedia = crate::encyclopedia::Encyclopedia::open(directory);
     match &encyclopedia {
@@ -824,7 +836,7 @@ fn open_library(app_data: &Result<AppDataDir, String>) -> Option<LibraryServices
     }
     Some(LibraryServices {
         encyclopedia,
-        image_cache: crate::image_cache::ImageCache::open(directory),
+        image_cache: crate::image_cache::ImageCache::open_configured(directory, image_cache_origin),
     })
 }
 
@@ -955,8 +967,13 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         settings: settings_module,
         #[cfg(target_os = "windows")]
             wish_sync: fixture_wish_sync,
+        #[cfg(feature = "fixture")]
+        image_cache_origin,
     } = runtime;
-    let library = open_library(&app_data);
+    #[cfg(feature = "fixture")]
+    let library = open_library(&app_data, image_cache_origin.as_deref());
+    #[cfg(not(feature = "fixture"))]
+    let library = open_library(&app_data, None);
     let mut settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
     #[cfg(target_os = "windows")]
     {

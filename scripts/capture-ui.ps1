@@ -77,6 +77,127 @@ if (-not (Get-Command nsh -ErrorAction SilentlyContinue)) {
     throw '未找到 nsh（预期位于 PATH）'
 }
 
+Add-Type -AssemblyName System.Drawing
+if (-not ('GenshinGoImageLoopback' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+public sealed class GenshinGoImageLoopback : IDisposable
+{
+    private readonly TcpListener listener;
+    private readonly Thread thread;
+    private volatile bool running = true;
+    private readonly byte[] png;
+
+    public string BaseUrl { get; private set; }
+
+    public GenshinGoImageLoopback(byte[] png)
+    {
+        this.png = png;
+        this.listener = new TcpListener(IPAddress.Loopback, 0);
+        this.listener.Start();
+        int port = ((IPEndPoint)this.listener.LocalEndpoint).Port;
+        this.BaseUrl = "http://127.0.0.1:" + port;
+        this.thread = new Thread(this.AcceptLoop);
+        this.thread.IsBackground = true;
+        this.thread.Start();
+    }
+
+    private void AcceptLoop()
+    {
+        while (running)
+        {
+            TcpClient client;
+            try { client = listener.AcceptTcpClient(); }
+            catch { break; }
+            ThreadPool.QueueUserWorkItem(delegate { Handle(client); });
+        }
+    }
+
+    private void Handle(TcpClient client)
+    {
+        try
+        {
+            client.ReceiveTimeout = 5000;
+            using (NetworkStream stream = client.GetStream())
+            {
+                byte[] buffer = new byte[4096];
+                MemoryStream request = new MemoryStream();
+                while (request.Length < 8192)
+                {
+                    int read = stream.Read(buffer, 0, buffer.Length);
+                    if (read <= 0) { break; }
+                    request.Write(buffer, 0, read);
+                    string partial = Encoding.ASCII.GetString(request.ToArray());
+                    if (partial.Contains("\r\n\r\n")) { break; }
+                }
+                string head = Encoding.ASCII.GetString(request.ToArray());
+                string[] lines = head.Split(new string[] { "\r\n" }, StringSplitOptions.None);
+                if (lines.Length == 0) { return; }
+                string[] first = lines[0].Split(' ');
+                if (first.Length < 2) { return; }
+                string path = first[1].Split('?')[0].ToLowerInvariant();
+                bool isImage = path.EndsWith(".png") || path.EndsWith(".jpg") || path.EndsWith(".jpeg") || path.EndsWith(".webp") || path.EndsWith(".gif");
+                int status = isImage ? 200 : 404;
+                string reason = isImage ? "OK" : "Not Found";
+                byte[] body = isImage ? png : new byte[0];
+                string header = "HTTP/1.1 " + status + " " + reason + "\r\nContent-Type: image/png\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n";
+                byte[] headerBytes = Encoding.ASCII.GetBytes(header);
+                stream.Write(headerBytes, 0, headerBytes.Length);
+                if (body.Length > 0) { stream.Write(body, 0, body.Length); }
+                stream.Flush();
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            client.Close();
+        }
+    }
+
+    public void Dispose()
+    {
+        running = false;
+        try { listener.Stop(); } catch { }
+        try { thread.Join(1000); } catch { }
+    }
+}
+'@
+}
+
+$fixtureIconBitmap = [System.Drawing.Bitmap]::new(64, 64)
+try {
+    $fixtureGraphics = [System.Drawing.Graphics]::FromImage($fixtureIconBitmap)
+    try {
+        $fixtureGraphics.Clear([System.Drawing.Color]::FromArgb(52, 108, 168))
+        $fixtureBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(244, 196, 86))
+        try {
+            $fixtureGraphics.FillRectangle($fixtureBrush, 12, 12, 40, 40)
+        } finally {
+            $fixtureBrush.Dispose()
+        }
+    } finally {
+        $fixtureGraphics.Dispose()
+    }
+    $fixtureStream = [System.IO.MemoryStream]::new()
+    try {
+        $fixtureIconBitmap.Save($fixtureStream, [System.Drawing.Imaging.ImageFormat]::Png)
+        $fixtureImageBytes = $fixtureStream.ToArray()
+    } finally {
+        $fixtureStream.Dispose()
+    }
+} finally {
+    $fixtureIconBitmap.Dispose()
+}
+$imageServer = [GenshinGoImageLoopback]::new($fixtureImageBytes)
+
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $pluginCatalog = Join-Path $repoRoot 'tests' 'data' 'plugin-catalog.json'
 $gameData = Join-Path $repoRoot 'assets' 'game-data-v2.json'
@@ -231,6 +352,12 @@ test("capture ui wide dual-theme screenshots", async () => {
     if (seeded && target.key === "achievements") {
       if (!app.shows("id:achievement-collection-sidebar") || app.shows("id:achievement-collection-switch")) {
         throw new Error("achievements: wide desktop must keep the collection sidebar and hide the narrow selector");
+      }
+    }
+    if (seeded && target.key === "profile") {
+      await app.waitFor("id:roster-character-icon-KamisatoAyaka-Cryo-image", { timeout: 15000 });
+      if (app.shows("id:roster-character-icon-KamisatoAyaka-Cryo-placeholder")) {
+        throw new Error("profile: real character icon stayed on a placeholder");
       }
     }
 
@@ -447,6 +574,11 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.wait(120);
       await app.press("id:roster-character-open-KamisatoAyaka-Cryo");
       await app.waitFor("id:profile-character-detail");
+      await app.waitFor("id:profile-character-detail-gacha-image", { timeout: 15000 });
+      await app.waitFor("id:profile-character-detail-weapon-icon-image", { timeout: 15000 });
+      if (app.shows("id:profile-character-detail-gacha-placeholder")) {
+        throw new Error("profile: character portrait stayed on a placeholder");
+      }
       await app.wait(180);
       await app.screenshot(target.dir + "/profile-detail-light.png");
       await app.setColorScheme("dark");
@@ -751,7 +883,7 @@ try {
     Remove-Item Env:GENSHIN_GO_ENCYCLOPEDIA -ErrorAction SilentlyContinue
     $env:GENSHIN_GO_ENCYCLOPEDIA_URL = 'http://127.0.0.1:9/encyclopedia-v3.json'
     $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = 'off'
-    $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = ''
+    $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $imageServer.BaseUrl
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $captureFixture
 
     if ($Seeded) {
@@ -847,6 +979,9 @@ try {
     $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = $previousEncyclopediaAutoRefresh
     $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousImageCacheOrigin
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
+    if ($null -ne $imageServer) {
+        $imageServer.Dispose()
+    }
     $resolvedTestData = Get-Item -LiteralPath $createdDirectory.FullName -Force
     if ($resolvedTestData.PSIsContainer -and
         $resolvedTestData.FullName -eq $testData -and

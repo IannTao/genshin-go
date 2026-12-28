@@ -459,6 +459,12 @@ helper. Its capture scenarios cover denied elevation, a listener that is never
 ready or times out, a skipped or cancelled sync, a recorded session that ends
 before all four categories arrive, partial categories, and launch coordination
 with plugin injection.
+Real-image and 90-character performance regressions (#318) use a loopback PNG
+image server inside the isolated profile fixture and a shared 90-character,
+four-snapshot inventory seed. See
+[docs/performance/real-image-regression.md](docs/performance/real-image-regression.md)
+for the Rust/TSX/real-window commands and screenshot entry.
+
 From `tests/.fixture` (with isolated `GENSHIN_GO_DATA_DIR` and `APPDATA`), run
 `nsh test .windows/tsx-account-dialogs.test.tsx --target windows` to verify the TSX
 account removal and history deletion dialogs keep reading order, Tab trapping,

@@ -691,6 +691,88 @@ async fn loopback_origin_serves_an_image_over_http() -> Result<(), String> {
 }
 
 #[tokio::test]
+async fn loopback_origin_mirrors_trusted_official_urls_and_keeps_whitelist() -> Result<(), String> {
+    let temp = TempDir::new("loopback-official")?;
+    let file = png()?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|error| error.to_string())?;
+    let address = listener.local_addr().map_err(|error| error.to_string())?;
+    let payload = file.clone();
+    let requested = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let requested_by_server = requested.clone();
+    let server = tokio::spawn(async move {
+        let Ok((mut socket, _)) = listener.accept().await else {
+            return;
+        };
+        let mut request = [0_u8; 2048];
+        let read = tokio::io::AsyncReadExt::read(&mut socket, &mut request)
+            .await
+            .unwrap_or_default();
+        let head = String::from_utf8_lossy(&request[..read]).into_owned();
+        if let Some(path) = head.split_whitespace().nth(1)
+            && let Ok(mut log) = requested_by_server.lock()
+        {
+            log.push(path.to_owned());
+        }
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n",
+            payload.len()
+        );
+        let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, header.as_bytes()).await;
+        let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, &payload).await;
+        let _ = tokio::io::AsyncWriteExt::shutdown(&mut socket).await;
+    });
+    let origin =
+        TrustedOrigin::from_origin_str(&format!("http://{address}")).ok_or("回环源应可用")?;
+    let cache = cache_with(&temp, Some(origin));
+    let official =
+        "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_RelicIcon_14001_4.png";
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        cache.load(official, placeholder()),
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    server.await.map_err(|error| error.to_string())?;
+    let path = outcome
+        .cached_path()
+        .ok_or("受信官方 URL 应经回环夹具真实落盘")?;
+    assert_eq!(fs::read(path).map_err(|error| error.to_string())?, file);
+    assert_eq!(
+        requested
+            .lock()
+            .map_err(|_| "request log poisoned".to_owned())?
+            .as_slice(),
+        ["/game_record/genshin/equip/UI_RelicIcon_14001_4.png"],
+        "回环模式只按路径镜像受信官方主机"
+    );
+    let cached = cache
+        .cached_path_if_present(official)
+        .ok_or("缓存键应保持原始官方 URL")?;
+    assert!(cached.is_file());
+
+    for rejected in [
+        "https://example.com/game_record/genshin/equip/a.png",
+        "http://upload-os-bbs.mihoyo.com/game_record/genshin/equip/a.png",
+        "https://upload-os-bbs.mihoyo.com.evil.example/a.png",
+    ] {
+        let outcome = cache
+            .load_with(rejected, placeholder(), 1_000, |_url| async {
+                panic!("非受信主机不得请求回环夹具：{rejected}");
+            })
+            .await;
+        assert!(outcome.is_placeholder(), "{rejected} should be rejected");
+        assert_eq!(
+            outcome.failure(),
+            Some(ImageFailure::OriginRejected),
+            "{rejected}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn cache_hits_batch_persistence_and_flush_on_drop() -> Result<(), String> {
     let temp = TempDir::new("hit-batch")?;
     let file = png()?;

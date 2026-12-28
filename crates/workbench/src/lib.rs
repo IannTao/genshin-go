@@ -70,7 +70,7 @@ mod presets;
 pub mod profile;
 #[cfg(target_os = "windows")]
 mod profile_bridge;
-#[cfg(all(feature = "fixture", target_os = "windows"))]
+#[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
 pub mod profile_fixture_seed;
 #[cfg(target_os = "windows")]
 pub use profile_bridge::NativeProfile;

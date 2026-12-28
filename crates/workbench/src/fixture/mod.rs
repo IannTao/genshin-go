@@ -38,7 +38,147 @@ use std::{
 };
 
 pub mod profile;
+mod profile_images;
 pub use profile::{ProfileHost, ProfileHostEvent};
+
+/// Selects the small default two-character profile fixture.
+pub fn use_small_profile_fixture() {
+    profile::configure(
+        profile::ProfileSeedMode::Small,
+        profile::ProfileImageMode::Loopback,
+    );
+}
+
+/// Selects the contract fixture with Nahida overrides and equip fallbacks.
+pub fn use_contract_profile_fixture() {
+    profile::configure(
+        profile::ProfileSeedMode::Contract,
+        profile::ProfileImageMode::Loopback,
+    );
+}
+
+/// Selects the 90-character, multi-snapshot large account fixture.
+pub fn use_large_profile_fixture() {
+    profile::configure(
+        profile::ProfileSeedMode::Large,
+        profile::ProfileImageMode::Loopback,
+    );
+}
+
+/// Selects the small fixture with loopback images returning 404.
+pub fn use_not_found_profile_fixture() {
+    profile::configure(
+        profile::ProfileSeedMode::Small,
+        profile::ProfileImageMode::NotFound,
+    );
+}
+
+/// Selects the small fixture with an unreachable image origin (offline).
+pub fn use_offline_profile_fixture() {
+    profile::configure(
+        profile::ProfileSeedMode::Small,
+        profile::ProfileImageMode::Offline,
+    );
+}
+
+/// Clears any pending profile fixture configuration.
+pub fn reset_profile_fixture_config() {
+    profile::reset_configuration();
+}
+
+/// Returns the large-fixture card order metadata.
+#[must_use]
+pub fn profile_fixture_info() -> String {
+    profile::fixture_info()
+}
+
+/// Returns the loopback image response log (`<status> <path>` per line).
+#[must_use]
+pub fn profile_image_request_log() -> String {
+    profile_images::request_log()
+}
+
+/// Clears the loopback image response log.
+pub fn reset_profile_image_requests() {
+    profile_images::reset_requests();
+}
+
+/// Toggles the loopback fixture between 200 PNG responses and 404 failures.
+pub fn set_profile_image_failure(failed: bool) {
+    profile_images::set_failed(failed);
+}
+
+/// Returns how many loopback image responses returned 200.
+#[must_use]
+pub fn profile_image_served_count() -> u32 {
+    profile_images::served_count()
+}
+
+/// Returns how many loopback image responses returned 404.
+#[must_use]
+pub fn profile_image_not_found_count() -> u32 {
+    profile_images::not_found_count()
+}
+
+/// Resets the thread-local store and profile projection counters.
+pub fn reset_profile_metrics() {
+    genshin_go_core::test_metrics::reset();
+    crate::profile_bridge::perf_metrics::reset();
+}
+
+/// Returns SQLite connections opened in the current measurement window.
+#[must_use]
+pub fn profile_store_connections() -> u32 {
+    u32::try_from(genshin_go_core::test_metrics::snapshot().connections).unwrap_or(u32::MAX)
+}
+
+/// Returns roster/inventory JSON decodes in the current measurement window.
+#[must_use]
+pub fn profile_store_json_decodes() -> u32 {
+    u32::try_from(genshin_go_core::test_metrics::snapshot().json_decodes).unwrap_or(u32::MAX)
+}
+
+/// Returns SQLite rows read in the current measurement window.
+#[must_use]
+pub fn profile_store_rows() -> u32 {
+    u32::try_from(genshin_go_core::test_metrics::snapshot().rows).unwrap_or(u32::MAX)
+}
+
+/// Returns snapshot projections in the current measurement window.
+#[must_use]
+pub fn profile_snapshot_count() -> u32 {
+    u32::try_from(crate::profile_bridge::perf_metrics::snapshot().0).unwrap_or(u32::MAX)
+}
+
+/// Returns planner recomputes in the current measurement window.
+#[must_use]
+pub fn profile_planner_recompute_count() -> u32 {
+    u32::try_from(crate::profile_bridge::perf_metrics::snapshot().1).unwrap_or(u32::MAX)
+}
+
+/// Returns roster card projections in the current measurement window.
+#[must_use]
+pub fn profile_roster_card_count() -> u32 {
+    u32::try_from(crate::profile_bridge::perf_metrics::snapshot().2).unwrap_or(u32::MAX)
+}
+
+/// Returns detail projections in the current measurement window.
+#[must_use]
+pub fn profile_detail_projection_count() -> u32 {
+    u32::try_from(crate::profile_bridge::perf_metrics::snapshot().3).unwrap_or(u32::MAX)
+}
+
+/// Returns the last character-select bridge duration in milliseconds.
+#[must_use]
+pub fn profile_last_select_ms() -> u32 {
+    u32::try_from(crate::profile_bridge::perf_metrics::last_select_ms()).unwrap_or(u32::MAX)
+}
+
+/// Returns the optional screenshot output directory for real-window tests.
+#[must_use]
+pub fn profile_screenshot_dir() -> String {
+    std::env::var("GENSHIN_GO_PROFILE_SCREENSHOT_DIR").unwrap_or_default()
+}
 
 mod wishes;
 
@@ -1111,6 +1251,7 @@ fn fixture_runtime(
         game_proxy: Rc::new(NoopGameProxyPort),
         settings,
         wish_sync: Some(wish_sync),
+        image_cache_origin: None,
     }
 }
 

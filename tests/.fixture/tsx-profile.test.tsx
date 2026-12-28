@@ -44,13 +44,20 @@ test(
     expect(
       app.viewStyle("id:roster-character-open-Traveler-Anemo")?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(LIGHT.card));
+    await app.waitFor("id:roster-character-icon-Traveler-Anemo-image", {
+      timeout: 12000,
+    });
+    await app.waitFor("id:roster-character-icon-Amber-Pyro-image", {
+      timeout: 12000,
+    });
+    expect(app.shows("id:roster-character-icon-Traveler-Anemo-placeholder")).toBe(false);
+    expect(app.shows("id:roster-character-icon-Amber-Pyro-placeholder")).toBe(false);
     expect(
-      app
-        .viewStyle("id:roster-character-icon-Traveler-Anemo-placeholder")
+      app.viewStyle("id:roster-character-icon-Traveler-Anemo")
         ?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(rarityIconColors(LIGHT, 5).background));
     expect(
-      app.viewStyle("id:roster-character-icon-Amber-Pyro-placeholder")?.backgroundColor?.toLowerCase(),
+      app.viewStyle("id:roster-character-icon-Amber-Pyro")?.backgroundColor?.toLowerCase(),
     ).toBe(resolvedColor(rarityIconColors(LIGHT, 4).background));
 
     await pressWhenReady(app, "id:roster-character-open-Traveler-Anemo");
@@ -71,6 +78,9 @@ test(
     expectText(app, "profile-character-detail-artifact-flower-main-stat", "生命值");
     expect(app.shows("id:profile-character-detail-artifact-plume")).toBe(true);
     expect(app.shows("id:profile-character-detail-artifact-icon-flower")).toBe(true);
+    // The seeded AlphaSet is intentionally not part of the encyclopedia, so
+    // only this unresolved artifact keeps a rarity-tinted placeholder.
+    expect(app.shows("id:profile-character-detail-artifact-icon-flower-image")).toBe(false);
     expect(
       app
         .viewStyle("id:profile-character-detail-artifact-icon-flower-placeholder")
@@ -467,11 +477,18 @@ test(
       expect(
         app.shows(`id:planner-result-fallback-Traveler-main-dps-slot-${slot}-icon`),
       ).toBe(true);
+      // The seeded AlphaSet has no encyclopedia entry, so these result slots
+      // explicitly stay on the rarity-tinted placeholder instead of faking an image.
       expect(
         app.shows(
           `id:planner-result-fallback-Traveler-main-dps-slot-${slot}-icon-placeholder`,
         ),
       ).toBe(true);
+      expect(
+        app.shows(
+          `id:planner-result-fallback-Traveler-main-dps-slot-${slot}-icon-image`,
+        ),
+      ).toBe(false);
     }
     expect(app.shows("id:planner-slot-progress-flower")).toBe(true);
     expect(app.texts().some((text) => text.includes("较当前"))).toBe(true);

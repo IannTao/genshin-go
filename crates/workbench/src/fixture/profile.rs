@@ -4,6 +4,7 @@
 //! supplies a connected in-process proxy so preset editing, wear receipts and
 //! confirmation dialogs run end-to-end against the TSX profile page.
 
+use crate::encyclopedia::Encyclopedia;
 use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, EquippedSlot, GameProxyPort, GameProxyStatus, ProxyConnection,
     WearCommand, WearReport, WearSlotReport, WearSlotStatus,
@@ -11,11 +12,81 @@ use crate::game_proxy::{
 };
 use crate::launcher::{DesktopHost, NoopMiyoushePort, WorkbenchRuntime};
 use crate::local_db::{AppDataDir, LocalDb};
+use crate::profile_fixture_seed::{seed_contract_profile, seed_large_profile, seed_ui_profile};
 use crate::settings::Settings;
 use nsh_core::prelude::*;
-use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+};
 
 const SEED_UID: &str = "123450991";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProfileSeedMode {
+    Small,
+    Contract,
+    Large,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProfileImageMode {
+    Loopback,
+    NotFound,
+    Offline,
+}
+
+thread_local! {
+    static FIXTURE_CONFIG: Cell<Option<(ProfileSeedMode, ProfileImageMode)>> = const { Cell::new(None) };
+    static FIXTURE_INFO: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Returns the large-fixture card order metadata exposed to TSX layout probes.
+pub(crate) fn fixture_info() -> String {
+    FIXTURE_INFO.with(|slot| slot.borrow().clone())
+}
+
+fn large_fixture_info(
+    characters: &[crate::roster::Character],
+    data: &crate::encyclopedia::Data,
+) -> String {
+    let mut rows: Vec<(u8, u8, String)> = characters
+        .iter()
+        .map(|character| {
+            let rarity = data
+                .by_good_key(&character.key)
+                .and_then(|entry| data.rarity(entry))
+                .map_or(0, crate::encyclopedia::entities::Rarity::value);
+            let test_id = format!(
+                "roster-character-open-{}-{}",
+                character.key,
+                character.element.as_deref().unwrap_or("Cryo")
+            );
+            (character.level, rarity, test_id)
+        })
+        .collect();
+    rows.sort_by(|left, right| right.0.cmp(&left.0).then(right.1.cmp(&left.1)));
+    let cards: Vec<&str> = rows.iter().map(|row| row.2.as_str()).collect();
+    let first_four = cards.iter().take(4).copied().collect::<Vec<_>>().join(",");
+    let last = cards.last().copied().unwrap_or("");
+    format!("count={};firstFour={first_four};last={last}", cards.len())
+}
+
+pub(crate) fn configure(seed: ProfileSeedMode, images: ProfileImageMode) {
+    FIXTURE_CONFIG.with(|slot| slot.set(Some((seed, images))));
+}
+
+pub(crate) fn reset_configuration() {
+    FIXTURE_CONFIG.with(|slot| slot.set(None));
+}
+
+fn take_configuration() -> (ProfileSeedMode, ProfileImageMode) {
+    FIXTURE_CONFIG
+        .with(|slot| slot.take())
+        .unwrap_or((ProfileSeedMode::Small, ProfileImageMode::Loopback))
+}
 
 struct ProfileDesktop;
 
@@ -167,11 +238,51 @@ pub fn ProfileHost(cx: Scope<ProfileHostEvent>) -> impl IntoElement {
     }) {
         return view().child(text(format!("无法写入插件开关夹具：{error}")));
     }
+    let (seed_mode, image_mode) = take_configuration();
+    let image_origin = match image_mode {
+        ProfileImageMode::Loopback => {
+            super::profile_images::reset_requests();
+            super::profile_images::set_failed(false);
+            super::profile_images::loopback_origin()
+        }
+        ProfileImageMode::NotFound => {
+            super::profile_images::reset_requests();
+            super::profile_images::set_failed(true);
+            super::profile_images::loopback_origin()
+        }
+        ProfileImageMode::Offline => {
+            super::profile_images::set_failed(false);
+            super::profile_images::dead_origin()
+        }
+    };
+    let image_origin = match image_origin {
+        Ok(origin) => origin,
+        Err(error) => return view().child(text(format!("无法启动图片回环夹具：{error}"))),
+    };
+    FIXTURE_INFO.with(|slot| *slot.borrow_mut() = String::new());
     let db = LocalDb::open(app_data.clone());
-    if let Ok(local_db) = &db
-        && let Err(error) = crate::profile_fixture_seed::seed_ui_profile(local_db, SEED_UID)
-    {
-        return view().child(text(format!("无法写入角色夹具：{error}")));
+    if let Ok(local_db) = &db {
+        let seeded = match seed_mode {
+            ProfileSeedMode::Small => seed_ui_profile(local_db, SEED_UID),
+            ProfileSeedMode::Contract | ProfileSeedMode::Large => {
+                match Encyclopedia::open(&app_data)
+                    .and_then(|pack| pack.data().map_err(|error| error.to_string()))
+                {
+                    Ok(data) if seed_mode == ProfileSeedMode::Contract => {
+                        seed_contract_profile(local_db, SEED_UID, &data)
+                    }
+                    Ok(data) => seed_large_profile(local_db, SEED_UID, &data).map(|summary| {
+                        FIXTURE_INFO.with(|slot| {
+                            *slot.borrow_mut() = large_fixture_info(&summary.characters, &data);
+                        });
+                    }),
+                    Err(error) => Err(error),
+                }
+            }
+        };
+        if let Err(error) = seeded {
+            return view().child(text(format!("无法写入角色夹具：{error}")));
+        }
     }
     let settings = Settings::open(&app_data.settings_path());
     let runtime = WorkbenchRuntime {
@@ -183,6 +294,7 @@ pub fn ProfileHost(cx: Scope<ProfileHostEvent>) -> impl IntoElement {
         settings,
         #[cfg(target_os = "windows")]
         wish_sync: None,
+        image_cache_origin: Some(image_origin),
     };
     crate::launcher::install_bridge_runtime(runtime);
     effect(move || cx.emit(ProfileHostEvent::Ready));

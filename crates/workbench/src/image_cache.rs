@@ -474,13 +474,36 @@ enum OriginPolicy {
 impl OriginPolicy {
     fn allows(&self, url: &Url) -> bool {
         match self {
-            Self::Production => {
-                url.scheme() == "https" && url.host_str().is_some_and(is_trusted_host)
-            }
-            Self::Loopback(origin) => origin.allows(url),
+            Self::Production => trusted_official_url(url),
+            Self::Loopback(origin) => origin.allows(url) || trusted_official_url(url),
             Self::Disabled => false,
         }
     }
+
+    /// Returns the URL actually requested from the network while the cache key
+    /// stays the original official URL.
+    ///
+    /// The loopback test origin mirrors trusted official HTTPS URLs by path so
+    /// real image rendering can be exercised offline without weakening the
+    /// production host whitelist: untrusted hosts are still rejected by
+    /// [`Self::allows`] before this is called.
+    fn request_url(&self, url: &Url) -> String {
+        match self {
+            Self::Loopback(origin) if !origin.allows(url) => {
+                let mut path = url.path().to_owned();
+                if let Some(query) = url.query() {
+                    path.push('?');
+                    path.push_str(query);
+                }
+                origin.absolute(&path)
+            }
+            Self::Production | Self::Loopback(_) | Self::Disabled => url.as_str().to_owned(),
+        }
+    }
+}
+
+fn trusted_official_url(url: &Url) -> bool {
+    url.scheme() == "https" && url.host_str().is_some_and(is_trusted_host)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -556,16 +579,42 @@ impl TrustedOrigin {
             && url.host_str() == Some(self.host.as_str())
             && url.port_or_known_default() == self.port
     }
+
+    fn absolute(&self, path_and_query: &str) -> String {
+        let host = if self.host.contains(':') && !self.host.starts_with('[') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        let port = self
+            .port
+            .map_or_else(String::new, |port| format!(":{port}"));
+        format!("{}://{host}{port}{path_and_query}", self.scheme)
+    }
 }
 
 impl ImageCache {
     /// Opens the cache under `<应用数据目录>/image-cache`.
     pub(crate) fn open(app_data: &AppDataDir) -> Self {
-        Self::open_with(&app_data.image_cache_dir(), configured_policy(), None)
+        Self::open_configured(app_data, None)
+    }
+
+    /// Opens the cache with an explicit origin override used by isolated fixtures.
+    /// `None` falls back to `GENSHIN_GO_IMAGE_CACHE_ORIGIN`.
+    pub(crate) fn open_configured(app_data: &AppDataDir, origin_override: Option<&str>) -> Self {
+        let policy = origin_override.map_or_else(configured_policy, policy_from_value);
+        Self::open_with(&app_data.image_cache_dir(), policy, None)
     }
 
     fn open_with(root: &Path, origin: OriginPolicy, limit_bytes: Option<u64>) -> Self {
         Self::open_with_client(root, origin, limit_bytes, default_http_client())
+    }
+
+    /// Opens a loopback-only cache for offline contract tests.
+    #[cfg(test)]
+    pub(crate) fn open_loopback_for_test(root: &Path, origin: &str) -> Option<Self> {
+        let origin = TrustedOrigin::from_origin_str(origin)?;
+        Some(Self::open_with(root, OriginPolicy::Loopback(origin), None))
     }
 
     fn open_with_client(
@@ -671,6 +720,7 @@ impl ImageCache {
             log::debug!("图片负缓存命中[{}]，继续使用占位图：{url}", failure.code());
             return placeholder_outcome(placeholder, failure);
         }
+        let request_url = self.inner.origin.request_url(&parsed);
         let Ok(permit) = self.inner.semaphore.acquire().await else {
             return placeholder_outcome(placeholder, ImageFailure::Response);
         };
@@ -697,7 +747,9 @@ impl ImageCache {
                 placeholder_outcome(placeholder, failure)
             }
             FetchRole::Leader(tx) => {
-                let outcome = self.fetch_and_store(url, placeholder, now, fetch).await;
+                let outcome = self
+                    .fetch_and_store(url, request_url, placeholder, now, fetch)
+                    .await;
                 let signal = match &outcome {
                     ImageOutcome::Cached(_) => Ok(()),
                     ImageOutcome::Placeholder { failure, .. } => Err(*failure),
@@ -711,6 +763,7 @@ impl ImageCache {
     async fn fetch_and_store<F, Fut>(
         &self,
         url: &str,
+        request_url: String,
         placeholder: Placeholder,
         now: u64,
         fetch: F,
@@ -719,7 +772,7 @@ impl ImageCache {
         F: FnOnce(String) -> Fut,
         Fut: Future<Output = Result<Vec<u8>, HttpError>>,
     {
-        let bytes = match fetch(url.to_owned()).await {
+        let bytes = match fetch(request_url).await {
             Ok(bytes) => bytes,
             Err(error) => {
                 let failure = ImageFailure::from_http(error);

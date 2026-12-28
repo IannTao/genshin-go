@@ -203,9 +203,9 @@ thread_local! {
     static NEXT_TOKEN: Cell<u32> = const { Cell::new(1) };
 }
 
-#[cfg(all(test, target_os = "windows"))]
-mod perf_metrics {
-    use std::cell::Cell;
+#[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
+pub(crate) mod perf_metrics {
+    use std::{cell::Cell, time::Duration};
 
     #[derive(Clone, Copy, Default)]
     struct Counters {
@@ -222,6 +222,7 @@ mod perf_metrics {
             roster_cards: 0,
             details: 0,
         }) };
+        static LAST_SELECT_MS: Cell<u64> = const { Cell::new(0) };
     }
 
     fn update(change: impl FnOnce(&mut Counters)) {
@@ -232,11 +233,12 @@ mod perf_metrics {
         });
     }
 
-    pub(super) fn reset() {
+    pub(crate) fn reset() {
         update(|counters| *counters = Counters::default());
+        LAST_SELECT_MS.with(|cell| cell.set(0));
     }
 
-    pub(super) fn snapshot() -> (u64, u64, u64, u64) {
+    pub(crate) fn snapshot() -> (u64, u64, u64, u64) {
         COUNTERS.with(|cell| {
             let counters = cell.get();
             (
@@ -248,20 +250,30 @@ mod perf_metrics {
         })
     }
 
-    pub(super) fn record_snapshot() {
+    pub(crate) fn record_snapshot() {
         update(|counters| counters.snapshots += 1);
     }
 
-    pub(super) fn record_planner() {
+    pub(crate) fn record_planner() {
         update(|counters| counters.planner += 1);
     }
 
-    pub(super) fn record_roster_card() {
+    pub(crate) fn record_roster_card() {
         update(|counters| counters.roster_cards += 1);
     }
 
-    pub(super) fn record_detail() {
+    pub(crate) fn record_detail() {
         update(|counters| counters.details += 1);
+    }
+
+    pub(crate) fn record_select_duration(elapsed: Duration) {
+        let ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+        LAST_SELECT_MS.with(|cell| cell.set(ms));
+    }
+
+    #[cfg(feature = "fixture")]
+    pub(crate) fn last_select_ms() -> u64 {
+        LAST_SELECT_MS.with(Cell::get)
     }
 }
 
@@ -500,7 +512,7 @@ impl ProfileBridge {
     }
 
     fn compute_snapshot(&self) -> Value {
-        #[cfg(all(test, target_os = "windows"))]
+        #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
         perf_metrics::record_snapshot();
         let profile = self.0.profile.get();
         let roster_revision = self.0.revisions.roster.get();
@@ -651,7 +663,7 @@ impl ProfileBridge {
                 return entry.value.clone();
             }
         }
-        #[cfg(all(test, target_os = "windows"))]
+        #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
         perf_metrics::record_planner();
         let cached_roster = match (uid, db.as_ref().ok()) {
             (Some(uid_value), Some(db_value)) => self
@@ -758,7 +770,7 @@ impl ProfileBridge {
         reason = "one character detail projection keeps weapon, talents, artifacts and constellations together"
     )]
     fn detail_json(&self, view: &DetailView<'_>, status: &GameProxyStatus) -> Value {
-        #[cfg(all(test, target_os = "windows"))]
+        #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
         perf_metrics::record_detail();
         let description = describe(view.character, view.data);
         let identity = identity(view.character);
@@ -1183,7 +1195,7 @@ fn roster_card_json(
     data: Option<&Data>,
     equipment: &EquipmentProjection,
 ) -> Value {
-    #[cfg(all(test, target_os = "windows"))]
+    #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
     perf_metrics::record_roster_card();
     let element = character
         .element
@@ -3549,9 +3561,14 @@ impl NativeProfile {
 
     /// Selects one roster character and opens its detail view.
     pub(crate) fn select_character(identity: String, _cx: &mut ModuleCx) -> Value {
-        with_bridge(|bridge| {
+        #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
+        let started = std::time::Instant::now();
+        let snapshot = with_bridge(|bridge| {
             *bridge.0.selected.borrow_mut() = Some(identity);
-        })
+        });
+        #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
+        perf_metrics::record_select_duration(started.elapsed());
+        snapshot
     }
 
     /// Returns from character detail to the roster list.

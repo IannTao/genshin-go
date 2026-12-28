@@ -15,7 +15,7 @@ use crate::roster::{Character, Talent};
 use nsh_core::element::{Runtime, create_root};
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     ops::Deref,
     rc::Rc,
     time::{Duration, Instant},
@@ -196,202 +196,12 @@ fn changes(roster: bool, growth: bool, inventory: bool) -> RoleDataChanges {
     }
 }
 
-struct LargeFixture {
-    characters: Vec<Character>,
-    artifacts: usize,
-    materials: usize,
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "one fixture seeds the full 90-character, multi-snapshot inventory shape"
-)]
-fn seed_large_fixture(temp: &TempDb, uid: &str, data: &Data) -> Result<LargeFixture, String> {
-    let mut keys = Vec::new();
-    let mut seen = BTreeSet::new();
-    for row in &data.catalog().characters {
-        let key = row.key.as_str().to_owned();
-        if key == "Traveler" || !seen.insert(key.clone()) {
-            continue;
-        }
-        if data.by_good_key(&key).is_some() {
-            keys.push(key);
-        }
-        if keys.len() == 90 {
-            break;
-        }
-    }
-    if keys.len() != 90 {
-        return Err("encyclopedia did not expose 90 distinct characters".to_owned());
-    }
-    let characters: Vec<Character> = keys
-        .iter()
-        .enumerate()
-        .map(|(index, key)| {
-            let mut row = character(&(1000 + index).to_string(), key, "Cryo");
-            row.config_id = Some((10_000_000 + index).to_string());
-            row
-        })
-        .collect();
-    crate::roster::save_captured(temp, uid, &characters, 1_760_000_000_000, 1_760_000_001_000)?;
-
-    let mut weapons = Vec::new();
-    let mut artifacts = Vec::new();
-    for row in &characters {
-        weapons.push(weapon("DullBlade", &row.key));
-        for (slot_key, main_stat_key) in [
-            ("flower", "hp"),
-            ("plume", "atk"),
-            ("sands", "atk_"),
-            ("goblet", "pyro_dmg_"),
-            ("circlet", "critRate_"),
-        ] {
-            artifacts.push(Artifact {
-                set_key: "GladiatorsFinale".to_owned(),
-                slot_key: slot_key.to_owned(),
-                rarity: 5,
-                main_stat_key: main_stat_key.to_owned(),
-                level: 20,
-                substats: vec![
-                    Substat {
-                        key: "critRate_".to_owned(),
-                        value: 7.8,
-                        initial_value: Some(3.9),
-                        rolls: vec![3.9, 3.9],
-                        extra: BTreeMap::new(),
-                    },
-                    Substat {
-                        key: "critDMG_".to_owned(),
-                        value: 14.0,
-                        initial_value: Some(7.0),
-                        rolls: vec![7.0, 7.0],
-                        extra: BTreeMap::new(),
-                    },
-                ],
-                unactivated_substats: Vec::new(),
-                location: Some(row.key.clone()),
-                lock: Some(true),
-                extra: BTreeMap::new(),
-            });
-        }
-    }
-    for index in 0..400_u32 {
-        artifacts.push(Artifact {
-            set_key: "GladiatorsFinale".to_owned(),
-            slot_key: "flower".to_owned(),
-            rarity: 5,
-            main_stat_key: "hp".to_owned(),
-            level: 20,
-            substats: vec![Substat {
-                key: "critRate_".to_owned(),
-                value: 3.9 * f64::from((index % 5) + 1),
-                initial_value: Some(3.9),
-                rolls: vec![3.9; usize::try_from((index % 5) + 1).unwrap_or(1)],
-                extra: BTreeMap::new(),
-            }],
-            unactivated_substats: Vec::new(),
-            location: None,
-            lock: Some(false),
-            extra: BTreeMap::new(),
-        });
-    }
-    let materials: BTreeMap<String, u32> = (0_u32..1200)
-        .map(|index| (format!("Material{index}"), index + 1))
-        .collect();
-    let base = Inventory {
-        weapons: weapons.clone(),
-        artifacts: artifacts.clone(),
-        materials: materials.clone(),
-    };
-    crate::inventory::save_captured_inventory(temp, uid, &base, 1_760_000_000_000)?;
-
-    let first_key = characters[0].key.clone();
-    let mut latest_artifacts = artifacts.clone();
-    for piece in &mut latest_artifacts {
-        if piece.location.as_deref() == Some(first_key.as_str()) {
-            "BlizzardStrayer".clone_into(&mut piece.set_key);
-        }
-    }
-    let newer_artifacts = Inventory {
-        weapons: Vec::new(),
-        artifacts: latest_artifacts,
-        materials: BTreeMap::new(),
-    };
-    crate::inventory::save_captured_inventory(temp, uid, &newer_artifacts, 1_760_000_001_000)?;
-
-    let mut latest_materials = materials;
-    latest_materials.insert("SanctifyingElixir".to_owned(), 7);
-    latest_materials.insert("DustOfEnlightenment".to_owned(), 3);
-    latest_materials.insert("SanctifyingEssence105003".to_owned(), 5);
-    latest_materials.insert("SanctifyingUnction".to_owned(), 2);
-    let material_only = Inventory {
-        weapons: Vec::new(),
-        artifacts: Vec::new(),
-        materials: latest_materials.clone(),
-    };
-    crate::inventory::save_captured_inventory(temp, uid, &material_only, 1_760_000_002_000)?;
-
-    let mut latest_weapons = weapons;
-    for row in &mut latest_weapons {
-        if row.location.as_deref() == Some(first_key.as_str()) {
-            "MistsplitterReforged".clone_into(&mut row.key);
-            row.refinement = 2;
-        }
-    }
-    let weapon_only = Inventory {
-        weapons: latest_weapons,
-        artifacts: Vec::new(),
-        materials: BTreeMap::new(),
-    };
-    crate::inventory::save_captured_inventory(temp, uid, &weapon_only, 1_760_000_003_000)?;
-
-    let equipment = crate::inventory::equipment_projection(temp, uid)?;
-    let projection = equipment
-        .artifacts
-        .as_ref()
-        .map_err(Clone::clone)?
-        .as_ref()
-        .ok_or_else(|| "missing artifact projection".to_owned())?;
-    let bound = projection
-        .for_character(&first_key)
-        .iter()
-        .find(|row| row.slot_key == "flower")
-        .ok_or_else(|| "missing bound artifact".to_owned())?;
-    nd_preset(temp, uid, &characters[0], bound)?;
-
-    Ok(LargeFixture {
-        characters,
-        artifacts: projection.warehouse.len(),
-        materials: latest_materials.len(),
-    })
-}
-
-fn nd_preset(
+fn seed_large_fixture(
     temp: &TempDb,
     uid: &str,
-    owner: &Character,
-    bound: &crate::inventory::EquippedArtifact,
-) -> Result<(), String> {
-    crate::presets::save_preset(
-        temp,
-        &PresetDraft {
-            uid: uid.to_owned(),
-            character_guid: owner.guid.clone().unwrap_or_default(),
-            config_id: owner.config_id.clone().unwrap_or_else(|| owner.key.clone()),
-            character_name: owner.key.clone(),
-            name: "Test Preset".to_owned(),
-            slots: vec![PresetSlotBinding {
-                slot: Slot::Flower,
-                instance_guid: bound.instance_guid.clone(),
-                fingerprint: bound.instance_guid.clone(),
-                set_key: bound.set_key.clone(),
-                rarity: bound.rarity,
-                level: bound.level,
-                main_stat_key: bound.main_stat_key.clone(),
-            }],
-        },
-    )?;
-    Ok(())
+    data: &Data,
+) -> Result<crate::profile_fixture_seed::LargeFixtureSummary, String> {
+    crate::profile_fixture_seed::seed_large_profile(temp, uid, data)
 }
 
 // Baseline before #316 on this 90-character fixture (debug): about 1.2 s per
@@ -1106,4 +916,260 @@ fn agent_artifact(
         locked: false,
         fingerprint: fingerprint.to_owned(),
     }
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one loopback contract maps every profile icon kind, override and fallback to a real response"
+)]
+async fn loopback_real_image_contract_covers_nahida_icon_kinds_and_overrides() -> Result<(), String>
+{
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use std::sync::{Arc, Mutex};
+
+    let temp = TempDb::with_uids("profile-icon-loopback", &[UID_A])?;
+    let data = fixture_data()?;
+    let png = STANDARD
+        .decode(crate::daily_note_fixture_images::AVATARS[0])
+        .map_err(|error| error.to_string())?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|error| error.to_string())?;
+    let address = listener.local_addr().map_err(|error| error.to_string())?;
+    let requested = Arc::new(Mutex::new(Vec::<String>::new()));
+    let requested_for_server = Arc::clone(&requested);
+    let payload = png.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let payload = payload.clone();
+            let requested = Arc::clone(&requested_for_server);
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                loop {
+                    let read = match tokio::io::AsyncReadExt::read(&mut socket, &mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(read) => read,
+                    };
+                    request.extend_from_slice(&chunk[..read]);
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let head = String::from_utf8_lossy(&request);
+                if let Some(path) = head.split_whitespace().nth(1)
+                    && let Ok(mut log) = requested.lock()
+                {
+                    log.push(path.to_owned());
+                }
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, header.as_bytes()).await;
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, &payload).await;
+                let _ = tokio::io::AsyncWriteExt::shutdown(&mut socket).await;
+            });
+        }
+    });
+    let origin = format!("http://{address}");
+    let cache = ImageCache::open_loopback_for_test(&temp.app_data().image_cache_dir(), &origin)
+        .ok_or("loopback cache should open")?;
+    let requests = [
+        json!({ "kind": "character", "key": "Nahida", "configId": "10000073", "rarity": 5 }),
+        json!({ "kind": "gacha", "key": "Nahida", "configId": "10000073", "rarity": 5 }),
+        json!({ "kind": "weapon", "key": "SplendorOfTranquilWaters", "rarity": 5 }),
+        json!({ "kind": "weapon", "key": "DullBlade", "rarity": 3 }),
+        json!({ "kind": "artifact", "setKey": "GoldenTroupe", "slot": "flower", "rarity": 5 }),
+        json!({ "kind": "artifact", "setKey": "GoldenTroupe", "slot": "plume", "rarity": 5 }),
+        json!({ "kind": "artifact", "setKey": "GoldenTroupe", "slot": "sands", "rarity": 5 }),
+        json!({ "kind": "artifact", "setKey": "GoldenTroupe", "slot": "goblet", "rarity": 5 }),
+        json!({ "kind": "artifact", "setKey": "GoldenTroupe", "slot": "circlet", "rarity": 5 }),
+        json!({ "kind": "artifact", "setKey": "BlizzardStrayer", "slot": "flower", "rarity": 5 }),
+        json!({ "kind": "artifact", "setKey": "BlizzardStrayer", "slot": "plume", "rarity": 5 }),
+        json!({ "kind": "artifact", "setKey": "BlizzardStrayer", "slot": "sands", "rarity": 5 }),
+        json!({ "kind": "artifact", "setKey": "BlizzardStrayer", "slot": "goblet", "rarity": 5 }),
+        json!({ "kind": "artifact", "setKey": "BlizzardStrayer", "slot": "circlet", "rarity": 5 }),
+        json!({ "kind": "item", "key": "EelMeat", "rarity": 1 }),
+        json!({ "kind": "item", "key": "Mora", "rarity": 1 }),
+        json!({ "kind": "skill", "key": "Nahida", "slot": "elementalSkill", "element": "Dendro", "configId": "10000073", "rarity": 5 }),
+        json!({ "kind": "skill", "key": "Nahida", "slot": "normalAttack", "element": "Dendro", "configId": "10000073", "rarity": 5 }),
+        json!({ "kind": "skill", "key": "Nahida", "slot": "elementalBurst", "element": "Dendro", "configId": "10000073", "rarity": 5 }),
+        json!({ "kind": "passive", "key": "Nahida", "element": "Dendro", "configId": "10000073", "index": "0", "rarity": 5 }),
+        json!({ "kind": "constellation", "key": "Nahida", "element": "Dendro", "configId": "10000073", "index": "1", "rarity": 5 }),
+        json!({ "kind": "passive", "key": "RaidenShogun", "element": "Electro", "configId": "10000052", "index": "2", "rarity": 5 }),
+    ];
+    let mut urls = Vec::new();
+    for request in &requests {
+        let (url, _) = resolve_profile_icon_asset(&data, request)
+            .ok_or_else(|| format!("unresolved icon request {request}"))?;
+        assert!(
+            crate::item_icon::trusted_https_url(&url).is_some(),
+            "{request} => {url}"
+        );
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            cache.load(
+                &url,
+                crate::image_cache::Placeholder::new(ImageCategory::Character),
+            ),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        let path = outcome
+            .cached_path()
+            .ok_or_else(|| format!("{request} => {url} did not cache"))?;
+        assert_eq!(std::fs::read(path).map_err(|error| error.to_string())?, png);
+        assert!(cache.cached_path_if_present(&url).is_some());
+        urls.push((request.clone(), url));
+    }
+
+    let find = |kind: &str, other: &str| -> Result<String, String> {
+        urls.iter()
+            .find(|(request, _)| {
+                request["kind"] == kind && (other.is_empty() || request[other].is_string())
+            })
+            .map(|(_, url)| url.clone())
+            .ok_or_else(|| format!("missing {kind} result"))
+    };
+    let nahida_avatar = find("character", "")?;
+    assert_eq!(
+        nahida_avatar,
+        "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Nahida.png"
+    );
+    let nahida_gacha = find("gacha", "")?;
+    assert_eq!(
+        nahida_gacha, nahida_avatar,
+        "Nahida gacha falls back to her official avatar"
+    );
+    let weapon_override = urls
+        .iter()
+        .find(|(request, _)| {
+            request["kind"] == "weapon" && request["key"] == "SplendorOfTranquilWaters"
+        })
+        .map(|(_, url)| url.clone())
+        .ok_or("missing override weapon")?;
+    assert!(weapon_override.starts_with("https://upload-static.hoyoverse.com/hoyolab-wiki/"));
+    let weapon_equip = urls
+        .iter()
+        .find(|(request, _)| request["kind"] == "weapon" && request["key"] == "DullBlade")
+        .map(|(_, url)| url.clone())
+        .ok_or("missing equip weapon")?;
+    assert_eq!(
+        weapon_equip,
+        "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_EquipIcon_Sword_Blunt.png"
+    );
+    for &(set_key, prefix) in &[
+        (
+            "GoldenTroupe",
+            "https://upload-static.hoyoverse.com/hoyolab-wiki/",
+        ),
+        (
+            "BlizzardStrayer",
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/",
+        ),
+    ] {
+        for slot in ["flower", "plume", "sands", "goblet", "circlet"] {
+            let url = urls
+                .iter()
+                .find(|(request, _)| {
+                    request["kind"] == "artifact"
+                        && request["setKey"] == set_key
+                        && request["slot"] == slot
+                })
+                .map(|(_, url)| url.clone())
+                .ok_or_else(|| format!("missing {set_key}:{slot}"))?;
+            assert!(url.starts_with(prefix), "{set_key}:{slot} => {url}");
+            assert!(
+                std::path::Path::new(&url)
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+                    && !url.contains("_4.png.png")
+            );
+        }
+    }
+    for (slot, suffix) in [
+        ("flower", "4"),
+        ("plume", "2"),
+        ("sands", "5"),
+        ("goblet", "1"),
+        ("circlet", "3"),
+    ] {
+        let url = urls
+            .iter()
+            .find(|(request, _)| {
+                request["kind"] == "artifact"
+                    && request["setKey"] == "BlizzardStrayer"
+                    && request["slot"] == slot
+            })
+            .map(|(_, url)| url.clone())
+            .ok_or("missing BlizzardStrayer slot")?;
+        assert_eq!(
+            url,
+            format!(
+                "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_RelicIcon_14001_{suffix}.png"
+            )
+        );
+    }
+    let eel = urls
+        .iter()
+        .find(|(request, _)| request["kind"] == "item" && request["key"] == "EelMeat")
+        .map(|(_, url)| url.clone())
+        .ok_or("missing EelMeat")?;
+    assert!(eel.starts_with("https://bbs.hoyolab.com/hoyowiki/picture/object/"));
+    let mora = urls
+        .iter()
+        .find(|(request, _)| request["kind"] == "item" && request["key"] == "Mora")
+        .map(|(_, url)| url.clone())
+        .ok_or("missing Mora")?;
+    assert_eq!(
+        mora,
+        "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_ItemIcon_202.png"
+    );
+    for kind in ["skill", "passive", "constellation"] {
+        let matching: Vec<_> = urls
+            .iter()
+            .filter(|(request, _)| request["kind"] == kind && request["key"] == "Nahida")
+            .collect();
+        assert!(!matching.is_empty(), "{kind}");
+        for (_, url) in matching {
+            assert!(
+                crate::item_icon::trusted_https_url(url).is_some(),
+                "{kind} => {url}"
+            );
+            assert!(!url.contains("/equip/"), "{kind} must not hit equip: {url}");
+        }
+    }
+    let raiden_entry = data
+        .by_good_key("RaidenShogun")
+        .ok_or("missing RaidenShogun")?;
+    let raiden_avatar = crate::item_icon::character_icon_url(&data, raiden_entry, Some("10000052"))
+        .ok_or("missing Raiden avatar")?;
+    let raiden_passive = urls
+        .iter()
+        .find(|(request, _)| request["kind"] == "passive" && request["key"] == "RaidenShogun")
+        .map(|(_, url)| url.clone())
+        .ok_or("missing Raiden passive")?;
+    assert_eq!(
+        raiden_passive, raiden_avatar,
+        "unmapped ability falls back to avatar"
+    );
+
+    let recorded = requested
+        .lock()
+        .map_err(|_| "request log poisoned".to_owned())?
+        .clone();
+    for (_, url) in &urls {
+        let parsed = url::Url::parse(url).map_err(|error| error.to_string())?;
+        assert!(
+            recorded.iter().any(|path| path == parsed.path()),
+            "loopback server did not receive {url} (recorded {recorded:?})"
+        );
+    }
+    server.abort();
+    Ok(())
 }
