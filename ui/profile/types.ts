@@ -705,6 +705,7 @@ export interface PlannerResultPolicy {
 export interface PlannerResult {
   cancelled: boolean;
   baselineScore: number;
+  fiveStarArtifactCount: number;
   totalWeightedRolls: number;
   nodesExplored: number;
   combinationsEvaluated: number;

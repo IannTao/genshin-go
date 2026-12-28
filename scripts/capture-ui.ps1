@@ -498,7 +498,7 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.setColorScheme("light");
       await app.wait(120);
       await app.press("id:planner-section-resource");
-      await app.waitFor("id:planner-resource-settings-card");
+      await app.waitFor("id:planner-resource-toolbar");
       await app.waitFor("id:planner-resource-baseline");
       await app.wait(160);
       await app.screenshot(target.dir + "/profile-planner-resource-light.png");

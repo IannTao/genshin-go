@@ -367,6 +367,12 @@ test(
     expect(app.shows("id:preset-wear-section")).toBe(false);
     expect(app.shows("id:preset-characters-card")).toBe(false);
     expect(app.texts()).not.toContain("选择角色");
+    expect(app.shows("id:planner-toolbar")).toBe(true);
+    expect(app.shows("id:planner-optimize-scenario")).toBe(true);
+    expect(app.shows("id:planner-optimize-equipment")).toBe(true);
+    expect(app.shows("id:planner-optimize-allocation")).toBe(true);
+    expect(app.shows("id:planner-optimize-objective")).toBe(true);
+    expect(app.texts().some((text) => text.includes("配置目标（0）"))).toBe(true);
     expect(app.shows("id:planner-target-list-card")).toBe(true);
     expect(app.shows("id:planner-add-target-card")).toBe(true);
     expect(app.texts()).toContain("尚未配置配装目标");
@@ -412,7 +418,8 @@ test(
 
     // Switch to the optimizer section, add and edit a simultaneous-use scenario.
     await app.press("id:planner-section-optimize");
-    await app.waitFor("id:planner-optimize-card");
+    await app.waitFor("id:planner-toolbar");
+    expect(app.shows("id:planner-scenario-card")).toBe(true);
     expect(app.texts()).toContain("尚未配置同时使用场景");
     await app.press("id:planner-scenario-add");
     await app.waitFor("id:planner-scenario-editor");
@@ -437,12 +444,23 @@ test(
     expect(app.enabled("id:planner-compute")).toBe(true);
     await app.press("id:planner-compute");
     await app.waitFor("id:planner-result", { timeout: 15000 });
+    expect(app.shows("id:planner-target-list-card")).toBe(false);
+    expect(app.shows("id:planner-completion-card")).toBe(true);
+    expect(app.texts()).toContain("五部位平均完成度与短板诊断");
+    expect(app.texts().some((text) => text.includes("基于背包"))).toBe(true);
     expect(app.shows("id:planner-slot-completion-flower")).toBe(true);
     expect(app.shows("id:planner-slot-completion-circlet")).toBe(true);
+    for (const slot of ["flower", "plume", "sands", "goblet", "circlet"]) {
+      expect(app.shows(`id:planner-slot-icon-${slot}`)).toBe(true);
+      expect(
+        app.shows(`id:planner-slot-weak-${slot}`) || app.shows(`id:planner-slot-ok-${slot}`),
+      ).toBe(true);
+    }
     expect(app.shows("id:planner-result-fallback-Traveler-main-dps")).toBe(true);
     expect(app.shows("id:planner-result-fallback-Amber-main-dps")).toBe(true);
     expect(app.shows("id:planner-result-fallback-Traveler-main-dps-icon")).toBe(true);
     expect(app.shows("id:planner-result-fallback-Amber-main-dps-icon")).toBe(true);
+    expect(app.shows("id:planner-result-fallback-Traveler-main-dps-priority")).toBe(true);
     expect(app.shows("id:planner-result-fallback-Traveler-main-dps-slot-flower")).toBe(true);
     for (const slot of ["flower", "plume", "sands", "goblet", "circlet"]) {
       expect(
@@ -455,8 +473,9 @@ test(
       ).toBe(true);
     }
     expect(app.shows("id:planner-slot-progress-flower")).toBe(true);
-    expect(app.texts().some((text) => text.includes("较当前装备"))).toBe(true);
-    expect(app.texts().some((text) => text.includes("平均完成度"))).toBe(true);
+    expect(app.texts().some((text) => text.includes("较当前"))).toBe(true);
+    expect(app.texts().some((text) => text.includes("平均分"))).toBe(true);
+    expect(app.texts().some((text) => text.includes("达标") || text.includes("短板"))).toBe(true);
 
     // Save the solved Traveler build as an offline preset; a second save asks
     // for overwrite confirmation before updating the same preset.
@@ -526,20 +545,49 @@ test(
     });
 
     await pressWhenReady(app, "id:planner-section-resource");
-    await app.waitFor("id:planner-resource-settings-card", { timeout: 12000 });
+    await app.waitFor("id:planner-resource-toolbar", { timeout: 12000 });
     await app.waitUntil(() => app.shows("id:planner-resource-elixir-flower"), {
       timeout: 12000,
     });
-    await app.waitUntil(
-      () =>
-        app.value("planner-resource-elixir-budget") === "12" &&
-        app.value("planner-resource-dust-budget") === "8",
-      { timeout: 12000 },
-    );
+    expect(app.shows("id:planner-resource-elixir-card")).toBe(true);
+    expect(app.shows("id:planner-resource-dust-card")).toBe(true);
+    expect(app.shows("id:planner-resource-elixir-list")).toBe(true);
+    expect(app.shows("id:planner-resource-dust-list")).toBe(true);
+    expect(app.shows("id:planner-resource-elixir-list-header-item")).toBe(true);
+    expect(app.shows("id:planner-resource-elixir-list-header-cost")).toBe(true);
+    expect(app.shows("id:planner-resource-elixir-list-header-gain")).toBe(true);
+    expect(app.shows("id:planner-resource-elixir-list-header-prob")).toBe(true);
+    expect(app.shows("id:planner-resource-elixir-list-header-rate")).toBe(true);
+    expect(app.shows("id:planner-resource-dust-list-header-item")).toBe(true);
+    expect(app.shows("id:planner-resource-dust-list-header-cost")).toBe(true);
+    expect(app.shows("id:planner-resource-dust-list-header-gain")).toBe(true);
+    expect(app.shows("id:planner-resource-dust-list-header-prob")).toBe(true);
+    expect(app.shows("id:planner-resource-dust-list-header-rate")).toBe(true);
+    expect(app.texts()).toContain("部位与词条");
+    expect(app.texts()).toContain("重塑圣遗物");
+    expect(app.texts()).toContain("每霜");
+    expect(app.texts()).toContain("每尘");
+    expect(app.shows("id:planner-resource-progress-pill")).toBe(true);
+    expect(app.texts()).toContain("祝圣之霜 12（来自当前背包）");
+    expect(app.texts()).toContain("启圣之尘 8（来自当前背包）");
+
+    await app.press("id:planner-resource-elixir-trigger");
+    await app.waitFor("id:planner-resource-elixir-popover");
+    await app.waitUntil(() => app.value("planner-resource-elixir-budget") === "12", {
+      timeout: 12000,
+    });
     expect(app.value("planner-resource-elixir-budget")).toBe("12");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:planner-resource-elixir-popover", { state: "gone" });
+    await app.press("id:planner-resource-dust-trigger");
+    await app.waitFor("id:planner-resource-dust-popover");
+    await app.waitUntil(() => app.value("planner-resource-dust-budget") === "8", {
+      timeout: 12000,
+    });
     expect(app.value("planner-resource-dust-budget")).toBe("8");
-    expect(app.texts()).toContain("来自当前背包");
-    expect(app.texts().some((text) => text.includes("本次保底 2 次"))).toBe(true);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:planner-resource-dust-popover", { state: "gone" });
+
     expect(app.shows("id:planner-resource-elixir-goblet")).toBe(true);
     expect(app.shows("id:planner-resource-dust-list")).toBe(true);
     expect(app.texts()).toContain("初始 4 词条");
@@ -556,37 +604,69 @@ test(
     );
     expect(app.texts()).toContain("初始 4 词条");
 
+    await app.press("id:planner-resource-elixir-trigger");
+    await app.waitFor("id:planner-resource-elixir-popover");
     await app.clear("planner-resource-elixir-budget");
     await app.type("planner-resource-elixir-budget", "5");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:planner-resource-elixir-popover", { state: "gone" });
+    await app.press("id:planner-resource-dust-trigger");
+    await app.waitFor("id:planner-resource-dust-popover");
     await app.clear("planner-resource-dust-budget");
     await app.type("planner-resource-dust-budget", "3");
-    await app.press("id:planner-resource-progress");
-    await app.waitFor("id:planner-resource-progress-5", { timeout: 12000 });
+    await app.keyboard.press("escape");
+    await app.waitFor("id:planner-resource-dust-popover", { state: "gone" });
+
+    await app.press("id:planner-resource-progress-trigger");
+    await app.waitFor("id:planner-resource-enlightenment-popover");
+    expect(app.texts().some((text) => text.includes("本次保底 2 次"))).toBe(true);
     await app.press("id:planner-resource-progress-5");
-    await app.press("id:planner-resource-stage");
-    await app.waitFor("id:planner-resource-stage-2", { timeout: 12000 });
     await app.press("id:planner-resource-stage-2");
     await waitForText(app, "5/6 → 6/6 · 触发 4 次保底");
     expect(
       app.texts().some((text) => text.includes("5/6 → 6/6 · 触发 4 次保底")),
     ).toBe(true);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:planner-resource-enlightenment-popover", { state: "gone" });
     await app.press("id:planner-resource-save");
-    await app.waitUntil(() => app.texts().includes("试算值"), { timeout: 12000 });
     await app.waitUntil(
-      () =>
-        app.value("planner-resource-elixir-budget") === "5" &&
-        app.value("planner-resource-dust-budget") === "3",
+      () => app.texts().some((text) => text.includes("试算值")),
       { timeout: 12000 },
     );
-    expect(app.value("planner-resource-elixir-budget")).toBe("5");
-    expect(app.value("planner-resource-dust-budget")).toBe("3");
+    await app.waitUntil(
+      () => app.texts().some((text) => text.includes("祝圣之霜 5（试算值）")),
+      { timeout: 12000 },
+    );
+    await app.waitUntil(
+      () => app.texts().some((text) => text.includes("启圣之尘 3（试算值）")),
+      { timeout: 12000 },
+    );
     expect(
       app.texts().some((text) => text.includes("触发 4 次保底")),
     ).toBe(true);
+    await app.press("id:planner-resource-elixir-trigger");
+    await app.waitFor("id:planner-resource-elixir-popover");
+    await app.waitUntil(() => app.value("planner-resource-elixir-budget") === "5", {
+      timeout: 12000,
+    });
+    expect(app.value("planner-resource-elixir-budget")).toBe("5");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:planner-resource-elixir-popover", { state: "gone" });
+    await app.press("id:planner-resource-dust-trigger");
+    await app.waitFor("id:planner-resource-dust-popover");
+    await app.waitUntil(() => app.value("planner-resource-dust-budget") === "3", {
+      timeout: 12000,
+    });
+    expect(app.value("planner-resource-dust-budget")).toBe("3");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:planner-resource-dust-popover", { state: "gone" });
 
     expect(app.shows("id:planner-resource-farm-content")).toBe(false);
+    expect(app.shows("id:planner-resource-farm-card")).toBe(false);
+    expect(app.texts().some((text) => text.includes("展开 30 天刷本对照"))).toBe(true);
     await app.press("id:planner-resource-farm-title");
     await app.waitFor("id:planner-resource-farm-content", { timeout: 12000 });
+    expect(app.texts().some((text) => text.includes("收起 30 天刷本对照"))).toBe(true);
     await app.clear("planner-resource-farm-days");
     await app.type("planner-resource-farm-days", "2");
     await app.clear("planner-resource-farm-resin");

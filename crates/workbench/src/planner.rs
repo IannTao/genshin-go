@@ -93,6 +93,7 @@ pub(crate) struct PlannerRun {
     uid: String,
     evaluation: WaterfallEvaluation,
     artifact_levels: BTreeMap<String, (u8, u8)>,
+    five_star_artifact_count: usize,
 }
 
 /// Pending confirmation before overwriting or sharing a preset binding.
@@ -1256,6 +1257,7 @@ fn result_json(
     json!({
         "cancelled": evaluation.cancelled,
         "baselineScore": round1(evaluation.baseline_score),
+        "fiveStarArtifactCount": run.five_star_artifact_count,
         "totalWeightedRolls": round1(evaluation.total_weighted_rolls),
         "nodesExplored": evaluation.nodes_explored,
         "combinationsEvaluated": evaluation.combinations_evaluated,
@@ -2095,10 +2097,15 @@ pub(crate) fn store_run(
     evaluation: WaterfallEvaluation,
 ) {
     state.uid = Some(uid.to_owned());
+    let five_star_artifact_count = artifact_levels
+        .values()
+        .filter(|(rarity, _)| *rarity >= 5)
+        .count();
     state.run = Some(PlannerRun {
         uid: uid.to_owned(),
         evaluation,
         artifact_levels,
+        five_star_artifact_count,
     });
     state.cancel = None;
     state.error = None;
@@ -2674,6 +2681,11 @@ mod tests {
             assert!(slot["icon"]["setKey"].is_string());
         }
         assert!(result["slotCompletion"].is_array());
+        assert!(
+            result["fiveStarArtifactCount"]
+                .as_u64()
+                .is_some_and(|count| count > 0)
+        );
         assert_eq!(result["cancelled"], false);
 
         let cancelled = evaluate_request(db, UID, &request, true)?;

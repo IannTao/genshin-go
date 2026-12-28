@@ -1,19 +1,22 @@
 //! Sanctifying Elixir, Dust of Enlightenment and H-day farming planning view.
 
-import { Text, View, cleanup, effect, signal, untracked } from "nsh";
+import { Text, View, cleanup, effect, signal, untracked, type ViewRef } from "nsh";
 import {
   AlertBanner,
   Button,
   CompactField,
-  DisclosureSection,
+  DataTable,
   EmptyState,
+  FilterChip,
   Hairline,
   PillBadge,
+  Popover,
   ProgressBar,
   PropertyRow,
   SelectControl,
   SwitchRow,
   TextInput,
+  type DataTableColumn,
 } from "../design/components";
 import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
@@ -25,8 +28,21 @@ import {
   plannerResourceRefresh,
   plannerResourceSave,
 } from "./bridge";
-import { ProfileIcon, ProfileItemImage, ProfileNestedCard, ProfileSectionCard } from "./parts";
-import type { PlannerResourceSnapshot, ProfileSnapshot } from "./types";
+import {
+  ProfileIcon,
+  ProfileItemImage,
+  ProfileNestedCard,
+  ProfileSectionCard,
+  ProfileToolbar,
+  ProfileToolbarField,
+  ProfileToolbarGroup,
+} from "./parts";
+import type {
+  PlannerResourceDustRow,
+  PlannerResourceElixirRow,
+  PlannerResourceSnapshot,
+  ProfileSnapshot,
+} from "./types";
 
 interface ResourcePanelProps {
   snapshot: () => ProfileSnapshot;
@@ -91,6 +107,10 @@ export function ResourcePanel(props: ResourcePanelProps) {
   const cancelling = signal(false);
   const progress = signal(0);
   const farmOpen = signal(false);
+  const settingsOpen = signal<"elixir" | "dust" | "enlightenment" | null>(null);
+  const elixirAnchor = signal<ViewRef | null>(null);
+  const dustAnchor = signal<ViewRef | null>(null);
+  const enlightenmentAnchor = signal<ViewRef | null>(null);
 
   let lastUid = "";
   let lastConfigSignature = "__initial__";
@@ -123,6 +143,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
         cancelling.set(false);
         progress.set(0);
         draftError.set(null);
+        settingsOpen.set(null);
         onlyInitialFour.set(snapshot.onlyInitialFour);
       }
       elixirDraft.set(snapshot.elixirBudgetSource === "missing" ? "" : String(snapshot.elixirBudget));
@@ -313,6 +334,288 @@ export function ResourcePanel(props: ResourcePanelProps) {
   const hasElixirRows = () =>
     (report()?.elixir.rows ?? []).some((row: { hasRecommendation: boolean }) => row.hasRecommendation);
   const hasDustRows = () => (report()?.dust.rows.length ?? 0) > 0;
+  const elixirPillLabel = () => {
+    const raw = elixirDraft().trim();
+    return `祝圣之霜 ${raw.length > 0 ? raw : String(resource().elixirBudget)}（${budgetSourceLabel(resource().elixirBudgetSource)}）`;
+  };
+  const dustPillLabel = () => {
+    const raw = dustDraft().trim();
+    return `启圣之尘 ${raw.length > 0 ? raw : String(resource().dustBudget)}（${budgetSourceLabel(resource().dustBudgetSource)}）`;
+  };
+  const toggleSettings = (panel: "elixir" | "dust" | "enlightenment") => {
+    settingsOpen.set(settingsOpen() === panel ? null : panel);
+  };
+  const farmSummary = () => {
+    const result = farmResult();
+    if (!result || result.cancelled) return null;
+    return `自然刷本期望 ${signedGain(result.natural.expectedGain)} · 提升概率 ${percent(result.natural.improvementProbability)}`;
+  };
+  const numericCellStyle = (strong: boolean) => ({
+    fontSize: BODY,
+    fontWeight: strong ? ("500" as const) : ("400" as const),
+    color: p().ink,
+    fontVariant: ["tabular-nums"] as ("tabular-nums")[],
+    textAlign: "right" as const,
+  });
+  const elixirColumns = (): DataTableColumn<PlannerResourceElixirRow>[] => [
+    {
+      key: "item",
+      label: "部位与词条",
+      flex: 2.4,
+      minWidth: 190,
+      render: (row) => (
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE_2,
+          }}
+        >
+          <ProfileIcon
+            icon={() => ({
+              kind: "artifact",
+              setKey: "",
+              slot: row.slot,
+              rarity: 5,
+            })}
+            testId={`planner-resource-elixir-icon-${row.slot}`}
+            size={28}
+            artifact
+            accessibilityLabel={row.slotLabel}
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              testID={`${row.testId}-main`}
+              style={{
+                fontSize: BODY,
+                fontWeight: "500",
+                color: p().ink,
+                fontVariant: ["tabular-nums"],
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+              }}
+            >
+              {row.hasRecommendation
+                ? `${row.slotLabel} · ${row.mainStatLabel ?? ""}`
+                : `${row.slotLabel} · 暂无提升方案`}
+            </Text>
+            <If when={row.hasRecommendation}>
+              <Text
+                testID={`${row.testId}-substats`}
+                style={{
+                  fontSize: META,
+                  color: p().mutedInk,
+                  fontVariant: ["tabular-nums"],
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {`${row.setLabel ?? ""} · ${row.substatsLabel ?? ""}`}
+              </Text>
+            </If>
+          </View>
+          <If when={row.hasRecommendation && !row.affordable}>
+            <PillBadge
+              testID={`${row.testId}-unaffordable`}
+              label="预算不足"
+              tone="warning"
+            />
+          </If>
+        </View>
+      ),
+    },
+    {
+      key: "cost",
+      label: "消耗",
+      numeric: true,
+      flex: 0.6,
+      minWidth: 56,
+      render: (row) => (
+        <Text testID={`${row.testId}-cost`} style={numericCellStyle(false)}>
+          {String(row.cost)}
+        </Text>
+      ),
+    },
+    {
+      key: "gain",
+      label: "期望提升",
+      numeric: true,
+      flex: 0.9,
+      minWidth: 80,
+      render: (row) =>
+        row.hasRecommendation ? (
+          <Text testID={`${row.testId}-gain`} style={numericCellStyle(true)}>
+            {signedGain(row.expectedGain)}
+          </Text>
+        ) : (
+          <Text style={{ ...numericCellStyle(false), color: p().mutedInk }}>—</Text>
+        ),
+    },
+    {
+      key: "prob",
+      label: "概率",
+      numeric: true,
+      flex: 0.8,
+      minWidth: 64,
+      render: (row) =>
+        row.hasRecommendation ? (
+          <Text testID={`${row.testId}-probability`} style={numericCellStyle(false)}>
+            {percent(row.improvementProbability)}
+          </Text>
+        ) : (
+          <Text style={{ ...numericCellStyle(false), color: p().mutedInk }}>—</Text>
+        ),
+    },
+    {
+      key: "rate",
+      label: "每霜",
+      numeric: true,
+      flex: 0.8,
+      minWidth: 64,
+      render: (row) =>
+        row.hasRecommendation ? (
+          <Text testID={`${row.testId}-rate`} style={numericCellStyle(false)}>
+            {signedGain(row.gainPerCost)}
+          </Text>
+        ) : (
+          <Text style={{ ...numericCellStyle(false), color: p().mutedInk }}>—</Text>
+        ),
+    },
+  ];
+  const dustColumns = (): DataTableColumn<PlannerResourceDustRow>[] => [
+    {
+      key: "item",
+      label: "重塑圣遗物",
+      flex: 2.4,
+      minWidth: 190,
+      render: (row) => (
+        <View
+          style={{
+            width: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE_2,
+          }}
+        >
+          <ProfileIcon
+            icon={() => ({
+              kind: "artifact",
+              setKey: "",
+              slot: row.slot,
+              rarity: 5,
+            })}
+            testId={`planner-resource-dust-icon-${row.testId}`}
+            size={28}
+            artifact
+            accessibilityLabel={row.slotLabel}
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              testID={`${row.testId}-title`}
+              style={{
+                fontSize: BODY,
+                fontWeight: "500",
+                color: p().ink,
+                fontVariant: ["tabular-nums"],
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+              }}
+            >
+              {`${row.setLabel} · ${row.slotLabel} +20 · ${row.mainStatLabel}`}
+            </Text>
+            <View
+              style={{
+                minWidth: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACE_1,
+              }}
+            >
+              <Text
+                testID={`${row.testId}-initial`}
+                style={{ fontSize: META, color: p().mutedInk, fontVariant: ["tabular-nums"] }}
+              >
+                {row.initialLabel}
+              </Text>
+              <Text style={{ fontSize: META, color: p().mutedInk }}>·</Text>
+              <Text
+                testID={`${row.testId}-lock`}
+                style={{
+                  flexShrink: 1,
+                  minWidth: 0,
+                  fontSize: META,
+                  color: p().mutedInk,
+                  fontVariant: ["tabular-nums"],
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {`锁定 ${row.lockedSubstatsLabel}`}
+              </Text>
+            </View>
+          </View>
+          <If when={!row.affordable}>
+            <PillBadge
+              testID={`${row.testId}-unaffordable`}
+              label="尘不足"
+              tone="warning"
+            />
+          </If>
+        </View>
+      ),
+    },
+    {
+      key: "cost",
+      label: "消耗",
+      numeric: true,
+      flex: 0.6,
+      minWidth: 56,
+      render: (row) => (
+        <Text testID={`${row.testId}-cost`} style={numericCellStyle(false)}>
+          {String(row.dustCost)}
+        </Text>
+      ),
+    },
+    {
+      key: "gain",
+      label: "期望提升",
+      numeric: true,
+      flex: 0.9,
+      minWidth: 80,
+      render: (row) => (
+        <Text testID={`${row.testId}-gain`} style={numericCellStyle(true)}>
+          {signedGain(row.expectedGain)}
+        </Text>
+      ),
+    },
+    {
+      key: "prob",
+      label: "概率",
+      numeric: true,
+      flex: 0.8,
+      minWidth: 64,
+      render: (row) => (
+        <Text testID={`${row.testId}-probability`} style={numericCellStyle(false)}>
+          {percent(row.improvementProbability)}
+        </Text>
+      ),
+    },
+    {
+      key: "rate",
+      label: "每尘",
+      numeric: true,
+      flex: 0.8,
+      minWidth: 64,
+      render: (row) => (
+        <Text testID={`${row.testId}-rate`} style={numericCellStyle(false)}>
+          {signedGain(row.gainPerCost)}
+        </Text>
+      ),
+    },
+  ];
 
   return (
     <View testID="planner-resource-panel" style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
@@ -343,23 +646,13 @@ export function ResourcePanel(props: ResourcePanelProps) {
         )}
       </If>
 
-      <ProfileSectionCard
-        testID="planner-resource-settings-card"
-        title="霜尘规划"
-        titleTestID="planner-resource-settings-title"
-        gap={SPACE_3}
-      >
-        <View
-          testID="planner-resource-settings-grid"
-          style={{
-            width: "100%",
-            minWidth: 0,
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-            gap: SPACE_3,
-          }}
-        >
-          <CompactField label="目标角色" testID="planner-resource-target-field" labelTestID="planner-resource-target-label">
+      <ProfileToolbar testID="planner-resource-toolbar">
+        <ProfileToolbarGroup testID="planner-resource-toolbar-fields">
+          <ProfileToolbarField
+            label="目标角色"
+            testID="planner-resource-target-field"
+            labelTestID="planner-resource-target-label"
+          >
             <SelectControl
               label="目标角色"
               testID="planner-resource-target"
@@ -369,154 +662,236 @@ export function ResourcePanel(props: ResourcePanelProps) {
                 label: `${target.characterName} · ${target.purposeLabel}`,
               }))}
               onChange={(value) => selectedTargetId.set(value)}
-              style={{ width: "100%", maxWidth: 280 }}
+              style={{ width: 220 }}
               menuWidth={260}
             />
-          </CompactField>
-          <CompactField
-            label="祝圣之霜预算"
-            testID="planner-resource-elixir-budget-field"
-            labelTestID="planner-resource-elixir-budget-label"
+          </ProfileToolbarField>
+          <Button
+            variant="ghost"
+            accessibilityLabel={elixirPillLabel()}
+            expanded={settingsOpen() === "elixir"}
+            testID="planner-resource-elixir-trigger"
+            controlRef={(node) => elixirAnchor.set(node)}
+            onPress={() => toggleSettings("elixir")}
+            style={{ paddingHorizontal: SPACE_1, paddingVertical: 0 }}
           >
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE_2 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_1 }}>
               <ProfileItemImage
                 icon={() => ({ kind: "item", key: "SanctifyingElixir", rarity: 5 })}
                 testId="planner-resource-elixir-icon"
-                size={32}
+                size={28}
                 rarity={5}
                 accessibilityLabel="祝圣之霜"
               />
-              <TextInput
-                testID="planner-resource-elixir-budget"
-                accessibilityLabel="祝圣之霜预算"
-                value={elixirDraft()}
-                onChange={({ value }) => {
-                  elixirDraft.set(value);
-                  draftError.set(null);
-                }}
-                dense
-                style={{ width: 96 }}
-              />
               <PillBadge
                 testID="planner-resource-elixir-budget-source"
-                label={budgetSourceLabel(resource().elixirBudgetSource)}
+                label={elixirPillLabel()}
                 tone={budgetSourceTone(resource().elixirBudgetSource)}
               />
             </View>
-          </CompactField>
-          <CompactField
-            label="启圣之尘预算"
-            testID="planner-resource-dust-budget-field"
-            labelTestID="planner-resource-dust-budget-label"
+          </Button>
+          <Button
+            variant="ghost"
+            accessibilityLabel={dustPillLabel()}
+            expanded={settingsOpen() === "dust"}
+            testID="planner-resource-dust-trigger"
+            controlRef={(node) => dustAnchor.set(node)}
+            onPress={() => toggleSettings("dust")}
+            style={{ paddingHorizontal: SPACE_1, paddingVertical: 0 }}
           >
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE_2 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_1 }}>
               <ProfileItemImage
                 icon={() => ({ kind: "item", key: "DustOfEnlightenment", rarity: 5 })}
                 testId="planner-resource-dust-icon"
-                size={32}
+                size={28}
                 rarity={5}
                 accessibilityLabel="启圣之尘"
               />
-              <TextInput
-                testID="planner-resource-dust-budget"
-                accessibilityLabel="启圣之尘预算"
-                value={dustDraft()}
-                onChange={({ value }) => {
-                  dustDraft.set(value);
-                  draftError.set(null);
-                }}
-                dense
-                style={{ width: 96 }}
-              />
               <PillBadge
                 testID="planner-resource-dust-budget-source"
-                label={budgetSourceLabel(resource().dustBudgetSource)}
+                label={dustPillLabel()}
                 tone={budgetSourceTone(resource().dustBudgetSource)}
               />
             </View>
-          </CompactField>
-          <CompactField
-            label="圣言解明进度"
-            testID="planner-resource-progress-field"
-            labelTestID="planner-resource-progress-label"
+          </Button>
+          <Button
+            variant="ghost"
+            accessibilityLabel={`圣言解明 ${progressValue()}/6 · 节点 ${stageValue() + 1}/3`}
+            expanded={settingsOpen() === "enlightenment"}
+            testID="planner-resource-progress-trigger"
+            controlRef={(node) => enlightenmentAnchor.set(node)}
+            onPress={() => toggleSettings("enlightenment")}
+            style={{ paddingHorizontal: SPACE_1, paddingVertical: 0 }}
           >
-            <SelectControl
-              label="圣言解明进度"
-              dense
-              testID="planner-resource-progress"
-              value={progressDraft()}
-              options={[0, 1, 2, 3, 4, 5].map((value) => ({
-                value: String(value),
-                label: `${value}/6`,
-              }))}
-              onChange={(value) => progressDraft.set(value)}
-              style={{ width: 120 }}
-            />
-          </CompactField>
-          <CompactField
-            label="保底节点"
-            testID="planner-resource-stage-field"
-            labelTestID="planner-resource-stage-label"
-          >
-            <SelectControl
-              label="保底节点"
-              dense
-              testID="planner-resource-stage"
-              value={stageDraft()}
-              options={[
-                { value: "0", label: "节点 1 · 3 次" },
-                { value: "1", label: "节点 2 · 3 次" },
-                { value: "2", label: "节点 3 · 4 次" },
-              ]}
-              onChange={(value) => stageDraft.set(value)}
-              style={{ width: 180 }}
-            />
-          </CompactField>
-        </View>
-        <View
-          testID="planner-resource-progress-summary"
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_2,
-          }}
-        >
-          <Text style={{ fontSize: CONTROL, color: p().ink, fontVariant: ["tabular-nums"] }}>
-            {`${progressValue()}/6 · 节点 ${stageValue() + 1}/3`}
-          </Text>
-          <PillBadge
-            testID="planner-resource-guarantee"
-            label={guaranteeLabel()}
-            tone={progressValue() >= 5 ? "warning" : "info"}
-          />
-          <Text
-            testID="planner-resource-progress-preview"
-            style={{ fontSize: META, color: p().mutedInk, fontVariant: ["tabular-nums"] }}
-          >
-            {nextPreview()}
-          </Text>
-          <If when={report()}>
-            {(value) => (
-              <Text
-                testID="planner-resource-baseline"
-                style={{ fontSize: META, color: p().mutedInk, fontVariant: ["tabular-nums"] }}
-              >
-                {`当前整套最优分 ${value().baselineScore.toFixed(2)}`}
-              </Text>
-            )}
-          </If>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_2 }}>
+              <PillBadge
+                testID="planner-resource-progress-pill"
+                label={`圣言解明 ${progressValue()}/6 · 节点 ${stageValue() + 1}/3`}
+                tone="neutral"
+              />
+              <PillBadge
+                testID="planner-resource-guarantee"
+                label={guaranteeLabel()}
+                tone={progressValue() >= 5 ? "warning" : "info"}
+              />
+            </View>
+          </Button>
+        </ProfileToolbarGroup>
+        <ProfileToolbarGroup testID="planner-resource-toolbar-actions">
           <Button
             label="保存设置"
             variant="secondary"
             testID="planner-resource-save"
             onPress={saveSettings}
           />
-        </View>
-      </ProfileSectionCard>
+          <Button
+            label={farmOpen() ? "收起 30 天刷本对照" : "展开 30 天刷本对照"}
+            variant={farmOpen() ? "secondary" : "primary"}
+            expanded={farmOpen()}
+            testID="planner-resource-farm-title"
+            onPress={() => farmOpen.set(!farmOpen())}
+          />
+        </ProfileToolbarGroup>
+      </ProfileToolbar>
 
+      <Popover
+        open={settingsOpen() === "elixir"}
+        onOpenChange={(open) => {
+          if (!open && settingsOpen() === "elixir") settingsOpen.set(null);
+        }}
+        anchor={elixirAnchor()}
+        label="祝圣之霜预算"
+        testID="planner-resource-elixir-popover"
+        width={280}
+      >
+        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+          <CompactField
+            label="祝圣之霜预算"
+            testID="planner-resource-elixir-budget-field"
+            labelTestID="planner-resource-elixir-budget-label"
+            style={{ width: "100%" }}
+          >
+            <TextInput
+              testID="planner-resource-elixir-budget"
+              accessibilityLabel="祝圣之霜预算"
+              value={elixirDraft()}
+              onChange={({ value }) => {
+                elixirDraft.set(value);
+                draftError.set(null);
+              }}
+              dense
+              style={{ width: "100%" }}
+            />
+          </CompactField>
+          <Text style={{ fontSize: META, color: p().mutedInk, fontVariant: ["tabular-nums"] }}>
+            {resource().elixirInventoryQuantity == null
+              ? "背包未捕获"
+              : `背包数量 ${resource().elixirInventoryQuantity}`}
+          </Text>
+        </View>
+      </Popover>
+
+      <Popover
+        open={settingsOpen() === "dust"}
+        onOpenChange={(open) => {
+          if (!open && settingsOpen() === "dust") settingsOpen.set(null);
+        }}
+        anchor={dustAnchor()}
+        label="启圣之尘预算"
+        testID="planner-resource-dust-popover"
+        width={280}
+      >
+        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+          <CompactField
+            label="启圣之尘预算"
+            testID="planner-resource-dust-budget-field"
+            labelTestID="planner-resource-dust-budget-label"
+            style={{ width: "100%" }}
+          >
+            <TextInput
+              testID="planner-resource-dust-budget"
+              accessibilityLabel="启圣之尘预算"
+              value={dustDraft()}
+              onChange={({ value }) => {
+                dustDraft.set(value);
+                draftError.set(null);
+              }}
+              dense
+              style={{ width: "100%" }}
+            />
+          </CompactField>
+          <Text style={{ fontSize: META, color: p().mutedInk, fontVariant: ["tabular-nums"] }}>
+            {resource().dustInventoryQuantity == null
+              ? "背包未捕获"
+              : `背包数量 ${resource().dustInventoryQuantity}`}
+          </Text>
+        </View>
+      </Popover>
+
+      <Popover
+        open={settingsOpen() === "enlightenment"}
+        onOpenChange={(open) => {
+          if (!open && settingsOpen() === "enlightenment") settingsOpen.set(null);
+        }}
+        anchor={enlightenmentAnchor()}
+        label="圣言解明进度"
+        testID="planner-resource-enlightenment-popover"
+        width={320}
+      >
+        <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
+          <CompactField
+            label="圣言解明进度"
+            testID="planner-resource-progress-field"
+            labelTestID="planner-resource-progress-label"
+            style={{ width: "100%" }}
+          >
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_1 }}>
+              <Each of={[0, 1, 2, 3, 4, 5]} key={(value) => String(value)}>
+                {(value) => (
+                  <FilterChip
+                    testID={`planner-resource-progress-${value()}`}
+                    label={`${value()}/6`}
+                    selected={progressDraft() === String(value())}
+                    onPress={() => progressDraft.set(String(value()))}
+                  />
+                )}
+              </Each>
+            </View>
+          </CompactField>
+          <CompactField
+            label="保底节点"
+            testID="planner-resource-stage-field"
+            labelTestID="planner-resource-stage-label"
+            style={{ width: "100%" }}
+          >
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_1 }}>
+              <Each
+                of={[
+                  { value: "0", label: "节点 1 · 3 次" },
+                  { value: "1", label: "节点 2 · 3 次" },
+                  { value: "2", label: "节点 3 · 4 次" },
+                ]}
+                key={(item) => item.value}
+              >
+                {(item) => (
+                  <FilterChip
+                    testID={`planner-resource-stage-${item().value}`}
+                    label={item().label}
+                    selected={stageDraft() === item().value}
+                    onPress={() => stageDraft.set(item().value)}
+                  />
+                )}
+              </Each>
+            </View>
+          </CompactField>
+          <Text
+            testID="planner-resource-progress-preview"
+            style={{ fontSize: META, color: p().mutedInk, fontVariant: ["tabular-nums"] }}
+          >
+            {nextPreview()}
+          </Text>
+        </View>
+      </Popover>
       <View
         testID="planner-resource-recommendations"
         style={{
@@ -533,16 +908,24 @@ export function ResourcePanel(props: ResourcePanelProps) {
             testID="planner-resource-elixir-card"
             title="祝圣之霜定制推荐"
             titleTestID="planner-resource-elixir-title"
+            actions={
+              <If when={report()}>
+                {(value) => (
+                  <Text
+                    testID="planner-resource-baseline"
+                    style={{
+                      fontSize: META,
+                      color: p().mutedInk,
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
+                    {`当前基准 ${value().baselineScore.toFixed(1)} 分`}
+                  </Text>
+                )}
+              </If>
+            }
             gap={SPACE_3}
           >
-            <Text
-              testID="planner-resource-elixir-costs"
-              style={{ fontSize: META, color: p().mutedInk, fontVariant: ["tabular-nums"] }}
-            >
-              {`部位成本：${resource()
-                .slotCosts.elixir.map((item) => `${item.label} ${item.cost}`)
-                .join(" · ")}`}
-            </Text>
             <If
               when={report() !== null}
               else={
@@ -560,105 +943,14 @@ export function ResourcePanel(props: ResourcePanelProps) {
                   </Text>
                 }
               >
-                <ProfileNestedCard testID="planner-resource-elixir-list" gap={SPACE_2}>
-                  <Each
-                    of={report()?.elixir.rows ?? []}
-                    key={(row) => row.slot}
-                  >
-                    {(row, index) => (
-                      <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-                        <If when={index() > 0}>
-                          <Hairline />
-                        </If>
-                        <View
-                          testID={row().testId}
-                          style={{
-                            width: "100%",
-                            minWidth: 0,
-                            flexDirection: "row",
-                            flexWrap: "wrap",
-                            alignItems: "center",
-                            gap: SPACE_2,
-                          }}
-                        >
-                          <View style={{ width: 56, flexShrink: 0, alignItems: "center", gap: SPACE_1 }}>
-                            <ProfileIcon
-                              icon={() => ({
-                                kind: "artifact",
-                                setKey: "",
-                                slot: row().slot,
-                                rarity: 5,
-                              })}
-                              testId={`planner-resource-elixir-icon-${row().slot}`}
-                              size={40}
-                              artifact
-                              accessibilityLabel={row().slotLabel}
-                            />
-                            <Text style={{ fontSize: META, color: p().mutedInk }}>
-                              {row().slotLabel}
-                            </Text>
-                          </View>
-                          <View style={{ flex: 1, minWidth: 160, gap: SPACE_1 }}>
-                            <Text
-                              testID={`${row().testId}-substats`}
-                              style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}
-                            >
-                              {row().hasRecommendation
-                                ? `${row().mainStatLabel ?? ""} · ${row().substatsLabel ?? ""}`
-                                : "暂无提升方案"}
-                            </Text>
-                            <Text style={{ fontSize: META, color: p().mutedInk }}>
-                              {row().hasRecommendation
-                                ? `${row().setLabel ?? ""} · 消耗 ${row().cost} 祝圣之霜`
-                                : `消耗 ${row().cost} 祝圣之霜`}
-                            </Text>
-                          </View>
-                          <If when={row().hasRecommendation}>
-                            <View style={{ gap: SPACE_1, alignItems: "flex-end" }}>
-                              <Text
-                                testID={`${row().testId}-gain`}
-                                style={{
-                                  fontSize: BODY,
-                                  color: p().ink,
-                                  fontVariant: ["tabular-nums"],
-                                }}
-                              >
-                                {`期望提升 ${signedGain(row().expectedGain)}`}
-                              </Text>
-                              <Text
-                                testID={`${row().testId}-probability`}
-                                style={{
-                                  fontSize: META,
-                                  color: p().mutedInk,
-                                  fontVariant: ["tabular-nums"],
-                                }}
-                              >
-                                {`提升概率 ${percent(row().improvementProbability)}`}
-                              </Text>
-                              <Text
-                                testID={`${row().testId}-rate`}
-                                style={{
-                                  fontSize: META,
-                                  color: p().mutedInk,
-                                  fontVariant: ["tabular-nums"],
-                                }}
-                              >
-                                {`每霜 ${signedGain(row().gainPerCost)}`}
-                              </Text>
-                            </View>
-                          </If>
-                          <If when={row().hasRecommendation && !row().affordable}>
-                            <PillBadge
-                              testID={`${row().testId}-unaffordable`}
-                              label="预算不足"
-                              tone="warning"
-                            />
-                          </If>
-                        </View>
-                      </View>
-                    )}
-                  </Each>
-                </ProfileNestedCard>
+                <DataTable
+                  label="祝圣之霜定制推荐"
+                  testID="planner-resource-elixir-list"
+                  columns={elixirColumns()}
+                  rows={report()?.elixir.rows ?? []}
+                  rowKey={(row) => row.slot}
+                  rowTestID={(row) => row.testId}
+                />
               </If>
             </If>
           </ProfileSectionCard>
@@ -669,7 +961,6 @@ export function ResourcePanel(props: ResourcePanelProps) {
             testID="planner-resource-dust-card"
             title="启圣之尘重塑推荐"
             titleTestID="planner-resource-dust-title"
-            gap={SPACE_3}
             actions={
               <SwitchRow
                 label="仅看初始四词条"
@@ -679,15 +970,8 @@ export function ResourcePanel(props: ResourcePanelProps) {
                 onChange={changeOnlyInitialFour}
               />
             }
+            gap={SPACE_3}
           >
-            <Text
-              testID="planner-resource-dust-costs"
-              style={{ fontSize: META, color: p().mutedInk, fontVariant: ["tabular-nums"] }}
-            >
-              {`部位成本：${resource()
-                .slotCosts.dust.map((item) => `${item.label} ${item.cost}`)
-                .join(" · ")}`}
-            </Text>
             <If
               when={report() !== null}
               else={
@@ -705,137 +989,50 @@ export function ResourcePanel(props: ResourcePanelProps) {
                   </Text>
                 }
               >
-                <ProfileNestedCard testID="planner-resource-dust-list" gap={SPACE_2}>
-                  <Each of={report()?.dust.rows ?? []} key={(row) => row.testId}>
-                    {(row, index) => (
-                      <View style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}>
-                        <If when={index() > 0}>
-                          <Hairline />
-                        </If>
-                        <View
-                          testID={row().testId}
-                          style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}
-                        >
-                          <View
-                            style={{
-                              width: "100%",
-                              minWidth: 0,
-                              flexDirection: "row",
-                              flexWrap: "wrap",
-                              alignItems: "center",
-                              gap: SPACE_2,
-                            }}
-                          >
-                            <ProfileIcon
-                              icon={() => ({
-                                kind: "artifact",
-                                setKey: "",
-                                slot: row().slot,
-                                rarity: 5,
-                              })}
-                              testId={`planner-resource-dust-icon-${row().testId}`}
-                              size={40}
-                              artifact
-                              accessibilityLabel={row().slotLabel}
-                            />
-                            <Text
-                              style={{
-                                fontSize: CONTROL,
-                                fontWeight: "500",
-                                color: p().ink,
-                              }}
-                            >
-                              {`${row().setLabel} · ${row().slotLabel} +20 · ${row().mainStatLabel}`}
-                            </Text>
-                            <PillBadge
-                              testID={`${row().testId}-initial`}
-                              label={row().initialLabel}
-                              tone={row().initialFour ? "accent" : "neutral"}
-                            />
-                            <If when={!row().affordable}>
-                              <PillBadge
-                                testID={`${row().testId}-unaffordable`}
-                                label="尘不足"
-                                tone="warning"
-                              />
-                            </If>
-                          </View>
-                          <Text
-                            testID={`${row().testId}-lock`}
-                            style={{ fontSize: BODY, color: p().bodyInk }}
-                          >
-                            {`锁定 ${row().lockedSubstatsLabel} · 消耗 ${row().dustCost} 尘`}
-                          </Text>
-                          <Text
-                            testID={`${row().testId}-enlightenment`}
-                            style={{ fontSize: META, color: p().mutedInk }}
-                          >
-                            {row().enlightenmentPreview}
-                          </Text>
-                          <View
-                            style={{
-                              width: "100%",
-                              minWidth: 0,
-                              flexDirection: "row",
-                              flexWrap: "wrap",
-                              alignItems: "center",
-                              gap: SPACE_3,
-                            }}
-                          >
-                            <Text
-                              testID={`${row().testId}-gain`}
-                              style={{
-                                fontSize: BODY,
-                                color: p().ink,
-                                fontVariant: ["tabular-nums"],
-                              }}
-                            >
-                              {`期望提升 ${signedGain(row().expectedGain)}`}
-                            </Text>
-                            <Text
-                              testID={`${row().testId}-probability`}
-                              style={{
-                                fontSize: META,
-                                color: p().mutedInk,
-                                fontVariant: ["tabular-nums"],
-                              }}
-                            >
-                              {`提升概率 ${percent(row().improvementProbability)}`}
-                            </Text>
-                            <Text
-                              testID={`${row().testId}-rate`}
-                              style={{
-                                fontSize: META,
-                                color: p().mutedInk,
-                                fontVariant: ["tabular-nums"],
-                              }}
-                            >
-                              {`每尘 ${signedGain(row().gainPerCost)}`}
-                            </Text>
-                          </View>
-                          <Text style={{ fontSize: META, color: p().mutedInk }}>
-                            {`原副词条：${row().sourceSubstatsLabel}`}
-                          </Text>
-                        </View>
-                      </View>
-                    )}
-                  </Each>
-                </ProfileNestedCard>
+                <DataTable
+                  label="启圣之尘重塑推荐"
+                  testID="planner-resource-dust-list"
+                  columns={dustColumns()}
+                  rows={report()?.dust.rows ?? []}
+                  rowKey={(row) => row.testId}
+                  rowTestID={(row) => row.testId}
+                />
               </If>
             </If>
           </ProfileSectionCard>
         </View>
       </View>
-
-      <DisclosureSection
-        testID="planner-resource-farm-card"
-        title="长期刷本对照"
-        summary={`${daysDraft()} 天`}
-        open={farmOpen()}
-        onToggle={() => farmOpen.set(!farmOpen())}
-        toggleTestID="planner-resource-farm-title"
-        contentTestID="planner-resource-farm-content"
-      >
+      <If when={farmOpen()}>
+        <ProfileSectionCard
+          testID="planner-resource-farm-card"
+          title={`长期刷本对照（${
+            daysDraft().trim().length > 0 ? daysDraft().trim() : "0"
+          } 天 · 日均 ${
+            dailyResinDraft().trim().length > 0 ? dailyResinDraft().trim() : "0"
+          } 树脂 · ${estimatedRuns()} 次结算）`}
+          titleTestID="planner-resource-farm-heading"
+          actions={
+            <If when={farmSummary()}>
+              {(summary) => (
+                <Text
+                  testID="planner-resource-farm-summary"
+                  style={{
+                    fontSize: META,
+                    color: p().mutedInk,
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {summary() ?? ""}
+                </Text>
+              )}
+            </If>
+          }
+          gap={SPACE_3}
+        >
+        <View
+          testID="planner-resource-farm-content"
+          style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
+        >
         <View
           testID="planner-resource-farm-controls"
           style={{
@@ -1165,7 +1362,9 @@ export function ResourcePanel(props: ResourcePanelProps) {
             </View>
           )}
         </If>
-      </DisclosureSection>
+        </View>
+        </ProfileSectionCard>
+      </If>
         </>
       </If>
     </View>

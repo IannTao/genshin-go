@@ -44,6 +44,9 @@ import {
   ProfileIcon,
   ProfileNestedCard,
   ProfileSectionCard,
+  ProfileToolbar,
+  ProfileToolbarField,
+  ProfileToolbarGroup,
   iconLabel,
 } from "./parts";
 import { ResourcePanel } from "./ResourcePanel";
@@ -138,6 +141,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
   const draft = signal<TargetDraft | null>(null);
   const editorError = signal<string | null>(null);
   const deletingTarget = signal<PlannerTarget | null>(null);
+  const configOpen = signal(true);
   const selectedScenario = signal("");
   const equipment = signal("protected");
   const allocation = signal("priority");
@@ -177,6 +181,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
         deletingTarget.set(null);
         editingScenario.set(null);
         scenarioError.set(null);
+        configOpen.set(true);
         objective.set(current.meta.objectiveOptions[0]?.value ?? "weightedRolls");
       }
       const ids = current.scenarios.map((scenario) => scenario.scenarioId);
@@ -213,6 +218,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
     if (computing()) return;
     const current = planner();
     if (current.state !== "ready" || enabledTargetCount() === 0) return;
+    configOpen.set(false);
     computing.set(true);
     cancelling.set(false);
     const token = ++runToken;
@@ -506,11 +512,142 @@ export function PlannerPanel(props: PlannerPanelProps) {
       </If>
 
       <View
+        testID="planner-optimize-toolbar-wrap"
+        style={{
+          width: "100%",
+          minWidth: 0,
+          display:
+            section() === "optimize" &&
+            planner().state !== "noUid" &&
+            planner().state !== "noSnapshot"
+              ? "flex"
+              : "none",
+          flexDirection: "column",
+          gap: SPACE_3,
+        }}
+      >
+        <ProfileToolbar testID="planner-toolbar">
+          <ProfileToolbarGroup testID="planner-toolbar-fields">
+            <ProfileToolbarField
+              label="使用场景"
+              testID="planner-optimize-scenario-field"
+              labelTestID="planner-optimize-scenario-label"
+            >
+              <SelectControl
+                label="使用场景"
+                testID="planner-optimize-scenario"
+                value={selectedScenario()}
+                options={[
+                  { value: "", label: "不指定场景" },
+                  ...scenarios().map((scenario) => ({
+                    value: scenario.scenarioId,
+                    label: scenario.name,
+                  })),
+                ]}
+                onChange={chooseScenario}
+                style={{ width: 200 }}
+                menuWidth={240}
+              />
+            </ProfileToolbarField>
+            <ProfileToolbarField
+              label="借装策略"
+              testID="planner-optimize-equipment-field"
+              labelTestID="planner-optimize-equipment-label"
+            >
+              <SelectControl
+                label="借装策略"
+                testID="planner-optimize-equipment"
+                value={equipment()}
+                options={meta().equipmentOptions}
+                onChange={(value) => equipment.set(value)}
+                style={{ width: 220 }}
+                menuWidth={240}
+              />
+            </ProfileToolbarField>
+            <ProfileToolbarField
+              label="分配策略"
+              testID="planner-optimize-allocation-field"
+              labelTestID="planner-optimize-allocation-label"
+            >
+              <SelectControl
+                label="分配策略"
+                testID="planner-optimize-allocation"
+                value={allocation()}
+                options={meta().allocationOptions}
+                onChange={(value) => allocation.set(value)}
+                style={{ width: 180 }}
+                menuWidth={220}
+              />
+            </ProfileToolbarField>
+            <ProfileToolbarField
+              label="评分口径"
+              testID="planner-optimize-objective-field"
+              labelTestID="planner-optimize-objective-label"
+            >
+              <SelectControl
+                label="评分口径"
+                testID="planner-optimize-objective"
+                value={objective()}
+                options={meta().objectiveOptions}
+                onChange={(value) => objective.set(value)}
+                style={{ width: 180 }}
+                menuWidth={220}
+              />
+            </ProfileToolbarField>
+          </ProfileToolbarGroup>
+          <ProfileToolbarGroup testID="planner-optimize-actions">
+            <Button
+              label={`配置目标（${targets().length}）`}
+              variant="secondary"
+              expanded={configOpen()}
+              testID="planner-config-toggle"
+              onPress={() => configOpen.set(!configOpen())}
+            />
+            <Button
+              label="开始配装优化"
+              variant="primary"
+              disabled={
+                computing() ||
+                planner().state !== "ready" ||
+                enabledTargetCount() === 0
+              }
+              testID="planner-compute"
+              onPress={startRun}
+            />
+            <If when={computing()}>
+              <Button
+                label={cancelling() ? "正在取消" : "取消计算"}
+                variant="secondary"
+                testID="planner-cancel"
+                onPress={cancelRun}
+              />
+            </If>
+            <If when={!computing() && enabledTargetCount() === 0 && planner().state === "ready"}>
+              <Text style={{ fontSize: META, color: p().mutedInk }}>
+                请先启用至少一个配装目标
+              </Text>
+            </If>
+            <If when={computing()}>
+              <Text
+                testID="planner-computing"
+                style={{ fontSize: BODY, color: p().bodyInk }}
+              >
+                正在计算配装方案…
+              </Text>
+            </If>
+          </ProfileToolbarGroup>
+        </ProfileToolbar>
+      </View>
+
+      <View
         testID="planner-targets-section"
         style={{
           width: "100%",
           minWidth: 0,
-          display: section() === "optimize" && planner().state !== "noUid" ? "flex" : "none",
+          display:
+            section() === "optimize" && planner().state !== "noUid" && configOpen()
+              ? "flex"
+              : "none",
           flexDirection: "column",
           gap: SPACE_3,
         }}
@@ -946,16 +1083,14 @@ export function PlannerPanel(props: PlannerPanelProps) {
           else={
             <>
               <View
+                testID="planner-scenario-card-wrap"
                 style={{
                   width: "100%",
                   minWidth: 0,
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  alignItems: "flex-start",
-                  gap: SPACE_3,
+                  display: configOpen() ? "flex" : "none",
+                  flexDirection: "column",
                 }}
               >
-                <View style={{ flex: 1, minWidth: 300, minHeight: 0 }}>
                   <ProfileSectionCard
                     testID="planner-scenario-card"
                     title="同时使用场景"
@@ -1131,147 +1266,6 @@ export function PlannerPanel(props: PlannerPanelProps) {
                   </ProfileSectionCard>
                 </View>
 
-                <View style={{ flex: 2, minWidth: 360, minHeight: 0 }}>
-                  <ProfileSectionCard
-                    testID="planner-optimize-card"
-                    title="配装优化"
-                    titleTestID="planner-optimize-title"
-                    gap={SPACE_3}
-                  >
-                    <View
-                      testID="planner-optimize-controls"
-                      style={{
-                        width: "100%",
-                        minWidth: 0,
-                        display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                        gap: SPACE_3,
-                      }}
-                    >
-                      <CompactField
-                        label="同时使用场景"
-                        testID="planner-optimize-scenario-field"
-                        labelTestID="planner-optimize-scenario-label"
-                      >
-                        <SelectControl
-                          label="同时使用场景"
-                          testID="planner-optimize-scenario"
-                          value={selectedScenario()}
-                          options={[
-                            { value: "", label: "不指定场景" },
-                            ...scenarios().map((scenario) => ({
-                              value: scenario.scenarioId,
-                              label: scenario.name,
-                            })),
-                          ]}
-                          onChange={chooseScenario}
-                          style={{ width: "100%", maxWidth: 260 }}
-                          menuWidth={240}
-                        />
-                      </CompactField>
-                      <CompactField
-                        label="借装策略"
-                        testID="planner-optimize-equipment-field"
-                        labelTestID="planner-optimize-equipment-label"
-                      >
-                        <SelectControl
-                          label="借装策略"
-                          testID="planner-optimize-equipment"
-                          value={equipment()}
-                          options={meta().equipmentOptions}
-                          onChange={(value) => equipment.set(value)}
-                          style={{ width: "100%", maxWidth: 260 }}
-                          menuWidth={240}
-                        />
-                      </CompactField>
-                      <CompactField
-                        label="分配策略"
-                        testID="planner-optimize-allocation-field"
-                        labelTestID="planner-optimize-allocation-label"
-                      >
-                        <SelectControl
-                          label="分配策略"
-                          testID="planner-optimize-allocation"
-                          value={allocation()}
-                          options={meta().allocationOptions}
-                          onChange={(value) => allocation.set(value)}
-                          style={{ width: "100%", maxWidth: 240 }}
-                          menuWidth={220}
-                        />
-                      </CompactField>
-                      <CompactField
-                        label="评分口径"
-                        testID="planner-optimize-objective-field"
-                        labelTestID="planner-optimize-objective-label"
-                      >
-                        <SelectControl
-                          label="评分口径"
-                          testID="planner-optimize-objective"
-                          value={objective()}
-                          options={meta().objectiveOptions}
-                          onChange={(value) => objective.set(value)}
-                          style={{ width: "100%", maxWidth: 240 }}
-                          menuWidth={220}
-                        />
-                      </CompactField>
-                    </View>
-                    <View
-                      testID="planner-optimize-actions"
-                      style={{
-                        width: "100%",
-                        minWidth: 0,
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        gap: SPACE_2,
-                      }}
-                    >
-                      <Button
-                        label="开始配装优化"
-                        variant="primary"
-                        disabled={
-                          computing() ||
-                          planner().state !== "ready" ||
-                          enabledTargetCount() === 0
-                        }
-                        testID="planner-compute"
-                        onPress={startRun}
-                      />
-                      <If when={computing()}>
-                        <Button
-                          label={cancelling() ? "正在取消" : "取消计算"}
-                          variant="secondary"
-                          testID="planner-cancel"
-                          onPress={cancelRun}
-                        />
-                      </If>
-                      <If when={!computing() && enabledTargetCount() === 0 && planner().state === "ready"}>
-                        <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-                          请先启用至少一个配装目标
-                        </Text>
-                      </If>
-                    </View>
-                    <If when={computing()}>
-                      <View
-                        testID="planner-computing"
-                        style={{
-                          width: "100%",
-                          minWidth: 0,
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                          gap: SPACE_2,
-                        }}
-                      >
-                        <Text style={{ fontSize: BODY, color: p().bodyInk }}>
-                          正在计算配装方案…
-                        </Text>
-                      </View>
-                    </If>
-                  </ProfileSectionCard>
-                </View>
-              </View>
-
               <If when={result()}>
                 {(value) => (
                   <View
@@ -1424,8 +1418,20 @@ function ResultSections(props: {
       </If>
       <ProfileSectionCard
         testID="planner-completion-card"
-        title="五部位完成度"
+        title="五部位平均完成度与短板诊断"
         titleTestID="planner-completion-title"
+        actions={
+          <Text
+            testID="planner-completion-inventory"
+            style={{
+              fontSize: META,
+              color: p().mutedInk,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {`基于背包 ${value().fiveStarArtifactCount} 件 5 星圣遗物`}
+          </Text>
+        }
         gap={SPACE_3}
       >
         <View
@@ -1435,14 +1441,14 @@ function ResultSections(props: {
             minWidth: 0,
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-            gap: SPACE_4,
+            gap: SPACE_3,
           }}
         >
           <Each of={value().slotCompletion} key={(slot) => slot.slot}>
             {(slot) => (
-              <View
+              <ProfileNestedCard
                 testID={`planner-slot-completion-${slot().slot}`}
-                style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
+                gap={SPACE_2}
               >
                 <View
                   style={{
@@ -1455,10 +1461,40 @@ function ResultSections(props: {
                     gap: SPACE_2,
                   }}
                 >
-                  <Text style={{ fontSize: CONTROL, fontWeight: "500", color: p().ink }}>
-                    {slot().label}
-                  </Text>
-                  <If when={slot().weak}>
+                  <View
+                    style={{
+                      minWidth: 0,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE_2,
+                    }}
+                  >
+                    <ProfileIcon
+                      icon={() => ({
+                        kind: "artifact",
+                        setKey: "",
+                        slot: slot().slot,
+                        rarity: 5,
+                      })}
+                      testId={`planner-slot-icon-${slot().slot}`}
+                      size={24}
+                      artifact
+                      accessibilityLabel={`${slot().label}部位图标`}
+                    />
+                    <Text style={{ fontSize: BODY, fontWeight: "500", color: p().ink }}>
+                      {slot().label}
+                    </Text>
+                  </View>
+                  <If
+                    when={slot().weak}
+                    else={
+                      <PillBadge
+                        testID={`planner-slot-ok-${slot().slot}`}
+                        label="达标"
+                        tone="positive"
+                      />
+                    }
+                  >
                     <PillBadge
                       testID={`planner-slot-weak-${slot().slot}`}
                       label="短板"
@@ -1472,14 +1508,17 @@ function ResultSections(props: {
                   tone={slot().weak ? "warning" : "accent"}
                   label={`${slot().label}完成度`}
                 />
-                <PropertyRow
-                  variant="compact"
-                  layout="stacked"
-                  label="平均完成度"
-                  value={slot().averageScore.toFixed(1)}
-                  valueTestID={`planner-slot-score-${slot().slot}`}
-                />
-              </View>
+                <Text
+                  testID={`planner-slot-score-${slot().slot}`}
+                  style={{
+                    fontSize: META,
+                    color: p().mutedInk,
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {`平均分 ${slot().averageScore.toFixed(1)} / 100`}
+                </Text>
+              </ProfileNestedCard>
             )}
           </Each>
         </View>
@@ -1519,6 +1558,20 @@ function CharacterResultCard(props: {
 }) {
   const character = () => props.character();
   const solved = () => character().status === "solved";
+  const setSummary = () => {
+    const names: string[] = [];
+    for (const slot of character().slots) {
+      if (slot.hasArtifact && slot.setName && !names.includes(slot.setName)) {
+        names.push(slot.setName);
+      }
+    }
+    return names.join(" / ");
+  };
+  const deltaSummary = () => {
+    const sets = setSummary();
+    const delta = `较当前 ${signed(character().deltaNormalizedScore)} 分（有效词条 ${signed(character().deltaWeightedRolls)}）`;
+    return sets ? `${sets} · ${delta}` : delta;
+  };
   return (
     <ProfileSectionCard
       testID={character().testId}
@@ -1531,6 +1584,19 @@ function CharacterResultCard(props: {
           size={36}
           accessibilityLabel={iconLabel(character().characterName, character().icon)}
         />
+      }
+      actions={
+        <If when={solved()}>
+          <Button
+            label="保存为预设"
+            variant="secondary"
+            testID={`${character().testId}-save`}
+            controlRef={(node) => {
+              props.registerSaveTrigger(character().targetId, node);
+            }}
+            onPress={() => props.savePreset(character().targetId)}
+          />
+        </If>
       }
       gap={SPACE_3}
       style={{
@@ -1552,15 +1618,23 @@ function CharacterResultCard(props: {
           label={solved() ? "已求出方案" : character().status === "infeasible" ? "无可行解" : "已取消"}
           tone={solved() ? "accent" : "warning"}
         />
-        <Text
-          style={{
-            fontSize: META,
-            color: p().mutedInk,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {`优先级 ${character().priority}`}
-        </Text>
+        <PillBadge
+          testID={`${character().testId}-priority`}
+          label={`优先级 ${character().priority}`}
+          tone="accent"
+        />
+        <If when={solved()}>
+          <Text
+            testID={`${character().testId}-delta`}
+            style={{
+              fontSize: META,
+              color: p().mutedInk,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {deltaSummary()}
+          </Text>
+        </If>
       </View>
       <If
         when={solved()}
@@ -1582,11 +1656,6 @@ function CharacterResultCard(props: {
           label="综合完成度"
           value={`${character().overallCompletion.toFixed(1)} / 100`}
           valueTestID={`${character().testId}-completion`}
-        />
-        <PropertyRow
-          label="较当前装备"
-          value={`${signed(character().deltaNormalizedScore)} 分 · 加权有效词条 ${signed(character().deltaWeightedRolls)}`}
-          valueTestID={`${character().testId}-delta`}
         />
         <PropertyRow
           label="当前装备"
@@ -1636,64 +1705,60 @@ function CharacterResultCard(props: {
                         : `${slot().label} · 空位`
                     }
                   />
-                  <View style={{ width: 48, flexShrink: 0 }}>
-                    <Text style={{ fontSize: META, color: p().mutedInk }}>
-                      {slot().label}
-                    </Text>
-                  </View>
                   <Text
                     style={{
                       flex: 1,
                       minWidth: 140,
                       fontSize: BODY,
+                      fontWeight: "500",
                       color: p().ink,
                       fontVariant: ["tabular-nums"],
                     }}
                   >
-                    {slot().hasArtifact
-                      ? `${slot().setName ?? "未识别的圣遗物"} · +${slot().level ?? 0} · ${slot().mainStatLabel ?? ""}`
-                      : "空位"}
+                    {`${slot().label} · ${
+                      slot().hasArtifact
+                        ? `${slot().setName ?? "未识别的圣遗物"} · +${slot().level ?? 0} · ${slot().mainStatLabel ?? ""}`
+                        : "空位"
+                    }`}
                   </Text>
-                  <Text
-                    testID={`${character().testId}-slot-${slot().slot}-score`}
+                  <View
                     style={{
-                      fontSize: META,
-                      color: p().mutedInk,
-                      fontVariant: ["tabular-nums"],
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: SPACE_2,
                     }}
                   >
-                    {`${slot().normalizedScore.toFixed(1)} 分`}
-                  </Text>
-                  <If when={slot().weak}>
-                    <PillBadge
-                      testID={`${character().testId}-slot-${slot().slot}-weak`}
-                      label="短板"
-                      tone="warning"
-                    />
-                  </If>
-                  <If when={slot().borrowedLabel}>
-                    <PillBadge
-                      testID={`${character().testId}-slot-${slot().slot}-borrow`}
-                      label={slot().borrowedLabel ?? ""}
-                      tone="info"
-                    />
-                  </If>
+                    <If when={slot().weak}>
+                      <PillBadge
+                        testID={`${character().testId}-slot-${slot().slot}-weak`}
+                        label="短板"
+                        tone="warning"
+                      />
+                    </If>
+                    <If when={slot().borrowedLabel}>
+                      <PillBadge
+                        testID={`${character().testId}-slot-${slot().slot}-borrow`}
+                        label={slot().borrowedLabel ?? ""}
+                        tone="info"
+                      />
+                    </If>
+                    <Text
+                      testID={`${character().testId}-slot-${slot().slot}-score`}
+                      style={{
+                        fontSize: META,
+                        color: p().mutedInk,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      {`${slot().normalizedScore.toFixed(1)} 分`}
+                    </Text>
+                  </View>
                 </View>
               </View>
             )}
           </Each>
         </ProfileNestedCard>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>
-          <Button
-            label="保存为预设"
-            variant="secondary"
-            testID={`${character().testId}-save`}
-            controlRef={(node) => {
-              props.registerSaveTrigger(character().targetId, node);
-            }}
-            onPress={() => props.savePreset(character().targetId)}
-          />
-        </View>
       </If>
     </ProfileSectionCard>
   );
