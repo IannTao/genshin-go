@@ -102,12 +102,12 @@ const KIND_META: Record<GrowthKind, KindMeta> = {
   character: {
     subject: "角色",
     prefix: "growth",
-    searchPlaceholder: "搜索角色名称或 ID",
+    searchPlaceholder: "搜索角色名称",
   },
   weapon: {
     subject: "武器",
     prefix: "weapon-growth",
-    searchPlaceholder: "搜索武器名称或 ID",
+    searchPlaceholder: "搜索武器名称",
   },
 };
 
@@ -468,21 +468,6 @@ export function GrowthPanel(props: GrowthPanelProps) {
     updateField(which, index, String(nextValue));
   };
 
-  const stepSelectedTarget = (
-    index: number,
-    delta: number,
-    lower: number,
-    upper: number,
-  ) => {
-    const plan = selected();
-    if (!plan) return;
-    const raw = Number(plan.target[index]);
-    if (!Number.isFinite(raw)) return;
-    const next = Math.min(upper, Math.max(lower, Math.round(raw + delta)));
-    if (next === raw) return;
-    updateField("target", index, String(next));
-  };
-
   const stepPlanTarget = (
     targetKind: GrowthKind,
     targetKey: string,
@@ -692,6 +677,9 @@ export function GrowthPanel(props: GrowthPanelProps) {
   const disabled = (item: GrowthDashboardPlan) =>
     disabledPlans()[`${item.kind}:${item.key}`] === true;
 
+  const addObjectPrimary = () =>
+    selected() === null && visibleEntries().length > 0;
+
   const toggleDisabled = (item: GrowthDashboardPlan, checked: boolean) => {
     const key = `${item.kind}:${item.key}`;
     disabledPlans.set({ ...disabledPlans(), [key]: !checked });
@@ -800,7 +788,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
                     testID="growth-add-object"
                     label="添加养成对象"
                     icon={ICON_PLUS}
-                    variant="primary"
+                    variant={addObjectPrimary() ? "primary" : "secondary"}
                     selected={pickerOpen()}
                     onPress={() => openPicker()}
                   />
@@ -867,9 +855,9 @@ export function GrowthPanel(props: GrowthPanelProps) {
                           style={{
                             width: "100%",
                             minWidth: 0,
-                            flexDirection: "row",
-                            flexWrap: "wrap",
-                            alignItems: "stretch",
+                            display: "grid",
+                            gridTemplateColumns:
+                              "repeat(auto-fill, minmax(220px, 1fr))",
                             gap: SPACE_2,
                           }}
                         >
@@ -877,8 +865,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
                             {(item) => (
                               <View
                                 style={{
-                                  flex: 1,
-                                  minWidth: 200,
+                                  minWidth: 0,
                                   minHeight: 0,
                                   flexDirection: "row",
                                   alignItems: "center",
@@ -1132,7 +1119,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
                           style={{
                             gap: SPACE_1,
                             alignItems: "center",
-                            width: 76,
+                            width: 92,
                           }}
                         >
                           <ProfileItemImage
@@ -1353,7 +1340,6 @@ export function GrowthPanel(props: GrowthPanelProps) {
                         onOpen={openPlan}
                         onDelete={(plan) => deletingPlan.set(plan)}
                         onStep={stepPlanTarget}
-                        onStepSelected={stepSelectedTarget}
                         onUpdate={updateField}
                         onAdjust={adjustField}
                         onSyncRoster={syncFromRoster}
@@ -1428,12 +1414,6 @@ function PlanEntryView(props: {
   onStep: (
     kind: GrowthKind,
     key: string,
-    index: number,
-    delta: number,
-    lower: number,
-    upper: number,
-  ) => void;
-  onStepSelected: (
     index: number,
     delta: number,
     lower: number,
@@ -1514,7 +1494,6 @@ function PlanEntryView(props: {
           preview={props.preview}
           onUpdate={props.onUpdate}
           onAdjust={props.onAdjust}
-          onStep={props.onStepSelected}
           onSyncRoster={props.onSyncRoster}
           onSave={props.onSave}
           onClose={props.onClose}
@@ -1688,12 +1667,6 @@ function SelectedPlanCard(props: {
     index: number,
     delta: number,
   ) => void;
-  onStep: (
-    index: number,
-    delta: number,
-    lower: number,
-    upper: number,
-  ) => void;
   onSyncRoster: () => void;
   onSave: () => void;
   onClose: () => void;
@@ -1799,14 +1772,6 @@ function SelectedPlanCard(props: {
             </View>
           </If>
         </View>
-        <GrowthStepBar
-          kind={plan().kind}
-          name={() => plan().name}
-          current={() => plan().current}
-          target={() => plan().target}
-          testPrefix={planId()}
-          onStep={props.onStep}
-        />
         <ProfileNestedCard testID="profile-growth-progress">
           <ProgressFieldRow
             prefix={meta().prefix}

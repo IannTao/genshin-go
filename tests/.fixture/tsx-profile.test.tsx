@@ -631,6 +631,8 @@ test(
     expect(app.shows("id:growth-tab-all")).toBe(true);
     await app.press("id:growth-add-object");
     await app.waitFor("id:growth-picker", { timeout: 12000 });
+    expect(app.shows("text:搜索角色名称")).toBe(true);
+    expect(app.shows("text:搜索角色名称或 ID")).toBe(false);
     expect(app.viewStyle("id:growth-picker")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
     );
@@ -644,6 +646,12 @@ test(
     await waitForText(app, "安柏的养成计划");
     expect(app.viewStyle("id:profile-growth-editor")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
+    );
+    expect(app.viewStyle("id:growth-save")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.primaryBg),
+    );
+    expect(app.viewStyle("id:growth-add-object")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.subtleBadgeBg),
     );
     expect(app.shows("id:profile-growth-editor-title")).toBe(true);
     expect(app.texts()).toContain("安柏的养成计划");

@@ -1,4 +1,9 @@
 import { expect, open, test } from "nsh/test";
+import { LIGHT } from "../../ui/design/tokens";
+
+function resolvedColor(hex: string): string {
+  return `${hex.toLowerCase()}ff`;
+}
 
 test("redesigns my characters roster with search, pure element icons and rich detail rows", async () => {
   const app = await open("./ProfileApp.tsx", {
@@ -111,16 +116,26 @@ test("shows growth toolbar, three tabs, inline step bars, grouped summary and 3-
   expect(app.texts()).toContain("天赋、突破与周本素材");
   await app.waitFor("id:growth-plan-empty");
   expect(app.texts()).toContain("暂无养成计划");
+  expect(app.viewStyle("id:growth-add-object")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.subtleBadgeBg),
+  );
+  expect(app.viewStyle("id:growth-plan-empty-add")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.primaryBg),
+  );
 
   await app.press("id:growth-plan-empty-add");
   await app.waitFor("id:growth-picker");
   expect(app.shows("id:growth-picker-kind-character")).toBe(true);
   expect(app.shows("id:growth-picker-kind-weapon")).toBe(true);
+  expect(app.shows("text:搜索角色名称")).toBe(true);
+  expect(app.shows("text:搜索角色名称或 ID")).toBe(false);
   await app.type("growth-search", "不存在的对象zzz");
   await app.waitFor("id:growth-picker-empty");
   expect(app.shows("id:growth-picker-empty >> text:清除搜索")).toBe(true);
   await app.press("id:growth-picker-kind-weapon");
   await app.waitFor("id:weapon-growth-search");
+  expect(app.shows("text:搜索武器名称")).toBe(true);
+  expect(app.shows("text:搜索武器名称或 ID")).toBe(false);
   await app.type("weapon-growth-search", "无锋剑");
   await app.waitFor("id:weapon-growth-search-icon-11101");
   expect(app.shows("id:weapon-growth-search-icon-11101")).toBe(true);
@@ -131,19 +146,25 @@ test("shows growth toolbar, three tabs, inline step bars, grouped summary and 3-
   await app.type("growth-search", "安柏");
   await app.waitFor("id:growth-search-icon-10000021");
   expect(app.shows("id:growth-search-icon-10000021")).toBe(true);
+  const singleCandidate = app.layout("id:growth-search-item-10000021");
+  const pickerCard = app.layout("id:growth-picker");
+  expect(singleCandidate && pickerCard).toBeTruthy();
+  expect((singleCandidate as { width: number }).width).toBeLessThan(360);
+  expect((singleCandidate as { width: number }).width).toBeGreaterThanOrEqual(180);
+  expect((singleCandidate as { width: number }).width).toBeLessThan(
+    (pickerCard as { width: number }).width - 400,
+  );
   await app.press("id:growth-search-item-10000021");
   await app.waitFor("id:profile-growth-editor");
   await app.waitFor("id:growth-picker", { state: "gone" });
-  expect(app.shows("id:growth-plan-growth-10000021-steps")).toBe(true);
-  for (const step of ["level", "normal", "skill", "burst"]) {
-    expect(app.shows(`id:growth-plan-growth-10000021-step-${step}`)).toBe(true);
-    expect(
-      app.shows(`id:growth-plan-growth-10000021-step-${step}-minus`),
-    ).toBe(true);
-    expect(
-      app.shows(`id:growth-plan-growth-10000021-step-${step}-plus`),
-    ).toBe(true);
-  }
+  expect(app.shows("id:growth-plan-growth-10000021-steps")).toBe(false);
+  expect(app.shows("id:growth-target-level-field")).toBe(true);
+  expect(app.viewStyle("id:growth-add-object")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.subtleBadgeBg),
+  );
+  expect(app.viewStyle("id:growth-save")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.primaryBg),
+  );
   expect(app.shows("id:growth-sync-roster-row")).toBe(true);
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "40");
@@ -164,6 +185,15 @@ test("shows growth toolbar, three tabs, inline step bars, grouped summary and 3-
   await app.waitFor("id:growth-plan-growth-10000021");
   expect(app.texts()).toContain("全部（1）");
   expect(app.shows("id:growth-plan-growth-10000021-steps")).toBe(true);
+  for (const step of ["level", "normal", "skill", "burst"]) {
+    expect(app.shows(`id:growth-plan-growth-10000021-step-${step}`)).toBe(true);
+    expect(
+      app.shows(`id:growth-plan-growth-10000021-step-${step}-minus`),
+    ).toBe(true);
+    expect(
+      app.shows(`id:growth-plan-growth-10000021-step-${step}-plus`),
+    ).toBe(true);
+  }
   expect(app.shows("id:growth-plan-growth-10000021-material-craft-104112")).toBe(true);
   expect(app.shows("id:growth-plan-growth-10000021-material-status-104112")).toBe(true);
   expect(app.texts()).toContain("合成后足够");

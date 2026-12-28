@@ -78,6 +78,8 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
 
   await app.press("id:growth-add-object");
   await app.waitFor("id:growth-picker");
+  expect(app.shows("text:搜索角色名称")).toBe(true);
+  expect(app.shows("text:搜索角色名称或 ID")).toBe(false);
   await app.type("growth-search", "安柏");
   await app.waitFor("id:growth-search-icon-10000021");
   const growthCandidateIcon = required(app, "id:growth-search-icon-10000021");
@@ -85,12 +87,22 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   expect(growthCandidateIcon.x).toBeLessThan(
     required(app, "id:growth-search-item-10000021").x,
   );
+  const candidate = required(app, "id:growth-search-item-10000021");
+  const pickerWidth = required(app, "id:growth-picker").width;
+  expect(candidate.width).toBeLessThan(360);
+  expect(candidate.width).toBeGreaterThanOrEqual(180);
+  expect(candidate.width).toBeLessThan(pickerWidth - 400);
+  expect(app.viewStyle("id:growth-picker-kind-character")).toBeTruthy();
   await app.press("id:growth-search-item-10000021");
   await app.waitFor("id:profile-growth-editor");
-  expect(required(app, "id:growth-plan-growth-10000021-step-level-value")).toBeTruthy();
-  expect(app.shows("id:growth-plan-growth-10000021-step-normal-minus")).toBe(true);
-  expect(app.shows("id:growth-plan-growth-10000021-step-skill-plus")).toBe(true);
-  expect(app.shows("id:growth-plan-growth-10000021-step-burst-minus")).toBe(true);
+  expect(app.shows("id:growth-plan-growth-10000021-steps")).toBe(false);
+  expect(required(app, "id:growth-target-level-field")).toBeTruthy();
+  expect(app.viewStyle("id:growth-add-object")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.subtleBadgeBg),
+  );
+  expect(app.viewStyle("id:growth-save")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.primaryBg),
+  );
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "40");
   await app.clear("growth-target-phase");
