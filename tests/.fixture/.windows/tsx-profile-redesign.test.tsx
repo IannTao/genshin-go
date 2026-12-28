@@ -65,10 +65,19 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   await app.waitFor("id:profile-growth-panel");
   const left = required(app, "id:growth-left-column");
   const right = required(app, "id:growth-right-column");
+  const toolbar = required(app, "id:growth-toolbar");
+  const columns = required(app, "id:growth-columns");
   expect(Math.abs(left.width - 344)).toBeLessThanOrEqual(1);
   expect(right.x).toBeGreaterThanOrEqual(left.x + left.width - 0.5);
   expect(right.x + right.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  expect(toolbar.width).toBeLessThanOrEqual(shell.width + 0.5);
+  expect(columns.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 0.5);
+  expect(required(app, "id:growth-tab-all")).toBeTruthy();
+  expect(required(app, "id:growth-summary-mora-exp")).toBeTruthy();
+  expect(required(app, "id:growth-summary-other")).toBeTruthy();
 
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
   await app.type("growth-search", "安柏");
   await app.waitFor("id:growth-search-icon-10000021");
   const growthCandidateIcon = required(app, "id:growth-search-icon-10000021");
@@ -78,6 +87,10 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   );
   await app.press("id:growth-search-item-10000021");
   await app.waitFor("id:profile-growth-editor");
+  expect(required(app, "id:growth-plan-growth-10000021-step-level-value")).toBeTruthy();
+  expect(app.shows("id:growth-plan-growth-10000021-step-normal-minus")).toBe(true);
+  expect(app.shows("id:growth-plan-growth-10000021-step-skill-plus")).toBe(true);
+  expect(app.shows("id:growth-plan-growth-10000021-step-burst-minus")).toBe(true);
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "40");
   await app.clear("growth-target-phase");

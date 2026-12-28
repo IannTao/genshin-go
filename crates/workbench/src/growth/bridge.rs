@@ -1087,6 +1087,16 @@ mod tests {
         assert_eq!(plans.len(), 1);
         assert_eq!(plans[0]["name"], "班尼特");
         assert_eq!(plans[0]["ready"], true);
+        assert_eq!(
+            plans[0]["current"].as_array().map(Vec::len),
+            Some(5),
+            "inline growth steps need the full current field vector"
+        );
+        assert_eq!(
+            plans[0]["target"].as_array().map(Vec::len),
+            Some(5),
+            "inline growth steps need the full target field vector"
+        );
         let materials = plans[0]["materials"].as_array().ok_or("plan materials")?;
         assert!(
             materials
@@ -1097,6 +1107,13 @@ mod tests {
         let summary = dashboard["summary"]["rows"]
             .as_array()
             .ok_or("summary rows")?;
+        assert!(summary.iter().any(|row| row["isMora"] == true));
+        assert!(summary.iter().any(|row| row["isExperience"] == true));
+        assert!(
+            summary
+                .iter()
+                .any(|row| { row["isMora"] == false && row["isExperience"] == false })
+        );
         assert!(summary.iter().any(|row| {
             row["name"] == "燃愿玛瑙" && row["craft"].is_object() && row["gapAfterCraft"] == 0
         }));

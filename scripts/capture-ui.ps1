@@ -459,7 +459,7 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.wait(120);
       await app.keyboard.press("escape");
       await app.waitFor("id:growth-craft-popover", { state: "gone" });
-      await app.press("id:growth-plan-growth-10000032");
+      await app.press("id:growth-plan-growth-10000032-open");
       await app.waitFor("id:profile-growth-editor");
       await app.wait(180);
       await app.screenshot(target.dir + "/profile-growth-editor-light.png");

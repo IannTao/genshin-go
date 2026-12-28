@@ -76,7 +76,7 @@ test("redesigns my characters roster with search, pure element icons and rich de
   expect(app.texts()).toContain("安柏的养成计划");
 }, 60000);
 
-test("shows growth dashboard columns, 3-to-1 craft badges and conversion popover", async () => {
+test("shows growth toolbar, three tabs, inline step bars, grouped summary and 3-to-1 craft popover", async () => {
   const app = await open("./ProfileApp.tsx", {
     width: 1920,
     height: 1280,
@@ -85,26 +85,65 @@ test("shows growth dashboard columns, 3-to-1 craft badges and conversion popover
   await app.press("id:nav-profile");
   await app.press("id:profile-tab-growth");
   await app.waitFor("id:profile-growth-panel");
+  expect(app.shows("id:growth-toolbar")).toBe(true);
+  expect(app.shows("id:growth-tab")).toBe(true);
+  expect(app.shows("id:growth-tab-all")).toBe(true);
+  expect(app.shows("id:growth-tab-character")).toBe(true);
+  expect(app.shows("id:growth-tab-weapon")).toBe(true);
+  expect(app.texts()).toContain("全部（0）");
+  expect(app.texts()).toContain("角色养成");
+  expect(app.texts()).toContain("武器养成");
+  expect(app.shows("id:growth-stock-note")).toBe(true);
+  expect(app.shows("id:growth-sync-all")).toBe(true);
+  expect(app.shows("id:growth-add-object")).toBe(true);
   expect(app.shows("id:growth-left-column")).toBe(true);
   expect(app.shows("id:growth-right-column")).toBe(true);
   expect(app.shows("id:growth-upgradeable-card")).toBe(true);
+  expect(app.shows("id:growth-upgradeable-count")).toBe(true);
+  expect(app.texts()).toContain("0 项就绪");
+  expect(app.shows("id:growth-upgradeable-open-10000032")).toBe(false);
   expect(app.shows("id:growth-today-card")).toBe(true);
   expect(app.shows("id:growth-summary-card")).toBe(true);
   expect(app.shows("id:growth-summary-only-short")).toBe(true);
+  expect(app.shows("id:growth-summary-mora-exp")).toBe(true);
+  expect(app.shows("id:growth-summary-other")).toBe(true);
+  expect(app.texts()).toContain("摩拉与经验");
+  expect(app.texts()).toContain("天赋、突破与周本素材");
+  await app.waitFor("id:growth-plan-empty");
+  expect(app.texts()).toContain("暂无养成计划");
 
-  await app.press("武器养成计划");
+  await app.press("id:growth-plan-empty-add");
+  await app.waitFor("id:growth-picker");
+  expect(app.shows("id:growth-picker-kind-character")).toBe(true);
+  expect(app.shows("id:growth-picker-kind-weapon")).toBe(true);
+  await app.type("growth-search", "不存在的对象zzz");
+  await app.waitFor("id:growth-picker-empty");
+  expect(app.shows("id:growth-picker-empty >> text:清除搜索")).toBe(true);
+  await app.press("id:growth-picker-kind-weapon");
   await app.waitFor("id:weapon-growth-search");
   await app.type("weapon-growth-search", "无锋剑");
   await app.waitFor("id:weapon-growth-search-icon-11101");
   expect(app.shows("id:weapon-growth-search-icon-11101")).toBe(true);
-  await app.press("角色养成计划");
+  await app.press("id:growth-picker-kind-character");
   await app.waitFor("id:growth-search");
+  await app.clear("growth-search");
 
   await app.type("growth-search", "安柏");
   await app.waitFor("id:growth-search-icon-10000021");
   expect(app.shows("id:growth-search-icon-10000021")).toBe(true);
   await app.press("id:growth-search-item-10000021");
   await app.waitFor("id:profile-growth-editor");
+  await app.waitFor("id:growth-picker", { state: "gone" });
+  expect(app.shows("id:growth-plan-growth-10000021-steps")).toBe(true);
+  for (const step of ["level", "normal", "skill", "burst"]) {
+    expect(app.shows(`id:growth-plan-growth-10000021-step-${step}`)).toBe(true);
+    expect(
+      app.shows(`id:growth-plan-growth-10000021-step-${step}-minus`),
+    ).toBe(true);
+    expect(
+      app.shows(`id:growth-plan-growth-10000021-step-${step}-plus`),
+    ).toBe(true);
+  }
   expect(app.shows("id:growth-sync-roster-row")).toBe(true);
   await app.clear("growth-target-level");
   await app.type("growth-target-level", "40");
@@ -123,12 +162,107 @@ test("shows growth dashboard columns, 3-to-1 craft badges and conversion popover
 
   await app.press("id:growth-save");
   await app.waitFor("id:growth-plan-growth-10000021");
+  expect(app.texts()).toContain("全部（1）");
+  expect(app.shows("id:growth-plan-growth-10000021-steps")).toBe(true);
   expect(app.shows("id:growth-plan-growth-10000021-material-craft-104112")).toBe(true);
+  expect(app.shows("id:growth-plan-growth-10000021-material-status-104112")).toBe(true);
+  expect(app.texts()).toContain("合成后足够");
   expect(app.shows("id:growth-summary-craft-104112")).toBe(true);
+  expect(app.shows("id:growth-summary-mora-exp-grid")).toBe(true);
+  expect(app.shows("id:growth-summary-other-grid")).toBe(true);
+  expect(app.texts().some((text) => text === "已齐")).toBe(true);
+  expect(
+    app.texts().some(
+      (text) => text.startsWith("缺 ") || text.startsWith("需求 "),
+    ),
+  ).toBe(true);
   await app.press("id:growth-summary-104112-trigger");
   await app.waitFor("id:growth-craft-popover");
   expect(app.shows("id:growth-craft-conversion")).toBe(true);
   await app.keyboard.press("escape");
+  await app.waitFor("id:growth-craft-popover", { state: "gone" });
+
+  await app.press("id:growth-plan-growth-10000021-step-level-minus");
+  await app.waitFor("id:profile-growth-editor");
+  expect(app.value("growth-target-level")).toBe("30");
+  await app.press("id:growth-close-editor");
+  await app.waitFor("id:profile-growth-editor", { state: "gone" });
+}, 60000);
+
+test("renders ready upgrades as chevron rows and filters character and weapon tabs", async () => {
+  const app = await open("./ProfileApp.tsx", {
+    width: 1920,
+    height: 1280,
+    colorScheme: "light",
+  });
+  await app.press("id:nav-profile");
+  await app.press("id:profile-tab-growth");
+  await app.waitFor("id:growth-toolbar");
+  await app.press("id:growth-add-object");
+  await app.waitFor("id:growth-picker");
+  await app.type("growth-search", "安柏");
+  await app.waitFor("id:growth-search-icon-10000021");
+  await app.press("id:growth-search-item-10000021");
+  await app.waitFor("id:profile-growth-editor");
+  await app.press("id:growth-save");
+  await app.waitFor("id:growth-plan-growth-10000021");
+  expect(app.texts()).toContain("全部（1）");
+  expect(app.shows("id:growth-plan-growth-10000021-ready")).toBe(true);
+  await app.waitFor("id:growth-upgradeable-character-10000021");
+  expect(app.shows("id:growth-upgradeable-chevron-10000021")).toBe(true);
+  expect(app.shows("id:growth-upgradeable-open-10000021")).toBe(false);
+  expect(app.texts()).toContain("1 项就绪");
+  await app.press("id:growth-upgradeable-character-10000021");
+  await app.waitFor("id:profile-growth-editor");
+
+  await app.press("id:growth-close-editor");
+  await app.waitFor("id:profile-growth-editor", { state: "gone" });
+  await app.press("id:growth-tab-weapon");
+  await app.waitFor("id:growth-plan-empty");
+  expect(app.texts()).toContain("暂无武器养成计划");
+  expect(app.shows("id:growth-plan-growth-10000021")).toBe(false);
+  await app.press("id:growth-tab-character");
+  await app.waitFor("id:growth-plan-growth-10000021");
+  await app.press("id:growth-tab-all");
+  await app.waitFor("id:growth-plan-growth-10000021");
+}, 60000);
+
+test("syncs all saved character plans from my characters", async () => {
+  const app = await open("./ProfileApp.tsx", {
+    width: 1920,
+    height: 1280,
+    colorScheme: "light",
+  });
+  await app.press("id:nav-profile");
+  await app.waitFor("id:roster-character-open-Traveler-Anemo");
+  await app.press("id:roster-character-open-Traveler-Anemo");
+  await app.waitFor("id:profile-character-detail-add-plan");
+  await app.press("id:profile-character-detail-add-plan");
+  await app.waitFor("id:profile-growth-editor");
+  await app.clear("growth-target-level");
+  await app.type("growth-target-level", "90");
+  await app.clear("growth-target-phase");
+  await app.type("growth-target-phase", "6");
+  await app.clear("growth-target-normal");
+  await app.type("growth-target-normal", "9");
+  await app.clear("growth-target-skill");
+  await app.type("growth-target-skill", "9");
+  await app.clear("growth-target-burst");
+  await app.type("growth-target-burst", "9");
+  await app.press("id:growth-save");
+  await app.waitFor("id:growth-plan-growth-traveler-704");
+  await app.press("id:growth-sync-all");
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("已同步 1 个角色计划")),
+    { timeout: 12000 },
+  );
+  await app.press("id:growth-plan-growth-traveler-704-open");
+  await app.waitFor("id:profile-growth-editor");
+  expect(app.value("growth-current-level")).toBe("80");
+  expect(app.value("growth-current-phase")).toBe("5");
+  expect(app.value("growth-current-normal")).toBe("6");
+  expect(app.value("growth-current-skill")).toBe("7");
+  expect(app.value("growth-current-burst")).toBe("8");
 }, 60000);
 
 test("keeps presets wear panel, slot checklist, collapsed automation rules and split editor", async () => {

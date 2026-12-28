@@ -627,6 +627,9 @@ test(
     });
     await openProfilePage(app);
     await pressWhenReady(app, "id:profile-tab-growth");
+    await app.waitFor("id:growth-toolbar", { timeout: 12000 });
+    expect(app.shows("id:growth-tab-all")).toBe(true);
+    await app.press("id:growth-add-object");
     await app.waitFor("id:growth-picker", { timeout: 12000 });
     expect(app.viewStyle("id:growth-picker")?.backgroundColor?.toLowerCase()).toBe(
       resolvedColor(LIGHT.card),
