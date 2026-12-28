@@ -22,7 +22,6 @@ import {
   type BadgeTone,
 } from "../design/components";
 import {
-  ICON_ALERT_TRIANGLE,
   ICON_CHECK_CIRCLE,
   ICON_CHEVRON_RIGHT,
   ICON_COMPASS,
@@ -31,6 +30,7 @@ import {
   ICON_REFRESH,
   ICON_STAR,
   ICON_SWORD,
+  ICON_TROPHY,
   ICON_LAYERS,
 } from "../design/icons";
 import {
@@ -351,7 +351,7 @@ function LixingRow(props: { note: () => HomeDailyNoteSnapshot }) {
         <DailyNoteSlotIcon
           slot="lixing"
           testID="home-note-icon-lixing"
-          fallback={ICON_ALERT_TRIANGLE}
+          fallback={slotFallback("lixing")}
         />
         <Text
           style={{
@@ -678,7 +678,7 @@ function slotFallback(slot: "resin" | "expedition" | "home_coin" | "commission" 
     case "commission":
       return ICON_STAR;
     default:
-      return ICON_ALERT_TRIANGLE;
+      return ICON_TROPHY;
   }
 }
 
@@ -954,6 +954,8 @@ export function DailyNoteCard(props: {
                           ? p().warningInk
                           : p().mutedInk,
                         fontVariant: ["tabular-nums"],
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
                       }}
                     >
                       {resin().eta}

@@ -22,6 +22,7 @@ use genshin_go_core::{
     settings::Settings,
     wishes,
 };
+use genshin_go_workbench::daily_note_fixture_images::{AVATARS, SLOT_ICONS};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -178,35 +179,6 @@ fn seeded_expedition(index: usize, name: &str, remained_seconds: u64) -> DailyNo
 }
 
 fn seed_daily_note_image_cache(app_data: &AppDataDir) -> Result<(), String> {
-    const SLOT_ICONS: [(&str, &str); 5] = [
-        (
-            "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2026/03/23/326985891/4328202cd795d7c4a7d5cd54e331c43b_8899865024158212772.png",
-            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAW0lEQVR42mPQKl7PQEvMMGrB4LRAKW4C2XjwW/D6+3/aWQAyHIapbgGy4fgsIcsCbIbjsoRkC/AZjs0SkiwgxnB0SwaXD+gSB3RJRXTJB3TJyUOnsBut0ehqAQCE2SU/TndPUgAAAABJRU5ErkJggg==",
-        ),
-        (
-            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_ItemIcon_105.png",
-            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAQklEQVR42mNQrShgoCVmGLVgcFoglxRDNh6hFrz782MYWADDNLeAkEUUBRExFlElDmhuAT7xEZxMR8ui0Rpt4CwAABvWZOS6XJjAAAAAAElFTkSuQmCC",
-        ),
-        (
-            "https://upload-static.hoyoverse.com/hoyolab-wiki/2023/04/08/47826599/853777b20dff4c545de10c30b8f4543c_6516157176035038797.png",
-            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAVUlEQVR42mOYlynPQEvMMGrB4LSgKUySbDy4Lfj/4w4cU9UCZIPRMcUW4DIMlzjZFuALMrItQDcAm6vR+SPMAprHAV1SEc3zAV1y8tAr7EZrNLpaAADlm9nk53hKLgAAAABJRU5ErkJggg==",
-        ),
-        (
-            "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_ItemIcon_102.png",
-            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAZUlEQVR42mOo8pjAQEvMMGrB4LQgxbqMbEyxBf+/P6CdBSDDYZjqFiAbjs8SsizAZjguS0i2AJuB+CwhyQJ8BuGSI9oCYsIbm5rB4wO6xAFdUhFd8gFdcjJdyiKqlaajNRpdLQAAYIJBWdLJIi8AAAAASUVORK5CYII=",
-        ),
-        (
-            "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/06/18/d7c5227477e33128bae30962e89f2716_6574911109510828760.png",
-            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAOElEQVR42mOwyXNioCVmGLVgcFpgGGVGNh6cFrz+9XoYWIALDx0LRiN51IJBbsHQK+xGazS6WgAA1I0crVzDn3sAAAAASUVORK5CYII=",
-        ),
-    ];
-    const AVATARS: [&str; 5] = [
-        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mOYZmbGQEvMMGrB4LSgWkeHbDzCLfj/+g4cU90CZMPxWTKCLaB5HIzmg4G1AFsKwhXZJFuAz3BslgwOC0ZrNLpaAAAysHT6NujicAAAAABJRU5ErkJggg==",
-        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mMwi5jGQEvMMGrB4LRAx6OabDzCLXj95T8cU90CZMPxWTKCLaB5HIzmg4G1AFsKwhXZJFuAz3BslgwOC0ZrNLpaAABVj7t88rXFrgAAAABJRU5ErkJggg==",
-        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mMwa0pgoCVmGLVgcFqgk+1PNh7hFvz/6xWOqW4BsuH4LBnBFtA8DkbzwcBagC0F4Ypski3AZzg2SwaHBaM1Gl0tAACSvKTrCLUvvwAAAABJRU5ErkJggg==",
-        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mPoSdFioCVmGLVgcFpQHKRENh7hFvz/+hCOqW4BsuH4LBnBFtA8DkbzwcBagC0F4Ypski3AZzg2SwaHBaM1Gl0tAACBXaaQYKovRAAAAABJRU5ErkJggg==",
-        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAASUlEQVR42mOI8eljoCVmGLVgcFrgbVdCNh7hFnz98B+OqW4BsuH4LBnBFtA8DkbzwcBagC0F4Ypski3AZzg2SwaHBaM1Gl0tAAC0g98IY7+8EQAAAABJRU5ErkJggg==",
-    ];
     let cache_dir = app_data.image_cache_dir();
     let objects = cache_dir.join("objects");
     fs::create_dir_all(&objects).map_err(|error| error.to_string())?;

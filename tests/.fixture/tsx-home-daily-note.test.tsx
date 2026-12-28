@@ -165,7 +165,7 @@ test("covers high-saturation, syncing, missing lixing, degraded cache and receip
   // Syncing state disables refresh and labels the badge while in flight.
   await app.press("id:fixture-daily-note-slow");
   await app.press("id:home-note-refresh");
-  await app.waitFor("id:home-note-badge >> text:刷新中…", { timeout: 5000 });
+  await app.waitFor("id:home-note-badge >> text:同步中…", { timeout: 5000 });
   expect(app.enabled("id:home-note-refresh")).toBe(false);
   await app.waitFor("id:home-note-badge >> text:树脂即将满溢", { timeout: 8000 });
   await app.press("id:fixture-daily-note-fast");
@@ -192,6 +192,7 @@ test("covers high-saturation, syncing, missing lixing, degraded cache and receip
   await app.waitFor("id:home-note-degraded", { timeout: 12000 });
   expect(app.texts().some((line) => /缓存 · \d{2}:\d{2}/.test(line))).toBe(true);
   expect(app.shows("id:home-note-resin >> text:18")).toBe(true);
+  expect(app.texts()).toContain("余 24 小时 16 分");
   expect(app.shows("id:home-note-lixing-period >> text:8/8")).toBe(true);
   expect(app.shows("id:home-note-retry >> text:重试刷新")).toBe(true);
   expect(app.shows("id:home-note-renew >> text:前往续期")).toBe(true);

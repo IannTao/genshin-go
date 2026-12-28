@@ -503,7 +503,7 @@ fn project_daily_note(account_bound: bool, state: &DailyNoteState) -> HomeDailyN
         );
     } else if state.refreshing {
         projected.state = "alert".into();
-        projected.badge_label = "刷新中…".into();
+        projected.badge_label = "同步中…".into();
         projected.badge_tone = "neutral".into();
     } else if has_warning {
         projected.state = "alert".into();
@@ -586,7 +586,7 @@ fn project_resin(snapshot: Option<&DailyNoteSnapshot>, stale: bool) -> DailyNote
     let (eta, eta_short) = if stale {
         match recovery {
             Some(seconds) => (
-                format!("上次同步时余 {}", format_duration(seconds)),
+                format!("余 {}", format_duration(seconds)),
                 "非实时数据".into(),
             ),
             None => ("—".into(), "非实时数据".into()),
@@ -1058,7 +1058,7 @@ mod tests {
         };
         let syncing = project_daily_note(true, &refreshing);
         assert_eq!(syncing.state, "alert");
-        assert_eq!(syncing.badge_label, "刷新中…");
+        assert_eq!(syncing.badge_label, "同步中…");
         assert!(syncing.refreshing);
     }
 
@@ -1081,6 +1081,7 @@ mod tests {
         let degraded = project_daily_note(true, &state);
         assert_eq!(degraded.state, "degraded");
         assert!(degraded.stale);
+        assert_eq!(degraded.resin.eta, "余 24 小时 16 分");
         assert_eq!(degraded.badge_label, format!("缓存 · {cached_hm}"));
         let notice = degraded
             .degraded_notice

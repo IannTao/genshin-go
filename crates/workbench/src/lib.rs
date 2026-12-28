@@ -24,6 +24,7 @@ pub mod bridge_host;
 mod capture;
 pub mod community_sign_in;
 mod daily_note;
+pub mod daily_note_fixture_images;
 mod diagnostics;
 #[cfg(target_os = "windows")]
 mod encyclopedia;
