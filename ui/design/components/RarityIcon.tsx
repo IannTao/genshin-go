@@ -1,6 +1,6 @@
 import { Image, View } from "nsh";
 import { RADIUS_CAPSULE, RADIUS_CONTROL } from "../spacing";
-import { normalizeRarity, p, rarityIconColors } from "../tokens";
+import { abilityIconColors, normalizeRarity, p, rarityIconColors } from "../tokens";
 import { Icon, ICON_LARGE, ICON_MEDIUM, ICON_SMALL } from "./Icon";
 
 export const RARITY_ICON_SMALL = 20;
@@ -20,6 +20,8 @@ export interface RarityIconProps {
   placeholderTestID?: string;
   accessibilityLabel?: string;
   circle?: boolean;
+  /** High-contrast badge for transparent white-line official ability icons. */
+  ability?: boolean;
 }
 
 /** Flat square icon slot tinted by the entry's 1–5 star rarity tokens. */
@@ -29,7 +31,8 @@ export function RarityIcon(props: RarityIconProps) {
   const height = props.height ?? size;
   const iconSize = Math.min(width, height) >= 48 ? ICON_LARGE : Math.min(width, height) >= 32 ? ICON_MEDIUM : ICON_SMALL;
   const radius = () => (props.circle ? RADIUS_CAPSULE : RADIUS_CONTROL);
-  const colors = () => rarityIconColors(p(), props.rarity);
+  const colors = () =>
+    props.ability ? abilityIconColors(p()) : rarityIconColors(p(), props.rarity);
   const label = () => {
     if (props.accessibilityLabel) return props.accessibilityLabel;
     const rarity = normalizeRarity(props.rarity);

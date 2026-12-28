@@ -48,6 +48,10 @@ export function iconLabel(name: string, icon: IconRef | null | undefined): strin
   return rarity != null ? `${name} · ${rarity} 星` : name;
 }
 
+function isAbilityKind(kind: IconRef["kind"] | "missing"): boolean {
+  return kind === "skill" || kind === "passive" || kind === "constellation";
+}
+
 function placeholderFor(kind: IconRef["kind"] | "missing", artifact: boolean): string {
   if (artifact || kind === "artifact") return ICON_LAYERS;
   if (kind === "weapon") return ICON_SWORD;
@@ -110,6 +114,7 @@ export function ProfileIcon(props: {
       placeholderTestID={`${props.testId}-placeholder`}
       accessibilityLabel={props.accessibilityLabel}
       circle={props.circle}
+      ability={isAbilityKind(kind())}
     />
   );
 }
@@ -140,7 +145,7 @@ export function ProfilePortrait(props: {
         minWidth: 0,
         minHeight: props.minHeight ?? 500,
         alignItems: "center",
-        justifyContent: "center",
+        justifyContent: "flex-end",
         position: "relative",
         overflow: "hidden",
         backgroundColor: colors().background,
@@ -173,7 +178,12 @@ export function ProfilePortrait(props: {
           <Image
             src={src()}
             testID={`${props.testId}-image`}
-            style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              objectPosition: "center bottom",
+            }}
           />
         )}
       </If>

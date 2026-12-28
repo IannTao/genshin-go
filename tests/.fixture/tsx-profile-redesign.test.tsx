@@ -1,8 +1,38 @@
 import { expect, open, test } from "nsh/test";
-import { LIGHT } from "../../ui/design/tokens";
+import { DARK, LIGHT } from "../../ui/design/tokens";
 
 function resolvedColor(hex: string): string {
   return `${hex.toLowerCase()}ff`;
+}
+
+function channelLuminance(hex: string): number {
+  const value = hex.replace("#", "");
+  const channels = [0, 2, 4].map((index) => {
+    const channel = parseInt(value.slice(index, index + 2), 16) / 255;
+    return channel <= 0.03928
+      ? channel / 12.92
+      : Math.pow((channel + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const a = channelLuminance(foreground);
+  const b = channelLuminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function blend(foreground: string, background: string, alpha: number): string {
+  const parse = (hex: string) => {
+    const value = hex.replace("#", "");
+    return [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
+  };
+  const front = parse(foreground);
+  const back = parse(background);
+  const mixed = front.map((channel, index) =>
+    Math.round(channel * alpha + back[index] * (1 - alpha)),
+  );
+  return `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
 test("redesigns my characters roster with search, pure element icons and rich detail rows", async () => {
@@ -509,4 +539,80 @@ test("keeps presets wear panel, slot checklist, collapsed automation rules and s
   await app.press("id:profile-preset-editor-warehouse-flower");
   await app.waitFor("id:profile-preset-picker");
   expect(app.shows("id:profile-preset-editor-candidates")).toBe(true);
+}, 60000);
+
+test("renders high-contrast ability icon badges in light and dark themes", async () => {
+  // Token-level WCAG contrast: white line-art icons on the ability badge.
+  const white = `#${"ff".repeat(3)}`;
+  expect(LIGHT.abilityIconInk.toLowerCase()).toBe(white);
+  expect(DARK.abilityIconInk.toLowerCase()).toBe(white);
+  expect(contrastRatio(LIGHT.abilityIconInk, LIGHT.abilityIconBg)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(DARK.abilityIconInk, DARK.abilityIconBg)).toBeGreaterThanOrEqual(10);
+  // Locked constellations apply opacity 0.65 to the whole tile; the badge
+  // must stay legible against the surrounding card after compositing.
+  const lockedLightInk = blend(LIGHT.abilityIconInk, LIGHT.card, 0.65);
+  const lockedLightBg = blend(LIGHT.abilityIconBg, LIGHT.card, 0.65);
+  expect(contrastRatio(lockedLightInk, lockedLightBg)).toBeGreaterThanOrEqual(4.5);
+  const lockedDarkInk = blend(DARK.abilityIconInk, DARK.card, 0.65);
+  const lockedDarkBg = blend(DARK.abilityIconBg, DARK.card, 0.65);
+  expect(contrastRatio(lockedDarkInk, lockedDarkBg)).toBeGreaterThanOrEqual(4.5);
+
+  const app = await open("./ProfileApp.tsx", {
+    width: 1920,
+    height: 1280,
+    colorScheme: "light",
+  });
+  await app.press("id:nav-profile");
+  await app.waitFor("id:roster-character-open-Traveler-Anemo");
+  await app.press("id:roster-character-open-Traveler-Anemo");
+  await app.waitFor("id:profile-character-detail");
+
+  const abilityIcons = [
+    "profile-character-detail-talent-normalAttack-icon",
+    "profile-character-detail-talent-elementalSkill-icon",
+    "profile-character-detail-talent-elementalBurst-icon",
+    "profile-character-detail-passive-0-icon",
+    "profile-character-detail-constellation-icon-1",
+    "profile-character-detail-constellation-icon-5",
+  ];
+  for (const id of abilityIcons) {
+    expect(app.shows(`id:${id}`)).toBe(true);
+    expect(app.viewStyle(`id:${id}`)?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.abilityIconBg),
+    );
+    expect(app.viewStyle(`id:${id}`)?.borderColors?.[0]?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.abilityIconBorder),
+    );
+  }
+  const lockedOpacity =
+    app.viewStyle("id:profile-character-detail-constellation-5")?.opacity ?? 0;
+  expect(Math.abs(lockedOpacity - 0.65) < 0.01).toBe(true);
+
+  // Non-ability icons keep their rarity-tinted slots.
+  expect(
+    app.viewStyle("id:profile-character-detail-weapon-icon")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.rarityIconOneBg));
+  expect(
+    app.viewStyle("id:profile-character-detail-artifact-icon-flower")?.backgroundColor?.toLowerCase(),
+  ).not.toBe(resolvedColor(LIGHT.abilityIconBg));
+
+  // Theme switches repaint the same badge immediately with dark tokens.
+  await app.press("id:launcher-theme-toggle");
+  await app.waitUntil(
+    () =>
+      app.viewStyle("id:profile-character-detail-talent-normalAttack-icon")?.backgroundColor?.toLowerCase() ===
+      resolvedColor(DARK.abilityIconBg),
+    { timeout: 5000 },
+  );
+  for (const id of abilityIcons) {
+    expect(app.viewStyle(`id:${id}`)?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(DARK.abilityIconBg),
+    );
+    expect(app.viewStyle(`id:${id}`)?.borderColors?.[0]?.toLowerCase()).toBe(
+      resolvedColor(DARK.abilityIconBorder),
+    );
+  }
+  expect(
+    app.viewStyle("id:profile-character-detail-weapon-icon")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(DARK.rarityIconOneBg));
 }, 60000);

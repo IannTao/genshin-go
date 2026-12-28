@@ -127,6 +127,7 @@
 | 星级图标槽位 | `RARITY_ICON_THREE_BG` / `BORDER` / `INK` | `#d6e4f5` / `#9fbcdd` / `#194b85` | `#1e3a56` / `#3c607f` / `#a3caf5` | 3 星岩蓝图标底、发丝边与前景 |
 | 星级图标槽位 | `RARITY_ICON_FOUR_BG` / `BORDER` / `INK` | `#e9dcf7` / `#c0a4dc` / `#5a2a9e` | `#382a52` / `#614d80` / `#d6c5ff` | 4 星薰衣草紫图标底、发丝边与前景 |
 | 星级图标槽位 | `RARITY_ICON_FIVE_BG` / `BORDER` / `INK` | `#fbe6b4` / `#dfb864` / `#7a4308` | `#4a3a15` / `#7c6328` / `#fbd06b` | 5 星暖金/琥珀图标底、发丝边与前景 |
+| 能力图标徽章 | `ABILITY_ICON_BG` / `BORDER` / `INK` | `#1f242d` / `#404756` / `#ffffff` | `#4a3a15` / `#7c6328` / `#ffffff` | 固有/主动天赋与命之座等透明底白色线稿能力图标圆底（`IconRef.kind` 为 `skill`/`passive`/`constellation`）：白线稿对浅/深底对比度约 `15.6:1` / `11.0:1`，未解锁 `0.65` 透明度合成后仍 ≥ `4.5:1`；不得用于武器/圣遗物/角色头像等其它图标 |
 | 抽数分段填充 | `METER_GOOD_FILL` / `METER_MID_FILL` / `METER_HIGH_FILL` | `#cfe8d9` / `#ccd8e8` / `#f0d3d3` | `#1f4a37` / `#29405c` / `#552e34` | 仅限祈愿抽数分段柱/进度指示（配显式数字标签） |
 | 合辑色板 | `CATEGORY_PALETTE[0..7]` | `#377d6a` `#466a9e` `#705a9b` `#855a2d` `#823b45` `#4b6b36` `#734b23` `#3d5e7d` | `#6bc4aa` `#7fb0d8` `#b19cd6` `#d4a46c` `#d88a92` `#97bd74` `#c99a66` `#8aa9c4` | 按合辑索引取色，前景固定配 `SOLID_BADGE_INK` |
 
@@ -143,7 +144,7 @@
 
 1. **双主题 WCAG 对比度基线**：
    - 所有文本与徽标前景/背景组合满足 **WCAG 2.1 AA ≥ `4.5:1`**（包括正文、`NAV_ACTIVE_INK`/`NAV_ACTIVE_BG`、交互按钮三态、全部 `Tone` 与 `BadgeTone`、`CATEGORY_PALETTE` 搭配 `SOLID_BADGE_INK`）；
-   - 所有非文本功能控件边界与图形满足 **WCAG 1.4.11 ≥ `3.0:1`**（`FOCUS_RING` 焦点环、`SWITCH_ON_TRACK`/`SWITCH_OFF_TRACK` 开关轨道与滑块、`progress_bar` 填充与 `PROGRESS_TRACK`、`status_dot` 状态点）；
+   - 所有非文本功能控件边界与图形满足 **WCAG 1.4.11 ≥ `3.0:1`**（`FOCUS_RING` 焦点环、`SWITCH_ON_TRACK`/`SWITCH_OFF_TRACK` 开关轨道与滑块、`progress_bar` 填充与 `PROGRESS_TRACK`、`status_dot` 状态点）；白色线稿能力图标（`ABILITY_ICON_BG` 圆底 + `ABILITY_ICON_INK`）双主题对比度均 ≥ `4.5:1`；
    - 上述两类比例由 `ui/design/tokens.ts` 的 `LIGHT`/`DARK` 调色板与双主题真实截图审校共同保证。
 2. **发丝边 `BORDER` 的界定**：`BORDER`（`1px` 分隔线/卡片描边）属于低存在感结构辅助线，不独立承载 ≥ 3:1 交互控件辨识任务；可交互控件（按钮、输入框、开关）必须叠加底色明度差、悬停态及高对比 `FOCUS_RING` 确保可见边界。
    - **浅色三层平面门槛**：纯平无投影下由 `SURFACE`（暖沙侧栏/顶栏）/ `PAPER`（沙米画布）/ `CARD`（微暖象牙卡片）拉开三层明度：`CARD/PAPER ≥ 1.08:1`、`PAPER/SURFACE ≥ 1.06:1`、`CARD/SURFACE ≥ 1.15:1`，发丝边 `BORDER/CARD ≥ 1.40:1`、`CONTROL/CARD ≥ 1.20:1`；当前色板实测约 `1.14:1` / `1.11:1` / `1.26:1` / `1.78:1` / `1.38:1`，深色色板保持不变。`PillBadge` 胶囊使用统一 `24px` 高度与等宽数字：正向状态采用中性 `CARD` 底 + `1px` `BORDER` 实线边 + 仅绿色勾选图标 + `INK` 墨字；待核验状态采用透明底 + `1px` 虚线 `BORDER` + 虚环图标；警告/危险保留语义浅底与图标；全部色值必须随 `colorScheme()` 响应式更新。`StatusChip` 以 done/pending/warning/danger 语义封装该状态徽标。
@@ -333,7 +334,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 | 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
 | 页内状态条与键值行 | `StatusStrip` / `PropertyRow` | 展示当前 UID、来源、采集时间与数量；`PropertyRow` 统一 `regular`（13px 标签 + 14px 值）与 `compact`（12px 标签 + 13px 值）变体及 96px `LABEL_SPINE`（仅窄卡片网格可用 `layout="stacked"`），数值默认等宽对齐；**同一信息不在页面正文重复堆叠第二条状态行** |
 | 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；翻页条统一置于列表底部（列表顶部最多保留只读计数/状态文本）；页码按钮用 `pageWindow` 显示首页、尾页与当前页邻页，`<=7` 页全列、长页以省略号折叠，当前页以 `navActiveBg` / `navActiveInk` 表面和 `aria-current="page"` 标识；760 窄窗自动换行且按钮不压缩，保持既有 `testId` 契约与新增 `{testID}-page-{n}` 页码 `testId` |
-| 轻量状态徽章与进度原语 | `PillBadge` / `StatusChip` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性/分段进度条统一封装于共享原语，业务页禁止自造胶囊形状；`PillBadge` / `StatusChip` 统一 `24px` 高与 `tabular-nums`，正向状态仅图标着绿、待核验为虚线边 + 虚环图标；`ProgressBar` 支持顶部标签与读数行、`thin` 4px、告警/危险态和 `segments` 分段；`RarityIcon` 以双主题 `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` 绘制 1–5 星扁平图标槽位（尺寸常量 `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`，占位与真实图片共用同底色，必带可访问标签），角色/武器/圣遗物/物品图标统一复用 |
+| 轻量状态徽章与进度原语 | `PillBadge` / `StatusChip` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性/分段进度条统一封装于共享原语，业务页禁止自造胶囊形状；`PillBadge` / `StatusChip` 统一 `24px` 高与 `tabular-nums`，正向状态仅图标着绿、待核验为虚线边 + 虚环图标；`ProgressBar` 支持顶部标签与读数行、`thin` 4px、告警/危险态和 `segments` 分段；`RarityIcon` 以双主题 `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` 绘制 1–5 星扁平图标槽位（尺寸常量 `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`，占位与真实图片共用同底色，必带可访问标签），`ability` 模式改用高对比 `ABILITY_ICON_BG/BORDER/INK` 承载透明底白色线稿能力图标，角色/武器/圣遗物/物品图标统一复用 |
 | 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `Hairline` 提供 `1px BORDER` 水平/垂直发丝分隔线（更新设置与状态操作、列表行间等）；统一开关尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面 |
 
 ### 高频复合模式规范与待收敛原语

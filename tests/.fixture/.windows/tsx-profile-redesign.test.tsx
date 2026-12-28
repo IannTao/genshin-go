@@ -60,6 +60,19 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   const weapon = required(app, "id:profile-character-detail-weapon");
   const talents = required(app, "id:profile-character-detail-talents-card");
   expect(talents.x).toBeGreaterThanOrEqual(weapon.x + weapon.width - 0.5);
+  for (const id of [
+    "profile-character-detail-talent-normalAttack-icon",
+    "profile-character-detail-passive-0-icon",
+    "profile-character-detail-constellation-icon-1",
+    "profile-character-detail-constellation-icon-5",
+  ]) {
+    expect(app.viewStyle(`id:${id}`)?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.abilityIconBg),
+    );
+  }
+  expect(
+    app.viewStyle("id:profile-character-detail-weapon-icon")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.rarityIconOneBg));
   const weaponIcon = required(app, "id:profile-character-detail-weapon-icon");
   expect(Math.abs(weaponIcon.width - 68)).toBeLessThanOrEqual(1);
   expect(Math.abs(weaponIcon.height - 68)).toBeLessThanOrEqual(1);

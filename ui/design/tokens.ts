@@ -94,6 +94,9 @@ export interface Palette {
   rarityIconFiveBg: string;
   rarityIconFiveBorder: string;
   rarityIconFiveInk: string;
+  abilityIconBg: string;
+  abilityIconBorder: string;
+  abilityIconInk: string;
   meterGoodFill: string;
   meterMidFill: string;
   meterHighFill: string;
@@ -190,6 +193,9 @@ export const LIGHT: Palette = {
   rarityIconFiveBg: "#fbe6b4",
   rarityIconFiveBorder: "#dfb864",
   rarityIconFiveInk: "#7a4308",
+  abilityIconBg: "#1f242d",
+  abilityIconBorder: "#404756",
+  abilityIconInk: "#ffffff",
   meterGoodFill: "#cfe8d9",
   meterMidFill: "#ccd8e8",
   meterHighFill: "#f0d3d3",
@@ -295,6 +301,9 @@ export const DARK: Palette = {
   rarityIconFiveBg: "#4a3a15",
   rarityIconFiveBorder: "#7c6328",
   rarityIconFiveInk: "#fbd06b",
+  abilityIconBg: "#4a3a15",
+  abilityIconBorder: "#7c6328",
+  abilityIconInk: "#ffffff",
   meterGoodFill: "#1f4a37",
   meterMidFill: "#29405c",
   meterHighFill: "#552e34",
@@ -356,6 +365,15 @@ export function normalizeRarity(
   const rounded = Math.trunc(rarity);
   if (rounded < 1 || rounded > 5) return null;
   return rounded as RarityLevel;
+}
+
+/** High-contrast badge tokens for transparent white-line official ability icons. */
+export function abilityIconColors(palette: Palette): ToneColors {
+  return {
+    background: palette.abilityIconBg,
+    border: palette.abilityIconBorder,
+    foreground: palette.abilityIconInk,
+  };
 }
 
 /** Flat icon-slot rarity tokens shared by character, weapon, artifact and item icons. */
