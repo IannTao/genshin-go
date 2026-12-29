@@ -42,6 +42,7 @@ test("shared filter-toolbar primitives keep the design contract", async () => {
     width: 900,
     height: 700,
     colorScheme: "light",
+    platform: "windows",
   });
   await app.wait(80);
 
