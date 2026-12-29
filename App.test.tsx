@@ -1920,8 +1920,9 @@ windowsTest("browses imported inventory snapshots, links details and returns to 
   expect(app.shows("id:inventory-export-dialog")).toBe(false);
 
   expect(app.shows("id:inventory-status-strip >> text:导入的背包快照文件")).toBe(true);
-  expect(app.shows("id:inventory-search-label >> text:查找背包物品")).toBe(true);
-  expect(app.shows("id:inventory-search-field >> label:查找背包物品")).toBe(true);
+  expect(app.shows("id:inventory-search-shell")).toBe(true);
+  expect(app.shows("id:inventory-search-shell >> label:查找背包物品")).toBe(true);
+  expect(app.shows("text:按名称、词条或角色搜索")).toBe(true);
   expect(app.shows("id:inventory-stale-badge")).toBe(true);
   expect(app.texts()).toContain("武器 · 共 4 项 · 第 1/1 页 · 品质");
   expect(app.texts()).toContain("赦罪");
@@ -1932,7 +1933,10 @@ windowsTest("browses imported inventory snapshots, links details and returns to 
   expect(app.texts()).toContain("武器 · 共 1 项 · 第 1/1 页 · 品质");
   expect(app.shows("id:inventory-list >> text:阿莫斯之弓")).toBe(true);
   await app.clear("inventory-search");
+  await app.press("id:inventory-order");
+  await app.waitFor("id:inventory-order-menu");
   await app.press("id:inventory-sort-name");
+  await app.waitFor("id:inventory-order >> text:按名称");
   expect(app.texts().some(t => t.includes("名称"))).toBe(true);
 
   await app.press("id:inventory-category-artifacts");
