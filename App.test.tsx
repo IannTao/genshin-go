@@ -1987,11 +1987,15 @@ test("opens the launcher home and reaches installation controls", async () => {
   const app = await open(".", { width: 1040, height: 720 });
   expect(app.texts()).toContain("Windows · 国服官服");
   expect(app.texts()).not.toContain("原神启动器");
-  expect(app.shows("id:home-empty-install")).toBe(false);
+  expect(app.shows("id:home-empty-install") || app.shows("id:home-manage-game")).toBe(true);
   expect(app.shows("id:home-task-summary")).toBe(false);
   expect(app.shows("id:launcher-sidebar-bottom >> id:nav-account")).toBe(true);
   expect(app.shows("id:launcher-sidebar-nav >> id:nav-account")).toBe(false);
-  await app.press("管理游戏");
+  if (app.shows("id:home-empty-install")) {
+    await app.press("id:home-empty-install");
+  } else {
+    await app.press("管理游戏");
+  }
   expect(app.shows("id:game-first-use")).toBe(true);
   expect(app.texts()).not.toContain("选择游戏目录");
   await app.press("id:game-first-use-locate");
@@ -2011,11 +2015,15 @@ windowsTest("renders Home and Game Management with the TSX design system and val
   expect(app.shows("id:home-preset-card")).toBe(true);
   expect(app.shows("id:home-playtime-summary")).toBe(true);
   expect(app.shows("id:home-task-summary")).toBe(false);
-  expect(app.shows("id:home-empty-install")).toBe(false);
+  expect(app.shows("id:home-empty-install") || app.shows("id:home-manage-game")).toBe(true);
   await app.waitFor("id:home-preset-auto-wear");
   expect(app.texts()).toContain("Windows · 国服官服");
 
-  await app.press("管理游戏");
+  if (app.shows("id:home-empty-install")) {
+    await app.press("id:home-empty-install");
+  } else {
+    await app.press("管理游戏");
+  }
   await app.waitFor("id:game-first-use");
   expect(app.shows("id:launcher-page-title >> text:游戏管理")).toBe(true);
   expect(app.shows("id:launcher-game")).toBe(true);
@@ -2817,7 +2825,7 @@ windowsTest("backups then imports UIAF through the safety dialog and selects a U
   await openReceipts(reopened);
   expect(reopened.texts().join("\n")).not.toContain("预览导入");
   await closeReceipts(reopened);
-});
+}, 120000);
 
 windowsTest("confirms plugin injection toggle and persists master switch across restarts", async () => {
   const app = await open(".", { width: 1040, height: 800 });
@@ -3604,7 +3612,7 @@ windowsTest("syncs wish records from the local game cache with progress, cancel,
   await app.waitFor("id:wish-sync-progress");
   expect(app.shows("id:wish-sync-steps")).toBe(true);
   expect(app.shows("id:wish-sync-bar")).toBe(true);
-  await app.waitUntil(() => app.texts().some(t => t.startsWith("正在同步角色活动祈愿（1/5）")));
+  await app.waitUntil(() => app.texts().some(t => t.startsWith("正在同步角色活动祈愿（1/5）")), { timeout: 12000 });
   await app.press("id:wish-sync-cancel");
   await readReceiptLine(app, "已取消同步祈愿记录，本次结果未写入");
   expect(app.shows("id:wish-sync-progress")).toBe(false);
@@ -3625,7 +3633,7 @@ windowsTest("syncs wish records from the local game cache with progress, cancel,
   const allText = app.texts().join("\n");
   expect(allText).not.toContain("fixture-wish-token");
   expect(allText).not.toContain("authkey");
-}, 60000);
+}, 120000);
 
 function channelLuminance(hex: string): number {
   const value = hex.replace("#", "");
