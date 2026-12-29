@@ -1,0 +1,3725 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 第 6 站：背包仓库（Inventory）UI/UX 对比预览 v3（套装下拉全配图）</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  font-family: "Segoe UI", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Light / Dark semantic tokens mirrored 1:1 from ui/design/tokens.ts */
+.review-host[data-theme="light"] {
+  --paper: #efe9de;
+  --surface: #e5ded0;
+  --card: #fbf8f3;
+  --dialog-surface: #fbf8f3;
+  --control: #ddd5c5;
+  --table-header: #ece5d8;
+  --nav-hover-bg: #dcd3c3;
+  --border: #c6bca9;
+  --dialog-backdrop: rgba(37, 42, 54, 0.45);
+  --ink: #252a36;
+  --body-ink: #404756;
+  --muted-ink: #505766;
+  --disabled-ink: #888c96;
+  --tooltip-bg: #252a36;
+  --tooltip-ink: #fbf8f3;
+  --primary-bg: #252a36;
+  --primary-ink: #fbf8f3;
+  --primary-hover: #363d4d;
+  --primary-press: #454d61;
+  --accent: #845e22;
+  --nav-active-bg: #ece2cd;
+  --nav-active-ink: #674715;
+  --danger-bg: #faeceb;
+  --danger-border: #d8a2a0;
+  --danger-ink: #b83c36;
+  --danger-solid-bg: #b83c36;
+  --danger-solid-ink: #fff0ee;
+  --danger-hover: #a8322d;
+  --warning-bg: #fef7ec;
+  --warning-border: #e9c992;
+  --warning-badge-bg: #f5e2bf;
+  --warning-badge-ink: #865715;
+  --warning-ink: #6e4811;
+  --button-hover: #f4efe5;
+  --button-press: #eae2d4;
+  --control-hover: #d3cab8;
+  --card-hover: #f6f2ea;
+  --switch-off-track: #847e72;
+  --switch-on-track: #845e22;
+  --switch-off-thumb: #fbf8f3;
+  --switch-on-thumb: #fbf8f3;
+  --progress-track: #d5ccb9;
+  --subtle-badge-bg: #e6dfd1;
+  --subtle-cell-bg: #f4efe5;
+  --subtle-cell-border: #ccc2af;
+  --solid-badge-ink: #ffffff;
+  --positive-bg: #dcfce7;
+  --positive-ink: #166534;
+  --negative-bg: #fee2e2;
+  --negative-ink: #b91c1c;
+  --info-bg: #eaf2ff;
+  --info-border: #bfd4f2;
+  --info-ink: #1d4e89;
+  --highlight-bg: #fff4d6;
+  --highlight-ink: #8b6413;
+  --r5-bg: #fef3c7; --r5-ink: #b45309;
+  --r4-bg: #f3e8ff; --r4-ink: #7c3aed;
+  --r3-ink: #2563eb;
+  --ro-bg: #e8eef5; --ro-ink: #485b73;
+  --ri1-bg: #e8ebee; --ri1-bd: #b9c1c8; --ri1-ink: #3f4a55;
+  --ri2-bg: #dcebd8; --ri2-bd: #a6c4a0; --ri2-ink: #1f5a30;
+  --ri3-bg: #d6e4f5; --ri3-bd: #9fbcdd; --ri3-ink: #194b85;
+  --ri4-bg: #e9dcf7; --ri4-bd: #c0a4dc; --ri4-ink: #5a2a9e;
+  --ri5-bg: #fbe6b4; --ri5-bd: #dfb864; --ri5-ink: #7a4308;
+  --focus-ring: #845e22;
+  --el-pyro: #b53a2a;
+  --el-hydro: #1b65a6;
+  --el-anemo: #1f7465;
+  --el-electro: #6a3ca8;
+  --el-dendro: #3b6f23;
+  --el-cryo: #236d8a;
+  --el-geo: #8c6117;
+  --stage-bg: #ded7c9;
+  --bar-bg: #e5ded0;
+  --callout-bg: #845e22;
+  --callout-ink: #fbf8f3;
+}
+
+.review-host[data-theme="dark"] {
+  --paper: #101720;
+  --surface: #151f29;
+  --card: #17232d;
+  --dialog-surface: #1b2733;
+  --control: #1b2733;
+  --table-header: #1b2733;
+  --nav-hover-bg: #1a2530;
+  --border: #304452;
+  --dialog-backdrop: rgba(0, 0, 0, 0.45);
+  --ink: #e6f0f5;
+  --body-ink: #b9c8d2;
+  --muted-ink: #a6b8c6;
+  --disabled-ink: #6f8494;
+  --tooltip-bg: #ebebeb;
+  --tooltip-ink: #171717;
+  --primary-bg: #e8eef0;
+  --primary-ink: #101720;
+  --primary-hover: #f4f8fa;
+  --primary-press: #dfe8eb;
+  --accent: #83dfc3;
+  --nav-active-bg: #1b332e;
+  --nav-active-ink: #83dfc3;
+  --danger-bg: #3d2225;
+  --danger-border: #70454a;
+  --danger-ink: #f29b95;
+  --danger-solid-bg: #a3453f;
+  --danger-solid-ink: #fff0ee;
+  --danger-hover: #8f3a35;
+  --warning-bg: #2a2216;
+  --warning-border: #5c4626;
+  --warning-badge-bg: #3d301c;
+  --warning-badge-ink: #f1c580;
+  --warning-ink: #e8cfa3;
+  --button-hover: #1d2a36;
+  --button-press: #22313e;
+  --control-hover: #22313e;
+  --card-hover: #1c2a35;
+  --switch-off-track: #5c7182;
+  --switch-on-track: #83dfc3;
+  --switch-off-thumb: #e6f0f5;
+  --switch-on-thumb: #142821;
+  --progress-track: #2a3a48;
+  --subtle-badge-bg: #243440;
+  --subtle-cell-bg: #1f2b35;
+  --subtle-cell-border: #344652;
+  --solid-badge-ink: #111c18;
+  --positive-bg: #1f4031;
+  --positive-ink: #86efac;
+  --negative-bg: #4a2626;
+  --negative-ink: #fca5a5;
+  --info-bg: #1b3342;
+  --info-border: #2c4e66;
+  --info-ink: #94c6f5;
+  --highlight-bg: #4b3d1a;
+  --highlight-ink: #e8c46a;
+  --r5-bg: #4a3b16; --r5-ink: #fbbf24;
+  --r4-bg: #362548; --r4-ink: #c4b5fd;
+  --r3-ink: #60a5fa;
+  --ro-bg: #283545; --ro-ink: #a9bdd6;
+  --ri1-bg: #2a3541; --ri1-bd: #4a5b6a; --ri1-ink: #c7d3dd;
+  --ri2-bg: #223d2c; --ri2-bd: #446a50; --ri2-ink: #a8dbb0;
+  --ri3-bg: #1e3a56; --ri3-bd: #3c607f; --ri3-ink: #a3caf5;
+  --ri4-bg: #382a52; --ri4-bd: #614d80; --ri4-ink: #d6c5ff;
+  --ri5-bg: #4a3a15; --ri5-bd: #7c6328; --ri5-ink: #fbd06b;
+  --focus-ring: #83dfc3;
+  --el-pyro: #f58d7f;
+  --el-hydro: #7ec2f8;
+  --el-anemo: #7adbc6;
+  --el-electro: #c6a4f7;
+  --el-dendro: #9dd474;
+  --el-cryo: #8ad3eb;
+  --el-geo: #ebd07f;
+  --stage-bg: #0b1017;
+  --bar-bg: #151f29;
+  --callout-bg: #83dfc3;
+  --callout-ink: #101720;
+}
+
+.review-host {
+  background: var(--stage-bg);
+  color: var(--ink);
+  min-height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Review control bar (outside desktop window) */
+.review-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.review-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.review-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.review-pill-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border: 1px solid var(--border);
+}
+.review-meta-num {
+  font-size: 12px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shared flat segmented track */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--body-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
+  padding: 5px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.seg-btn:hover { background: var(--control-hover); color: var(--ink); }
+.seg-btn[aria-selected="true"], .seg-btn.active {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+}
+.seg-btn:focus-visible, .btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible, .el-btn:focus-visible, .tab-btn:focus-visible, .nav-item:focus-visible, .text-input:focus-visible, .select-ctl:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Buttons */
+.btn {
+  appearance: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  height: 36px;
+  padding: 0 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+}
+.btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn.xs { height: 28px; padding: 0 10px; font-size: 12px; }
+.btn:hover:not(:disabled) { background: var(--button-hover); }
+.btn:active:not(:disabled) { background: var(--button-press); transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn.primary {
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+  border-color: var(--primary-bg);
+}
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn.primary:active:not(:disabled) { background: var(--primary-press); }
+.btn.danger {
+  background: var(--danger-solid-bg);
+  color: var(--danger-solid-ink);
+  border-color: var(--danger-solid-bg);
+}
+.btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--body-ink);
+}
+.btn.ghost:hover:not(:disabled) { background: var(--nav-hover-bg); color: var(--ink); }
+.btn.selected-surface {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border-color: var(--border);
+}
+
+.icon-btn {
+  appearance: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+.icon-btn:hover { background: var(--nav-hover-bg); }
+.icon-btn:active { background: var(--button-press); transform: scale(0.95); }
+.icon-btn.bordered { border-color: var(--border); background: var(--card); }
+
+/* Stage outer & true 1920x1280 viewport */
+#stageOuter {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--stage-bg);
+}
+#stageOuter.scale-100 {
+  justify-content: flex-start;
+}
+#stageViewport {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+
+/* 48px TopBar */
+.gg-topbar {
+  height: 48px;
+  min-height: 48px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 12px;
+  flex-shrink: 0;
+  position: relative;
+}
+.gg-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.gg-topbar-spacer { flex: 1; min-width: 0; }
+.gg-win-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+}
+.gg-win-btn {
+  width: 36px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+.notif-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 1px solid var(--surface);
+}
+.notif-popover {
+  position: absolute;
+  top: 44px;
+  right: 132px;
+  width: 384px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+}
+.notif-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.notif-list {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.notif-item {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.notif-item:last-child { border-bottom: none; }
+
+/* Shell body */
+.gg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-sidebar.collapsed { width: 72px; }
+.gg-nav-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nav-item {
+  width: 100%;
+  height: 40px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 400;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+.gg-sidebar.collapsed .nav-item { justify-content: center; padding: 0 4px; }
+.nav-item:hover { background: var(--nav-hover-bg); }
+.nav-item[aria-current="page"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  font-weight: 500;
+}
+.nav-item svg { flex-shrink: 0; color: var(--muted-ink); }
+.nav-item[aria-current="page"] svg { color: var(--nav-active-ink); }
+.gg-sidebar-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.account-card {
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-sidebar.collapsed .account-card {
+  align-items: center;
+  padding: 6px 4px;
+  border-color: transparent;
+  background: transparent;
+}
+
+/* Main workspace */
+.gg-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+}
+.page-shell {
+  width: 100%;
+  max-width: 1600px;
+  padding: 24px 28px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Typography & shared components */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.page-header-left {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+  min-width: 0;
+}
+.card-compact { padding: 12px; }
+.card-heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.sub-surface {
+  background: var(--subtle-cell-bg);
+  border-radius: 4px;
+  padding: 10px 12px;
+}
+.hairline {
+  height: 1px;
+  width: 100%;
+  background: var(--border);
+  flex-shrink: 0;
+}
+.tabular { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted-ink); }
+.body-ink { color: var(--body-ink); }
+.fs-11 { font-size: 11px; }
+.fs-12 { font-size: 12px; }
+.fs-13 { font-size: 13px; }
+.fs-14 { font-size: 14px; }
+.fs-16 { font-size: 16px; }
+.fs-20 { font-size: 20px; }
+.fw-500 { font-weight: 500; }
+.fw-600 { font-weight: 600; }
+
+/* Primary PageTabs with fine bottom indicator */
+.page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.tab-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font-size: 14px;
+  font-weight: 400;
+  padding: 10px 14px;
+  cursor: pointer;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+}
+.tab-btn:hover { color: var(--ink); }
+.tab-btn[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.tab-count {
+  font-size: 12px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Illustrated artifact set dropdown popover (Route B pure flat, zero shadow) */
+.set-dd-wrap { position: relative; display: inline-flex; flex-direction: column; }
+.set-dd-wrap.is-full { display: flex; width: 100%; }
+.set-dd-wrap.is-open { z-index: 75; }
+.set-dd-trigger {
+  appearance: none;
+  height: 30px;
+  min-width: 148px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.set-dd-wrap.is-full .set-dd-trigger { width: 100%; }
+.set-dd-trigger:hover { background: var(--button-hover); border-color: var(--border-hover); }
+.set-dd-trigger[aria-expanded="true"] { border-color: var(--accent); }
+.set-dd-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.set-dd-trig-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.set-dd-trig-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-dd-chev { display: inline-flex; color: var(--muted-ink); flex-shrink: 0; transition: transform 140ms ease; }
+.set-dd-trigger[aria-expanded="true"] .set-dd-chev { transform: rotate(180deg); color: var(--ink); }
+.set-dd-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 248px;
+  max-height: 360px;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 75;
+}
+.set-dd-wrap.is-full .set-dd-menu { width: 100%; min-width: 224px; }
+.set-dd-menu::-webkit-scrollbar { width: 6px; }
+.set-dd-menu::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+.set-dd-menu::-webkit-scrollbar-track { background: transparent; }
+.set-dd-opt {
+  appearance: none;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  flex-shrink: 0;
+}
+.set-dd-opt:hover { background: var(--nav-hover); }
+.set-dd-opt[aria-selected="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border-color: var(--border);
+  font-weight: 600;
+}
+.set-dd-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--subtle-cell-bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.set-dd-icon.is-sm { width: 20px; height: 20px; border-radius: 4px; }
+.set-dd-opt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-dd-opt-count { font-size: 12px; color: var(--muted-ink); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.set-dd-opt[aria-selected="true"] .set-dd-opt-count { color: var(--nav-active-ink); }
+.set-dd-opt-check { display: inline-flex; color: var(--accent); flex-shrink: 0; }
+.set-dd-sep { height: 1px; background: var(--border); margin: 3px 6px; flex-shrink: 0; }
+
+/* Filter chips & 7-element icon-only buttons */
+.chip {
+  appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--body-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  white-space: nowrap;
+}
+.chip:hover { background: var(--button-hover); color: var(--ink); }
+.chip[aria-pressed="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border-color: var(--border);
+}
+
+.el-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.el-btn {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.el-btn:hover { background: var(--button-hover); }
+.el-btn[aria-pressed="true"] {
+  background: var(--nav-active-bg);
+  border-color: var(--accent);
+}
+
+/* Badges: Route B restrained positive state */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  background: var(--subtle-badge-bg);
+  color: var(--muted-ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.badge.restrained-ok {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--ink);
+}
+.badge.restrained-ok .ok-ic { color: var(--positive-ink); }
+.badge.legacy-green {
+  background: var(--positive-bg);
+  border-color: var(--border);
+  color: var(--positive-ink);
+}
+.badge.accent { background: var(--nav-active-bg); color: var(--nav-active-ink); border-color: var(--border); }
+.badge.info { background: var(--info-bg); color: var(--info-ink); border-color: var(--info-border); }
+.badge.warning { background: var(--warning-badge-bg); color: var(--warning-badge-ink); border-color: var(--warning-border); }
+.badge.danger { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-border); }
+.badge.r5 { background: var(--r5-bg); color: var(--r5-ink); border-color: var(--ri5-bd); }
+.badge.r4 { background: var(--r4-bg); color: var(--r4-ink); border-color: var(--ri4-bd); }
+.badge.r3 { background: var(--ri3-bg); color: var(--ri3-ink); border-color: var(--ri3-bd); }
+.badge.r2 { background: var(--ri2-bg); color: var(--ri2-ink); border-color: var(--ri2-bd); }
+
+/* Inputs & Selects */
+.text-input {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  font-family: inherit;
+  min-width: 0;
+}
+.text-input.sm { height: 30px; }
+.text-input::placeholder { color: var(--muted-ink); }
+.select-ctl {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* Toggle switch */
+.switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ink);
+}
+.switch-btn {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  border: none;
+  padding: 2px;
+  background: var(--switch-off-track);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
+}
+.switch-btn[aria-checked="true"] {
+  background: var(--switch-on-track);
+  justify-content: flex-end;
+}
+.switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--switch-off-thumb);
+}
+.switch-btn[aria-checked="true"] .switch-thumb {
+  background: var(--switch-on-thumb);
+}
+
+/* RarityIcon tile */
+.rarity-tile {
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+}
+.rarity-tile.r5 { background: var(--ri5-bg); border-color: var(--ri5-bd); color: var(--ri5-ink); }
+.rarity-tile.r4 { background: var(--ri4-bg); border-color: var(--ri4-bd); color: var(--ri4-ink); }
+.rarity-tile.r3 { background: var(--ri3-bg); border-color: var(--ri3-bd); color: var(--ri3-ink); }
+.rarity-tile.r2 { background: var(--ri2-bg); border-color: var(--ri2-bd); color: var(--ri2-ink); }
+.rarity-tile.r1 { background: var(--ri1-bg); border-color: var(--ri1-bd); color: var(--ri1-ink); }
+
+.owner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 3px;
+  border-radius: 999px;
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.avatar-circle {
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--subtle-cell-bg);
+}
+
+/* Alert banner */
+.alert-banner {
+  border-radius: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.alert-banner.warning { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-ink); }
+.alert-banner.danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-ink); }
+.alert-banner.info { background: var(--info-bg); border-color: var(--info-border); color: var(--info-ink); }
+
+/* DataTable (Route B standard: TABLE_HEADER, tabular right-aligned, navActiveBg row selection, zero left bar) */
+.data-table-wrap {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  overflow: hidden;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.data-table thead th {
+  background: var(--table-header);
+  color: var(--muted-ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.data-table thead th.num, .data-table tbody td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.data-table tbody tr {
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.data-table tbody tr:last-child { border-bottom: none; }
+.data-table tbody tr:hover { background: var(--nav-hover-bg); }
+.data-table tbody tr[aria-selected="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+}
+.data-table tbody tr[aria-selected="true"] .row-primary { color: var(--nav-active-ink); }
+.data-table tbody td {
+  padding: 8px 12px;
+  vertical-align: middle;
+}
+
+/* Grids & Layouts */
+.toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.master-detail-a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 388px;
+  gap: 16px;
+  align-items: start;
+}
+.rail-layout-c {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.item-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.item-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.item-grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.item-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+.inv-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  min-width: 0;
+  text-align: left;
+  font-family: inherit;
+  color: var(--ink);
+}
+.inv-card:hover { background: var(--card-hover); }
+.inv-card[aria-selected="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+}
+.inv-card[aria-selected="true"] .card-title { color: var(--nav-active-ink); }
+.card-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+
+/* Substat pills & roll pips */
+.substat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.substat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--subtle-cell-bg);
+}
+.roll-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.roll-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.roll-pip.dim { background: var(--progress-track); }
+
+/* Drawer overlay inside gg-window (Scheme B) */
+.drawer-backdrop {
+  position: absolute;
+  inset: 48px 0 0 0;
+  background: var(--dialog-backdrop);
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+}
+.drawer-panel {
+  width: 440px;
+  height: 100%;
+  background: var(--card);
+  border-left: 1px solid var(--border);
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Modal ConfirmDialog / ContentDialog */
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--dialog-backdrop);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.modal-card {
+  width: 520px;
+  max-width: 100%;
+  background: var(--dialog-surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* Empty state */
+.empty-state {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 48px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+
+/* Diff delta pills */
+.delta-pos { color: var(--positive-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.delta-neg { color: var(--danger-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* B-01..B-10 Callout markers & Inspector panel */
+.b-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--callout-bg);
+  color: var(--callout-ink);
+  cursor: pointer;
+  border: none;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+.b-highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.audit-drawer {
+  background: var(--bar-bg);
+  border-top: 1px solid var(--border);
+  padding: 12px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.audit-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.audit-chip-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.audit-chip-card:hover { background: var(--card-hover); }
+.audit-chip-card[aria-selected="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border-color: var(--accent);
+}
+.audit-detail-strip {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: 110px 1fr 1fr 220px;
+  gap: 14px;
+  align-items: start;
+  font-size: 13px;
+}
+.progress-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--progress-track);
+  overflow: hidden;
+  display: flex;
+}
+.quiet-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--nav-active-ink);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 0;
+  cursor: pointer;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.quiet-link:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div id="app" class="review-host" data-theme="light">
+  <div class="review-bar">
+    <div class="review-bar-row">
+      <div class="review-group">
+        <span class="review-title">Genshin-Go · 第 6 站：背包仓库（Inventory）<span class="review-pill-tag">1920×1280 高保真对比</span></span>
+        <div class="seg" role="tablist" aria-label="布局方案切换" id="schemeSeg"></div>
+      </div>
+      <div class="review-group">
+        <div class="seg" role="tablist" aria-label="业务状态切换" id="stateSeg"></div>
+      </div>
+    </div>
+    <div class="review-bar-row">
+      <div class="review-group">
+        <div class="seg" role="tablist" aria-label="画布缩放模式" id="zoomSeg"></div>
+        <span class="review-meta-num" id="scaleReadout">缩放：--%</span>
+        <button type="button" class="btn xs" id="themeToggleBtn">切换深色主题</button>
+        <button type="button" class="btn xs" id="calloutToggleBtn" aria-pressed="true">B-01~B-10 标注：开启</button>
+      </div>
+      <div class="review-group">
+        <span class="review-meta-num" id="schemeHint"></span>
+      </div>
+    </div>
+  </div>
+
+  <div id="stageOuter">
+    <div id="stageViewport">
+      <div class="gg-window" id="ggWindow"></div>
+    </div>
+  </div>
+
+  <div class="audit-drawer" id="auditDrawer"></div>
+</div>
+
+<script>
+"use strict";
+
+/* ==================== 1. PURE INLINE SVG ARTWORK (ZERO EXTERNAL IMAGES) ==================== */
+const UI_ICONS = {
+  panelClose: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>',
+  panelOpen: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>',
+  compass: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+  bell: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+  sun: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+  moon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+  home: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+  gamepad: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></svg>',
+  users: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  sparkles: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>',
+  pack: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>',
+  trophy: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
+  database: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+  puzzle: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>',
+  settings: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  lock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  unlock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>',
+  check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  alert: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  grid: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
+  table: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18"/><path d="M3 10h18"/><path d="M3 15h18"/><path d="M3 20h18"/><path d="M8 5v15"/></svg>',
+  upload: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
+  download: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
+  diff: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v14"/><path d="M5 10h14"/><path d="M5 21h14"/></svg>',
+  close: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  ext: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+  chevronDown: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+  chevronRight: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+  reset: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  winMin: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="3" y1="8" x2="13" y2="8"/></svg>',
+  winMax: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="10" height="10" rx="1"/></svg>',
+  winClose: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="4" y1="4" x2="12" y2="12"/><line x1="12" y1="4" x2="4" y2="12"/></svg>'
+};
+
+/* Seven-element icon-only filter buttons (strictly no text labels inside buttons) */
+const ELEMENTS = [
+  { key: "pyro", label: "火元素", colorVar: "var(--el-pyro)", svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.5 4-2.5 5.5-2.5 9a3.5 3.5 0 0 0 7 0c0-2-1-3.5-1.5-4.5 2.5 1.5 4 4.2 4 7A7 7 0 1 1 5 14.5C5 10.2 8.5 7 12 3z"/></svg>' },
+  { key: "hydro", label: "水元素", colorVar: "var(--el-hydro)", svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5C12 2.5 5.5 10 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10 12 2.5 12 2.5z"/><path d="M9.5 15.5a2.5 2.5 0 0 0 2.5 2.5"/></svg>' },
+  { key: "anemo", label: "风元素", colorVar: "var(--el-anemo)", svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c4 0 7 2.5 7 6 0 2.8-2 5-5 5-2 0-3.5-1.2-3.5-3 0-1.2 1-2.2 2.2-2.2"/><path d="M5 13c0 4 3 7.5 7.5 7.5 3 0 5.5-1.5 6.5-3.5"/><path d="M4 9c1.5-2 4-3 6.5-2.5"/></svg>' },
+  { key: "electro", label: "雷元素", colorVar: "var(--el-electro)", svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg>' },
+  { key: "dendro", label: "草元素", colorVar: "var(--el-dendro)", svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-5-2-8-6.5-8-11.5C4 5.8 7 3 12 3s8 2.8 8 6.5C20 14.5 17 19 12 21z"/><path d="M12 7v13"/><path d="M12 13l4-3"/><path d="M12 15l-4-3"/></svg>' },
+  { key: "cryo", label: "冰元素", colorVar: "var(--el-cryo)", svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="22"/><line x1="3.3" y1="7" x2="20.7" y2="17"/><line x1="20.7" y1="7" x2="3.3" y2="17"/><polyline points="9 4 12 7 15 4"/><polyline points="9 20 12 17 15 20"/></svg>' },
+  { key: "geo", label: "岩元素", colorVar: "var(--el-geo)", svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 20 12 12 22 4 12 12 2"/><polygon points="12 7 16 12 12 17 8 12 12 7"/></svg>' }
+];
+
+/* High-recognition item art SVG generator (weapons, 5 artifact slots, materials) */
+function renderItemTile(item, size) {
+  const s = size || 48;
+  const r = item.rarity || 3;
+  let art = "";
+  if (item.kind === "weapon") {
+    const wt = item.weaponType || "单手剑";
+    if (wt === "单手剑") {
+      const accent = item.artColor || "currentColor";
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <path d="M36 8L21 23L25 27L40 12L41 7L36 8Z" fill="${accent}" fill-opacity="0.32" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M36 12L24 24" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M16 20L28 32" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M20 28L11 37" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="9.5" cy="38.5" r="2.5" fill="currentColor"/>
+        <circle cx="22" cy="26" r="2" fill="${accent}"/>
+      </svg>`;
+    } else if (wt === "长柄武器") {
+      const accent = item.artColor || "currentColor";
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <path d="M10 38L32 16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M29 19L39 7L36 20L29 19Z" fill="${accent}" fill-opacity="0.36" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M26 14C29 15 33 19 34 22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="31" cy="17" r="2.2" fill="${accent}"/>
+      </svg>`;
+    } else if (wt === "弓") {
+      const accent = item.artColor || "currentColor";
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <path d="M14 11C28 11 37 20 37 34" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M14 11L37 34" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/>
+        <path d="M12 36L34 14" stroke="${accent}" stroke-width="2.2" stroke-linecap="round"/>
+        <polygon points="35,13 28,14 34,20" fill="currentColor"/>
+        <circle cx="29" cy="19" r="2.5" fill="${accent}" fill-opacity="0.5"/>
+      </svg>`;
+    } else {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <rect x="13" y="10" width="22" height="28" rx="3" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2"/>
+        <circle cx="24" cy="24" r="6" stroke="currentColor" stroke-width="2"/>
+        <path d="M24 16v16M16 24h16" stroke="currentColor" stroke-width="1.5"/>
+      </svg>`;
+    }
+  } else if (item.kind === "artifact") {
+    const slot = item.slotKey || "flower";
+    const tint = item.artColor || "currentColor";
+    if (slot === "flower") {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <circle cx="24" cy="14" r="6" fill="${tint}" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="33" cy="21" r="6" fill="${tint}" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="30" cy="32" r="6" fill="${tint}" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="18" cy="32" r="6" fill="${tint}" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="15" cy="21" r="6" fill="${tint}" fill-opacity="0.28" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="24" cy="24" r="5" fill="currentColor"/>
+      </svg>`;
+    } else if (slot === "plume") {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <path d="M37 10C26 11 16 19 13 33C23 32 34 24 37 10Z" fill="${tint}" fill-opacity="0.32" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M10 38L34 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M22 22L28 21M18 27L24 27" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>`;
+    } else if (slot === "sands") {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <path d="M14 10h20M14 38h20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M17 10v6l7 8-7 8v6h14v-6l-7-8 7-8v-6" fill="${tint}" fill-opacity="0.28" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M21 34h6l-3-5-3 5z" fill="currentColor"/>
+      </svg>`;
+    } else if (slot === "goblet") {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <path d="M14 11h20v8a10 10 0 0 1-20 0v-8z" fill="${tint}" fill-opacity="0.3" stroke="currentColor" stroke-width="2"/>
+        <path d="M24 29v8M17 37h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="24" cy="18" r="2.6" fill="currentColor"/>
+      </svg>`;
+    } else {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <path d="M10 32L13 16L20 22L24 12L28 22L35 16L38 32H10Z" fill="${tint}" fill-opacity="0.32" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M11 36h26" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="24" cy="25" r="2.6" fill="currentColor"/>
+      </svg>`;
+    }
+  } else {
+    const mk = item.matKind || "coin";
+    if (mk === "coin") {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <circle cx="24" cy="24" r="14" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2.2"/>
+        <circle cx="24" cy="24" r="9.5" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2"/>
+        <polygon points="24,16 30,27 18,27" stroke="currentColor" stroke-width="1.8" fill="none"/>
+      </svg>`;
+    } else if (mk === "book") {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <rect x="13" y="10" width="22" height="28" rx="3" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="2"/>
+        <line x1="18" y1="10" x2="18" y2="38" stroke="currentColor" stroke-width="1.8"/>
+        <polygon points="26,18 28,23 33,24 28,26 26,31 24,26 19,24 24,23" fill="currentColor"/>
+      </svg>`;
+    } else if (mk === "vial") {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <path d="M20 10h8M22 10v6l-8 12a4 4 0 0 0 3.3 6.2h13.4A4 4 0 0 0 34 28l-8-12v-6" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M16 28h16" stroke="currentColor" stroke-width="1.8"/>
+      </svg>`;
+    } else if (mk === "crown") {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <path d="M11 31L14 17L20 23L24 13L28 23L34 17L37 31H11Z" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <rect x="13" y="33" width="22" height="4" rx="1.5" fill="currentColor"/>
+      </svg>`;
+    } else {
+      art = `<svg width="${s}" height="${s}" viewBox="0 0 48 48" fill="none">
+        <polygon points="24,8 37,16 37,32 24,40 11,32 11,16" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="24" cy="24" r="5" stroke="currentColor" stroke-width="2"/>
+      </svg>`;
+    }
+  }
+  return `<span class="rarity-tile r${r}" style="width:${s}px;height:${s}px" aria-label="${item.name} · ${r} 星">${art}</span>`;
+}
+
+/* Character SVG portrait avatar */
+const CHARACTERS = {
+  Furina: { name: "芙宁娜", element: "hydro", hair: "#a9c7e8", accent: "#1b65a6", hat: true },
+  KamisatoAyaka: { name: "神里绫华", element: "cryo", hair: "#bdd8eb", accent: "#236d8a", fan: true },
+  HuTao: { name: "胡桃", element: "pyro", hair: "#5a3933", accent: "#b53a2a", hat: true },
+  RaidenShogun: { name: "雷电将军", element: "electro", hair: "#6b4f9e", accent: "#6a3ca8", pin: true },
+  KaedeharaKazuha: { name: "枫原万叶", element: "anemo", hair: "#dcd4c8", accent: "#b53a2a", streak: true },
+  Bennett: { name: "班尼特", element: "pyro", hair: "#cfc7b4", accent: "#b53a2a", goggles: true },
+  Yelan: { name: "夜兰", element: "hydro", hair: "#2b4263", accent: "#1b65a6", pin: true },
+  Nahida: { name: "纳西妲", element: "dendro", hair: "#d8ebd0", accent: "#3b6f23", pin: true }
+};
+
+function renderAvatar(charKey, size) {
+  const s = size || 22;
+  const ch = CHARACTERS[charKey];
+  if (!ch) {
+    return `<span class="avatar-circle" style="width:${s}px;height:${s}px"><svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="11" r="4.5" stroke="currentColor" stroke-width="1.8"/><path d="M6 23c1.8-3.8 5-5.5 8-5.5s6.2 1.7 8 5.5" stroke="currentColor" stroke-width="1.8"/></svg></span>`;
+  }
+  const extra = ch.hat
+    ? `<path d="M7 9.5h14l-2-5H9l-2 5z" fill="${ch.accent}"/>`
+    : ch.goggles
+    ? `<rect x="8.5" y="7" width="4.5" height="3" rx="1" fill="${ch.accent}"/><rect x="15" y="7" width="4.5" height="3" rx="1" fill="${ch.accent}"/>`
+    : `<circle cx="19" cy="8.5" r="2.2" fill="${ch.accent}"/>`;
+  return `<span class="avatar-circle" style="width:${s}px;height:${s}px;border-color:${ch.accent}" title="${ch.name}" aria-label="${ch.name}">
+    <svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none">
+      <rect width="28" height="28" fill="${ch.accent}" fill-opacity="0.16"/>
+      <path d="M5 26c1.5-5 4.8-7.5 9-7.5s7.5 2.5 9 7.5" fill="${ch.accent}" fill-opacity="0.72"/>
+      <circle cx="14" cy="13" r="6.2" fill="${ch.hair}"/>
+      <circle cx="14" cy="13.5" r="4.6" fill="#f7e3d3"/>
+      <path d="M8.5 12.2C9.5 8 18.5 8 19.5 12.2c-2-1.8-9-1.8-11 0z" fill="${ch.hair}"/>
+      <circle cx="12.2" cy="14" r="0.9" fill="#252a36"/>
+      <circle cx="15.8" cy="14" r="0.9" fill="#252a36"/>
+      ${extra}
+    </svg>
+  </span>`;
+}
+
+function renderOwnerPill(charKey) {
+  if (!charKey || !CHARACTERS[charKey]) {
+    return `<span class="muted fs-12">未装备</span>`;
+  }
+  const ch = CHARACTERS[charKey];
+  return `<span class="owner-pill">${renderAvatar(charKey, 18)}<span>${ch.name}</span></span>`;
+}
+
+/* ==================== 2. REALISTIC SEEDED DATA (ALIGNED WITH seed_ui_fixture.rs) ==================== */
+const SNAPSHOTS = [
+  { id: 104, label: "2026-10-09 08:00（UTC+8）", relative: "2 小时前", source: "内置抓包", kind: "最新完整快照", coverage: "武器、圣遗物、材料", stale: false, counts: { weapons: 142, artifacts: 1184, materials: 318 } },
+  { id: 103, label: "2026-10-02 21:15（UTC+8）", relative: "7 天前", source: "导入的背包快照文件", kind: "历史快照", coverage: "武器、圣遗物、材料", stale: false, counts: { weapons: 140, artifacts: 1168, materials: 315 } },
+  { id: 102, label: "2026-09-25 18:40（UTC+8）", relative: "14 天前", source: "米游社材料同步", kind: "历史快照", coverage: "材料", stale: true, counts: { weapons: 0, artifacts: 0, materials: 312 } }
+];
+
+const WEAPONS = [
+  { id: "w1", kind: "weapon", name: "静水流涌之辉", weaponType: "单手剑", rarity: 5, level: 90, ascension: 6, refinement: 1, owner: "Furina", element: "hydro", locked: true, baseAtk: 542, subStat: "暴击伤害 88.2%", artColor: "#1b65a6" },
+  { id: "w2", kind: "weapon", name: "雾切之回光", weaponType: "单手剑", rarity: 5, level: 90, ascension: 6, refinement: 1, owner: "KamisatoAyaka", element: "cryo", locked: true, baseAtk: 674, subStat: "暴击伤害 44.1%", artColor: "#6a3ca8" },
+  { id: "w3", kind: "weapon", name: "护摩之杖", weaponType: "长柄武器", rarity: 5, level: 90, ascension: 6, refinement: 1, owner: "HuTao", element: "pyro", locked: true, baseAtk: 608, subStat: "暴击伤害 66.2%", artColor: "#b53a2a" },
+  { id: "w4", kind: "weapon", name: "薙草之稻光", weaponType: "长柄武器", rarity: 5, level: 90, ascension: 6, refinement: 2, owner: "RaidenShogun", element: "electro", locked: true, baseAtk: 608, subStat: "元素充能效率 55.1%", artColor: "#6a3ca8" },
+  { id: "w5", kind: "weapon", name: "若水", weaponType: "弓", rarity: 5, level: 90, ascension: 6, refinement: 1, owner: "Yelan", element: "hydro", locked: true, baseAtk: 542, subStat: "暴击伤害 88.2%", artColor: "#1b65a6" },
+  { id: "w6", kind: "weapon", name: "苍古自由之誓", weaponType: "单手剑", rarity: 5, level: 90, ascension: 6, refinement: 1, owner: "KaedeharaKazuha", element: "anemo", locked: true, baseAtk: 608, subStat: "元素精通 198", artColor: "#1f7465" },
+  { id: "w7", kind: "weapon", name: "西风猎弓", weaponType: "弓", rarity: 4, level: 90, ascension: 6, refinement: 5, owner: null, element: "anemo", locked: true, baseAtk: 454, subStat: "元素充能效率 61.3%", artColor: "#1f7465" },
+  { id: "w8", kind: "weapon", name: "祭礼剑", weaponType: "单手剑", rarity: 4, level: 80, ascension: 5, refinement: 5, owner: null, element: "hydro", locked: false, baseAtk: 401, subStat: "元素充能效率 55.9%", artColor: "#1b65a6" },
+  { id: "w9", kind: "weapon", name: "匣里灭辰", weaponType: "长柄武器", rarity: 4, level: 70, ascension: 4, refinement: 4, owner: "Bennett", element: "pyro", locked: false, baseAtk: 347, subStat: "元素精通 181", artColor: "#b53a2a" },
+  { id: "w10", kind: "weapon", name: "千夜浮梦", weaponType: "法器", rarity: 5, level: 90, ascension: 6, refinement: 1, owner: "Nahida", element: "dendro", locked: true, baseAtk: 542, subStat: "元素精通 265", artColor: "#3b6f23" }
+];
+
+const ARTIFACTS = [
+  {
+    id: "a1", kind: "artifact", name: "黄金剧团", setName: "黄金剧团", slotKey: "goblet", slotLabel: "空之杯",
+    rarity: 5, level: 20, mainStat: "水元素伤害加成", mainVal: "46.6%", element: "hydro", owner: "Furina", locked: true,
+    initialCount: 4, artColor: "#1b65a6",
+    substats: [
+      { label: "暴击率", val: "10.5%", rolls: 3 },
+      { label: "暴击伤害", val: "21.0%", rolls: 3 },
+      { label: "生命值百分比", val: "9.9%", rolls: 2 },
+      { label: "元素充能效率", val: "5.2%", rolls: 1 }
+    ],
+    unactivated: [],
+    baseTriage: { cat: "keep", target: "Furina", purpose: "主C", score: 86.4, rolls: 8.1, rules: ["质量评分：86.4 分（≥ 60 高品质保留）", "加锁状态：当前已锁定，符合保留建议"] },
+    enhance: null
+  },
+  {
+    id: "a2", kind: "artifact", name: "冰风迷途的勇士", setName: "冰风迷途的勇士", slotKey: "flower", slotLabel: "生之花",
+    rarity: 5, level: 20, mainStat: "生命值", mainVal: "4,780", element: "cryo", owner: "KamisatoAyaka", locked: true,
+    initialCount: 4, artColor: "#236d8a",
+    substats: [
+      { label: "暴击伤害", val: "21.8%", rolls: 3 },
+      { label: "暴击率", val: "10.5%", rolls: 3 },
+      { label: "攻击力百分比", val: "5.8%", rolls: 1 },
+      { label: "元素充能效率", val: "11.0%", rolls: 2 }
+    ],
+    unactivated: [],
+    baseTriage: { cat: "keep", target: "KamisatoAyaka", purpose: "主C", score: 84.2, rolls: 7.8, rules: ["质量评分：84.2 分（≥ 60 高品质保留）", "加锁状态：当前已锁定，符合保留建议"] },
+    enhance: null
+  },
+  {
+    id: "a3", kind: "artifact", name: "黄金剧团", setName: "黄金剧团", slotKey: "flower", slotLabel: "生之花",
+    rarity: 5, level: 0, mainStat: "生命值", mainVal: "717", element: "hydro", owner: null, locked: false,
+    initialCount: 3, artColor: "#8c6117",
+    substats: [
+      { label: "暴击率", val: "3.1%", rolls: 1 },
+      { label: "暴击伤害", val: "6.2%", rolls: 1 },
+      { label: "生命值百分比", val: "4.7%", rolls: 1 }
+    ],
+    unactivated: [{ label: "元素精通", val: "16" }],
+    baseTriage: { cat: "suggestLock", target: "Furina", purpose: "主C", score: 71.5, rolls: 3.0, rules: ["质量评分：71.5 分（双暴+生命胚子，高潜力保留）", "加锁状态：当前未锁定，建议加锁"] },
+    enhance: { target: "Furina", purpose: "主C", others: ["夜兰·副C"], checkpoint: 4, prob: 0.428, gain: 3.65, starter: false }
+  },
+  {
+    id: "a4", kind: "artifact", name: "炽烈的炎之魔女", setName: "炽烈的炎之魔女", slotKey: "flower", slotLabel: "生之花",
+    rarity: 5, level: 8, mainStat: "生命值", mainVal: "2,342", element: "pyro", owner: null, locked: false,
+    initialCount: 4, artColor: "#b53a2a",
+    substats: [
+      { label: "暴击率", val: "11.7%", rolls: 3 },
+      { label: "暴击伤害", val: "7.0%", rolls: 1 },
+      { label: "生命值百分比", val: "4.7%", rolls: 1 },
+      { label: "攻击力百分比", val: "5.8%", rolls: 1 }
+    ],
+    unactivated: [],
+    baseTriage: { cat: "suggestLock", target: "HuTao", purpose: "主C", score: 78.9, rolls: 5.4, rules: ["质量评分：78.9 分（三跳暴击率，建议保留）", "加锁状态：当前未锁定，建议加锁"] },
+    enhance: { target: "HuTao", purpose: "主C", others: [], checkpoint: 12, prob: 0.614, gain: 5.12, starter: false }
+  },
+  {
+    id: "a5", kind: "artifact", name: "绝缘之旗印", setName: "绝缘之旗印", slotKey: "sands", slotLabel: "时之沙",
+    rarity: 5, level: 12, mainStat: "元素充能效率", mainVal: "34.4%", element: "electro", owner: null, locked: true,
+    initialCount: 3, artColor: "#6a3ca8",
+    substats: [
+      { label: "暴击率", val: "6.6%", rolls: 2 },
+      { label: "暴击伤害", val: "12.4%", rolls: 2 },
+      { label: "攻击力百分比", val: "4.7%", rolls: 1 },
+      { label: "防御力", val: "21", rolls: 1 }
+    ],
+    unactivated: [],
+    baseTriage: { cat: "keep", target: "RaidenShogun", purpose: "主C", score: 66.2, rolls: 4.9, rules: ["质量评分：66.2 分（主词条匹配且含双暴）", "加锁状态：已锁定"] },
+    enhance: { target: "RaidenShogun", purpose: "主C", others: ["夜兰·副C"], checkpoint: 16, prob: 0.382, gain: 2.84, starter: false }
+  },
+  {
+    id: "a6", kind: "artifact", name: "绝缘之旗印", setName: "绝缘之旗印", slotKey: "circlet", slotLabel: "理之冠",
+    rarity: 5, level: 0, mainStat: "暴击率", mainVal: "4.7%", element: "electro", owner: null, locked: false,
+    initialCount: 3, artColor: "#6a3ca8",
+    substats: [
+      { label: "暴击伤害", val: "7.8%", rolls: 1 },
+      { label: "元素充能效率", val: "5.8%", rolls: 1 },
+      { label: "防御力百分比", val: "5.8%", rolls: 1 }
+    ],
+    unactivated: [{ label: "攻击力百分比", val: "5.3%" }],
+    baseTriage: { cat: "suggestLock", target: "RaidenShogun", purpose: "主C", score: 63.0, rolls: 2.0, rules: ["质量评分：63.0 分（暴击头带爆伤充能）", "加锁状态：当前未锁定，建议加锁"] },
+    enhance: { target: "RaidenShogun", purpose: "主C", others: [], checkpoint: 4, prob: 0.512, gain: null, starter: true }
+  },
+  {
+    id: "a7", kind: "artifact", name: "翠绿之影", setName: "翠绿之影", slotKey: "plume", slotLabel: "死之羽",
+    rarity: 5, level: 16, mainStat: "攻击力", mainVal: "258", element: "anemo", owner: "KaedeharaKazuha", locked: true,
+    initialCount: 3, artColor: "#1f7465",
+    substats: [
+      { label: "元素精通", val: "63", rolls: 3 },
+      { label: "元素充能效率", val: "11.7%", rolls: 2 },
+      { label: "生命值", val: "299", rolls: 1 },
+      { label: "防御力", val: "19", rolls: 1 }
+    ],
+    unactivated: [],
+    baseTriage: { cat: "keep", target: "KaedeharaKazuha", purpose: "辅助", score: 74.0, rolls: 5.0, rules: ["质量评分：74.0 分（高精通+充能匹配辅助）", "加锁状态：已锁定"] },
+    enhance: { target: "KaedeharaKazuha", purpose: "辅助", others: [], checkpoint: 20, prob: 0.315, gain: 1.94, starter: false }
+  },
+  {
+    id: "a8", kind: "artifact", name: "教官", setName: "教官", slotKey: "sands", slotLabel: "时之沙",
+    rarity: 4, level: 16, mainStat: "元素精通", mainVal: "139", element: "geo", owner: null, locked: false,
+    initialCount: 3, artColor: "#8c6117",
+    substats: [
+      { label: "元素充能效率", val: "10.4%", rolls: 2 },
+      { label: "生命值百分比", val: "7.5%", rolls: 2 },
+      { label: "攻击力", val: "14", rolls: 1 }
+    ],
+    unactivated: [],
+    baseTriage: { cat: "material", target: null, purpose: null, score: 34.5, rolls: 2.0, rules: ["质量评分：34.5 分（低于可用线 40.0）", "加锁状态：当前未锁定，可作为素材"] },
+    enhance: null
+  },
+  {
+    id: "a9", kind: "artifact", name: "黄金剧团", setName: "黄金剧团", slotKey: "goblet", slotLabel: "空之杯",
+    rarity: 5, level: 0, mainStat: "物理伤害加成", mainVal: "8.7%", element: "geo", owner: null, locked: true,
+    initialCount: 3, artColor: "#8c6117",
+    substats: [
+      { label: "防御力", val: "23", rolls: 1 },
+      { label: "生命值", val: "269", rolls: 1 },
+      { label: "防御力百分比", val: "6.6%", rolls: 1 }
+    ],
+    unactivated: [],
+    baseTriage: { cat: "suggestUnlock", target: null, purpose: null, score: 12.0, rolls: 0.4, rules: ["主词条过滤：物理伤害加成无匹配配装目标", "加锁状态：当前已锁定，建议解锁后作素材"] },
+    enhance: null
+  },
+  {
+    id: "a10", kind: "artifact", name: "深林的记忆", setName: "深林的记忆", slotKey: "circlet", slotLabel: "理之冠",
+    rarity: 5, level: 0, mainStat: "防御力百分比", mainVal: "8.7%", element: "dendro", owner: null, locked: false,
+    initialCount: 3, artColor: "#3b6f23",
+    substats: [
+      { label: "生命值", val: "239", rolls: 1 },
+      { label: "防御力", val: "19", rolls: 1 },
+      { label: "攻击力", val: "16", rolls: 1 }
+    ],
+    unactivated: [],
+    baseTriage: { cat: "material", target: null, purpose: null, score: 8.5, rolls: 0.0, rules: ["主词条过滤：防御力百分比无匹配配装目标", "加锁状态：当前未锁定，可作为素材"] },
+    enhance: null
+  }
+];
+
+const MATERIALS = [
+  { id: "m1", kind: "material", name: "摩拉", typeLabel: "通用货币", rarity: 3, quantity: 14820650, matKind: "coin", detail: "提瓦特大陆通用货币" },
+  { id: "m2", kind: "material", name: "大英雄的经验", typeLabel: "角色经验素材", rarity: 4, quantity: 642, matKind: "book", detail: "20,000 点角色经验" },
+  { id: "m3", kind: "material", name: "祝圣之霜", typeLabel: "圣遗物定轨素材", rarity: 5, quantity: 6, matKind: "vial", detail: "用于定向定义圣遗物主副词条" },
+  { id: "m4", kind: "material", name: "启圣之尘", typeLabel: "圣遗物重塑素材", rarity: 5, quantity: 4, matKind: "core", detail: "用于重塑已强化圣遗物追加属性" },
+  { id: "m5", kind: "material", name: "祝圣精华", typeLabel: "圣遗物经验素材", rarity: 4, quantity: 128, matKind: "vial", detail: "10,000 点圣遗物经验" },
+  { id: "m6", kind: "material", name: "智识之冕", typeLabel: "天赋培养素材", rarity: 5, quantity: 11, matKind: "crown", detail: "珍贵的天赋突破素材" },
+  { id: "m7", kind: "material", name: "脆弱树脂", typeLabel: "体力恢复道具", rarity: 4, quantity: 38, matKind: "core", detail: "补充 60 点原粹树脂" },
+  { id: "m8", kind: "material", name: "「正义」的哲学", typeLabel: "天赋培养素材", rarity: 4, quantity: 46, matKind: "book", detail: "枫丹天赋秘境产出" },
+  { id: "m9", kind: "material", name: "恒常机关之心", typeLabel: "角色培养素材", rarity: 4, quantity: 24, matKind: "core", detail: "恒常机关阵列掉落" },
+  { id: "m10", kind: "material", name: "精锻用魔矿", typeLabel: "武器强化素材", rarity: 3, quantity: 2340, matKind: "core", detail: "10,000 点武器经验" }
+];
+
+const FILTER_SETS = [
+  {
+    setName: "黄金剧团", rarity: 5, artColor: "#8c6117", targets: ["Furina", "Yelan"],
+    slots: [
+      { slotKey: "flower", slotLabel: "生之花", main: "生命值", subs: "暴击率、暴击伤害、生命值百分比、元素充能效率" },
+      { slotKey: "plume", slotLabel: "死之羽", main: "攻击力", subs: "暴击率、暴击伤害、生命值百分比、元素充能效率" },
+      { slotKey: "sands", slotLabel: "时之沙", main: "生命值百分比 / 元素充能效率", subs: "暴击率、暴击伤害、元素充能效率" },
+      { slotKey: "goblet", slotLabel: "空之杯", main: "水元素伤害加成 / 生命值百分比", subs: "暴击率、暴击伤害、元素充能效率" },
+      { slotKey: "circlet", slotLabel: "理之冠", main: "暴击率 / 暴击伤害", subs: "暴击伤害、暴击率、生命值百分比" }
+    ]
+  },
+  {
+    setName: "冰风迷途的勇士", rarity: 5, artColor: "#236d8a", targets: ["KamisatoAyaka"],
+    slots: [
+      { slotKey: "flower", slotLabel: "生之花", main: "生命值", subs: "暴击伤害、攻击力百分比、元素充能效率、暴击率" },
+      { slotKey: "sands", slotLabel: "时之沙", main: "攻击力百分比", subs: "暴击伤害、暴击率、元素充能效率" },
+      { slotKey: "goblet", slotLabel: "空之杯", main: "冰元素伤害加成", subs: "暴击伤害、攻击力百分比、暴击率" },
+      { slotKey: "circlet", slotLabel: "理之冠", main: "暴击伤害", subs: "攻击力百分比、暴击率、元素充能效率" }
+    ]
+  },
+  {
+    setName: "绝缘之旗印", rarity: 5, artColor: "#6a3ca8", targets: ["RaidenShogun", "Yelan"],
+    slots: [
+      { slotKey: "sands", slotLabel: "时之沙", main: "元素充能效率 / 攻击力百分比", subs: "暴击率、暴击伤害、攻击力百分比" },
+      { slotKey: "goblet", slotLabel: "空之杯", main: "雷元素伤害加成 / 水元素伤害加成", subs: "暴击率、暴击伤害、元素充能效率" },
+      { slotKey: "circlet", slotLabel: "理之冠", main: "暴击率 / 暴击伤害", subs: "暴击伤害、暴击率、元素充能效率" }
+    ]
+  },
+  {
+    setName: "炽烈的炎之魔女", rarity: 5, artColor: "#b53a2a", targets: ["HuTao"],
+    slots: [
+      { slotKey: "flower", slotLabel: "生之花", main: "生命值", subs: "暴击率、暴击伤害、生命值百分比、元素精通" },
+      { slotKey: "sands", slotLabel: "时之沙", main: "生命值百分比 / 元素精通", subs: "暴击率、暴击伤害、元素精通" },
+      { slotKey: "goblet", slotLabel: "空之杯", main: "火元素伤害加成", subs: "暴击率、暴击伤害、生命值百分比" }
+    ]
+  }
+];
+
+const SNAPSHOT_DIFF = {
+  materials: [
+    { item: MATERIALS[0], before: 13260400, after: 14820650, delta: 1560250 },
+    { item: MATERIALS[1], before: 580, after: 642, delta: 62 },
+    { item: MATERIALS[2], before: 5, after: 6, delta: 1 },
+    { item: MATERIALS[4], before: 164, after: 128, delta: -36 },
+    { item: MATERIALS[6], before: 42, after: 38, delta: -4 },
+    { item: MATERIALS[9], before: 2190, after: 2340, delta: 150 }
+  ],
+  weapons: [
+    { item: WEAPONS[0], change: "新增获得", detail: "精炼 1 · Lv.90 · 装备于芙宁娜", tone: "pos" },
+    { item: WEAPONS[3], change: "精炼提升", detail: "精炼 1 → 精炼 2", tone: "pos" },
+    { item: WEAPONS[8], change: "等级提升", detail: "Lv.50 → Lv.70（突破 4）", tone: "pos" }
+  ],
+  artifacts: [
+    { item: ARTIFACTS[0], change: "强化跃迁", detail: "+0 → +20 · 暴击率 10.5% / 暴击伤害 21.0%", tone: "pos" },
+    { item: ARTIFACTS[2], change: "新增获得", detail: "初始 3 词条 · 双暴+生命胚子（建议加锁）", tone: "pos" },
+    { item: ARTIFACTS[3], change: "强化跃迁", detail: "+0 → +8 · 暴击率连续成长至 11.7%", tone: "pos" },
+    { item: ARTIFACTS[9], change: "已作素材消耗", detail: "较旧快照减少 14 件未锁定低分圣遗物", tone: "neg" }
+  ]
+};
+
+/* ==================== 3. B-01 ~ B-10 AUDIT ITEMS ==================== */
+const AUDIT_ITEMS = [
+  { id: "B-01", title: "页头动作权重与多面板堆叠", targetScheme: "A", targetTab: "artifacts", targetSub: "all", targetState: "normal",
+    problem: "页头 3 按钮全为次按钮无唯一主动作；点击导入与材料同步直接内联挤占首屏且可同时展开，导出静默无摘要。",
+    fix: "收口唯一实心主按钮「导入背包快照」；导入/同步改用安全模态弹窗（默认聚焦取消、Esc 归还焦点），导出配摘要确认并写入通知中心。",
+    boundary: "纯前端重组" },
+  { id: "B-02", title: "快照上下文与历史变动对比", targetScheme: "A", targetTab: "diff", targetSub: "all", targetState: "diff",
+    problem: "历史快照仅是满宽无选中态按钮列表，完全缺失两份快照间的摩拉/材料/武器/圣遗物增减对比视图。",
+    fix: "新增「快照对比」一级页签与双基线选择，结构化呈现材料净增减、新增武器与圣遗物强化跃迁；不足 2 份给明确空态 CTA。",
+    boundary: "小幅底层/桥接补充（只读 diff）" },
+  { id: "B-03", title: "1920×1280 宽屏密度与双视图", targetScheme: "B", targetTab: "artifacts", targetSub: "all", targetState: "normal",
+    problem: "写死最多 3 列 × 500px 宽卡且无表格视图，宽屏一屏仅见 6–9 件，横向留白大、批量扫读效率低。",
+    fix: "新增规范 DataTable 表格视图与高密度 4–5 列网格切换，表头使用 TABLE_HEADER、等宽右对齐数字、行选中仅用 navActiveBg。",
+    boundary: "纯前端（表格独立列可配小幅字段拆分）" },
+  { id: "B-04", title: "物品大图与装备者角色头像", targetScheme: "A", targetTab: "weapons", targetSub: "all", targetState: "normal",
+    problem: "装备者仅拼在文本末尾无角色头像，刷本规则与强化推荐也无套装图与角色头像，违背全站物品图片硬规则。",
+    fix: "全量展示武器/五部位圣遗物/材料高辨识度图标格，已装备条目与配装目标同步显示角色头像。",
+    boundary: "小幅底层/桥接补充（复用 item_icon）" },
+  { id: "B-05", title: "两级导航分离与多维筛选", targetScheme: "C", targetTab: "artifacts", targetSub: "all", targetState: "normal",
+    problem: "圣遗物页把分类、子视图、排序、搜索塞进同一行出现 3 组并排分段控件；且缺星级/部位/套装/锁定/装备状态筛选。",
+    fix: "一级分区用底划线 PageTabs，二级分析用纯平滑块；武器与圣遗物均不区分元素类型，圣遗物新增带套装图标的自定义「套装」下拉筛选（每项左侧显示对应套装花图标，对齐全站有图必显规则）。",
+    boundary: "小幅底层/桥接补充（browse 筛选入参）" },
+  { id: "B-06", title: "固定详情检查器与词条可视化", targetScheme: "A", targetTab: "artifacts", targetSub: "all", targetState: "normal",
+    problem: "所有圣遗物副词条与成长次数硬塞在卡片中导致行高参差，缺乏独立详情面板集中检视强化分布与资料入口。",
+    fix: "引入右侧常驻详情检查器（方案 B 为滑出抽屉），集中展示 64px 物品图、装备者头像、4 词条成长点、分拣结论与资料库跳转。",
+    boundary: "纯前端布局（可选附带缓存分拣结论）" },
+  { id: "B-07", title: "分拣保护规则与命中预览流", targetScheme: "A", targetTab: "artifacts", targetSub: "triage", targetState: "triage",
+    problem: "保护设置大卡压在整理清单顶部；卡片缺少副词条让玩家不敢解锁；保留徽章用大绿底偏刺眼；缺默认重置确认流。",
+    fix: "压缩保护规则为紧凑控制栏+命中占比条，重置规则走安全 ConfirmDialog；卡片与检查器补全副词条；正向态改克制中性底+绿图标。",
+    boundary: "小幅底层/桥接补充（透出副词条+重置）" },
+  { id: "B-08", title: "强化推荐与刷本规则结构化", targetScheme: "A", targetTab: "artifacts", targetSub: "filters", targetState: "triage",
+    problem: "强化推荐副词条以点号串成单行难扫读；刷本规则单列长文本无套装/部位图与角色头像，宽屏右侧空旷。",
+    fix: "强化推荐用清晰检查点与概率对比；刷本规则改为 2–3 列宽屏卡片矩阵，附带套装图、五部位图标与适用角色头像。",
+    boundary: "纯前端为主（复用角色/套装图标）" },
+  { id: "B-09", title: "空态/缺失态统一与文案收口", targetScheme: "A", targetTab: "weapons", targetSub: "all", targetState: "empty",
+    problem: "分类缺失只渲一行光秃文本无 CTA；部分文案含「UID 数据空间」偏实现用语；过期与错误横幅易重叠。",
+    fix: "未选 UID / 无快照 / 快照不足 2 份 / 筛选无匹配统一为简洁原因 + 唯一主 CTA，严格遵守同屏告警 ≤ 1 与零注释文案。",
+    boundary: "纯前端 + 极少量桥接文案润色" },
+  { id: "B-10", title: "顶栏通知中心与路线 B 基因统一", targetScheme: "A", targetTab: "materials", targetSub: "all", targetState: "normal",
+    problem: "导入/同步回执散落在各自内联面板，关闭即丢失；历史列表缺选中态；正向徽标未统一为克制样式。",
+    fix: "延续 48px 顶栏 36×36 铃铛与 384px Popover 承接导入/导出/同步回执；全页零投影、纯平发丝边、零左竖条选中。",
+    boundary: "纯前端对齐跨页标准" }
+];
+
+/* ==================== 4. INTERACTIVE APPLICATION STATE ==================== */
+const state = {
+  scheme: "A",            // "current" | "A" | "B" | "C"
+  bizState: "normal",     // "normal" | "diff" | "triage" | "empty"
+  emptyKind: "no-snapshot", // "no-uid" | "no-snapshot" | "diff-insufficient" | "no-match"
+  theme: "light",         // "light" | "dark"
+  zoomMode: "fit",        // "fit" | "100"
+  showCallouts: true,
+  activeAuditId: "B-01",
+  sidebarCollapsed: false,
+  notifOpen: false,
+  notifications: [
+    { id: 1, tone: "ok", title: "已从内置抓包更新背包快照", desc: "UID 123450541 · 武器 142 · 圣遗物 1,184 · 材料 318", time: "2026-10-09 08:00" },
+    { id: 2, tone: "info", title: "米游社材料同步已完成", desc: "已更新 318 种养成材料，同步前备份已保存", time: "2026-10-06 19:22" }
+  ],
+  // Inventory browsing state
+  tab: "artifacts",       // "weapons" | "artifacts" | "materials" | "diff"
+  artifactView: "all",    // "all" | "triage" | "filters" | "enhance"
+  viewMode: "grid",       // "grid" | "table"
+  selectedSnapshotIdx: 0,
+  diffBaseIdx: 1,
+  diffTargetIdx: 0,
+  diffCategory: "all",    // "all" | "materials" | "weapons" | "artifacts"
+  historyOpen: false,
+  // Filters
+  search: "",
+  sort: "rarity",
+  rarityFilter: "all",    // "all" | "5" | "4" | "3"
+  slotFilter: "all",      // "all" | "flower" | "plume" | "sands" | "goblet" | "circlet"
+  setFilter: "all",       // "all" | artifact setName
+  setMenuOpen: true,      // custom illustrated set dropdown
+  weaponTypeFilter: "all",
+  lockFilter: "all",      // "all" | "locked" | "unlocked"
+  equippedFilter: "all",  // "all" | "equipped" | "unequipped"
+  // Selection
+  selectedItemId: "a1",
+  drawerOpenB: false,
+  // Legacy inline panels (only in "current" scheme)
+  legacyImportOpen: false,
+  legacySyncOpen: false,
+  // Triage & Enhance state
+  triageFilter: "all",
+  triageSettings: { protectFourStar: true, protectEquipped: true, protectHighLevel: true, highLevelMin: 16 },
+  enhanceTarget: "all",
+  enhanceSort: "expectedGain",
+  enhanceExcluded: [],
+  // Modal state
+  modal: null,            // null | { type: "import" | "export" | "sync" | "reset-triage" | "detail-jump", triggerId?: string }
+  importStep: "ready",    // "ready" | "preview"
+  lastTriggerElId: null
+};
+
+/* ==================== 5. TRIAGE RECALCULATION & FILTER HELPERS ==================== */
+function computeTriage(art) {
+  const s = state.triageSettings;
+  if (s.protectEquipped && art.owner) {
+    return { cat: "protected", label: "保护区", tone: "accent", target: art.baseTriage.target, score: null, rules: ["保护规则：已装备保护生效（当前由角色穿戴）"] };
+  }
+  if (s.protectFourStar && art.rarity <= 4) {
+    return { cat: "protected", label: "保护区", tone: "accent", target: null, score: null, rules: ["保护规则：四星保护生效（4 星及以下不列入解锁/素材）"] };
+  }
+  if (s.protectHighLevel && art.level >= s.highLevelMin) {
+    return { cat: "protected", label: "保护区", tone: "accent", target: art.baseTriage.target, score: null, rules: [`保护规则：高等级保护生效（强化等级 +${art.level} ≥ +${s.highLevelMin}）`] };
+  }
+  const map = {
+    keep: { label: "保留", tone: "restrained-ok" },
+    suggestLock: { label: "建议加锁", tone: "info" },
+    suggestUnlock: { label: "建议解锁", tone: "warning" },
+    material: { label: "可作素材", tone: "neutral" },
+    protected: { label: "保护区", tone: "accent" }
+  };
+  const m = map[art.baseTriage.cat];
+  return {
+    cat: art.baseTriage.cat,
+    label: m.label,
+    tone: m.tone,
+    target: art.baseTriage.target,
+    purpose: art.baseTriage.purpose,
+    score: art.baseTriage.score,
+    rolls: art.baseTriage.rolls,
+    rules: art.baseTriage.rules
+  };
+}
+
+function getFilteredWeapons() {
+  const q = state.search.trim().toLowerCase();
+  let list = WEAPONS.filter(w => {
+    if (state.rarityFilter !== "all" && String(w.rarity) !== state.rarityFilter) return false;
+    if (state.weaponTypeFilter !== "all" && w.weaponType !== state.weaponTypeFilter) return false;
+    if (state.lockFilter === "locked" && !w.locked) return false;
+    if (state.lockFilter === "unlocked" && w.locked) return false;
+    if (state.equippedFilter === "equipped" && !w.owner) return false;
+    if (state.equippedFilter === "unequipped" && w.owner) return false;
+    if (q) {
+      const ownerName = w.owner && CHARACTERS[w.owner] ? CHARACTERS[w.owner].name : "";
+      const hay = `${w.name} ${w.weaponType} ${w.subStat} ${ownerName}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  list = [...list].sort((a, b) => {
+    if (state.sort === "name") return a.name.localeCompare(b.name, "zh-CN");
+    if (state.sort === "level") return b.level - a.level || b.rarity - a.rarity;
+    return b.rarity - a.rarity || b.level - a.level;
+  });
+  return list;
+}
+
+function getFilteredArtifacts() {
+  const q = state.search.trim().toLowerCase();
+  let list = ARTIFACTS.filter(a => {
+    if (state.rarityFilter !== "all" && String(a.rarity) !== state.rarityFilter) return false;
+    if (state.slotFilter !== "all" && a.slotKey !== state.slotFilter) return false;
+    if (state.setFilter !== "all" && a.setName !== state.setFilter) return false;
+    if (state.lockFilter === "locked" && !a.locked) return false;
+    if (state.lockFilter === "unlocked" && a.locked) return false;
+    if (state.equippedFilter === "equipped" && !a.owner) return false;
+    if (state.equippedFilter === "unequipped" && a.owner) return false;
+    if (q) {
+      const ownerName = a.owner && CHARACTERS[a.owner] ? CHARACTERS[a.owner].name : "";
+      const subs = a.substats.map(s => s.label).join(" ");
+      const hay = `${a.name} ${a.slotLabel} ${a.mainStat} ${subs} ${ownerName}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  list = [...list].sort((a, b) => {
+    if (state.sort === "name") return a.name.localeCompare(b.name, "zh-CN");
+    if (state.sort === "level") return b.level - a.level || b.rarity - a.rarity;
+    return b.rarity - a.rarity || b.level - a.level;
+  });
+  return list;
+}
+
+function getFilteredMaterials() {
+  const q = state.search.trim().toLowerCase();
+  let list = MATERIALS.filter(m => {
+    if (state.rarityFilter !== "all" && String(m.rarity) !== state.rarityFilter) return false;
+    if (q && !`${m.name} ${m.typeLabel} ${m.detail}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  list = [...list].sort((a, b) => {
+    if (state.sort === "name") return a.name.localeCompare(b.name, "zh-CN");
+    if (state.sort === "quantity") return b.quantity - a.quantity;
+    return b.rarity - a.rarity || b.quantity - a.quantity;
+  });
+  return list;
+}
+
+function getAllItemsMap() {
+  const m = {};
+  WEAPONS.forEach(x => { m[x.id] = x; });
+  ARTIFACTS.forEach(x => { m[x.id] = x; });
+  MATERIALS.forEach(x => { m[x.id] = x; });
+  return m;
+}
+
+function pin(id) {
+  if (!state.showCallouts) return "";
+  return `<button type="button" class="b-pin" data-audit-pin="${id}" title="查看 ${id} 诊断">${id}</button>`;
+}
+
+function hlClass(id) {
+  return state.showCallouts && state.activeAuditId === id ? " b-highlight" : "";
+}
+
+/* ==================== 6. SHARED RENDERERS ==================== */
+function renderSetFlowerEmblem(setName, tint, size) {
+  const s = size || 20;
+  const c = tint || "#845e22";
+  if (setName === "冰风迷途的勇士") {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <path d="M14 3L16.2 11.2L24 9L17.8 14L24 19L16.2 16.8L14 25L11.8 16.8L4 19L10.2 14L4 9L11.8 11.2L14 3Z" fill="${c}" fill-opacity="0.32" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/>
+      <circle cx="14" cy="14" r="2.6" fill="#d9f0fc" stroke="${c}" stroke-width="1.4"/>
+    </svg>`;
+  }
+  if (setName === "炽烈的炎之魔女") {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <path d="M14 3C16.5 7 21.5 9.2 21.5 15A7.5 7.5 0 1 1 6.5 15C6.5 11.2 9 8.2 11.5 6.4C11.4 8.2 12.2 9.4 13.1 9.9C13.5 7.3 13.8 5.2 14 3Z" fill="${c}" fill-opacity="0.34" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/>
+      <circle cx="14" cy="16.5" r="2.8" fill="#ffd9a0" stroke="${c}" stroke-width="1.3"/>
+    </svg>`;
+  }
+  if (setName === "绝缘之旗印") {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <rect x="6" y="6" width="16" height="16" rx="8" fill="${c}" fill-opacity="0.28" stroke="${c}" stroke-width="1.6"/>
+      <path d="M14 5V23M5 14H23" stroke="${c}" stroke-width="1.4"/>
+      <polygon points="14,9 18,14 14,19 10,14" fill="#d8c3f5" stroke="${c}" stroke-width="1.4"/>
+    </svg>`;
+  }
+  if (setName === "翠绿之影") {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <circle cx="14" cy="14" r="9" fill="${c}" fill-opacity="0.26" stroke="${c}" stroke-width="1.6"/>
+      <path d="M8 16C11 9.5 17 8.5 21 11.5C18 18 12.5 19.5 8 16Z" fill="#bff0e4" stroke="${c}" stroke-width="1.4" stroke-linejoin="round"/>
+      <circle cx="14" cy="14" r="2.2" fill="${c}"/>
+    </svg>`;
+  }
+  if (setName === "深林的记忆") {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <path d="M14 4C19.5 7 22 12 20 18.5C16.8 22 11.2 22 8 18.5C6 12 8.5 7 14 4Z" fill="${c}" fill-opacity="0.30" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M14 8V22M14 13L18.5 11M14 16L9.5 14" stroke="${c}" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>`;
+  }
+  if (setName === "教官") {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <polygon points="14,3 23,9.5 20,21 8,21 5,9.5" fill="${c}" fill-opacity="0.30" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/>
+      <circle cx="14" cy="13.5" r="3.6" fill="#f9e3ad" stroke="${c}" stroke-width="1.4"/>
+    </svg>`;
+  }
+  return `<svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <circle cx="14" cy="8.5" r="4" fill="${c}" fill-opacity="0.32" stroke="${c}" stroke-width="1.5"/>
+    <circle cx="19.5" cy="12.5" r="4" fill="${c}" fill-opacity="0.32" stroke="${c}" stroke-width="1.5"/>
+    <circle cx="17.5" cy="19" r="4" fill="${c}" fill-opacity="0.32" stroke="${c}" stroke-width="1.5"/>
+    <circle cx="10.5" cy="19" r="4" fill="${c}" fill-opacity="0.32" stroke="${c}" stroke-width="1.5"/>
+    <circle cx="8.5" cy="12.5" r="4" fill="${c}" fill-opacity="0.32" stroke="${c}" stroke-width="1.5"/>
+    <circle cx="14" cy="14" r="3.2" fill="#fce8b8" stroke="${c}" stroke-width="1.4"/>
+  </svg>`;
+}
+
+function getArtifactSetEntries() {
+  const map = {};
+  ARTIFACTS.forEach(a => {
+    if (!map[a.setName]) map[a.setName] = { name: a.setName, count: 0, artColor: a.artColor || "#845e22" };
+    map[a.setName].count += 1;
+  });
+  return Object.values(map).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "zh-CN"));
+}
+
+function renderArtifactSetSelect(fullWidth) {
+  const entries = getArtifactSetEntries();
+  const active = entries.find(x => x.name === state.setFilter) || null;
+  const open = !!state.setMenuOpen;
+  const chevSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  const chkSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  return `<div class="set-dd-wrap${fullWidth ? " is-full" : ""}${open ? " is-open" : ""}" data-set-dd-wrap>
+    <button type="button" class="set-dd-trigger" data-action="toggle-set-menu" aria-haspopup="listbox" aria-expanded="${open}" aria-label="按套装类型筛选">
+      <span class="set-dd-trig-left">
+        ${active ? `<span class="set-dd-icon is-sm">${renderSetFlowerEmblem(active.name, active.artColor, 16)}</span>` : ""}
+        <span class="set-dd-trig-label">${active ? active.name : "套装"}</span>
+      </span>
+      <span class="set-dd-chev">${chevSvg}</span>
+    </button>
+    ${open ? `
+      <div class="set-dd-menu" role="listbox" aria-label="选择圣遗物套装">
+        <button type="button" class="set-dd-opt" role="option" data-set-option="all" aria-selected="${state.setFilter === "all"}">
+          <span class="set-dd-opt-name">全部套装</span>
+          <span class="set-dd-opt-count">${ARTIFACTS.length}</span>
+          ${state.setFilter === "all" ? `<span class="set-dd-opt-check">${chkSvg}</span>` : ""}
+        </button>
+        <div class="set-dd-sep"></div>
+        ${entries.map(en => `
+          <button type="button" class="set-dd-opt" role="option" data-set-option="${en.name.replace(/"/g, "&quot;")}" aria-selected="${state.setFilter === en.name}">
+            <span class="set-dd-icon">${renderSetFlowerEmblem(en.name, en.artColor, 20)}</span>
+            <span class="set-dd-opt-name">${en.name}</span>
+            <span class="set-dd-opt-count">${en.count}</span>
+            ${state.setFilter === en.name ? `<span class="set-dd-opt-check">${chkSvg}</span>` : ""}
+          </button>
+        `).join("")}
+      </div>
+    ` : ""}
+  </div>`;
+}
+
+function renderElementFilterBar() {
+  return `<div class="el-group" role="group" aria-label="按元素筛选">
+    ${ELEMENTS.map(el => `
+      <button type="button" class="el-btn" data-el-filter="${el.key}"
+        title="${el.label}" aria-label="${el.label}"
+        aria-pressed="${state.elementFilter === el.key}"
+        style="color:${el.colorVar}">
+        ${el.svg}
+      </button>
+    `).join("")}
+  </div>`;
+}
+
+function renderTriageBadge(tr, legacyMode) {
+  if (tr.cat === "keep") {
+    if (legacyMode) {
+      return `<span class="badge legacy-green">${tr.label}</span>`;
+    }
+    return `<span class="badge restrained-ok"><span class="ok-ic">${UI_ICONS.check}</span><span>${tr.label}</span></span>`;
+  }
+  const cls = tr.cat === "suggestLock" ? "info" : tr.cat === "suggestUnlock" ? "warning" : tr.cat === "protected" ? "accent" : "";
+  return `<span class="badge ${cls}">${tr.label}</span>`;
+}
+
+function renderLockIcon(locked) {
+  return locked
+    ? `<span class="badge restrained-ok" title="已锁定"><span class="ok-ic">${UI_ICONS.lock}</span><span>已锁</span></span>`
+    : `<span class="badge" title="未锁定">${UI_ICONS.unlock}<span>未锁</span></span>`;
+}
+
+function renderRarityBadge(r) {
+  return `<span class="badge r${r}">${r} 星</span>`;
+}
+
+function renderInspectorBody(item) {
+  if (!item) {
+    return `<div class="empty-state" style="padding:32px 16px"><div class="fs-14 fw-500">选择任意物品查看详情</div></div>`;
+  }
+  const isArt = item.kind === "artifact";
+  const isWep = item.kind === "weapon";
+  const tr = isArt ? computeTriage(item) : null;
+  return `
+    <div style="display:flex;align-items:flex-start;gap:12px">
+      ${renderItemTile(item, 64)}
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+        <div class="fs-20 fw-600" style="line-height:1.25">${item.name}</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+          ${renderRarityBadge(item.rarity)}
+          ${isArt ? `<span class="badge">${item.slotLabel}</span><span class="badge tabular">+${item.level}</span>` : ""}
+          ${isWep ? `<span class="badge">${item.weaponType}</span><span class="badge tabular">Lv.${item.level} · 精炼 ${item.refinement}</span>` : ""}
+          ${item.kind === "material" ? `<span class="badge">${item.typeLabel}</span>` : ""}
+          ${(isArt || isWep) ? renderLockIcon(item.locked) : ""}
+        </div>
+      </div>
+    </div>
+    <div class="hairline"></div>
+    ${(isArt || isWep) ? `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span class="fs-12 muted">装备角色</span>
+        ${renderOwnerPill(item.owner)}
+      </div>
+    ` : ""}
+    ${isWep ? `
+      <div class="sub-surface" style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;justify-content:space-between"><span class="fs-12 muted">基础攻击力</span><span class="fs-14 fw-600 tabular">${item.baseAtk}</span></div>
+        <div style="display:flex;justify-content:space-between"><span class="fs-12 muted">副属性</span><span class="fs-13 fw-500 tabular">${item.subStat}</span></div>
+        <div style="display:flex;justify-content:space-between"><span class="fs-12 muted">突破阶段</span><span class="fs-13 tabular">突破 ${item.ascension} / 6</span></div>
+      </div>
+    ` : ""}
+    ${isArt ? `
+      <div class="sub-surface" style="display:flex;align-items:center;justify-content:space-between">
+        <div style="display:flex;flex-direction:column;gap:2px">
+          <span class="fs-12 muted">主词条</span>
+          <span class="fs-14 fw-600">${item.mainStat}</span>
+        </div>
+        <span class="fs-20 fw-600 tabular">${item.mainVal}</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <span class="fs-13 fw-500">副词条与强化分布</span>
+          <span class="fs-12 muted tabular">初始 ${item.initialCount} 词条</span>
+        </div>
+        <div class="substat-list">
+          ${item.substats.map(st => `
+            <div class="substat-row">
+              <span class="body-ink">${st.label}</span>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="roll-pips" title="成长 ${st.rolls} 次">
+                  ${[1,2,3,4,5].map(n => `<span class="roll-pip${n <= st.rolls ? "" : " dim"}"></span>`).join("")}
+                </span>
+                <span class="fw-600 tabular" style="min-width:52px;text-align:right">${st.val}</span>
+              </div>
+            </div>
+          `).join("")}
+          ${item.unactivated.map(st => `
+            <div class="substat-row" style="opacity:0.75">
+              <span class="muted">待激活 · ${st.label}</span>
+              <span class="muted tabular">${st.val}</span>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+      <div class="hairline"></div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <span class="fs-13 fw-500">分拣结论</span>
+          ${renderTriageBadge(tr, false)}
+        </div>
+        ${tr.target ? `<div style="display:flex;align-items:center;justify-content:space-between">
+          <span class="fs-12 muted">最佳匹配目标</span>
+          <span style="display:inline-flex;align-items:center;gap:6px">${renderAvatar(tr.target, 18)}<span class="fs-13 fw-500">${CHARACTERS[tr.target].name}${tr.purpose ? "·" + tr.purpose : ""}</span></span>
+        </div>` : ""}
+        ${tr.score != null ? `<div style="display:flex;justify-content:space-between"><span class="fs-12 muted">综合评分</span><span class="fs-13 fw-600 tabular">${tr.score.toFixed(1)} 分 · 有效词条 ${tr.rolls.toFixed(1)}</span></div>` : ""}
+        <div class="sub-surface" style="display:flex;flex-direction:column;gap:4px">
+          ${tr.rules.map(r => `<div class="fs-12 body-ink">${r}</div>`).join("")}
+        </div>
+      </div>
+    ` : ""}
+    ${item.kind === "material" ? `
+      <div class="sub-surface" style="display:flex;align-items:center;justify-content:space-between">
+        <span class="fs-12 muted">当前持有数量</span>
+        <span class="fs-20 fw-600 tabular">${item.quantity.toLocaleString("zh-CN")}</span>
+      </div>
+      <div class="fs-13 body-ink">${item.detail}</div>
+    ` : ""}
+    <div style="display:flex;align-items:center;justify-content:space-between;padding-top:4px">
+      <button type="button" class="btn sm" data-open-modal="detail-jump">${UI_ICONS.ext}<span>在游戏资料库查看</span></button>
+    </div>
+  `;
+}
+
+/* ==================== 7. EMPTY STATES ==================== */
+function renderEmptyView() {
+  if (state.emptyKind === "no-uid") {
+    return `<div class="empty-state${hlClass("B-09")}">
+      ${UI_ICONS.users}
+      <div class="fs-16 fw-600">尚未选择游戏 UID ${pin("B-09")}</div>
+      <div class="fs-13 muted">请选择或添加游戏角色后查看对应背包快照。</div>
+      <button type="button" class="btn primary" data-primary-cta="true" data-action="noop-account">前往账号管理</button>
+    </div>`;
+  }
+  if (state.emptyKind === "diff-insufficient") {
+    return `<div class="empty-state${hlClass("B-09")}">
+      ${UI_ICONS.diff}
+      <div class="fs-16 fw-600">快照不足 2 份，无法对比变动 ${pin("B-09")}</div>
+      <div class="fs-13 muted">当前 UID 仅有 1 份背包快照，导入或抓包新快照后即可对比增减。</div>
+      <button type="button" class="btn primary" data-primary-cta="true" data-open-modal="import">导入背包快照</button>
+    </div>`;
+  }
+  if (state.emptyKind === "no-match") {
+    return `<div class="empty-state${hlClass("B-09")}">
+      ${UI_ICONS.pack}
+      <div class="fs-16 fw-600">没有符合当前筛选条件的物品 ${pin("B-09")}</div>
+      <div class="fs-13 muted">可清除搜索关键词或重置筛选条件。</div>
+      <button type="button" class="btn primary" data-primary-cta="true" data-action="reset-filters">重置筛选</button>
+    </div>`;
+  }
+  return `<div class="empty-state${hlClass("B-09")}">
+    ${UI_ICONS.pack}
+    <div class="fs-16 fw-600">暂无背包快照 ${pin("B-09")}</div>
+    <div class="fs-13 muted">通过内置抓包登录游戏或导入背包快照文件以建立只读仓库。</div>
+    <button type="button" class="btn primary" data-primary-cta="true" data-open-modal="import">导入背包快照</button>
+  </div>`;
+}
+
+/* ==================== 8. SNAPSHOT DIFF VIEW ==================== */
+function renderSnapshotDiffView() {
+  if (state.bizState === "empty") {
+    return renderEmptyView();
+  }
+  const baseSnap = SNAPSHOTS[state.diffBaseIdx] || SNAPSHOTS[1];
+  const targetSnap = SNAPSHOTS[state.diffTargetIdx] || SNAPSHOTS[0];
+  const showMat = state.diffCategory === "all" || state.diffCategory === "materials";
+  const showWep = state.diffCategory === "all" || state.diffCategory === "weapons";
+  const showArt = state.diffCategory === "all" || state.diffCategory === "artifacts";
+
+  return `
+    <div class="card${hlClass("B-02")}" style="display:flex;flex-direction:column;gap:14px">
+      <div class="toolbar-row">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+          <span class="fs-14 fw-600">快照变动对比 ${pin("B-02")}</span>
+          <label class="fs-12 muted">基线快照
+            <select class="select-ctl" data-diff-select="base" style="margin-left:6px">
+              ${SNAPSHOTS.map((s, i) => `<option value="${i}" ${i === state.diffBaseIdx ? "selected" : ""}>${s.label} · ${s.source}</option>`).join("")}
+            </select>
+          </label>
+          <span class="fs-12 muted">→</span>
+          <label class="fs-12 muted">目标快照
+            <select class="select-ctl" data-diff-select="target" style="margin-left:6px">
+              ${SNAPSHOTS.map((s, i) => `<option value="${i}" ${i === state.diffTargetIdx ? "selected" : ""}>${s.label} · ${s.source}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+        <div class="seg" role="tablist" aria-label="对比分类筛选">
+          ${[
+            ["all", "全部变动"],
+            ["materials", "材料与摩拉"],
+            ["weapons", "武器变动"],
+            ["artifacts", "圣遗物变动"]
+          ].map(([k, l]) => `<button type="button" class="seg-btn" aria-selected="${state.diffCategory === k}" data-diff-cat="${k}">${l}</button>`).join("")}
+        </div>
+      </div>
+
+      <div class="item-grid-4">
+        <div class="sub-surface" style="display:flex;align-items:center;gap:10px">
+          ${renderItemTile(MATERIALS[0], 36)}
+          <div>
+            <div class="fs-12 muted">摩拉净变动</div>
+            <div class="fs-16 delta-pos">+1,560,250</div>
+          </div>
+        </div>
+        <div class="sub-surface" style="display:flex;align-items:center;gap:10px">
+          ${renderItemTile(MATERIALS[1], 36)}
+          <div>
+            <div class="fs-12 muted">材料变动项</div>
+            <div class="fs-16 fw-600 tabular">4 项增 / 2 项减</div>
+          </div>
+        </div>
+        <div class="sub-surface" style="display:flex;align-items:center;gap:10px">
+          ${renderItemTile(WEAPONS[0], 36)}
+          <div>
+            <div class="fs-12 muted">武器变化</div>
+            <div class="fs-16 fw-600 tabular">+2 新增 · 2 强化</div>
+          </div>
+        </div>
+        <div class="sub-surface" style="display:flex;align-items:center;gap:10px">
+          ${renderItemTile(ARTIFACTS[0], 36)}
+          <div>
+            <div class="fs-12 muted">圣遗物变化</div>
+            <div class="fs-16 fw-600 tabular">+30 新增 · 2 强化 · -14 消耗</div>
+          </div>
+        </div>
+      </div>
+
+      ${showMat ? `
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="fs-14 fw-600">摩拉与核心材料变动</div>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead><tr><th>物品</th><th>分类</th><th class="num">基线持有（${baseSnap.label.slice(0, 10)}）</th><th class="num">目标持有（${targetSnap.label.slice(0, 10)}）</th><th class="num">净变动</th></tr></thead>
+              <tbody>
+                ${SNAPSHOT_DIFF.materials.map(row => `
+                  <tr>
+                    <td><div style="display:flex;align-items:center;gap:10px">${renderItemTile(row.item, 32)}<span class="fw-600 row-primary">${row.item.name}</span></div></td>
+                    <td class="muted">${row.item.typeLabel}</td>
+                    <td class="num">${row.before.toLocaleString("zh-CN")}</td>
+                    <td class="num fw-600">${row.after.toLocaleString("zh-CN")}</td>
+                    <td class="num"><span class="${row.delta >= 0 ? "delta-pos" : "delta-neg"}">${row.delta >= 0 ? "+" : ""}${row.delta.toLocaleString("zh-CN")}</span></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="${showWep && showArt ? "item-grid-2" : ""}" style="display:grid;gap:12px">
+        ${showWep ? `
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div class="fs-14 fw-600">武器新增与强化</div>
+            <div class="data-table-wrap">
+              <table class="data-table">
+                <thead><tr><th>武器</th><th>装备者</th><th>变动</th><th>详情</th></tr></thead>
+                <tbody>
+                  ${SNAPSHOT_DIFF.weapons.map(row => `
+                    <tr data-select-item="${row.item.id}">
+                      <td><div style="display:flex;align-items:center;gap:8px">${renderItemTile(row.item, 32)}<span class="fw-600 row-primary">${row.item.name}</span></div></td>
+                      <td>${renderOwnerPill(row.item.owner)}</td>
+                      <td><span class="badge restrained-ok"><span class="ok-ic">${UI_ICONS.check}</span><span>${row.change}</span></span></td>
+                      <td class="muted tabular">${row.detail}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ""}
+        ${showArt ? `
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div class="fs-14 fw-600">圣遗物新增、强化与消耗</div>
+            <div class="data-table-wrap">
+              <table class="data-table">
+                <thead><tr><th>圣遗物</th><th>变动</th><th>详情</th></tr></thead>
+                <tbody>
+                  ${SNAPSHOT_DIFF.artifacts.map(row => `
+                    <tr data-select-item="${row.item.id}">
+                      <td><div style="display:flex;align-items:center;gap:8px">${renderItemTile(row.item, 32)}<div><div class="fw-600 row-primary">${row.item.name}</div><div class="fs-12 muted">${row.item.slotLabel} · ${row.item.mainStat}</div></div></div></td>
+                      <td><span class="badge ${row.tone === "pos" ? "restrained-ok" : "warning"}">${row.tone === "pos" ? `<span class="ok-ic">${UI_ICONS.check}</span>` : ""}<span>${row.change}</span></span></td>
+                      <td class="muted tabular">${row.detail}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    </div>
+  `;
+}
+
+/* ==================== 9. ARTIFACT ANALYSIS SUBVIEWS (TRIAGE / FILTERS / ENHANCE) ==================== */
+function renderTriageView(scheme) {
+  const isLegacy = scheme === "current";
+  const computed = ARTIFACTS.map(a => ({ art: a, tr: computeTriage(a) }));
+  const counts = { all: computed.length, suggestLock: 0, suggestUnlock: 0, keep: 0, material: 0, protected: 0 };
+  computed.forEach(x => { counts[x.tr.cat] += 1; });
+  const visible = computed.filter(x => state.triageFilter === "all" || x.tr.cat === state.triageFilter);
+
+  const settingsBar = isLegacy ? `
+    <div class="card${hlClass("B-07")}" style="display:flex;flex-direction:column;gap:12px">
+      <div class="card-heading">整理保护 ${pin("B-07")}</div>
+      <div class="hairline"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:center">
+        ${renderSwitchRow("protectFourStar", "四星保护", state.triageSettings.protectFourStar)}
+        ${renderSwitchRow("protectEquipped", "已装备保护", state.triageSettings.protectEquipped)}
+        ${renderSwitchRow("protectHighLevel", "高等级保护", state.triageSettings.protectHighLevel)}
+      </div>
+      ${state.triageSettings.protectHighLevel ? `
+        <div style="display:flex;align-items:center;gap:12px">
+          <span class="fs-13" style="width:96px">高等级保护阈值</span>
+          <select class="select-ctl" data-triage-level>
+            ${[4,8,12,16,20].map(v => `<option value="${v}" ${state.triageSettings.highLevelMin === v ? "selected" : ""}>+${v}</option>`).join("")}
+          </select>
+        </div>
+      ` : ""}
+    </div>
+  ` : (scheme === "C" ? "" : `
+    <div class="card card-compact${hlClass("B-07")}" style="display:flex;flex-direction:column;gap:10px">
+      <div class="toolbar-row">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px">
+          <span class="fs-13 fw-600">保护规则 ${pin("B-07")}</span>
+          ${renderSwitchRow("protectFourStar", "四星保护", state.triageSettings.protectFourStar)}
+          ${renderSwitchRow("protectEquipped", "已装备保护", state.triageSettings.protectEquipped)}
+          ${renderSwitchRow("protectHighLevel", "高等级保护", state.triageSettings.protectHighLevel)}
+          ${state.triageSettings.protectHighLevel ? `
+            <select class="select-ctl" data-triage-level aria-label="高等级保护阈值">
+              ${[4,8,12,16,20].map(v => `<option value="${v}" ${state.triageSettings.highLevelMin === v ? "selected" : ""}>≥ +${v}</option>`).join("")}
+            </select>
+          ` : ""}
+        </div>
+        <button type="button" class="btn xs" data-open-modal="reset-triage">${UI_ICONS.reset}<span>恢复默认规则</span></button>
+      </div>
+      <div class="progress-bar" aria-label="分拣命中分布">
+        <span style="width:${(counts.suggestLock / counts.all) * 100}%;background:var(--info-ink)"></span>
+        <span style="width:${(counts.suggestUnlock / counts.all) * 100}%;background:var(--warning-badge-ink)"></span>
+        <span style="width:${(counts.keep / counts.all) * 100}%;background:var(--positive-ink)"></span>
+        <span style="width:${(counts.protected / counts.all) * 100}%;background:var(--accent)"></span>
+        <span style="width:${(counts.material / counts.all) * 100}%;background:var(--muted-ink);opacity:0.4"></span>
+      </div>
+    </div>
+  `);
+
+  const filterChips = `
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        ${[
+          ["all", "全部", counts.all],
+          ["suggestLock", "建议加锁", counts.suggestLock],
+          ["suggestUnlock", "建议解锁", counts.suggestUnlock],
+          ["keep", "保留", counts.keep],
+          ["material", "可作素材", counts.material],
+          ["protected", "保护区", counts.protected]
+        ].map(([k, l, c]) => `<button type="button" class="chip" aria-pressed="${state.triageFilter === k}" data-triage-filter="${k}">${l} <span class="tabular">(${c})</span></button>`).join("")}
+      </div>
+      <span class="fs-12 muted tabular">整理清单 · 命中 ${visible.length} 件</span>
+    </div>
+  `;
+
+  if (isLegacy) {
+    return `${settingsBar}${filterChips}
+      <div class="item-grid-3">
+        ${visible.map(({ art, tr }) => `
+          <div class="card card-compact" style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;gap:8px;align-items:flex-start">
+              ${renderItemTile(art, 40)}
+              <div style="min-width:0;flex:1">
+                <div class="card-title">${art.name}</div>
+                <div class="fs-13 body-ink tabular">${art.slotLabel} · ${art.rarity} 星 · +${art.level} · ${art.locked ? "已锁定" : "未锁定"}</div>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              ${renderTriageBadge(tr, true)}
+              ${renderRarityBadge(art.rarity)}
+            </div>
+            ${tr.target ? `<div class="fs-12 muted tabular">${CHARACTERS[tr.target].name}${tr.purpose ? "·" + tr.purpose : ""}${tr.score != null ? ` · 评分 ${tr.score.toFixed(1)}` : ""}</div>` : ""}
+            <div class="sub-surface" style="display:flex;flex-direction:column;gap:4px">
+              ${tr.rules.map(r => `<div class="fs-13 body-ink">${r}</div>`).join("")}
+            </div>
+            <button type="button" class="quiet-link" data-open-modal="detail-jump">查看资料</button>
+          </div>
+        `).join("")}
+      </div>`;
+  }
+
+  if (state.viewMode === "table") {
+    return `${settingsBar}${filterChips}
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>圣遗物</th><th>部位 / 主词条</th><th>副词条摘要</th><th>装备 / 目标</th><th>分拣结论</th><th class="num">评分</th></tr></thead>
+          <tbody>
+            ${visible.map(({ art, tr }) => `
+              <tr aria-selected="${state.selectedItemId === art.id}" data-select-item="${art.id}">
+                <td><div style="display:flex;align-items:center;gap:8px">${renderItemTile(art, 34)}<div><div class="fw-600 row-primary">${art.name}</div><div class="fs-12 muted tabular">+${art.level} · ${art.locked ? "已锁" : "未锁"}</div></div></div></td>
+                <td><div>${art.slotLabel}</div><div class="fs-12 muted">${art.mainStat}</div></td>
+                <td class="fs-12 body-ink tabular">${art.substats.slice(0, 3).map(s => `${s.label} ${s.val}`).join(" / ")}</td>
+                <td>${tr.target ? `<span class="owner-pill">${renderAvatar(tr.target, 18)}<span>${CHARACTERS[tr.target].name}</span></span>` : `<span class="muted fs-12">—</span>`}</td>
+                <td>${renderTriageBadge(tr, false)}</td>
+                <td class="num fw-600">${tr.score != null ? tr.score.toFixed(1) : "—"}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  const gridCls = scheme === "B" ? "item-grid-4" : "item-grid-3";
+  return `${settingsBar}${filterChips}
+    <div class="${gridCls}">
+      ${visible.map(({ art, tr }) => `
+        <button type="button" class="inv-card" aria-selected="${state.selectedItemId === art.id}" data-select-item="${art.id}">
+          <div style="display:flex;gap:10px;align-items:flex-start;width:100%">
+            ${renderItemTile(art, 44)}
+            <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:2px">
+              <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
+                <span class="card-title">${art.name}</span>
+                ${renderTriageBadge(tr, false)}
+              </div>
+              <div class="fs-12 muted tabular">${art.slotLabel} · +${art.level} · ${art.mainStat}</div>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:4px">
+            ${art.substats.slice(0, 4).map(s => `<span class="badge tabular">${s.label} ${s.val}</span>`).join("")}
+          </div>
+          <div class="sub-surface" style="width:100%;font-size:12px;color:var(--body-ink)">${tr.rules[0]}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;width:100%">
+            ${tr.target ? `<span class="owner-pill">${renderAvatar(tr.target, 18)}<span>${CHARACTERS[tr.target].name}${tr.purpose ? "·" + tr.purpose : ""}</span></span>` : renderOwnerPill(art.owner)}
+            <span class="fs-12 muted tabular">${tr.score != null ? `${tr.score.toFixed(1)} 分` : (art.locked ? "已锁定" : "未锁定")}</span>
+          </div>
+        </button>
+      `).join("")}
+    </div>`;
+}
+
+function renderFiltersView(scheme) {
+  const isLegacy = scheme === "current";
+  if (isLegacy) {
+    return `
+      <div class="fs-12 muted tabular">已合并 4 个配装目标 · ${FILTER_SETS.length} 组套装规则 ${pin("B-08")}</div>
+      <div class="${hlClass("B-08")}" style="display:flex;flex-direction:column;gap:12px">
+        ${FILTER_SETS.map(set => `
+          <div class="card" style="display:flex;flex-direction:column;gap:10px">
+            <div>
+              <div class="card-heading">${set.setName}</div>
+              <div class="fs-12 muted">适用角色：${set.targets.map(k => CHARACTERS[k].name + "·主C").join("、")}</div>
+            </div>
+            <div class="hairline"></div>
+            ${set.slots.map((sl, idx) => `
+              ${idx > 0 ? '<div class="hairline"></div>' : ""}
+              <div style="display:flex;gap:12px;align-items:flex-start">
+                <span class="fs-13 fw-500" style="width:96px;flex-shrink:0">${sl.slotLabel}</span>
+                <div style="flex:1;display:flex;flex-direction:column;gap:2px">
+                  <div class="fs-13">主词条：${sl.main}</div>
+                  <div class="fs-13 body-ink">关键副词条：${sl.subs}</div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `).join("")}
+      </div>`;
+  }
+
+  const cols = scheme === "B" ? "item-grid-2" : "item-grid-2";
+  return `
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <span class="fs-12 muted tabular">已合并 4 个配装目标 · ${FILTER_SETS.length} 组套装刷本速查规则 ${pin("B-08")}</span>
+    </div>
+    <div class="${cols}${hlClass("B-08")}">
+      ${FILTER_SETS.map(set => `
+        <div class="card card-compact" style="display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <div style="display:flex;align-items:center;gap:10px">
+              ${renderItemTile({ kind: "artifact", name: set.setName, slotKey: "flower", rarity: set.rarity, artColor: set.artColor }, 40)}
+              <div>
+                <div class="fs-16 fw-600">${set.setName}</div>
+                <div class="fs-12 muted">${set.slots.length} 个重点部位</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${set.targets.map(k => `<span class="owner-pill">${renderAvatar(k, 18)}<span>${CHARACTERS[k].name}</span></span>`).join("")}
+            </div>
+          </div>
+          <div class="hairline"></div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${set.slots.map(sl => `
+              <div class="sub-surface" style="display:flex;align-items:flex-start;gap:10px">
+                ${renderItemTile({ kind: "artifact", name: set.setName, slotKey: sl.slotKey, rarity: set.rarity, artColor: set.artColor }, 30)}
+                <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <span class="fs-13 fw-600">${sl.slotLabel}</span>
+                    <span class="fs-12 body-ink">主词条：${sl.main}</span>
+                  </div>
+                  <div class="fs-12 muted">副词条：${sl.subs}</div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `).join("")}
+    </div>`;
+}
+
+function renderEnhanceView(scheme) {
+  const isLegacy = scheme === "current";
+  let rows = ARTIFACTS.filter(a => a.enhance && !state.enhanceExcluded.includes(a.id));
+  if (state.enhanceTarget !== "all") {
+    rows = rows.filter(a => a.enhance.target === state.enhanceTarget);
+  }
+  rows.sort((a, b) => state.enhanceSort === "probability"
+    ? b.enhance.prob - a.enhance.prob
+    : (b.enhance.gain || 0) - (a.enhance.gain || 0));
+
+  const toolbar = `
+    <div class="toolbar-row${hlClass("B-08")}">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+        <label class="fs-12 muted">目标角色
+          <select class="select-ctl" data-enhance-target style="margin-left:6px">
+            <option value="all" ${state.enhanceTarget === "all" ? "selected" : ""}>全部角色 (${rows.length})</option>
+            ${["Furina","HuTao","RaidenShogun","KaedeharaKazuha"].map(k => `<option value="${k}" ${state.enhanceTarget === k ? "selected" : ""}>${CHARACTERS[k].name}</option>`).join("")}
+          </select>
+        </label>
+        <div class="seg" role="tablist" aria-label="强化推荐排序">
+          <button type="button" class="seg-btn" aria-selected="${state.enhanceSort === "expectedGain"}" data-enhance-sort="expectedGain">期望增分</button>
+          <button type="button" class="seg-btn" aria-selected="${state.enhanceSort === "probability"}" data-enhance-sort="probability">提升概率</button>
+        </div>
+        ${pin("B-08")}
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="fs-12 muted tabular">已移出 ${state.enhanceExcluded.length} 件</span>
+        <button type="button" class="btn xs" data-action="restore-enhance" ${state.enhanceExcluded.length === 0 ? "disabled" : ""}>恢复全部移出</button>
+      </div>
+    </div>
+  `;
+
+  if (rows.length === 0) {
+    return `${toolbar}<div class="empty-state">
+      <div class="fs-16 fw-600">当前筛选下没有可强化的圣遗物</div>
+      <button type="button" class="btn sm" data-action="restore-enhance">恢复全部移出</button>
+    </div>`;
+  }
+
+  if (!isLegacy && state.viewMode === "table") {
+    return `${toolbar}
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>圣遗物胚子</th><th>主词条与副词条</th><th>目标角色</th><th class="num">检查点</th><th class="num">提升概率</th><th class="num">期望增分</th><th class="num">操作</th></tr></thead>
+          <tbody>
+            ${rows.map(a => `
+              <tr aria-selected="${state.selectedItemId === a.id}" data-select-item="${a.id}">
+                <td><div style="display:flex;align-items:center;gap:8px">${renderItemTile(a, 34)}<div><div class="fw-600 row-primary">${a.name}</div><div class="fs-12 muted tabular">${a.slotLabel} · +${a.level}</div></div></div></td>
+                <td><div class="fs-12 fw-500">${a.mainStat}</div><div class="fs-12 muted tabular">${a.substats.map(s => `${s.label} ${s.val}`).join(" · ")}</div></td>
+                <td><span class="owner-pill">${renderAvatar(a.enhance.target, 18)}<span>${CHARACTERS[a.enhance.target].name}·${a.enhance.purpose}</span></span></td>
+                <td class="num fw-600">+${a.level} → +${a.enhance.checkpoint}</td>
+                <td class="num fw-600">${(a.enhance.prob * 100).toFixed(1)}%</td>
+                <td class="num delta-pos">${a.enhance.gain != null ? `+${a.enhance.gain.toFixed(2)}` : "起手达标"}</td>
+                <td class="num"><button type="button" class="btn xs" data-remove-enhance="${a.id}">移出本轮</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  return `${toolbar}
+    <div class="${scheme === "B" ? "item-grid-4" : "item-grid-3"}">
+      ${rows.map(a => `
+        <div class="inv-card" aria-selected="${state.selectedItemId === a.id}" data-select-item="${a.id}">
+          <div style="display:flex;gap:10px;align-items:flex-start;width:100%">
+            ${renderItemTile(a, 44)}
+            <div style="flex:1;min-width:0">
+              <div class="card-title">${a.name}</div>
+              <div class="fs-12 muted tabular">${a.slotLabel} · ${a.rarity} 星 · +${a.level}</div>
+            </div>
+            ${renderRarityBadge(a.rarity)}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+            ${isLegacy
+              ? `<span class="badge accent">${CHARACTERS[a.enhance.target].name}·${a.enhance.purpose}</span>`
+              : `<span class="owner-pill">${renderAvatar(a.enhance.target, 18)}<span>${CHARACTERS[a.enhance.target].name}·${a.enhance.purpose}</span></span>`}
+            ${a.enhance.others.map(o => `<span class="badge">${o}</span>`).join("")}
+          </div>
+          <div class="fs-12 fw-500">主词条：${a.mainStat}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:4px">
+            ${a.substats.map(s => `<span class="badge tabular">${s.label} ${s.val}</span>`).join("")}
+            ${a.unactivated.map(s => `<span class="badge tabular" style="opacity:0.7">待激活 ${s.label}</span>`).join("")}
+          </div>
+          <div class="sub-surface" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+            <div><div class="fs-11 muted">下一检查点</div><div class="fs-14 fw-600 tabular">+${a.enhance.checkpoint}</div></div>
+            <div><div class="fs-11 muted">${a.enhance.starter ? "起手达标" : "提升概率"}</div><div class="fs-14 fw-600 tabular">${(a.enhance.prob * 100).toFixed(1)}%</div></div>
+            <div><div class="fs-11 muted">期望增分</div><div class="fs-14 fw-600 tabular">${a.enhance.gain != null ? `+${a.enhance.gain.toFixed(2)}` : "—"}</div></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;width:100%">
+            <button type="button" class="quiet-link" data-open-modal="detail-jump">查看资料</button>
+            <button type="button" class="btn xs" data-remove-enhance="${a.id}">移出本轮</button>
+          </div>
+        </div>
+      `).join("")}
+    </div>`;
+}
+
+/* ==================== 10. ITEMS GRID & DATA TABLE ==================== */
+function renderItemsCollection(scheme) {
+  const isLegacy = scheme === "current";
+  if (state.tab === "diff") return renderSnapshotDiffView();
+  if (state.tab === "artifacts" && state.artifactView === "triage") return renderTriageView(scheme);
+  if (state.tab === "artifacts" && state.artifactView === "filters") return renderFiltersView(scheme);
+  if (state.tab === "artifacts" && state.artifactView === "enhance") return renderEnhanceView(scheme);
+
+  const items = state.tab === "weapons" ? getFilteredWeapons()
+    : state.tab === "artifacts" ? getFilteredArtifacts()
+    : getFilteredMaterials();
+
+  if (items.length === 0) {
+    return `<div class="empty-state">
+      <div class="fs-16 fw-600">没有匹配的${state.tab === "weapons" ? "武器" : state.tab === "artifacts" ? "圣遗物" : "材料"}</div>
+      <div class="fs-13 muted">请调整筛选条件或清空关键词。</div>
+      <button type="button" class="btn sm" data-action="reset-filters">重置筛选</button>
+    </div>`;
+  }
+
+  // Table view (Schemes A/B/C)
+  if (!isLegacy && state.viewMode === "table") {
+    if (state.tab === "weapons") {
+      return `<div class="data-table-wrap${hlClass("B-03")}">
+        <table class="data-table">
+          <thead><tr><th>武器 ${pin("B-03")}</th><th>类型</th><th>星级</th><th class="num">等级</th><th class="num">精炼</th><th>副属性</th><th>装备角色 ${pin("B-04")}</th><th>锁定</th></tr></thead>
+          <tbody>
+            ${items.map(w => `
+              <tr aria-selected="${state.selectedItemId === w.id}" data-select-item="${w.id}">
+                <td><div style="display:flex;align-items:center;gap:10px">${renderItemTile(w, 34)}<span class="fw-600 row-primary">${w.name}</span></div></td>
+                <td class="muted">${w.weaponType}</td>
+                <td>${renderRarityBadge(w.rarity)}</td>
+                <td class="num fw-600">Lv.${w.level}</td>
+                <td class="num">精炼 ${w.refinement}</td>
+                <td class="body-ink tabular">${w.subStat}</td>
+                <td>${renderOwnerPill(w.owner)}</td>
+                <td>${renderLockIcon(w.locked)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>`;
+    }
+    if (state.tab === "artifacts") {
+      return `<div class="data-table-wrap${hlClass("B-03")}">
+        <table class="data-table">
+          <thead><tr><th>套装与圣遗物 ${pin("B-03")}</th><th>部位</th><th class="num">等级</th><th>主词条</th><th>副词条</th><th>装备角色 ${pin("B-04")}</th><th>分拣建议</th><th>锁定</th></tr></thead>
+          <tbody>
+            ${items.map(a => {
+              const tr = computeTriage(a);
+              return `
+              <tr aria-selected="${state.selectedItemId === a.id}" data-select-item="${a.id}">
+                <td><div style="display:flex;align-items:center;gap:10px">${renderItemTile(a, 34)}<div><div class="fw-600 row-primary">${a.name}</div><div class="fs-11 muted tabular">初始 ${a.initialCount} 词条</div></div></div></td>
+                <td class="muted">${a.slotLabel}</td>
+                <td class="num fw-600">+${a.level}</td>
+                <td><span class="fw-500">${a.mainStat}</span> <span class="muted tabular">${a.mainVal}</span></td>
+                <td class="fs-12 body-ink tabular">${a.substats.map(s => `${s.label} ${s.val}`).join(" · ")}</td>
+                <td>${renderOwnerPill(a.owner)}</td>
+                <td>${renderTriageBadge(tr, false)}</td>
+                <td>${renderLockIcon(a.locked)}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>`;
+    }
+    return `<div class="data-table-wrap${hlClass("B-03")}">
+      <table class="data-table">
+        <thead><tr><th>材料 ${pin("B-03")}</th><th>分类</th><th>品质</th><th>说明</th><th class="num">持有数量</th></tr></thead>
+        <tbody>
+          ${items.map(m => `
+            <tr aria-selected="${state.selectedItemId === m.id}" data-select-item="${m.id}">
+              <td><div style="display:flex;align-items:center;gap:10px">${renderItemTile(m, 34)}<span class="fw-600 row-primary">${m.name}</span></div></td>
+              <td class="muted">${m.typeLabel}</td>
+              <td>${renderRarityBadge(m.rarity)}</td>
+              <td class="muted">${m.detail}</td>
+              <td class="num fw-600">${m.quantity.toLocaleString("zh-CN")}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>`;
+  }
+
+  // Legacy 3-column wide card grid (Current)
+  if (isLegacy) {
+    return `<div class="item-grid-3${hlClass("B-03")}">
+      ${items.map(item => `
+        <div class="card card-compact" style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;gap:8px;align-items:flex-start">
+            ${renderItemTile(item, 40)}
+            <div style="flex:1;min-width:0">
+              <div class="card-title">${item.name}</div>
+              <div class="fs-13 body-ink tabular">${item.kind === "weapon" ? `等级 ${item.level} · 突破 ${item.ascension} · 精炼 ${item.refinement}` : item.kind === "artifact" ? `${item.slotLabel} · ${item.rarity} 星 · +${item.level}` : `数量 ${item.quantity.toLocaleString("zh-CN")}`}</div>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="fs-12 muted">${item.kind === "weapon" ? `武器 · ${item.weaponType}` : item.kind === "artifact" ? `圣遗物 · ${item.slotLabel}` : `材料 · ${item.typeLabel}`}</span>
+            ${renderRarityBadge(item.rarity)}
+          </div>
+          <div class="fs-12 muted tabular">${item.kind === "weapon" ? (item.owner ? `装备于 ${CHARACTERS[item.owner].name}` : item.locked ? "未装备 · 已锁定" : "未装备") : item.kind === "artifact" ? `主词条 ${item.mainStat}${item.owner ? ` · 装备于 ${CHARACTERS[item.owner].name}` : ""}${item.locked ? " · 已锁定" : ""}` : "背包材料"}</div>
+          ${item.kind === "artifact" ? `
+            <div class="fs-12 fw-500 body-ink tabular">初始 ${item.initialCount} 词条</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px" class="fs-12 body-ink tabular">
+              ${item.substats.map(s => `<span>${s.label} ${s.val} · 成长 ${s.rolls} 次</span>`).join("")}
+            </div>
+            ${item.unactivated.length ? `<div class="fs-12 muted tabular">${item.unactivated.map(u => `待激活 ${u.label} ${u.val}`).join(" ")}</div>` : ""}
+          ` : ""}
+          <button type="button" class="quiet-link" data-open-modal="detail-jump">查看资料</button>
+        </div>
+      `).join("")}
+    </div>`;
+  }
+
+  // Modern compact high-density grid (A: 3 cols with inspector, B: 5 cols full width, C: 4 cols with left rail)
+  const gridCls = scheme === "B" ? "item-grid-5" : scheme === "C" ? "item-grid-4" : "item-grid-3";
+  return `<div class="${gridCls}${hlClass("B-03")}">
+    ${items.map(item => `
+      <button type="button" class="inv-card" aria-selected="${state.selectedItemId === item.id}" data-select-item="${item.id}">
+        <div style="display:flex;gap:10px;align-items:flex-start;width:100%">
+          ${renderItemTile(item, 48)}
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+            <div class="card-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${item.name}</div>
+            <div class="fs-12 body-ink tabular">${item.kind === "weapon" ? `Lv.${item.level} · 精炼 ${item.refinement}` : item.kind === "artifact" ? `${item.slotLabel} · +${item.level}` : `${item.typeLabel}`}</div>
+            <div class="fs-12 muted tabular" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${item.kind === "weapon" ? item.subStat : item.kind === "artifact" ? `${item.mainStat} ${item.mainVal}` : `持有 ${item.quantity.toLocaleString("zh-CN")}`}</div>
+          </div>
+        </div>
+        ${item.kind === "artifact" ? `
+          <div style="display:flex;flex-wrap:wrap;gap:4px;width:100%">
+            ${item.substats.slice(0, 2).map(s => `<span class="badge tabular">${s.label} ${s.val}</span>`).join("")}
+            ${item.substats.length > 2 ? `<span class="badge tabular">+${item.substats.length - 2} 词条</span>` : ""}
+          </div>
+        ` : ""}
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;margin-top:auto">
+          ${item.kind === "material" ? renderRarityBadge(item.rarity) : renderOwnerPill(item.owner)}
+          ${item.kind === "material" ? `<span class="fs-13 fw-600 tabular">${item.quantity.toLocaleString("zh-CN")}</span>` : renderLockIcon(item.locked)}
+        </div>
+      </button>
+    `).join("")}
+  </div>`;
+}
+
+function renderSwitchRow(key, label, checked) {
+  return `<label class="switch-row">
+    <button type="button" class="switch-btn" role="switch" aria-checked="${checked}" data-triage-switch="${key}">
+      <span class="switch-thumb"></span>
+    </button>
+    <span>${label}</span>
+  </label>`;
+}
+
+/* ==================== 11. FILTER STRIP FOR A & B ==================== */
+function renderFilterStrip(scheme) {
+  if (state.tab === "diff" || (state.tab === "artifacts" && state.artifactView !== "all")) return "";
+  const hasActiveFilter = state.search || state.rarityFilter !== "all" || state.slotFilter !== "all" || state.setFilter !== "all" || state.weaponTypeFilter !== "all" || state.lockFilter !== "all" || state.equippedFilter !== "all";
+  return `
+    <div class="filter-bar${hlClass("B-05")}">
+      <input type="text" class="text-input sm" style="width:220px" placeholder="按名称、词条或角色搜索" aria-label="查找背包物品" data-search-input value="${state.search.replace(/"/g, "&quot;")}">
+      <div style="display:inline-flex;gap:4px;align-items:center">
+        ${[["all","全部星级"],["5","5 星"],["4","4 星"],["3","3 星"]].map(([v,l]) => `<button type="button" class="chip" aria-pressed="${state.rarityFilter === v}" data-filter-rarity="${v}">${l}</button>`).join("")}
+      </div>
+      ${state.tab === "artifacts" ? `
+        <div style="display:inline-flex;gap:4px;align-items:center">
+          ${[["all","全部位"],["flower","生之花"],["plume","死之羽"],["sands","时之沙"],["goblet","空之杯"],["circlet","理之冠"]].map(([v,l]) => `<button type="button" class="chip" aria-pressed="${state.slotFilter === v}" data-filter-slot="${v}">${l}</button>`).join("")}
+        </div>
+      ` : ""}
+      ${state.tab === "weapons" ? `
+        <div style="display:inline-flex;gap:4px;align-items:center">
+          ${[["all","全类型"],["单手剑","单手剑"],["长柄武器","长柄武器"],["弓","弓"],["法器","法器"]].map(([v,l]) => `<button type="button" class="chip" aria-pressed="${state.weaponTypeFilter === v}" data-filter-wtype="${v}">${l}</button>`).join("")}
+        </div>
+      ` : ""}
+      ${state.tab === "artifacts" ? renderArtifactSetSelect(false) : ""}
+      ${state.tab !== "materials" ? `
+        <button type="button" class="chip" aria-pressed="${state.lockFilter === "locked"}" data-filter-lock="locked">${UI_ICONS.lock}<span>已锁定</span></button>
+        <button type="button" class="chip" aria-pressed="${state.equippedFilter === "equipped"}" data-filter-equipped="equipped">已装备</button>
+      ` : ""}
+      <div style="margin-left:auto;display:inline-flex;align-items:center;gap:8px">
+        ${hasActiveFilter ? `<button type="button" class="btn xs ghost" data-action="reset-filters">重置</button>` : ""}
+        <select class="select-ctl" data-sort-select aria-label="排序方式">
+          <option value="rarity" ${state.sort === "rarity" ? "selected" : ""}>按品质</option>
+          <option value="name" ${state.sort === "name" ? "selected" : ""}>按名称</option>
+          ${state.tab === "materials"
+            ? `<option value="quantity" ${state.sort === "quantity" ? "selected" : ""}>按数量</option>`
+            : `<option value="level" ${state.sort === "level" ? "selected" : ""}>按等级</option>`}
+        </select>
+        <div class="seg" role="tablist" aria-label="视图切换">
+          <button type="button" class="seg-btn" aria-selected="${state.viewMode === "grid"}" data-view-mode="grid" title="网格视图">${UI_ICONS.grid}</button>
+          <button type="button" class="seg-btn" aria-selected="${state.viewMode === "table"}" data-view-mode="table" title="表格视图">${UI_ICONS.table}</button>
+        </div>
+        ${pin("B-05")}
+      </div>
+    </div>
+  `;
+}
+
+/* ==================== 12. SCHEME RENDERERS (CURRENT / A / B / C) ==================== */
+function renderWorkspaceContent() {
+  const snap = SNAPSHOTS[state.selectedSnapshotIdx] || SNAPSHOTS[0];
+  const allMap = getAllItemsMap();
+  const selectedItem = allMap[state.selectedItemId] || (state.tab === "weapons" ? WEAPONS[0] : state.tab === "materials" ? MATERIALS[0] : ARTIFACTS[0]);
+
+  /* ----- CURRENT (LEGACY) ----- */
+  if (state.scheme === "current") {
+    const emptyToolbar = state.bizState === "empty" ? `
+      <div class="toolbar-row">
+        <div class="seg">
+          <button type="button" class="seg-btn" aria-selected="${state.emptyKind === "no-snapshot"}" data-empty-kind="no-snapshot">无快照</button>
+          <button type="button" class="seg-btn" aria-selected="${state.emptyKind === "no-uid"}" data-empty-kind="no-uid">未选 UID</button>
+        </div>
+      </div>
+    ` : "";
+    return `
+      <div class="page-header${hlClass("B-01")}">
+        <h1 class="page-title">背包仓库 ${pin("B-01")}</h1>
+        <div class="action-row">
+          <button type="button" class="btn" ${state.bizState === "empty" ? "disabled" : ""} data-open-modal="export">导出背包快照</button>
+          <button type="button" class="btn" data-action="toggle-legacy-import">导入背包快照</button>
+          <button type="button" class="btn" ${state.bizState === "empty" && state.emptyKind === "no-uid" ? "disabled" : ""} data-action="toggle-legacy-sync">材料同步</button>
+        </div>
+      </div>
+      ${state.legacyImportOpen ? `
+        <div class="card" style="display:flex;flex-direction:column;gap:10px">
+          <div class="card-heading">导入背包快照（现状：内联面板挤压主列表）</div>
+          <div style="display:flex;gap:10px;align-items:center">
+            <span class="fs-13" style="width:96px">快照文件路径</span>
+            <input type="text" class="text-input" style="width:440px" value="D:\\Exports\\genshin-snapshot-2026-10-09.json" readonly>
+            <button type="button" class="btn sm">选择文件…</button>
+            <button type="button" class="btn sm">读取文件</button>
+          </div>
+          <div class="fs-12 muted">文件声明游戏 UID：123450541 · 覆盖类别：武器、圣遗物、材料（其他类别保留）</div>
+          <div class="action-row">
+            <button type="button" class="btn sm" data-action="toggle-legacy-import">取消导入</button>
+          </div>
+        </div>
+      ` : ""}
+      ${state.legacySyncOpen ? `
+        <div class="card" style="display:flex;flex-direction:column;gap:8px">
+          <div class="toolbar-row"><div class="card-heading">米游社材料同步</div><button type="button" class="btn xs" data-action="toggle-legacy-sync">关闭</button></div>
+          <div class="fs-13">同步目标 UID：123450541</div>
+          <div class="action-row"><button type="button" class="btn sm" data-action="run-sync">同步养成材料</button></div>
+        </div>
+      ` : ""}
+      ${emptyToolbar}
+      ${state.bizState === "empty" ? renderEmptyView() : `
+        <div class="toolbar-row${hlClass("B-05")}" style="justify-content:flex-start">
+          <div class="seg" role="tablist">
+            ${[["weapons","武器"],["artifacts","圣遗物"],["materials","材料"]].map(([k,l]) => `<button type="button" class="seg-btn" aria-selected="${state.tab === k}" data-tab="${k}">${l}</button>`).join("")}
+          </div>
+          ${state.tab === "artifacts" ? `
+            <div class="seg" role="tablist">
+              ${[["all","全部圣遗物"],["triage","整理清单"],["filters","刷本规则"],["enhance","强化推荐"]].map(([k,l]) => `<button type="button" class="seg-btn" aria-selected="${state.artifactView === k}" data-art-view="${k}">${l}</button>`).join("")}
+            </div>
+          ` : ""}
+          ${(state.tab !== "artifacts" || state.artifactView === "all") ? `
+            <div class="seg" role="tablist">
+              <button type="button" class="seg-btn" aria-selected="${state.sort === "rarity"}" data-sort-btn="rarity">品质</button>
+              <button type="button" class="seg-btn" aria-selected="${state.sort === "name"}" data-sort-btn="name">名称</button>
+              <button type="button" class="seg-btn" aria-selected="${state.sort === "level" || state.sort === "quantity"}" data-sort-btn="${state.tab === "materials" ? "quantity" : "level"}">${state.tab === "materials" ? "数量" : "等级"}</button>
+            </div>
+            <input type="text" class="text-input sm" style="width:240px" placeholder="按名称、类型或品质查找" data-search-input value="${state.search.replace(/"/g, "&quot;")}">
+          ` : ""}
+          ${pin("B-05")}
+        </div>
+        <div class="status-strip${hlClass("B-02")}">
+          <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center">
+            <span><span class="muted fs-12">UID</span> <strong class="tabular">123450541</strong></span>
+            <span><span class="muted fs-12">来源</span> <strong>${snap.source}</strong></span>
+            <span><span class="muted fs-12">上次采集</span> <strong class="tabular">${snap.label}</strong> <span class="muted fs-12">${snap.relative}</span></span>
+            <span><span class="muted fs-12">快照</span> <strong>${snap.kind}</strong></span>
+          </div>
+          <button type="button" class="btn xs" data-action="toggle-history">背包快照历史（共 ${SNAPSHOTS.length} 份）${pin("B-02")}</button>
+        </div>
+        ${state.historyOpen ? `
+          <div class="sub-surface" style="display:flex;flex-direction:column;gap:6px;border:1px solid var(--border)">
+            ${SNAPSHOTS.map((s, idx) => `<button type="button" class="btn sm" style="justify-content:flex-start" data-select-snap="${idx}">${idx === 0 ? "最新背包快照" : "旧快照"} · ${s.source} · ${s.label}</button>`).join("")}
+          </div>
+        ` : ""}
+        ${renderItemsCollection("current")}
+      `}
+    `;
+  }
+
+  /* ----- COMMON HEADER & TABS FOR SCHEMES A / B / C ----- */
+  const headerPrimaryAllowed = state.bizState !== "empty";
+  const topHeader = `
+    <div class="page-header${hlClass("B-01")}">
+      <div class="page-header-left">
+        <h1 class="page-title">背包仓库 ${pin("B-01")}</h1>
+        ${state.bizState !== "empty" ? `
+          <span class="badge restrained-ok"><span class="ok-ic">${UI_ICONS.check}</span><span>UID 123450541</span></span>
+          <span class="fs-12 muted tabular">${snap.source} · ${snap.label}（${snap.relative}）</span>
+        ` : ""}
+      </div>
+      <div class="action-row">
+        ${state.bizState !== "empty" ? `
+          <select class="select-ctl" data-snap-dropdown aria-label="切换快照版本">
+            ${SNAPSHOTS.map((s, i) => `<option value="${i}" ${i === state.selectedSnapshotIdx ? "selected" : ""}>${i === 0 ? "最新：" : "历史："}${s.label.slice(0, 16)} · ${s.source}</option>`).join("")}
+          </select>
+        ` : ""}
+        <button type="button" class="btn" data-open-modal="sync" ${state.bizState === "empty" && state.emptyKind === "no-uid" ? "disabled" : ""}>${UI_ICONS.refresh}<span>材料同步</span></button>
+        <button type="button" class="btn" data-open-modal="export" ${state.bizState === "empty" ? "disabled" : ""}>${UI_ICONS.download}<span>导出快照</span></button>
+        <button type="button" class="btn ${headerPrimaryAllowed ? "primary" : ""}" ${headerPrimaryAllowed ? 'data-primary-cta="true"' : ""} data-open-modal="import">${UI_ICONS.upload}<span>导入背包快照</span></button>
+      </div>
+    </div>
+  `;
+
+  const emptySwitcher = state.bizState === "empty" ? `
+    <div class="toolbar-row">
+      <div class="seg" role="tablist" aria-label="空态场景切换">
+        ${[
+          ["no-snapshot", "无快照空态"],
+          ["no-uid", "未选 UID"],
+          ["diff-insufficient", "快照不足 2 份"],
+          ["no-match", "筛选无匹配"]
+        ].map(([k,l]) => `<button type="button" class="seg-btn" aria-selected="${state.emptyKind === k}" data-empty-kind="${k}">${l}</button>`).join("")}
+      </div>
+    </div>
+  ` : "";
+
+  if (state.bizState === "empty") {
+    return `${topHeader}${emptySwitcher}${renderEmptyView()}`;
+  }
+
+  const primaryTabs = `
+    <div class="toolbar-row" style="border-bottom:1px solid var(--border);padding-bottom:0;align-items:flex-end">
+      <div class="page-tabs" role="tablist" aria-label="背包主分区" style="border-bottom:none">
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.tab === "weapons"}" data-tab="weapons">武器 <span class="tab-count">${WEAPONS.length}</span></button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.tab === "artifacts"}" data-tab="artifacts">圣遗物 <span class="tab-count">${ARTIFACTS.length}</span></button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.tab === "materials"}" data-tab="materials">材料 <span class="tab-count">${MATERIALS.length}</span></button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.tab === "diff"}" data-tab="diff">快照对比 <span class="tab-count">${SNAPSHOTS.length} 份</span></button>
+      </div>
+      ${state.tab === "artifacts" ? `
+        <div class="seg" role="tablist" aria-label="圣遗物工作模式" style="margin-bottom:6px">
+          ${[["all","全部圣遗物"],["triage","整理清单"],["filters","刷本规则"],["enhance","强化推荐"]].map(([k,l]) => `<button type="button" class="seg-btn" aria-selected="${state.artifactView === k}" data-art-view="${k}">${l}</button>`).join("")}
+        </div>
+      ` : ""}
+    </div>
+  `;
+
+  const staleBanner = snap.stale ? `
+    <div class="alert-banner warning" data-alert-banner="true">
+      <div style="display:flex;align-items:center;gap:8px">${UI_ICONS.alert}<span>当前浏览的是 14 天前历史快照（仅包含材料），可切回最新快照或导入更新。</span></div>
+      <button type="button" class="btn xs" data-select-snap="0">切回最新快照</button>
+    </div>
+  ` : "";
+
+  /* ----- SCHEME A (RECOMMENDED): MASTER-DETAIL WORKBENCH ----- */
+  if (state.scheme === "A") {
+    const showInspector = state.tab !== "diff" && !(state.tab === "artifacts" && state.artifactView === "filters");
+    return `
+      ${topHeader}
+      ${staleBanner}
+      ${primaryTabs}
+      ${renderFilterStrip("A")}
+      ${showInspector ? `
+        <div class="master-detail-a">
+          <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+            ${renderItemsCollection("A")}
+          </div>
+          <aside class="card${hlClass("B-06")}" aria-label="物品详情检查器" style="display:flex;flex-direction:column;gap:12px;position:sticky;top:0">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <span class="fs-13 fw-600 muted">详情检查器 ${pin("B-06")}</span>
+              <span class="fs-12 muted">只读快照</span>
+            </div>
+            ${renderInspectorBody(selectedItem)}
+          </aside>
+        </div>
+      ` : renderItemsCollection("A")}
+    `;
+  }
+
+  /* ----- SCHEME B: FULL-WIDTH DATA GRID + SLIDE DRAWER ----- */
+  if (state.scheme === "B") {
+    return `
+      ${topHeader}
+      ${staleBanner}
+      ${primaryTabs}
+      ${renderFilterStrip("B")}
+      <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+        ${renderItemsCollection("B")}
+      </div>
+      ${state.drawerOpenB && state.tab !== "diff" ? `
+        <div class="drawer-backdrop" data-close-drawer>
+          <div class="drawer-panel${hlClass("B-06")}" role="dialog" aria-label="物品详情抽屉" onclick="event.stopPropagation()">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <span class="fs-16 fw-600">物品详情 ${pin("B-06")}</span>
+              <button type="button" class="icon-btn" data-close-drawer aria-label="关闭详情抽屉" title="关闭">${UI_ICONS.close}</button>
+            </div>
+            ${renderInspectorBody(selectedItem)}
+          </div>
+        </div>
+      ` : ""}
+    `;
+  }
+
+  /* ----- SCHEME C: LEFT FILTER & SNAPSHOT CONTROL RAIL ----- */
+  return `
+    ${topHeader}
+    ${staleBanner}
+    <div class="rail-layout-c">
+      <aside class="card card-compact${hlClass("B-05")}" style="display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <span class="fs-14 fw-600">筛选与快照轨 ${pin("B-05")}</span>
+          <button type="button" class="quiet-link" data-action="reset-filters">重置</button>
+        </div>
+        <input type="text" class="text-input sm" placeholder="搜索名称、词条、角色" aria-label="查找背包物品" data-search-input value="${state.search.replace(/"/g, "&quot;")}">
+        <div class="hairline"></div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <span class="fs-12 fw-500 muted">品质星级</span>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            ${[["all","全部"],["5","5 星"],["4","4 星"],["3","3 星"]].map(([v,l]) => `<button type="button" class="chip" aria-pressed="${state.rarityFilter === v}" data-filter-rarity="${v}">${l}</button>`).join("")}
+          </div>
+        </div>
+        ${state.tab === "artifacts" ? `
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span class="fs-12 fw-500 muted">圣遗物部位</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              ${[["all","全部"],["flower","生之花"],["plume","死之羽"],["sands","时之沙"],["goblet","空之杯"],["circlet","理之冠"]].map(([v,l]) => `<button type="button" class="chip" aria-pressed="${state.slotFilter === v}" data-filter-slot="${v}">${l}</button>`).join("")}
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span class="fs-12 fw-500 muted">圣遗物套装</span>
+            ${renderArtifactSetSelect(true)}
+          </div>
+        ` : ""}
+        ${state.tab === "weapons" ? `
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span class="fs-12 fw-500 muted">武器类型</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              ${[["all","全部"],["单手剑","单手剑"],["长柄武器","长柄武器"],["弓","弓"],["法器","法器"]].map(([v,l]) => `<button type="button" class="chip" aria-pressed="${state.weaponTypeFilter === v}" data-filter-wtype="${v}">${l}</button>`).join("")}
+            </div>
+          </div>
+        ` : ""}
+        ${state.tab !== "materials" && state.tab !== "diff" ? `
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span class="fs-12 fw-500 muted">状态筛选</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              <button type="button" class="chip" aria-pressed="${state.lockFilter === "locked"}" data-filter-lock="locked">${UI_ICONS.lock}<span>已锁定</span></button>
+              <button type="button" class="chip" aria-pressed="${state.equippedFilter === "equipped"}" data-filter-equipped="equipped">已装备</button>
+            </div>
+          </div>
+        ` : ""}
+        ${state.tab === "artifacts" && state.artifactView === "triage" ? `
+          <div class="hairline"></div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span class="fs-12 fw-600">整理保护规则</span>
+              <button type="button" class="quiet-link" data-open-modal="reset-triage">恢复默认</button>
+            </div>
+            ${renderSwitchRow("protectFourStar", "四星保护", state.triageSettings.protectFourStar)}
+            ${renderSwitchRow("protectEquipped", "已装备保护", state.triageSettings.protectEquipped)}
+            ${renderSwitchRow("protectHighLevel", "高等级保护", state.triageSettings.protectHighLevel)}
+            ${state.triageSettings.protectHighLevel ? `
+              <select class="select-ctl" data-triage-level>
+                ${[4,8,12,16,20].map(v => `<option value="${v}" ${state.triageSettings.highLevelMin === v ? "selected" : ""}>保护阈值 ≥ +${v}</option>`).join("")}
+              </select>
+            ` : ""}
+          </div>
+        ` : ""}
+        <div class="hairline"></div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <span class="fs-12 fw-500 muted">快照版本（${SNAPSHOTS.length}）</span>
+          ${SNAPSHOTS.map((s, idx) => `
+            <button type="button" class="btn xs ${idx === state.selectedSnapshotIdx ? "selected-surface" : ""}" style="justify-content:space-between;width:100%" data-select-snap="${idx}">
+              <span class="tabular">${s.label.slice(5, 16)}</span>
+              <span class="fs-11">${idx === 0 ? "最新" : "历史"}</span>
+            </button>
+          `).join("")}
+          <button type="button" class="btn xs" style="width:100%" data-tab="diff">${UI_ICONS.diff}<span>打开快照对比</span></button>
+        </div>
+      </aside>
+      <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+        ${primaryTabs}
+        ${state.tab !== "diff" && !(state.tab === "artifacts" && state.artifactView === "filters") ? `
+          <div class="toolbar-row">
+            <span class="fs-12 muted tabular">当前选中：${selectedItem ? selectedItem.name : "无"}</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <select class="select-ctl" data-sort-select aria-label="排序方式">
+                <option value="rarity" ${state.sort === "rarity" ? "selected" : ""}>按品质</option>
+                <option value="name" ${state.sort === "name" ? "selected" : ""}>按名称</option>
+                ${state.tab === "materials"
+                  ? `<option value="quantity" ${state.sort === "quantity" ? "selected" : ""}>按数量</option>`
+                  : `<option value="level" ${state.sort === "level" ? "selected" : ""}>按等级</option>`}
+              </select>
+              <div class="seg" role="tablist" aria-label="视图切换">
+                <button type="button" class="seg-btn" aria-selected="${state.viewMode === "grid"}" data-view-mode="grid" title="网格视图">${UI_ICONS.grid}</button>
+                <button type="button" class="seg-btn" aria-selected="${state.viewMode === "table"}" data-view-mode="table" title="表格视图">${UI_ICONS.table}</button>
+              </div>
+            </div>
+          </div>
+        ` : ""}
+        ${renderItemsCollection("C")}
+        ${state.tab !== "diff" && !(state.tab === "artifacts" && state.artifactView === "filters") ? `
+          <div class="card card-compact${hlClass("B-06")}" style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+            ${renderInspectorBody(selectedItem)}
+          </div>
+        ` : ""}
+      </div>
+    </div>
+  `;
+}
+
+/* ==================== 13. MODALS (SAFE CONFIRMDIALOG / CONTENTDIALOG) ==================== */
+function renderModal() {
+  if (!state.modal) return "";
+  const type = state.modal.type;
+  if (type === "reset-triage") {
+    return `<div class="modal-backdrop" role="presentation" data-modal-backdrop>
+      <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle" id="activeModal">
+        <div class="card-heading" id="modalTitle">确认恢复默认整理保护规则？</div>
+        <div class="fs-13 body-ink">将把 UID 123450541 的整理保护重置为「四星保护、已装备保护、高等级 ≥ +16 保护」，并重新计算分拣清单；本地背包快照记录不会变更。</div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="modalCancelBtn" data-close-modal>取消</button>
+          <button type="button" class="btn danger" id="modalConfirmBtn" data-confirm-reset-triage>恢复默认</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (type === "import") {
+    return `<div class="modal-backdrop" role="presentation" data-modal-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle" id="activeModal">
+        <div class="card-heading" id="modalTitle">导入背包快照</div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="fs-13" style="width:88px;flex-shrink:0">快照文件</span>
+            <input type="text" class="text-input sm" style="flex:1" value="D:\\Exports\\genshin-snapshot-2026-10-09.json" readonly>
+          </div>
+          <div class="sub-surface" style="display:flex;flex-direction:column;gap:6px">
+            <div class="fs-13 fw-600 tabular">UID 123450541 · 武器 142 件 · 圣遗物 1,184 件 · 材料 318 种</div>
+            <div class="fs-12 muted tabular">采集时间：2026-10-09 08:00（UTC+8） · 来源：导入的背包快照文件</div>
+            <div class="fs-12 body-ink">覆盖范围：将更新对应类别最新快照，导入前自动备份原记录。</div>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="modalCancelBtn" data-close-modal>取消</button>
+          <button type="button" class="btn primary" id="modalConfirmBtn" data-confirm-import>备份并确认导入</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (type === "export") {
+    return `<div class="modal-backdrop" role="presentation" data-modal-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle" id="activeModal">
+        <div class="card-heading" id="modalTitle">导出背包快照文件</div>
+        <div class="sub-surface" style="display:flex;flex-direction:column;gap:6px">
+          <div class="fs-13 fw-600 tabular">目标账号：UID 123450541（最新合并快照）</div>
+          <div class="fs-12 body-ink tabular">包含：武器 142 件 · 圣遗物 1,184 件 · 材料 318 种</div>
+          <div class="fs-12 muted tabular">默认文件名：背包快照-123450541.json</div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="modalCancelBtn" data-close-modal>取消</button>
+          <button type="button" class="btn primary" id="modalConfirmBtn" data-confirm-export>选择保存位置…</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (type === "sync") {
+    return `<div class="modal-backdrop" role="presentation" data-modal-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle" id="activeModal">
+        <div class="card-heading" id="modalTitle">米游社材料同步</div>
+        <div class="sub-surface" style="display:flex;flex-direction:column;gap:6px">
+          <div class="fs-13 fw-600 tabular">同步目标 UID：123450541（已验证米游社授权）</div>
+          <div class="fs-12 body-ink">仅更新养成材料数量并自动备份，不影响武器与圣遗物记录。</div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="modalCancelBtn" data-close-modal>取消</button>
+          <button type="button" class="btn primary" id="modalConfirmBtn" data-confirm-sync>同步养成材料</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (type === "detail-jump") {
+    const allMap = getAllItemsMap();
+    const item = allMap[state.selectedItemId] || ARTIFACTS[0];
+    return `<div class="modal-backdrop" role="presentation" data-modal-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle" id="activeModal">
+        <div class="card-heading" id="modalTitle">已跳转至游戏资料库（示意）</div>
+        <div class="fs-13 body-ink">将打开「${item.name}」在离线游戏资料库中的完整属性与获取途径详情，返回时保留当前背包筛选位置。</div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="modalCancelBtn" data-close-modal>关闭</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  return "";
+}
+
+/* ==================== 14. FULL 1920x1280 DESKTOP WINDOW SHELL ==================== */
+const NAV_ITEMS = [
+  { key: "home", label: "首页", icon: UI_ICONS.home },
+  { key: "game", label: "游戏管理", icon: UI_ICONS.gamepad },
+  { key: "profile", label: "已拥有角色", icon: UI_ICONS.users },
+  { key: "wishes", label: "祈愿分析", icon: UI_ICONS.sparkles },
+  { key: "inventory", label: "背包仓库", icon: UI_ICONS.pack, active: true },
+  { key: "achievements", label: "成就管理", icon: UI_ICONS.trophy },
+  { key: "encyclopedia", label: "游戏资料库", icon: UI_ICONS.database },
+  { key: "plugins", label: "插件管理", icon: UI_ICONS.puzzle }
+];
+
+function renderDesktopWindow() {
+  const isDark = state.theme === "dark";
+  const unread = state.notifications.length > 0;
+  return `
+    <header class="gg-topbar">
+      <button type="button" class="icon-btn" data-action="toggle-sidebar" aria-label="${state.sidebarCollapsed ? "展开侧栏" : "收起侧栏"}" title="${state.sidebarCollapsed ? "展开侧栏" : "收起侧栏"}">
+        ${state.sidebarCollapsed ? UI_ICONS.panelOpen : UI_ICONS.panelClose}
+      </button>
+      <div class="gg-brand">${UI_ICONS.compass}<span>Genshin-Go</span></div>
+      <div class="gg-topbar-spacer"></div>
+      <button type="button" class="icon-btn${hlClass("B-10")}" data-action="toggle-notif" aria-label="通知中心" title="通知中心（${state.notifications.length} 条）">
+        ${UI_ICONS.bell}
+        ${unread ? '<span class="notif-dot"></span>' : ""}
+      </button>
+      ${pin("B-10")}
+      <button type="button" class="icon-btn" data-action="toggle-theme" aria-label="${isDark ? "切换浅色模式" : "切换深色模式"}" title="${isDark ? "切换浅色模式" : "切换深色模式"}">
+        ${isDark ? UI_ICONS.sun : UI_ICONS.moon}
+      </button>
+      <div class="gg-win-controls" aria-hidden="true">
+        <span class="gg-win-btn">${UI_ICONS.winMin}</span>
+        <span class="gg-win-btn">${UI_ICONS.winMax}</span>
+        <span class="gg-win-btn">${UI_ICONS.winClose}</span>
+      </div>
+      ${state.notifOpen ? `
+        <div class="notif-popover" role="dialog" aria-label="通知中心">
+          <div class="notif-head">
+            <span class="fs-14 fw-600">通知中心（${state.notifications.length}）</span>
+            <button type="button" class="quiet-link" data-action="clear-notifs">清空</button>
+          </div>
+          <div class="notif-list">
+            ${state.notifications.length === 0
+              ? `<div class="fs-13 muted" style="padding:24px;text-align:center">暂无新通知</div>`
+              : state.notifications.map(n => `
+                <div class="notif-item">
+                  <span style="color:${n.tone === "ok" ? "var(--positive-ink)" : "var(--info-ink)"};margin-top:2px">${n.tone === "ok" ? UI_ICONS.check : UI_ICONS.alert}</span>
+                  <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                    <div class="fs-13 fw-600">${n.title}</div>
+                    <div class="fs-12 body-ink tabular">${n.desc}</div>
+                    <div class="fs-11 muted tabular">${n.time}</div>
+                  </div>
+                </div>
+              `).join("")}
+          </div>
+        </div>
+      ` : ""}
+    </header>
+    <div class="gg-body">
+      <nav class="gg-sidebar${state.sidebarCollapsed ? " collapsed" : ""}" aria-label="主导航">
+        <div class="gg-nav-scroll">
+          ${NAV_ITEMS.map(item => `
+            <button type="button" class="nav-item" ${item.active ? 'aria-current="page"' : ""} title="${item.label}">
+              ${item.icon}
+              ${state.sidebarCollapsed ? "" : `<span>${item.label}</span>`}
+            </button>
+          `).join("")}
+        </div>
+        <div class="gg-sidebar-bottom">
+          <div class="account-card" title="UID 123450541">
+            ${state.sidebarCollapsed ? renderAvatar("Furina", 28) : `
+              <div style="display:flex;align-items:center;gap:8px">
+                ${renderAvatar("Furina", 28)}
+                <div style="flex:1;min-width:0">
+                  <div class="fs-13 fw-500" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">望月旅人</div>
+                  <div class="fs-12 muted tabular">已授权 · 123450541</div>
+                </div>
+              </div>
+            `}
+          </div>
+          <button type="button" class="nav-item" title="系统设置">
+            ${UI_ICONS.settings}
+            ${state.sidebarCollapsed ? "" : `<span>系统设置</span>`}
+          </button>
+        </div>
+      </nav>
+      <main class="gg-main">
+        <div class="page-shell">
+          ${renderWorkspaceContent()}
+        </div>
+      </main>
+    </div>
+    ${renderModal()}
+  `;
+}
+
+/* ==================== 15. REVIEW CHROME & B-01..B-10 DRAWER ==================== */
+const SCHEME_META = {
+  current: { label: "现状（当前实现）", hint: "当前源码真实结构：页头 3 次按钮 + 单行拥挤 3 组滑块 + 3 列超宽大卡无详情栏与对比视图" },
+  A: { label: "方案 A · 主从检查台（推荐）", hint: "推荐：一级底划线页签 + 左侧高密网格/表格 + 右侧常驻 388px 检查器，零跳转连续检视词条与分拣结论" },
+  B: { label: "方案 B · 全宽数据网格", hint: "全宽 1600px 5 列高密度网格 / 8 列宽数据表，点击任意物品右侧滑出详情抽屉，适合上千件批量扫读" },
+  C: { label: "方案 C · 左置筛选控制轨", hint: "左置 272px 筛选/快照/保护开关控制轨，消灭顶部多行筛选栏，右侧专注内容浏览与联动命中预览" }
+};
+
+function renderControlsAndDrawer() {
+  const host = document.getElementById("app");
+  host.setAttribute("data-theme", state.theme);
+
+  document.getElementById("schemeSeg").innerHTML = Object.entries(SCHEME_META).map(([k, m]) =>
+    `<button type="button" class="seg-btn" aria-selected="${state.scheme === k}" data-scheme="${k}">${m.label}</button>`
+  ).join("");
+
+  document.getElementById("stateSeg").innerHTML = [
+    ["normal", "丰富背包正常态"],
+    ["diff", "快照变动对比态"],
+    ["triage", "分拣规则命中预览态"],
+    ["empty", "无快照空态"]
+  ].map(([k, l]) => `<button type="button" class="seg-btn" aria-selected="${state.bizState === k}" data-biz-state="${k}">${l}</button>`).join("");
+
+  document.getElementById("zoomSeg").innerHTML = [
+    ["fit", "适配宽度"],
+    ["100", "100% 原始像素"]
+  ].map(([k, l]) => `<button type="button" class="seg-btn" aria-selected="${state.zoomMode === k}" data-zoom-mode="${k}">${l}</button>`).join("");
+
+  const themeBtn = document.getElementById("themeToggleBtn");
+  themeBtn.textContent = state.theme === "light" ? "切换深色主题" : "切换浅色主题";
+
+  const calloutBtn = document.getElementById("calloutToggleBtn");
+  calloutBtn.textContent = `B-01~B-10 标注：${state.showCallouts ? "开启" : "关闭"}`;
+  calloutBtn.setAttribute("aria-pressed", String(state.showCallouts));
+
+  document.getElementById("schemeHint").textContent = SCHEME_META[state.scheme].hint;
+
+  const activeAudit = AUDIT_ITEMS.find(x => x.id === state.activeAuditId) || AUDIT_ITEMS[0];
+  document.getElementById("auditDrawer").innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <span class="fs-14 fw-600">B-01 ~ B-10 逐条诊断与优化清单（点击双向联动画布）</span>
+      <span class="fs-12 muted">高亮区域与画布内编号徽标实时同步</span>
+    </div>
+    <div class="audit-grid">
+      ${AUDIT_ITEMS.map(item => `
+        <button type="button" class="audit-chip-card" aria-selected="${state.activeAuditId === item.id}" data-audit-select="${item.id}">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <span class="fs-12 fw-600 tabular">${item.id}</span>
+            <span class="fs-11 muted">${item.boundary.startsWith("纯前端") ? "纯前端" : "小幅补充"}</span>
+          </div>
+          <div class="fs-13 fw-500">${item.title}</div>
+        </button>
+      `).join("")}
+    </div>
+    <div class="audit-detail-strip">
+      <div>
+        <div class="fs-16 fw-600 tabular">${activeAudit.id}</div>
+        <div class="fs-12 muted" style="margin-top:4px">${activeAudit.title}</div>
+      </div>
+      <div>
+        <div class="fs-12 fw-600 muted" style="margin-bottom:4px">现状问题</div>
+        <div class="body-ink">${activeAudit.problem}</div>
+      </div>
+      <div>
+        <div class="fs-12 fw-600 muted" style="margin-bottom:4px">优化方案</div>
+        <div class="body-ink">${activeAudit.fix}</div>
+      </div>
+      <div>
+        <div class="fs-12 fw-600 muted" style="margin-bottom:4px">能力边界</div>
+        <span class="badge accent">${activeAudit.boundary}</span>
+      </div>
+    </div>
+  `;
+}
+
+/* ==================== 16. TRUE 1920x1280 STAGE SCALING ==================== */
+function updateStageScale() {
+  const outer = document.getElementById("stageOuter");
+  const viewport = document.getElementById("stageViewport");
+  const win = document.getElementById("ggWindow");
+  const readout = document.getElementById("scaleReadout");
+  if (!outer || !viewport || !win) return;
+  const W = 1920;
+  const H = 1280;
+  const avail = outer.clientWidth || window.innerWidth || W;
+  const scale = state.zoomMode === "100" ? 1 : Math.min(1, avail / W);
+  outer.classList.toggle("scale-100", state.zoomMode === "100");
+  viewport.style.width = `${Math.round(W * scale)}px`;
+  viewport.style.height = `${Math.round(H * scale)}px`;
+  win.style.transform = `scale(${scale})`;
+  if (readout) {
+    readout.textContent = `缩放：${Math.round(scale * 100)}%（真 1920×1280）`;
+  }
+}
+
+/* ==================== 17. RENDER & ACCESSIBILITY FOCUS TRAP ==================== */
+function pushNotif(title, desc, tone) {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  state.notifications.unshift({ id: Date.now(), tone: tone || "ok", title, desc, time: `今天 ${hh}:${mm}` });
+}
+
+function render() {
+  renderControlsAndDrawer();
+  document.getElementById("ggWindow").innerHTML = renderDesktopWindow();
+  updateStageScale();
+  if (state.modal) {
+    const cancelBtn = document.getElementById("modalCancelBtn");
+    if (cancelBtn) cancelBtn.focus();
+  }
+}
+
+function closeModalAndRestoreFocus() {
+  const prevId = state.lastTriggerElId;
+  state.modal = null;
+  render();
+  if (prevId) {
+    const el = document.querySelector(`[data-trigger-uid="${prevId}"]`);
+    if (el) el.focus();
+  }
+}
+
+/* ==================== 18. EVENT DELEGATION ==================== */
+document.addEventListener("click", (e) => {
+  if (state.setMenuOpen && !e.target.closest("[data-set-dd-wrap]")) {
+    state.setMenuOpen = false;
+    if (!e.target.closest("button,input,select")) return render();
+  }
+  const target = e.target.closest("[data-scheme],[data-biz-state],[data-zoom-mode],[data-tab],[data-art-view],[data-view-mode],[data-select-item],[data-filter-rarity],[data-filter-slot],[data-filter-wtype],[data-set-option],[data-filter-lock],[data-filter-equipped],[data-sort-btn],[data-triage-switch],[data-triage-filter],[data-enhance-sort],[data-remove-enhance],[data-diff-cat],[data-select-snap],[data-empty-kind],[data-open-modal],[data-close-modal],[data-close-drawer],[data-confirm-reset-triage],[data-confirm-import],[data-confirm-export],[data-confirm-sync],[data-audit-select],[data-audit-pin],[data-action],#themeToggleBtn,#calloutToggleBtn");
+  if (!target) return;
+
+  if (target.id === "themeToggleBtn") {
+    state.theme = state.theme === "light" ? "dark" : "light";
+    return render();
+  }
+  if (target.id === "calloutToggleBtn") {
+    state.showCallouts = !state.showCallouts;
+    return render();
+  }
+  if (target.dataset.scheme) {
+    state.scheme = target.dataset.scheme;
+    if (state.scheme === "current" && state.tab === "diff") state.tab = "artifacts";
+    state.drawerOpenB = false;
+    return render();
+  }
+  if (target.dataset.bizState) {
+    state.bizState = target.dataset.bizState;
+    if (state.bizState === "diff") {
+      if (state.scheme === "current") state.scheme = "A";
+      state.tab = "diff";
+    } else if (state.bizState === "triage") {
+      state.tab = "artifacts";
+      state.artifactView = "triage";
+    } else if (state.bizState === "normal") {
+      if (state.tab === "diff") state.tab = "artifacts";
+      state.artifactView = "all";
+    }
+    return render();
+  }
+  if (target.dataset.zoomMode) {
+    state.zoomMode = target.dataset.zoomMode;
+    return render();
+  }
+  if (target.dataset.tab) {
+    state.tab = target.dataset.tab;
+    state.setMenuOpen = false;
+    if (state.tab === "weapons") state.selectedItemId = WEAPONS[0].id;
+    if (state.tab === "artifacts") state.selectedItemId = ARTIFACTS[0].id;
+    if (state.tab === "materials") state.selectedItemId = MATERIALS[0].id;
+    if (state.tab === "materials" && state.sort === "level") state.sort = "rarity";
+    if (state.tab !== "materials" && state.sort === "quantity") state.sort = "rarity";
+    return render();
+  }
+  if (target.dataset.artView) {
+    state.artifactView = target.dataset.artView;
+    return render();
+  }
+  if (target.dataset.viewMode) {
+    state.viewMode = target.dataset.viewMode;
+    return render();
+  }
+  if (target.dataset.selectItem) {
+    state.selectedItemId = target.dataset.selectItem;
+    if (state.scheme === "B") state.drawerOpenB = true;
+    return render();
+  }
+  if (target.dataset.filterRarity) {
+    state.rarityFilter = target.dataset.filterRarity;
+    return render();
+  }
+  if (target.dataset.filterSlot) {
+    state.slotFilter = target.dataset.filterSlot;
+    return render();
+  }
+  if (target.dataset.setOption !== undefined) {
+    state.setFilter = target.dataset.setOption;
+    state.setMenuOpen = false;
+    return render();
+  }
+  if (target.dataset.filterWtype) {
+    state.weaponTypeFilter = target.dataset.filterWtype;
+    return render();
+  }
+  if (target.dataset.filterLock) {
+    state.lockFilter = state.lockFilter === "locked" ? "all" : "locked";
+    return render();
+  }
+  if (target.dataset.filterEquipped) {
+    state.equippedFilter = state.equippedFilter === "equipped" ? "all" : "equipped";
+    return render();
+  }
+  if (target.dataset.sortBtn) {
+    state.sort = target.dataset.sortBtn;
+    return render();
+  }
+  if (target.dataset.triageSwitch) {
+    const k = target.dataset.triageSwitch;
+    state.triageSettings[k] = !state.triageSettings[k];
+    return render();
+  }
+  if (target.dataset.triageFilter) {
+    state.triageFilter = target.dataset.triageFilter;
+    return render();
+  }
+  if (target.dataset.enhanceSort) {
+    state.enhanceSort = target.dataset.enhanceSort;
+    return render();
+  }
+  if (target.dataset.removeEnhance) {
+    e.stopPropagation();
+    const id = target.dataset.removeEnhance;
+    if (!state.enhanceExcluded.includes(id)) state.enhanceExcluded.push(id);
+    return render();
+  }
+  if (target.dataset.diffCat) {
+    state.diffCategory = target.dataset.diffCat;
+    return render();
+  }
+  if (target.dataset.selectSnap != null) {
+    state.selectedSnapshotIdx = Number(target.dataset.selectSnap);
+    return render();
+  }
+  if (target.dataset.emptyKind) {
+    state.emptyKind = target.dataset.emptyKind;
+    return render();
+  }
+  if (target.dataset.openModal) {
+    const uid = `trig-${Date.now()}`;
+    target.setAttribute("data-trigger-uid", uid);
+    state.lastTriggerElId = uid;
+    state.modal = { type: target.dataset.openModal };
+    return render();
+  }
+  if (target.hasAttribute("data-close-modal")) {
+    return closeModalAndRestoreFocus();
+  }
+  if (target.hasAttribute("data-close-drawer")) {
+    state.drawerOpenB = false;
+    return render();
+  }
+  if (target.hasAttribute("data-confirm-reset-triage")) {
+    state.triageSettings = { protectFourStar: true, protectEquipped: true, protectHighLevel: true, highLevelMin: 16 };
+    pushNotif("已恢复默认整理保护规则", "四星保护、已装备保护与 +16 高等级保护已重新生效。", "ok");
+    return closeModalAndRestoreFocus();
+  }
+  if (target.hasAttribute("data-confirm-import")) {
+    state.bizState = "normal";
+    state.selectedSnapshotIdx = 0;
+    pushNotif("已导入 UID 123450541 背包快照", "武器 142 · 圣遗物 1,184 · 材料 318，导入前备份已保存。", "ok");
+    return closeModalAndRestoreFocus();
+  }
+  if (target.hasAttribute("data-confirm-export")) {
+    pushNotif("已导出背包快照文件", "保存为 背包快照-123450541.json（武器 142 / 圣遗物 1,184 / 材料 318）", "ok");
+    return closeModalAndRestoreFocus();
+  }
+  if (target.hasAttribute("data-confirm-sync")) {
+    pushNotif("米游社材料同步已完成", "已更新 UID 123450541 的 318 种养成材料并保留备份。", "ok");
+    return closeModalAndRestoreFocus();
+  }
+  if (target.dataset.auditSelect || target.dataset.auditPin) {
+    const id = target.dataset.auditSelect || target.dataset.auditPin;
+    state.activeAuditId = id;
+    const item = AUDIT_ITEMS.find(x => x.id === id);
+    if (item && target.dataset.auditSelect) {
+      state.scheme = item.targetScheme;
+      state.bizState = item.targetState;
+      state.tab = item.targetTab;
+      state.artifactView = item.targetSub;
+    }
+    return render();
+  }
+  if (target.dataset.action) {
+    const act = target.dataset.action;
+    if (act === "toggle-sidebar") state.sidebarCollapsed = !state.sidebarCollapsed;
+    if (act === "toggle-theme") state.theme = state.theme === "light" ? "dark" : "light";
+    if (act === "toggle-notif") { state.notifOpen = !state.notifOpen; state.setMenuOpen = false; }
+    if (act === "toggle-set-menu") { state.setMenuOpen = !state.setMenuOpen; state.notifOpen = false; }
+    if (act === "clear-notifs") state.notifications = [];
+    if (act === "toggle-legacy-import") state.legacyImportOpen = !state.legacyImportOpen;
+    if (act === "toggle-legacy-sync") state.legacySyncOpen = !state.legacySyncOpen;
+    if (act === "toggle-history") state.historyOpen = !state.historyOpen;
+    if (act === "restore-enhance") state.enhanceExcluded = [];
+    if (act === "reset-filters") {
+      state.search = "";
+      state.rarityFilter = "all";
+      state.slotFilter = "all";
+      state.weaponTypeFilter = "all";
+      state.setFilter = "all";
+      state.setMenuOpen = false;
+      state.lockFilter = "all";
+      state.equippedFilter = "all";
+      if (state.bizState === "empty" && state.emptyKind === "no-match") state.bizState = "normal";
+    }
+    if (act === "run-sync") {
+      pushNotif("米游社材料同步已完成", "已更新 318 种养成材料。", "ok");
+      state.legacySyncOpen = false;
+    }
+    return render();
+  }
+});
+
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.hasAttribute("data-sort-select")) {
+    state.sort = t.value;
+    return render();
+  }
+  if (t.hasAttribute("data-triage-level")) {
+    state.triageSettings.highLevelMin = Number(t.value);
+    return render();
+  }
+  if (t.hasAttribute("data-enhance-target")) {
+    state.enhanceTarget = t.value;
+    return render();
+  }
+  if (t.hasAttribute("data-snap-dropdown")) {
+    state.selectedSnapshotIdx = Number(t.value);
+    return render();
+  }
+  if (t.dataset.diffSelect === "base") {
+    state.diffBaseIdx = Number(t.value);
+    return render();
+  }
+  if (t.dataset.diffSelect === "target") {
+    state.diffTargetIdx = Number(t.value);
+    return render();
+  }
+});
+
+document.addEventListener("input", (e) => {
+  if (e.target.hasAttribute("data-search-input")) {
+    state.search = e.target.value;
+    const pos = e.target.selectionStart;
+    render();
+    const nextInput = document.querySelector("[data-search-input]");
+    if (nextInput) {
+      nextInput.focus();
+      if (pos != null) nextInput.setSelectionRange(pos, pos);
+    }
+  }
+});
+
+/* Keyboard: Esc closes modal/drawer/popover; Tab focus trap inside ConfirmDialog/ContentDialog */
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (state.modal) { e.preventDefault(); closeModalAndRestoreFocus(); return; }
+    if (state.drawerOpenB) { e.preventDefault(); state.drawerOpenB = false; render(); return; }
+    if (state.setMenuOpen) { e.preventDefault(); state.setMenuOpen = false; render(); return; }
+    if (state.notifOpen) { e.preventDefault(); state.notifOpen = false; render(); return; }
+  }
+  if (e.key === "Tab" && state.modal) {
+    const modalEl = document.getElementById("activeModal");
+    if (!modalEl) return;
+    const focusables = modalEl.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+});
+
+/* ResizeObserver + window.resize for true 1920x1280 stage scaling */
+const stageOuterEl = document.getElementById("stageOuter");
+if (typeof ResizeObserver !== "undefined" && stageOuterEl) {
+  new ResizeObserver(() => updateStageScale()).observe(stageOuterEl);
+}
+window.addEventListener("resize", updateStageScale);
+
+/* Export pure render hook for automated Node verification */
+if (typeof window !== "undefined") {
+  window.__GG_INV_TEST__ = { state, renderDesktopWindow, computeTriage };
+}
+
+render();
+</script>
+</body>
+</html>

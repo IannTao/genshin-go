@@ -1,0 +1,3007 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 全站动效与手感升级方案 · 1920×1280 交互审计预览</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  background: var(--background, #f6f4ef);
+  color: var(--foreground, #1e232e);
+  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ===== 外层预览宿主控制条（绝不覆盖宿主根主题变量，仅消费回退值） ===== */
+.preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  background: var(--card, #ffffff);
+  border-bottom: 1px solid var(--border, #dcd7cd);
+}
+.preview-bar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.preview-bar-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground, #616875);
+  margin-right: 2px;
+}
+.preview-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--muted, #eceae4);
+  border: 1px solid var(--border, #dcd7cd);
+}
+.preview-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground, #5a6070);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.preview-btn:hover {
+  color: var(--foreground, #1e232e);
+  background: var(--accent, #e4e1d8);
+}
+.preview-btn.active {
+  background: var(--background, #ffffff);
+  color: var(--foreground, #1e232e);
+  border-color: var(--border, #d1cbc0);
+}
+.preview-btn.audit-warn.active {
+  background: #fef7ec;
+  color: #865715;
+  border-color: #e9c992;
+}
+.preview-scale-readout {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, #616875);
+  padding: 0 6px;
+}
+
+#stageOuter {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--muted, #e8e5de);
+}
+#stageViewport {
+  position: relative;
+  width: 1920px;
+  height: 1280px;
+  overflow: hidden;
+}
+
+/* ===== Genshin-Go 严格锁定 1920x1280 桌面窗口与双主题令牌（对齐 ui/design/tokens.ts） ===== */
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color: var(--gg-ink);
+  background: var(--gg-paper);
+  font-variant-numeric: tabular-nums;
+  --m-scale: 1;
+  --m-ease-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --m-ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --m-ease-inout: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+.gg-window[data-gg-theme="light"] {
+  --gg-paper: #efe9de;
+  --gg-surface: #e5ded0;
+  --gg-card: #fbf8f3;
+  --gg-dialog: #fbf8f3;
+  --gg-control: #ddd5c5;
+  --gg-table-header: #ece5d8;
+  --gg-nav-hover: #dcd3c3;
+  --gg-border: #c6bca9;
+  --gg-backdrop: rgba(37, 42, 54, 0.45);
+  --gg-ink: #252a36;
+  --gg-body: #404756;
+  --gg-muted: #505766;
+  --gg-disabled: #888c96;
+  --gg-tooltip-bg: #252a36;
+  --gg-tooltip-ink: #fbf8f3;
+  --gg-primary-bg: #252a36;
+  --gg-primary-ink: #fbf8f3;
+  --gg-primary-hover: #363d4d;
+  --gg-primary-press: #454d61;
+  --gg-accent: #845e22;
+  --gg-nav-active-bg: #ece2cd;
+  --gg-nav-active-ink: #674715;
+  --gg-danger-bg: #faeceb;
+  --gg-danger-border: #d8a2a0;
+  --gg-danger-ink: #b83c36;
+  --gg-danger-solid-bg: #b83c36;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover: #a8322d;
+  --gg-danger-press: #922b27;
+  --gg-danger-icon-bg: rgba(184, 60, 54, 0.11);
+  --gg-warning-bg: #fef7ec;
+  --gg-warning-border: #e9c992;
+  --gg-warning-badge-bg: #f5e2bf;
+  --gg-warning-badge-ink: #865715;
+  --gg-warning-ink: #6e4811;
+  --gg-btn-hover: #f4efe5;
+  --gg-btn-press: #eae2d4;
+  --gg-control-hover: #d3cab8;
+  --gg-card-hover: #f6f2ea;
+  --gg-switch-off-track: #847e72;
+  --gg-switch-on-track: #845e22;
+  --gg-switch-off-thumb: #fbf8f3;
+  --gg-switch-on-thumb: #fbf8f3;
+  --gg-progress-track: #d5ccb9;
+  --gg-subtle-badge-bg: #e6dfd1;
+  --gg-subtle-cell-bg: #f4efe5;
+  --gg-subtle-cell-border: #ccc2af;
+  --gg-secondary-hover: #ddd5c5;
+  --gg-seg-thumb-bg: #fbf8f3;
+  --gg-seg-thumb-border: #ccc2af;
+  --gg-pos-bg: #dcfce7;
+  --gg-pos-ink: #166534;
+  --gg-info-bg: #eaf2ff;
+  --gg-info-border: #bfd4f2;
+  --gg-info-ink: #1d4e89;
+  --gg-r5-bg: #fbe6b4;
+  --gg-r5-border: #dfb864;
+  --gg-r5-ink: #7a4308;
+  --gg-r4-bg: #e9dcf7;
+  --gg-r4-border: #c0a4dc;
+  --gg-r4-ink: #5a2a9e;
+  --gg-meter-good: #cfe8d9;
+  --gg-meter-mid: #ccd8e8;
+  --gg-meter-high: #f0d3d3;
+  --gg-focus: #845e22;
+}
+
+.gg-window[data-gg-theme="dark"] {
+  --gg-paper: #101720;
+  --gg-surface: #151f29;
+  --gg-card: #17232d;
+  --gg-dialog: #1b2733;
+  --gg-control: #1b2733;
+  --gg-table-header: #1b2733;
+  --gg-nav-hover: #1a2530;
+  --gg-border: #304452;
+  --gg-backdrop: rgba(0, 0, 0, 0.45);
+  --gg-ink: #e6f0f5;
+  --gg-body: #b9c8d2;
+  --gg-muted: #a6b8c6;
+  --gg-disabled: #6f8494;
+  --gg-tooltip-bg: #ebebeb;
+  --gg-tooltip-ink: #171717;
+  --gg-primary-bg: #e8eef0;
+  --gg-primary-ink: #101720;
+  --gg-primary-hover: #f4f8fa;
+  --gg-primary-press: #dfe8eb;
+  --gg-accent: #83dfc3;
+  --gg-nav-active-bg: #1b332e;
+  --gg-nav-active-ink: #83dfc3;
+  --gg-danger-bg: #3d2225;
+  --gg-danger-border: #70454a;
+  --gg-danger-ink: #f29b95;
+  --gg-danger-solid-bg: #a3453f;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover: #8f3a35;
+  --gg-danger-press: #7a2f2b;
+  --gg-danger-icon-bg: rgba(242, 155, 149, 0.14);
+  --gg-warning-bg: #2a2216;
+  --gg-warning-border: #5c4626;
+  --gg-warning-badge-bg: #3d301c;
+  --gg-warning-badge-ink: #f1c580;
+  --gg-warning-ink: #e8cfa3;
+  --gg-btn-hover: #1d2a36;
+  --gg-btn-press: #22313e;
+  --gg-control-hover: #22313e;
+  --gg-card-hover: #1c2a35;
+  --gg-switch-off-track: #5c7182;
+  --gg-switch-on-track: #83dfc3;
+  --gg-switch-off-thumb: #e6f0f5;
+  --gg-switch-on-thumb: #142821;
+  --gg-progress-track: #2a3a48;
+  --gg-subtle-badge-bg: #243440;
+  --gg-subtle-cell-bg: #1f2b35;
+  --gg-subtle-cell-border: #344652;
+  --gg-secondary-hover: #2c3e4c;
+  --gg-seg-thumb-bg: #243440;
+  --gg-seg-thumb-border: #3b5263;
+  --gg-pos-bg: #1f4031;
+  --gg-pos-ink: #86efac;
+  --gg-info-bg: #1b3342;
+  --gg-info-border: #2c4e66;
+  --gg-info-ink: #94c6f5;
+  --gg-r5-bg: #4a3a15;
+  --gg-r5-border: #7c6328;
+  --gg-r5-ink: #fbd06b;
+  --gg-r4-bg: #382a52;
+  --gg-r4-border: #614d80;
+  --gg-r4-ink: #d6c5ff;
+  --gg-meter-good: #1f4a37;
+  --gg-meter-mid: #29405c;
+  --gg-meter-high: #552e34;
+  --gg-focus: #83dfc3;
+}
+
+/* 通用焦点环（2px 环 + 1px 偏移，严禁阴影） */
+.gg-window :focus-visible {
+  outline: 2px solid var(--gg-focus);
+  outline-offset: 1px;
+}
+
+/* ===== 顶栏 48px ===== */
+.gg-topbar {
+  height: 48px;
+  min-height: 48px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  gap: 12px;
+}
+.gg-topbar-left, .gg-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gg-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--gg-ink);
+}
+.gg-win-ctrls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--gg-border);
+}
+.gg-win-btn {
+  width: 32px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--gg-muted);
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+
+/* ===== 主体分栏 ===== */
+.gg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* 侧栏 212px <-> 72px */
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-right: 1px solid var(--gg-border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  overflow: hidden;
+}
+.gg-sidebar.anim-layout {
+  transition: width calc(200ms * var(--m-scale)) var(--m-ease-inout);
+}
+.gg-sidebar.collapsed {
+  width: 72px;
+}
+.gg-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-nav-item {
+  width: 100%;
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.gg-sidebar.collapsed .gg-nav-item {
+  justify-content: center;
+  padding: 0 4px;
+}
+.gg-sidebar.collapsed .gg-nav-label {
+  display: none;
+}
+.gg-nav-item:hover {
+  background: var(--gg-nav-hover);
+}
+.gg-nav-item.active {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+.gg-nav-item svg {
+  flex-shrink: 0;
+  color: var(--gg-muted);
+}
+.gg-nav-item.active svg {
+  color: var(--gg-nav-active-ink);
+}
+.gg-sidebar-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--gg-border);
+}
+.gg-account-card {
+  width: 100%;
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  background: var(--gg-card);
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  color: var(--gg-ink);
+  font-family: inherit;
+}
+.gg-sidebar.collapsed .gg-account-card {
+  justify-content: center;
+  padding: 4px;
+  border-color: transparent;
+  background: transparent;
+}
+.gg-sidebar.collapsed .gg-account-meta {
+  display: none;
+}
+.gg-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--gg-r5-bg);
+  border: 1px solid var(--gg-r5-border);
+  color: var(--gg-r5-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.gg-account-meta {
+  min-width: 0;
+  flex: 1;
+}
+.gg-account-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--gg-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gg-account-uid {
+  font-size: 12px;
+  color: var(--gg-muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ===== 主内容区 ===== */
+.gg-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--gg-paper);
+  padding: 20px 28px 24px;
+}
+.gg-shell {
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 页头与导航锚点 */
+.gg-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.gg-page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  color: var(--gg-ink);
+  line-height: 1.2;
+}
+.gg-pill-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gg-index-pill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gg-index-pill:hover {
+  background: var(--gg-control-hover);
+  color: var(--gg-ink);
+}
+.gg-index-pill.active {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  border-color: var(--gg-accent);
+}
+
+/* 实时遥测状态条 */
+.gg-telemetry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  font-size: 12px;
+  color: var(--gg-muted);
+}
+.gg-tele-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gg-tele-val {
+  color: var(--gg-ink);
+  font-weight: 500;
+}
+.gg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.gg-dot.accent { background: var(--gg-accent); }
+.gg-dot.pos { background: var(--gg-pos-ink); }
+.gg-dot.warn { background: var(--gg-warning-badge-ink); }
+.gg-dot.danger { background: var(--gg-danger-ink); }
+.gg-dot.muted { background: var(--gg-muted); }
+
+/* ===== 6 大试验台 2x3 网格（严格无卡套卡） ===== */
+.gg-lab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.gg-card {
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  position: relative;
+}
+.gg-card.highlighted {
+  border-color: var(--gg-accent);
+  outline: 1px solid var(--gg-accent);
+}
+.gg-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.gg-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.gg-badge-id {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.gg-card-heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gg-ink);
+}
+.gg-pill {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-subtle-badge-bg);
+  color: var(--gg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.gg-pill.accent {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+}
+.gg-pill.warn {
+  background: var(--gg-warning-badge-bg);
+  border-color: var(--gg-warning-border);
+  color: var(--gg-warning-badge-ink);
+}
+.gg-pill.danger {
+  background: var(--gg-danger-bg);
+  border-color: var(--gg-danger-border);
+  color: var(--gg-danger-ink);
+}
+.gg-pill.done {
+  background: var(--gg-card);
+  border-color: var(--gg-border);
+  color: var(--gg-ink);
+}
+
+/* 卡内平面子分区（SubtleCell，无描边、无阴影、杜绝卡套卡） */
+.gg-subcell {
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.gg-split-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.gg-hairline {
+  width: 100%;
+  height: 1px;
+  background: var(--gg-border);
+  flex-shrink: 0;
+}
+.gg-sub-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gg-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gg-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ===== 共享按钮原语（M-01 核心体验） ===== */
+.gg-btn {
+  appearance: none;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-subtle-cell-border);
+  background: var(--gg-subtle-badge-bg);
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  transform: scale(1);
+}
+.gg-btn.compact {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.gg-btn.primary {
+  background: var(--gg-primary-bg);
+  border-color: transparent;
+  color: var(--gg-primary-ink);
+}
+.gg-btn.outline {
+  background: var(--gg-card);
+  border-color: var(--gg-border);
+  color: var(--gg-ink);
+}
+.gg-btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--gg-ink);
+}
+.gg-btn.danger {
+  background: var(--gg-danger-solid-bg);
+  border-color: transparent;
+  color: var(--gg-danger-solid-ink);
+}
+
+/* 改后：显式包含 transform 120ms ease-out；改前：缺失 transform 过渡 */
+.gg-btn.feel-after {
+  transition:
+    background-color calc(120ms * var(--m-scale)) ease,
+    border-color calc(120ms * var(--m-scale)) ease,
+    transform calc(120ms * var(--m-scale)) var(--m-ease-strong);
+}
+.gg-btn.feel-before {
+  transition:
+    background-color calc(120ms * var(--m-scale)) ease,
+    border-color calc(120ms * var(--m-scale)) ease;
+}
+.gg-btn:hover { background: var(--gg-secondary-hover); border-color: var(--gg-border); }
+.gg-btn.primary:hover { background: var(--gg-primary-hover); border-color: transparent; }
+.gg-btn.outline:hover { background: var(--gg-btn-hover); border-color: var(--gg-muted); }
+.gg-btn.ghost:hover { background: var(--gg-nav-hover); border-color: transparent; }
+.gg-btn.danger:hover { background: var(--gg-danger-hover); border-color: transparent; }
+
+.gg-btn:active { background: var(--gg-control-hover); }
+.gg-btn.primary:active { background: var(--gg-primary-press); }
+.gg-btn.outline:active { background: var(--gg-btn-press); }
+.gg-btn.danger:active { background: var(--gg-danger-press); }
+
+.gg-btn.feel-after:active { transform: scale(0.97); }
+.gg-btn.feel-before:active { transform: scale(1); }
+
+/* 纯图标按钮 36x36 */
+.gg-icon-btn {
+  appearance: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gg-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  transform: scale(1);
+}
+.gg-icon-btn.outline {
+  background: var(--gg-card);
+  border-color: var(--gg-border);
+}
+.gg-icon-btn.feel-after {
+  transition:
+    background-color calc(120ms * var(--m-scale)) ease,
+    border-color calc(120ms * var(--m-scale)) ease,
+    transform calc(120ms * var(--m-scale)) var(--m-ease-strong);
+}
+.gg-icon-btn.feel-before {
+  transition: none;
+}
+.gg-icon-btn:hover { background: var(--gg-nav-hover); }
+.gg-icon-btn.outline:hover { background: var(--gg-btn-hover); border-color: var(--gg-muted); }
+.gg-icon-btn:active { background: var(--gg-btn-press); }
+.gg-icon-btn.feel-after:active { transform: scale(0.95); }
+.gg-icon-btn.feel-before:active { transform: scale(1); }
+
+/* ===== SegmentedControl 滑块轨道 ===== */
+.gg-seg {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-control);
+}
+.gg-seg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: 4px;
+  background: var(--gg-seg-thumb-bg);
+  border: 1px solid var(--gg-seg-thumb-border);
+  pointer-events: none;
+  z-index: 0;
+}
+.gg-seg-opt {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  border: none;
+  background: transparent;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--gg-muted);
+  cursor: pointer;
+}
+.gg-seg-opt:hover { color: var(--gg-ink); }
+.gg-seg-opt.active { color: var(--gg-ink); font-weight: 500; }
+
+/* ===== ToggleSwitch ===== */
+.gg-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--gg-ink);
+}
+.gg-switch {
+  appearance: none;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-switch-off-track);
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.gg-switch.on {
+  background: var(--gg-switch-on-track);
+  border-color: var(--gg-switch-on-track);
+}
+.gg-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--gg-switch-off-thumb);
+  transform: translateX(0px);
+}
+.gg-switch.on .gg-switch-thumb {
+  background: var(--gg-switch-on-thumb);
+  transform: translateX(18px);
+}
+
+/* ===== M-02 锚定浮层 & Tooltip 连续组 ===== */
+.gg-anchor-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.gg-count-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--gg-accent);
+  color: var(--gg-primary-ink);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.gg-popover {
+  position: absolute;
+  z-index: 60;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-dialog);
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+.gg-popover.mounted {
+  display: flex;
+}
+.gg-notif-panel {
+  width: 384px;
+  top: calc(100% + 6px);
+  right: 0;
+  transform-origin: right top;
+}
+.gg-select-panel {
+  width: 268px;
+  top: calc(100% + 4px);
+  left: 0;
+  padding: 4px;
+  gap: 2px;
+  transform-origin: left top;
+}
+.gg-menu-item {
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-menu-item:hover { background: var(--gg-control-hover); }
+.gg-menu-item.selected {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+.gg-rarity-tile {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  border: 1px solid var(--gg-r5-border);
+  background: var(--gg-r5-bg);
+  color: var(--gg-r5-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gg-tooltip-bubble {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-tooltip-bg);
+  color: var(--gg-tooltip-ink);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 70;
+  opacity: 0;
+  transform: translate(-50%, 4px) scale(0.95);
+  transform-origin: center bottom;
+}
+
+/* ===== M-03 弹窗与抽屉（限定在 .gg-window 内部） ===== */
+.gg-modal-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+.gg-modal-layer.mounted { display: flex; }
+.gg-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--gg-backdrop);
+  opacity: 0;
+}
+.gg-dialog-card {
+  position: relative;
+  z-index: 1;
+  width: 440px;
+  max-width: calc(100% - 48px);
+  padding: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-dialog);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transform-origin: center center;
+}
+.gg-drawer-layer {
+  position: absolute;
+  top: 48px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 80;
+  display: none;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.gg-drawer-layer.mounted { display: flex; }
+.gg-drawer-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--gg-backdrop);
+  opacity: 0;
+  pointer-events: auto;
+}
+.gg-drawer-panel {
+  position: relative;
+  z-index: 1;
+  width: 368px;
+  height: 100%;
+  border-left: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+
+/* ===== M-04 折叠/展开 ===== */
+.gg-disc-head {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+.gg-disc-head:hover { background: var(--gg-btn-hover); border-color: var(--gg-muted); }
+.gg-disc-chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gg-muted);
+}
+.gg-collapsible-clip {
+  overflow: hidden;
+  height: 0px;
+}
+.gg-collapsible-inner {
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gg-input {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* ===== M-05 祈愿 4 卡池拖拽排序 ===== */
+.gg-drag-board {
+  position: relative;
+  height: 172px;
+  width: 100%;
+  user-select: none;
+  touch-action: none;
+}
+.gg-pool-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 168px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  will-change: transform;
+}
+.gg-pool-card.dragging {
+  z-index: 20;
+  border-color: var(--gg-accent);
+  background: var(--gg-dialog);
+}
+.gg-pool-card.target-slot {
+  border-color: var(--gg-accent);
+}
+.gg-grip {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--gg-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+.gg-grip:hover { background: var(--gg-nav-hover); color: var(--gg-ink); }
+.gg-grip:active { cursor: grabbing; }
+.gg-meter-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--gg-progress-track);
+  overflow: hidden;
+}
+.gg-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+/* ===== M-06 频率闸门 0ms 红线演示 ===== */
+.gg-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  border-bottom: 1px solid var(--gg-border);
+}
+.gg-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 6px 8px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--gg-muted);
+  cursor: pointer;
+  border-radius: 6px 6px 0 0;
+}
+.gg-tab:hover { background: var(--gg-control); color: var(--gg-ink); }
+.gg-tab.active { color: var(--gg-ink); font-weight: 500; }
+.gg-tab-line {
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transform: scaleX(0);
+  transform-origin: center;
+}
+.gg-tab.active .gg-tab-line {
+  background: var(--gg-accent);
+  transform: scaleX(1);
+}
+.gg-chip {
+  appearance: none;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.gg-chip:hover { background: var(--gg-control-hover); color: var(--gg-ink); }
+.gg-chip.selected {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+.gg-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 12px;
+}
+.gg-table th {
+  height: 30px;
+  padding: 0 10px;
+  text-align: left;
+  background: var(--gg-table-header);
+  color: var(--gg-muted);
+  font-weight: 600;
+  border-bottom: 1px solid var(--gg-border);
+}
+.gg-table td {
+  height: 30px;
+  padding: 0 10px;
+  color: var(--gg-ink);
+  background: var(--gg-card);
+  border-bottom: 1px solid var(--gg-border);
+}
+.gg-table tr:last-child td { border-bottom: none; }
+.gg-table td.num, .gg-table th.num { text-align: right; }
+
+/* ===== 视图 2：MotionTokens 唯一事实来源总表 ===== */
+.gg-spec-view {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+}
+.gg-spec-view.visible { display: flex; }
+.gg-lab-view.hidden { display: none; }
+.gg-spec-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 14px;
+}
+.gg-spec-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.gg-spec-table th, .gg-spec-table td {
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--gg-border);
+  vertical-align: top;
+}
+.gg-spec-table th {
+  background: var(--gg-table-header);
+  color: var(--gg-muted);
+  font-weight: 600;
+}
+.gg-code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--gg-subtle-badge-bg);
+  color: var(--gg-ink);
+}
+.gg-tag-ok {
+  display: inline-flex;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--gg-pos-bg);
+  color: var(--gg-pos-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.gg-tag-no {
+  display: inline-flex;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--gg-danger-bg);
+  color: var(--gg-danger-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.gg-tag-warn {
+  display: inline-flex;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--gg-warning-badge-bg);
+  color: var(--gg-warning-badge-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* 减弱动效硬兜底 */
+.gg-window[data-reduced="true"] *,
+.gg-window[data-reduced="true"] *::before,
+.gg-window[data-reduced="true"] *::after {
+  transition-duration: 0ms !important;
+  animation-duration: 0ms !important;
+}
+</style>
+</head>
+<body>
+  <!-- 外层预览控制条 -->
+  <div class="preview-bar" role="toolbar" aria-label="动效手感审计控制条">
+    <div class="preview-bar-group">
+      <span class="preview-bar-label">手感对比</span>
+      <div class="preview-seg" role="group" aria-label="改前改后切换">
+        <button type="button" class="preview-btn active" data-ctrl="mode" data-val="after">改后 · 推荐手感</button>
+        <button type="button" class="preview-btn" data-ctrl="mode" data-val="before">改前 · 现状僵硬</button>
+        <button type="button" class="preview-btn" data-ctrl="mode" data-val="split">同屏并排对照</button>
+      </div>
+
+      <span class="preview-bar-label" style="margin-left:6px">审计倍速</span>
+      <div class="preview-seg" role="group" aria-label="慢放审计切换">
+        <button type="button" class="preview-btn active" data-ctrl="speed" data-val="1">1× 正常</button>
+        <button type="button" class="preview-btn audit-warn" data-ctrl="speed" data-val="10">0.1× 慢放审计</button>
+      </div>
+
+      <span class="preview-bar-label" style="margin-left:6px">无障碍</span>
+      <div class="preview-seg" role="group" aria-label="减弱动效开关">
+        <button type="button" class="preview-btn active" data-ctrl="reduced" data-val="false">正常动效</button>
+        <button type="button" class="preview-btn audit-warn" data-ctrl="reduced" data-val="true">系统减弱动效</button>
+      </div>
+    </div>
+
+    <div class="preview-bar-group">
+      <div class="preview-seg" role="group" aria-label="视图切换">
+        <button type="button" class="preview-btn active" data-ctrl="view" data-val="lab">互动试验台 M-01~06</button>
+        <button type="button" class="preview-btn" data-ctrl="view" data-val="spec">MotionTokens 总表</button>
+      </div>
+      <div class="preview-seg" role="group" aria-label="双主题切换">
+        <button type="button" class="preview-btn active" data-ctrl="theme" data-val="light">浅色沙米</button>
+        <button type="button" class="preview-btn" data-ctrl="theme" data-val="dark">深色冷石板</button>
+      </div>
+      <div class="preview-seg" role="group" aria-label="画布缩放">
+        <button type="button" class="preview-btn active" data-ctrl="zoom" data-val="fit">适配宽度</button>
+        <button type="button" class="preview-btn" data-ctrl="zoom" data-val="100">100% 原始像素</button>
+      </div>
+      <span class="preview-scale-readout" id="scaleReadout">1920×1280 · 100%</span>
+    </div>
+  </div>
+
+  <!-- 1920x1280 真桌面窗口画布 -->
+  <div id="stageOuter">
+    <div id="stageViewport">
+      <div class="gg-window" id="ggWindow" data-gg-theme="light" data-feel="after" data-reduced="false">
+        <!-- 48px 顶栏 -->
+        <header class="gg-topbar">
+          <div class="gg-topbar-left">
+            <button type="button" class="gg-icon-btn feel-after" id="topbarSidebarBtn" aria-label="收起侧栏" title="收起/展开侧栏（联动 M-04）">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+            </button>
+            <div class="gg-brand">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+              <span>Genshin-Go</span>
+            </div>
+          </div>
+
+          <div class="gg-topbar-right">
+            <div class="gg-anchor-wrap" id="topbarBellAnchor">
+              <button type="button" class="gg-icon-btn feel-after" id="topbarBellBtn" aria-label="通知中心" aria-expanded="false">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                <span class="gg-count-badge" id="topbarUnreadCount">2</span>
+              </button>
+              <!-- 顶栏通知中心 384px 浮层（与 M-02 共用锚定逻辑） -->
+              <div class="gg-popover gg-notif-panel" id="topbarNotifPanel" role="dialog" aria-label="通知中心">
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:var(--gg-surface);border-bottom:1px solid var(--gg-border)">
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <span style="font-size:14px;font-weight:600;color:var(--gg-ink)">通知中心</span>
+                    <span class="gg-pill accent" style="height:20px;font-size:11px">2 未读</span>
+                  </div>
+                  <button type="button" class="gg-btn ghost compact feel-after" id="topbarNotifClose">关闭</button>
+                </div>
+                <div style="padding:10px 12px;background:var(--gg-subtle-cell-bg);border-bottom:1px solid var(--gg-border);display:flex;flex-direction:column;gap:6px">
+                  <div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--gg-ink)">
+                    <span class="gg-dot accent"></span>
+                    <span>内置抓包同步完成 · UID 100234567</span>
+                  </div>
+                  <div class="gg-row" style="gap:6px">
+                    <span class="gg-pill done"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gg-pos-ink)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>已拥有角色</span>
+                    <span class="gg-pill done"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gg-pos-ink)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>背包仓库</span>
+                    <span class="gg-pill done"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gg-pos-ink)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>成就进度</span>
+                  </div>
+                </div>
+                <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:12px">
+                  <div style="display:flex;justify-content:space-between;gap:8px">
+                    <span style="font-weight:500;color:var(--gg-ink)">今日自动签到完成</span>
+                    <span style="color:var(--gg-muted)">14:20:08</span>
+                  </div>
+                  <div style="color:var(--gg-body)">社区签到与游戏签到均已完成。</div>
+                </div>
+              </div>
+            </div>
+
+            <button type="button" class="gg-icon-btn feel-after" id="topbarThemeBtn" aria-label="切换浅深主题">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            </button>
+            <div class="gg-win-ctrls" aria-hidden="true">
+              <span class="gg-win-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+              <span class="gg-win-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="1"/></svg></span>
+              <span class="gg-win-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></span>
+            </div>
+          </div>
+        </header>
+
+        <!-- 主体：侧栏 + 工作区 -->
+        <div class="gg-body">
+          <aside class="gg-sidebar" id="ggSidebar" aria-label="主导航">
+            <nav class="gg-nav-list">
+              <button type="button" class="gg-nav-item" data-nav="home">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                <span class="gg-nav-label">首页</span>
+              </button>
+              <button type="button" class="gg-nav-item" data-nav="game">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><path d="M6 12h4"/><path d="M8 10v4"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/></svg>
+                <span class="gg-nav-label">游戏管理</span>
+              </button>
+              <button type="button" class="gg-nav-item" data-nav="profile">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span class="gg-nav-label">已拥有角色</span>
+              </button>
+              <button type="button" class="gg-nav-item" data-nav="wishes">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <span class="gg-nav-label">祈愿分析</span>
+              </button>
+              <button type="button" class="gg-nav-item" data-nav="inventory">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+                <span class="gg-nav-label">背包仓库</span>
+              </button>
+              <button type="button" class="gg-nav-item" data-nav="achievements">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+                <span class="gg-nav-label">成就管理</span>
+              </button>
+              <button type="button" class="gg-nav-item" data-nav="encyclopedia">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                <span class="gg-nav-label">游戏资料库</span>
+              </button>
+              <button type="button" class="gg-nav-item" data-nav="plugins">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+                <span class="gg-nav-label">插件管理</span>
+              </button>
+              <button type="button" class="gg-nav-item active" data-nav="motion">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                <span class="gg-nav-label">动效手感试验台</span>
+              </button>
+            </nav>
+
+            <div class="gg-sidebar-bottom">
+              <button type="button" class="gg-account-card" id="sidebarAccountBtn" aria-label="账号管理">
+                <span class="gg-avatar">荧</span>
+                <div class="gg-account-meta">
+                  <div class="gg-account-name">旅行者</div>
+                  <div class="gg-account-uid"><span class="gg-dot pos" style="width:6px;height:6px"></span><span>UID 100234567</span></div>
+                </div>
+              </button>
+              <button type="button" class="gg-nav-item" data-nav="settings">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span class="gg-nav-label">系统设置</span>
+              </button>
+            </div>
+          </aside>
+
+          <!-- 主内容区 -->
+          <main class="gg-main">
+            <div class="gg-shell">
+              <div class="gg-page-header">
+                <h1 class="gg-page-title">动效与手感升级试验台</h1>
+                <div class="gg-pill-nav" role="navigation" aria-label="试验台索引">
+                  <button type="button" class="gg-index-pill active" data-jump="M-01">M-01 按压与开关</button>
+                  <button type="button" class="gg-index-pill" data-jump="M-02">M-02 浮层与提示</button>
+                  <button type="button" class="gg-index-pill" data-jump="M-03">M-03 弹窗与抽屉</button>
+                  <button type="button" class="gg-index-pill" data-jump="M-04">M-04 展开与侧栏</button>
+                  <button type="button" class="gg-index-pill" data-jump="M-05">M-05 拖拽弹簧</button>
+                  <button type="button" class="gg-index-pill" data-jump="M-06">M-06 0ms 红线</button>
+                </div>
+              </div>
+
+              <!-- 实时审计遥测条 -->
+              <div class="gg-telemetry" id="teleBar">
+                <span class="gg-tele-item"><span class="gg-dot accent" id="teleModeDot"></span>模式：<span class="gg-tele-val" id="teleModeText">改后 · 推荐手感</span></span>
+                <span class="gg-tele-item">倍速：<span class="gg-tele-val" id="teleSpeedText">1× 正常</span></span>
+                <span class="gg-tele-item">减弱动效：<span class="gg-tele-val" id="teleReducedText">关闭</span></span>
+                <span style="width:1px;height:14px;background:var(--gg-border)"></span>
+                <span class="gg-tele-item" style="flex:1;min-width:260px">最近交互：<span class="gg-tele-val" id="teleEventText">等待点击、悬停、按键或拖拽任意试验台控件</span></span>
+                <span class="gg-pill">NSH 0.10.1 已核验</span>
+              </div>
+
+              <!-- ===== 视图 1：6 大交互试验台 ===== -->
+              <div class="gg-lab-view" id="labView">
+                <div class="gg-lab-grid">
+
+                  <!-- M-01 按压微反馈 & 开关手感 -->
+                  <section class="gg-card highlighted" id="card-M-01" data-card="M-01">
+                    <div class="gg-card-head">
+                      <div class="gg-card-title-row">
+                        <button type="button" class="gg-badge-id" data-jump="M-01">M-01</button>
+                        <h2 class="gg-card-heading">按压微反馈 &amp; 开关手感</h2>
+                      </div>
+                      <span class="gg-pill accent" id="m01StatusPill">120ms · scale(0.97/0.95) · 键盘 0ms</span>
+                    </div>
+
+                    <div class="gg-split-2">
+                      <div class="gg-subcell">
+                        <div class="gg-sub-label">
+                          <span>改前现状（漏 transform 过渡）</span>
+                          <span class="gg-pill" style="height:20px;font-size:11px">无微缩</span>
+                        </div>
+                        <div class="gg-row">
+                          <button type="button" class="gg-btn primary feel-before" data-fixed-feel="before" data-tele="M-01 改前主按钮 · 仅变色无按压缩放 (0ms)">启动游戏</button>
+                          <button type="button" class="gg-btn feel-before" data-fixed-feel="before" data-tele="M-01 改前次按钮 · 漏 transform 过渡 (0ms)">检查更新</button>
+                          <button type="button" class="gg-icon-btn outline feel-before" data-fixed-feel="before" aria-label="改前刷新" data-tele="M-01 改前图标按钮 · 0ms 硬切">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                      <div class="gg-subcell">
+                        <div class="gg-sub-label">
+                          <span>改后手感（按住体验微缩回弹）</span>
+                          <span class="gg-pill accent" style="height:20px;font-size:11px">0.97 / 0.95</span>
+                        </div>
+                        <div class="gg-row">
+                          <button type="button" class="gg-btn primary feel-after" data-fixed-feel="after" data-tele="M-01 改后主按钮 · scale(0.97) · 120ms ease-out">启动游戏</button>
+                          <button type="button" class="gg-btn outline feel-after" data-fixed-feel="after" data-tele="M-01 改后描边按钮 · scale(0.97) · 120ms ease-out">检查更新</button>
+                          <button type="button" class="gg-icon-btn outline feel-after" data-fixed-feel="after" aria-label="改后刷新" data-tele="M-01 改后图标按钮 · scale(0.95) · 120ms ease-out">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="gg-subcell">
+                      <div class="gg-sub-label">
+                        <span>SegmentedControl 滑块（点选 160ms · 方向键 0ms）</span>
+                        <span id="m01SegReadout" style="color:var(--gg-ink);font-weight:500">指针 · 160ms</span>
+                      </div>
+                      <div class="gg-row" style="justify-content:space-between">
+                        <div class="gg-seg" id="m01Seg" role="radiogroup" aria-label="筛选分类">
+                          <div class="gg-seg-thumb" id="m01SegThumb"></div>
+                          <button type="button" class="gg-seg-opt active" role="radio" aria-checked="true" data-seg="all">全部</button>
+                          <button type="button" class="gg-seg-opt" role="radio" aria-checked="false" data-seg="char">角色</button>
+                          <button type="button" class="gg-seg-opt" role="radio" aria-checked="false" data-seg="weapon">武器</button>
+                          <button type="button" class="gg-seg-opt" role="radio" aria-checked="false" data-seg="artifact">圣遗物</button>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:14px">
+                          <div class="gg-switch-row">
+                            <span>自动签到</span>
+                            <button type="button" class="gg-switch on" id="m01Sw1" role="switch" aria-checked="true" aria-label="自动签到">
+                              <span class="gg-switch-thumb"></span>
+                            </button>
+                          </div>
+                          <div class="gg-switch-row">
+                            <span>插件注入</span>
+                            <button type="button" class="gg-switch" id="m01Sw2" role="switch" aria-checked="false" aria-label="插件注入">
+                              <span class="gg-switch-thumb"></span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- M-02 触发源锚定浮层 & Tooltip 串联零延迟 -->
+                  <section class="gg-card" id="card-M-02" data-card="M-02" style="z-index:15">
+                    <div class="gg-card-head">
+                      <div class="gg-card-title-row">
+                        <button type="button" class="gg-badge-id" data-jump="M-02">M-02</button>
+                        <h2 class="gg-card-heading">触发源锚定浮层 &amp; Tooltip 串联零延迟</h2>
+                      </div>
+                      <span class="gg-pill accent" id="m02StatusPill">160ms 入 / 120ms 退 · 6px 锚定</span>
+                    </div>
+
+                    <div class="gg-split-2">
+                      <!-- 通知中心浮层 -->
+                      <div class="gg-subcell">
+                        <div class="gg-sub-label">
+                          <span>#297 通知中心 384px 浮层</span>
+                          <span id="m02NotifOrigin">锚点：右上</span>
+                        </div>
+                        <div class="gg-row" style="justify-content:space-between">
+                          <div class="gg-anchor-wrap">
+                            <button type="button" class="gg-btn outline feel-after" id="m02NotifBtn" aria-expanded="false">
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                              通知中心（2）
+                            </button>
+                            <div class="gg-popover" id="m02NotifPopover" style="width:328px;top:calc(100% + 6px);left:0" role="dialog" aria-label="通知中心预览">
+                              <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--gg-surface);border-bottom:1px solid var(--gg-border)">
+                                <span style="font-size:13px;font-weight:600;color:var(--gg-ink)">通知中心</span>
+                                <span class="gg-pill accent" style="height:20px;font-size:11px">2 未读</span>
+                              </div>
+                              <div style="padding:10px;display:flex;flex-direction:column;gap:8px;font-size:12px">
+                                <div style="display:flex;justify-content:space-between">
+                                  <span style="font-weight:500;color:var(--gg-ink)">内置抓包同步完成</span>
+                                  <span style="color:var(--gg-muted)">14:22</span>
+                                </div>
+                                <div style="color:var(--gg-body)">已更新 52 名角色、1,184 件圣遗物与 1,246 条成就。</div>
+                              </div>
+                            </div>
+                          </div>
+                          <button type="button" class="gg-btn ghost compact feel-after" id="m02WrongOriginBtn">对比错误中心弹出</button>
+                        </div>
+                      </div>
+
+                      <!-- 圣遗物带图套装下拉菜单 -->
+                      <div class="gg-subcell">
+                        <div class="gg-sub-label">
+                          <span>#304 圣遗物套装下拉</span>
+                          <span id="m02SelectState">已收起</span>
+                        </div>
+                        <div class="gg-anchor-wrap" style="width:100%">
+                          <button type="button" class="gg-btn outline feel-after" id="m02SelectBtn" style="width:100%;justify-content:space-between" aria-expanded="false">
+                            <span id="m02SelectLabel" style="display:inline-flex;align-items:center;gap:8px">
+                              <span class="gg-rarity-tile">绝</span>绝缘之旗印（68）
+                            </span>
+                            <span id="m02SelectChev" style="display:inline-flex">
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                            </span>
+                          </button>
+                          <div class="gg-popover gg-select-panel" id="m02SelectPanel" role="listbox" aria-label="圣遗物套装">
+                            <button type="button" class="gg-menu-item selected" data-set="绝缘之旗印（68）" data-glyph="绝">
+                              <span style="display:inline-flex;align-items:center;gap:8px"><span class="gg-rarity-tile">绝</span>绝缘之旗印（68）</span>
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                            </button>
+                            <button type="button" class="gg-menu-item" data-set="黄金剧团（54）" data-glyph="剧">
+                              <span style="display:inline-flex;align-items:center;gap:8px"><span class="gg-rarity-tile">剧</span>黄金剧团（54）</span>
+                            </button>
+                            <button type="button" class="gg-menu-item" data-set="逐影猎人（49）" data-glyph="猎">
+                              <span style="display:inline-flex;align-items:center;gap:8px"><span class="gg-rarity-tile">猎</span>逐影猎人（49）</span>
+                            </button>
+                            <button type="button" class="gg-menu-item" data-set="饰金之梦（41）" data-glyph="饰">
+                              <span style="display:inline-flex;align-items:center;gap:8px"><span class="gg-rarity-tile">饰</span>饰金之梦（41）</span>
+                            </button>
+                            <button type="button" class="gg-menu-item" data-set="深林的记忆（37）" data-glyph="林">
+                              <span style="display:inline-flex;align-items:center;gap:8px"><span class="gg-rarity-tile">林</span>深林的记忆（37）</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 连续 5 图标按钮 Tooltip 组 -->
+                    <div class="gg-subcell">
+                      <div class="gg-sub-label">
+                        <span>连续 5 图标按钮 Tooltip 组（横扫体验首显延时 → 后续 0ms 直出）</span>
+                        <span class="gg-pill" id="m02TipBadge" style="height:20px;font-size:11px">未悬停</span>
+                      </div>
+                      <div class="gg-row" id="m02TipGroup" style="gap:6px">
+                        <div class="gg-anchor-wrap" data-tip="刷新当前数据">
+                          <button type="button" class="gg-icon-btn outline feel-after" aria-label="刷新当前数据">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                          </button>
+                          <span class="gg-tooltip-bubble">刷新当前数据</span>
+                        </div>
+                        <div class="gg-anchor-wrap" data-tip="筛选词条条件">
+                          <button type="button" class="gg-icon-btn outline feel-after" aria-label="筛选词条条件">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                          </button>
+                          <span class="gg-tooltip-bubble">筛选词条条件</span>
+                        </div>
+                        <div class="gg-anchor-wrap" data-tip="导出背包快照文件">
+                          <button type="button" class="gg-icon-btn outline feel-after" aria-label="导出背包快照文件">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                          </button>
+                          <span class="gg-tooltip-bubble">导出背包快照文件</span>
+                        </div>
+                        <div class="gg-anchor-wrap" data-tip="查看强化分布">
+                          <button type="button" class="gg-icon-btn outline feel-after" aria-label="查看强化分布">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/></svg>
+                          </button>
+                          <span class="gg-tooltip-bubble">查看强化分布</span>
+                        </div>
+                        <div class="gg-anchor-wrap" data-tip="打开视图设置">
+                          <button type="button" class="gg-icon-btn outline feel-after" aria-label="打开视图设置">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                          </button>
+                          <span class="gg-tooltip-bubble">打开视图设置</span>
+                        </div>
+                        <span style="font-size:12px;color:var(--gg-muted);margin-left:4px" id="m02TipHint">宽限期 300ms（NSH 0.10.1 原生支持）</span>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- M-03 可打断安全弹窗 & 滑出抽屉 -->
+                  <section class="gg-card" id="card-M-03" data-card="M-03">
+                    <div class="gg-card-head">
+                      <div class="gg-card-title-row">
+                        <button type="button" class="gg-badge-id" data-jump="M-03">M-03</button>
+                        <h2 class="gg-card-heading">可打断安全弹窗 &amp; 滑出抽屉</h2>
+                      </div>
+                      <span class="gg-pill accent">200/220ms 入 · 150ms 退 · 实时反向</span>
+                    </div>
+
+                    <div class="gg-split-2">
+                      <div class="gg-subcell">
+                        <div class="gg-sub-label">
+                          <span>高危确认弹窗（ConfirmDialog）</span>
+                          <span>scale 0.96 → 1</span>
+                        </div>
+                        <div class="gg-row">
+                          <button type="button" class="gg-btn danger feel-after" id="m03OpenDialogBtn">移除账号授权…</button>
+                          <button type="button" class="gg-btn outline compact feel-after" id="m03DialogBurstBtn">半途 Esc 打断演示</button>
+                        </div>
+                        <div style="font-size:12px;color:var(--gg-muted)" id="m03DialogLog">默认聚焦「取消」，Esc 归还焦点至触发按钮</div>
+                      </div>
+
+                      <div class="gg-subcell">
+                        <div class="gg-sub-label">
+                          <span>#305 成就详情 368px 右侧抽屉</span>
+                          <span id="m03DrawerProgress">进度 0%</span>
+                        </div>
+                        <div class="gg-row">
+                          <button type="button" class="gg-btn primary feel-after" id="m03OpenDrawerBtn">打开成就详情抽屉</button>
+                          <button type="button" class="gg-btn outline compact feel-after" id="m03DrawerBurstBtn">3 连点中途反向</button>
+                        </div>
+                        <div style="font-size:12px;color:var(--gg-muted)" id="m03DrawerLog">开合中途按 Esc 或连点从实时位移无缝接续</div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- M-04 就地展开与折叠平滑过渡 -->
+                  <section class="gg-card" id="card-M-04" data-card="M-04">
+                    <div class="gg-card-head">
+                      <div class="gg-card-title-row">
+                        <button type="button" class="gg-badge-id" data-jump="M-04">M-04</button>
+                        <h2 class="gg-card-heading">就地展开与折叠平滑过渡</h2>
+                      </div>
+                      <span class="gg-pill accent">临界阻尼 ζ=1.0 · 约 180ms 无回弹</span>
+                    </div>
+
+                    <div class="gg-split-2">
+                      <!-- #301 更换目录 -->
+                      <div class="gg-subcell">
+                        <div class="gg-sub-label">
+                          <span>#301 游戏管理 · 更换目录就地展开</span>
+                          <button type="button" class="gg-btn outline compact feel-after" id="m04DirToggle" aria-expanded="false">更改目录…</button>
+                        </div>
+                        <div style="font-size:12px;color:var(--gg-body)">D:\Games\Genshin Impact\Genshin Impact Game</div>
+                        <div class="gg-collapsible-clip" id="m04DirClip">
+                          <div class="gg-collapsible-inner" id="m04DirInner">
+                            <div class="gg-row">
+                              <input type="text" class="gg-input" value="D:\Games\Genshin Impact\Genshin Impact Game" aria-label="游戏目录路径">
+                              <button type="button" class="gg-btn primary compact feel-after" id="m04DirSave">应用</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- #305 多阶段成就组 -->
+                      <div class="gg-subcell">
+                        <div class="gg-sub-label">
+                          <span>#305 多阶段成就折叠组</span>
+                          <span class="gg-pill done" style="height:20px;font-size:11px">2 / 3 阶段</span>
+                        </div>
+                        <button type="button" class="gg-disc-head" id="m04AchToggle" aria-expanded="false">
+                          <span style="display:inline-flex;align-items:center;gap:6px">
+                            <span class="gg-disc-chev" id="m04AchChev">
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                            </span>
+                            <span>天地万象 · 往事追迹</span>
+                          </span>
+                          <span style="font-size:12px;color:var(--gg-muted)">原石 35</span>
+                        </button>
+                        <div class="gg-collapsible-clip" id="m04AchClip">
+                          <div class="gg-collapsible-inner" id="m04AchInner" style="font-size:12px">
+                            <div style="display:flex;justify-content:space-between;padding:4px 8px;border-radius:4px;background:var(--gg-card)"><span>阶段 I · 完成 10 次探索</span><span style="color:var(--gg-pos-ink);font-weight:500">已完成</span></div>
+                            <div style="display:flex;justify-content:space-between;padding:4px 8px;border-radius:4px;background:var(--gg-card)"><span>阶段 II · 完成 30 次探索</span><span style="color:var(--gg-pos-ink);font-weight:500">已完成</span></div>
+                            <div style="display:flex;justify-content:space-between;padding:4px 8px;border-radius:4px;background:var(--gg-card)"><span>阶段 III · 完成 60 次探索</span><span style="color:var(--gg-muted)">48 / 60</span></div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="gg-row" style="justify-content:space-between">
+                      <span style="font-size:12px;color:var(--gg-muted)">侧栏 212px ↔ 72px 联动左侧真实导航栏（LayoutAnimation 200ms ease-in-out）</span>
+                      <button type="button" class="gg-btn outline compact feel-after" id="m04SidebarToggleBtn">切换左侧栏展开 / 收起</button>
+                    </div>
+                  </section>
+
+                  <!-- M-05 拖动排序与临界阻尼弹簧归位 -->
+                  <section class="gg-card" id="card-M-05" data-card="M-05">
+                    <div class="gg-card-head">
+                      <div class="gg-card-title-row">
+                        <button type="button" class="gg-badge-id" data-jump="M-05">M-05</button>
+                        <h2 class="gg-card-heading">拖动排序与临界阻尼弹簧归位（#302 祈愿 4 池）</h2>
+                      </div>
+                      <div class="gg-row" style="gap:6px">
+                        <span class="gg-pill accent" id="m05ModePill">跟手 + 临界阻尼归位</span>
+                        <button type="button" class="gg-btn ghost compact feel-after" id="m05ResetBtn">恢复默认顺序</button>
+                      </div>
+                    </div>
+
+                    <div class="gg-subcell" style="padding:10px">
+                      <div class="gg-sub-label">
+                        <span>按住任意卡池拖动排序（抓哪跟哪不跳中心；键盘聚焦手柄后 ← / → 0ms 换位）</span>
+                        <span id="m05OrderText" style="color:var(--gg-ink);font-weight:500">顺序：角色 · 武器 · 常驻 · 集录</span>
+                      </div>
+                      <div class="gg-drag-board" id="m05DragBoard"></div>
+                    </div>
+                  </section>
+
+                  <!-- M-06 频率闸门 0ms 红线演示区 -->
+                  <section class="gg-card" id="card-M-06" data-card="M-06">
+                    <div class="gg-card-head">
+                      <div class="gg-card-title-row">
+                        <button type="button" class="gg-badge-id" data-jump="M-06">M-06</button>
+                        <h2 class="gg-card-heading">频率闸门 0ms 红线演示区</h2>
+                      </div>
+                      <div class="gg-seg" role="group" aria-label="红线对照">
+                        <button type="button" class="preview-btn active" id="m06GoodBtn" style="height:24px;font-size:11px">严守 0ms 瞬切</button>
+                        <button type="button" class="preview-btn audit-warn" id="m06BadBtn" style="height:24px;font-size:11px">反例：错误加 260ms</button>
+                      </div>
+                    </div>
+
+                    <div class="gg-subcell" style="gap:8px">
+                      <div class="gg-row" style="justify-content:space-between">
+                        <div class="gg-tabs" id="m06Tabs" role="tablist" aria-label="一级页签">
+                          <button type="button" class="gg-tab active" role="tab" aria-selected="true" data-tab="all"><span>全部记录</span><span class="gg-tab-line"></span></button>
+                          <button type="button" class="gg-tab" role="tab" aria-selected="false" data-tab="five"><span>五星出货</span><span class="gg-tab-line"></span></button>
+                          <button type="button" class="gg-tab" role="tab" aria-selected="false" data-tab="four"><span>四星记录</span><span class="gg-tab-line"></span></button>
+                        </div>
+                        <span class="gg-pill" id="m06LagPill">累计切换延迟：0 ms</span>
+                      </div>
+
+                      <div class="gg-row" id="m06Chips">
+                        <button type="button" class="gg-chip selected" data-pool="all">全部卡池</button>
+                        <button type="button" class="gg-chip" data-pool="char">角色活动</button>
+                        <button type="button" class="gg-chip" data-pool="weapon">武器活动</button>
+                        <button type="button" class="gg-chip" data-pool="std">常驻祈愿</button>
+                        <button type="button" class="gg-btn ghost compact" id="m06BurstTestBtn" style="margin-left:auto">快速连切 5 次体感对比</button>
+                      </div>
+
+                      <table class="gg-table" aria-label="祈愿明细样例">
+                        <thead>
+                          <tr>
+                            <th>名称</th>
+                            <th>卡池</th>
+                            <th class="num">星级</th>
+                            <th class="num">当次水位</th>
+                            <th class="num">时间</th>
+                          </tr>
+                        </thead>
+                        <tbody id="m06TableBody"></tbody>
+                      </table>
+                    </div>
+                  </section>
+
+                </div>
+              </div>
+
+              <!-- ===== 视图 2：MotionTokens 唯一事实来源总表 ===== -->
+              <div class="gg-spec-view" id="specView">
+                <div class="gg-spec-grid">
+                  <div class="gg-card">
+                    <div class="gg-card-head">
+                      <h2 class="gg-card-heading">ui/design/motion.ts 唯一事实来源预设草案</h2>
+                      <span class="gg-pill accent">严守 &lt; 300ms · 禁 ease-in · 退快于进</span>
+                    </div>
+                    <table class="gg-spec-table">
+                      <thead>
+                        <tr><th>令牌常量</th><th>数值 / 参数</th><th>适用原语</th><th>reduceMotion</th></tr>
+                      </thead>
+                      <tbody>
+                        <tr><td><span class="gg-code">MOTION_NONE_MS</span></td><td><span class="gg-code">0</span></td><td>键盘路径、侧栏切页、PageTabs、FilterChip、DataTable</td><td>0ms</td></tr>
+                        <tr><td><span class="gg-code">MOTION_HOVER_MS</span></td><td><span class="gg-code">120</span> / <span class="gg-code">ease</span></td><td>按钮、图标按钮、列表行悬停背景/边框过渡</td><td>0ms</td></tr>
+                        <tr><td><span class="gg-code">MOTION_PRESS_MS</span></td><td><span class="gg-code">120</span> / <span class="gg-code">scale(0.97 / 0.95)</span></td><td>Button（0.97）、IconButton（0.95）、AlertBanner 操作钮</td><td>scale(1)</td></tr>
+                        <tr><td><span class="gg-code">MOTION_TOGGLE_MS</span></td><td><span class="gg-code">150</span> / <span class="gg-code">EASE_OUT_SOFT</span></td><td>ToggleSwitch 滑块（仅指针；键盘 0ms）</td><td>0ms</td></tr>
+                        <tr><td><span class="gg-code">MOTION_SEGMENT_MS</span></td><td><span class="gg-code">160</span> / <span class="gg-code">EASE_OUT_SOFT</span></td><td>SegmentedControl 轨道滑块（方向键 0ms）</td><td>0ms</td></tr>
+                        <tr><td><span class="gg-code">MOTION_POPOVER_ENTER_MS</span> / <span class="gg-code">EXIT_MS</span></td><td><span class="gg-code">160</span> 入 / <span class="gg-code">120</span> 退 + 6px + scale 0.96</td><td>Popover、通知中心、SelectControl、套装下拉</td><td>0ms 直显</td></tr>
+                        <tr><td><span class="gg-code">MOTION_DIALOG_ENTER_MS</span> / <span class="gg-code">EXIT_MS</span></td><td><span class="gg-code">200</span> 入 / <span class="gg-code">150</span> 退 + scale 0.96</td><td>ConfirmDialog、ContentDialog、ModalDialog</td><td>0ms 直显</td></tr>
+                        <tr><td><span class="gg-code">MOTION_DRAWER_ENTER_MS</span> / <span class="gg-code">EXIT_MS</span></td><td><span class="gg-code">220</span> 入 / <span class="gg-code">150</span> 退 + translateX 28px</td><td>#305 成就详情 368px 抽屉</td><td>0ms 直显</td></tr>
+                        <tr><td><span class="gg-code">MOTION_LAYOUT_MS</span></td><td><span class="gg-code">200</span> / <span class="gg-code">EASE_IN_OUT</span></td><td>AppShell 侧栏 212↔72px 用户手动收放</td><td>0ms 跳变</td></tr>
+                        <tr><td><span class="gg-code">MOTION_TOOLTIP_DELAY_MS</span> / <span class="gg-code">GRACE_MS</span></td><td><span class="gg-code">150</span> 首显 / <span class="gg-code">300</span> 连续免延时</td><td>nsh/base Tooltip 原生宽限期 + startingStyle</td><td>0ms 直显</td></tr>
+                        <tr><td><span class="gg-code">SPRING_DISCLOSURE</span></td><td><span class="gg-code">{ stiffness: 420, damping: 41, mass: 1 }</span>（ζ≈1.0）</td><td>Collapsible(reveal) 就地展开、多阶段成就</td><td>0ms 跳变</td></tr>
+                        <tr><td><span class="gg-code">SPRING_DRAG_SETTLE</span></td><td><span class="gg-code">{ stiffness: 360, damping: 35, mass: 1 }</span>（ζ≈0.92）</td><td>#302 祈愿 4 卡池拖拽松手带初速收敛</td><td>0ms 落位</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="gg-card">
+                    <div class="gg-card-head">
+                      <h2 class="gg-card-heading">NSH 0.10.1 源码实测 API 映射与边界</h2>
+                      <span class="gg-pill">已核验 Cargo Registry 0.10.1</span>
+                    </div>
+                    <table class="gg-spec-table">
+                      <thead>
+                        <tr><th>能力项</th><th>0.10.1 状态</th><th>核验结论与工程用法</th></tr>
+                      </thead>
+                      <tbody>
+                        <tr><td><span class="gg-code">transitionProperty/Duration/TimingFunction</span></td><td><span class="gg-tag-ok">可用</span></td><td>桌面后端 <span class="gg-code">Live</span> 自带从当前值无缝反向；禁 <span class="gg-code">all</span></td></tr>
+                        <tr><td><span class="gg-code">createAnimatedValue</span> / <span class="gg-code">createMotion</span></td><td><span class="gg-tag-ok">可用</span></td><td>9 GPU 通道 + <span class="gg-code">timing/spring/decay</span>；spring 打断保留速度</td></tr>
+                        <tr><td><span class="gg-code">LayoutAnimation.configureNext</span></td><td><span class="gg-tag-ok">可用</span></td><td>支持 <span class="gg-code">bezier</span> 与物理 <span class="gg-code">spring</span>；补齐侧栏收放过渡</td></tr>
+                        <tr><td><span class="gg-code">nsh/base Collapsible (reveal)</span></td><td><span class="gg-tag-ok">可用</span></td><td>原生裁剪高度 + 临界阻尼弹簧 + 收起保活子树</td></tr>
+                        <tr><td><span class="gg-code">nsh/base Tooltip</span></td><td><span class="gg-tag-ok">可用</span></td><td>原生内置 300ms 连续悬停宽限期与 <span class="gg-code">startingStyle</span></td></tr>
+                        <tr><td><span class="gg-code">pan / onPanStart / onPanEnd / PanResponder</span></td><td><span class="gg-tag-ok">可用</span></td><td><span class="gg-code">pan</span> 绑 UI 线程动画值；无 <span class="gg-code">onPanUpdate</span>，跨格重排配合 <span class="gg-code">PanResponder</span></td></tr>
+                        <tr><td><span class="gg-code">Dialog animation</span> / <span class="gg-code">SheetMotion</span></td><td><span class="gg-tag-warn">受限</span></td><td>Dialog 仅 slide/fade/none；Sheet 退场硬编码 <span class="gg-code">easeIn</span>。改用 <span class="gg-code">animation="none"</span> + <span class="gg-code">createMotion</span></td></tr>
+                        <tr><td>自定义 <span class="gg-code">@keyframes</span> / 独立 <span class="gg-code">TooltipGroup</span></td><td><span class="gg-tag-no">不存在</span></td><td>样式 <span class="gg-code">animationName</span> 仅内置 4 预设；Tooltip 组无需额外容器</td></tr>
+                      </tbody>
+                    </table>
+                    <div class="gg-subcell" style="gap:6px">
+                      <div class="gg-sub-label"><span>不可逾越的动效红线</span></div>
+                      <div style="font-size:12px;color:var(--gg-body);line-height:1.55">
+                        1. 键盘路径、主导航、一级下划线页签、筛选芯片、滚动数据表严格 <span class="gg-code">0ms</span>。<br>
+                        2. 严禁 <span class="gg-code">ease-in</span>、严禁 <span class="gg-code">scale(0)</span>、严禁任何投影或左竖条选中、严禁 <span class="gg-code">transition: all</span>。<br>
+                        3. 常规动效 &lt; 300ms，弹窗/抽屉/Toast ≤ 350ms，退出必须快于进入，100% 响应 <span class="gg-code">reduceMotion()</span>。
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+
+        <!-- M-03 确认弹窗浮层 -->
+        <div class="gg-modal-layer" id="m03ModalLayer" role="alertdialog" aria-modal="true" aria-labelledby="m03DialogTitle">
+          <div class="gg-backdrop" id="m03ModalBackdrop"></div>
+          <div class="gg-dialog-card" id="m03DialogCard">
+            <div style="display:flex;align-items:flex-start;gap:12px">
+              <div style="width:36px;height:36px;border-radius:999px;background:var(--gg-danger-icon-bg);color:var(--gg-danger-ink);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;min-width:0;flex:1">
+                <h3 id="m03DialogTitle" style="margin:0;font-size:16px;font-weight:600;color:var(--gg-ink)">确认移除 UID 100234567 的米游社授权？</h3>
+                <p style="margin:0;font-size:13px;color:var(--gg-body)">将撤销本机保存的登录凭证并停止自动签到；已保存在本机的祈愿记录、背包仓库与成就进度仍会保留。</p>
+              </div>
+            </div>
+            <div class="gg-hairline"></div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button type="button" class="gg-btn outline feel-after" id="m03DialogCancel">取消</button>
+              <button type="button" class="gg-btn danger feel-after" id="m03DialogConfirm">移除授权</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- M-03 成就详情 368px 右侧滑出抽屉 -->
+        <div class="gg-drawer-layer" id="m03DrawerLayer" role="dialog" aria-label="成就详情抽屉">
+          <div class="gg-drawer-scrim" id="m03DrawerScrim"></div>
+          <aside class="gg-drawer-panel" id="m03DrawerPanel">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--gg-border)">
+              <span style="font-size:16px;font-weight:600;color:var(--gg-ink)">成就详情</span>
+              <button type="button" class="gg-icon-btn feel-after" id="m03DrawerClose" aria-label="关闭抽屉">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>
+              </button>
+            </div>
+            <div style="padding:16px;display:flex;flex-direction:column;gap:14px;flex:1;overflow-y:auto">
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <div style="font-size:20px;font-weight:600;color:var(--gg-ink)">「…而我将重塑旧日之梦」</div>
+                <div style="font-size:13px;color:var(--gg-body)">在枫丹廷完成全部三阶段回忆回溯委托。</div>
+              </div>
+              <div class="gg-subcell">
+                <div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--gg-muted)">所属合辑</span><span style="color:var(--gg-ink);font-weight:500">天地万象</span></div>
+                <div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--gg-muted)">奖励原石</span><span style="color:var(--gg-ink);font-weight:500">10 原石</span></div>
+                <div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--gg-muted)">完成状态</span><span style="color:var(--gg-pos-ink);font-weight:500">已完成 · 内置抓包</span></div>
+                <div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--gg-muted)">完成时间</span><span style="color:var(--gg-ink)">2026-12-18 21:04</span></div>
+              </div>
+              <div class="gg-subcell">
+                <div class="gg-sub-label"><span>可打断测试提示</span></div>
+                <div style="font-size:12px;color:var(--gg-body)">切到「0.1× 慢放审计」后，在抽屉滑入半途按 Esc 或再点触发钮，观察其从实时位移平滑反向收起，不跳回起点。</div>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ===== 全局状态与审计倍速 ===== */
+  const state = {
+    mode: "after",     // "after" | "before"
+    speed: 1,          // 1 | 10 (0.1x slow-mo)
+    reduced: false,
+    theme: "light",
+    view: "lab",
+    zoom: "fit",
+    sidebarCollapsed: false,
+    m06BadMode: false,
+    m06CumulativeLag: 0
+  };
+
+  const ggWindow = document.getElementById("ggWindow");
+  const stageOuter = document.getElementById("stageOuter");
+  const stageViewport = document.getElementById("stageViewport");
+  const scaleReadout = document.getElementById("scaleReadout");
+  const teleModeText = document.getElementById("teleModeText");
+  const teleSpeedText = document.getElementById("teleSpeedText");
+  const teleReducedText = document.getElementById("teleReducedText");
+  const teleEventText = document.getElementById("teleEventText");
+
+  function logTele(msg) {
+    teleEventText.textContent = msg;
+  }
+
+  function effMs(ms) {
+    if (state.reduced) return 0;
+    return Math.round(ms * state.speed);
+  }
+
+  /* ===== 1920x1280 ResizeObserver 缩放引擎 ===== */
+  function updateScale() {
+    const avail = Math.max(320, stageOuter.clientWidth);
+    const scale = state.zoom === "100" ? 1 : Math.min(1, avail / 1920);
+    ggWindow.style.transform = "scale(" + scale.toFixed(4) + ")";
+    stageViewport.style.width = Math.round(1920 * scale) + "px";
+    stageViewport.style.height = Math.round(1280 * scale) + "px";
+    scaleReadout.textContent = "1920×1280 · " + Math.round(scale * 100) + "%";
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(updateScale).observe(stageOuter);
+  }
+  window.addEventListener("resize", updateScale);
+  updateScale();
+
+  /* ===== 顶部宿主控制条同步 ===== */
+  function applyGlobalFlags() {
+    ggWindow.setAttribute("data-gg-theme", state.theme);
+    ggWindow.setAttribute("data-feel", state.mode);
+    ggWindow.setAttribute("data-reduced", String(state.reduced));
+    ggWindow.style.setProperty("--m-scale", state.reduced ? "0" : String(state.speed));
+
+    const feelBtns = ggWindow.querySelectorAll(".gg-btn:not([data-fixed-feel]), .gg-icon-btn:not([data-fixed-feel])");
+    const isAfterFeel = state.mode !== "before";
+    feelBtns.forEach(function (el) {
+      el.classList.toggle("feel-after", isAfterFeel);
+      el.classList.toggle("feel-before", !isAfterFeel);
+    });
+
+    const sidebar = document.getElementById("ggSidebar");
+    sidebar.classList.toggle("anim-layout", isAfterFeel && !state.reduced);
+
+    teleModeText.textContent =
+      state.mode === "after" ? "改后 · 推荐手感" :
+      state.mode === "split" ? "同屏并排对照（左改前 / 右改后）" :
+      "改前 · 现状僵硬";
+    teleSpeedText.textContent = state.speed === 10 ? "0.1× 慢放审计（时长 ×10）" : "1× 正常";
+    teleReducedText.textContent = state.reduced ? "已开启（0ms 收敛）" : "关闭";
+
+    document.getElementById("m05ModePill").textContent =
+      state.reduced ? "减弱动效 · 0ms" :
+      state.mode === "split" ? "并排：前 2 池改前 · 后 2 池改后" :
+      (state.mode === "after" ? "跟手 + 临界阻尼归位" : "改前 · 松手生硬跳格");
+    document.getElementById("m02StatusPill").textContent =
+      state.reduced ? "减弱动效 · 0ms 直出" :
+      state.mode === "split" ? "并排：左浮层改前 · 右下拉改后" :
+      (state.mode === "after" ? "160ms 入 / 120ms 退 · 6px 锚定" : "改前 · 无滑移硬切");
+    document.getElementById("m01StatusPill").textContent =
+      state.reduced ? "减弱动效 · scale(1)" :
+      state.mode === "split" ? "并排：左改前无缩 · 右改后 0.97" :
+      (state.mode === "after" ? "120ms · scale(0.97/0.95) · 键盘 0ms" : "改前 · 漏 transform 过渡");
+
+    document.getElementById("labView").classList.toggle("hidden", state.view !== "lab");
+    document.getElementById("specView").classList.toggle("visible", state.view === "spec");
+    updateScale();
+  }
+
+  document.querySelectorAll(".preview-btn[data-ctrl]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const ctrl = btn.getAttribute("data-ctrl");
+      const val = btn.getAttribute("data-val");
+      const seg = btn.parentElement;
+      seg.querySelectorAll(".preview-btn").forEach(function (b) { b.classList.remove("active"); });
+      btn.classList.add("active");
+      if (ctrl === "mode") state.mode = val;
+      if (ctrl === "speed") state.speed = Number(val);
+      if (ctrl === "reduced") state.reduced = val === "true";
+      if (ctrl === "theme") state.theme = val;
+      if (ctrl === "view") state.view = val;
+      if (ctrl === "zoom") state.zoom = val;
+      applyGlobalFlags();
+      logTele("切换控制条：" + btn.textContent.trim());
+    });
+  });
+
+  document.getElementById("topbarThemeBtn").addEventListener("click", function () {
+    state.theme = state.theme === "light" ? "dark" : "light";
+    document.querySelectorAll('.preview-btn[data-ctrl="theme"]').forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-val") === state.theme);
+    });
+    applyGlobalFlags();
+    logTele("顶栏切换主题：" + (state.theme === "light" ? "浅色沙米" : "深色冷石板"));
+  });
+
+  /* ===== M-01 ~ M-06 双向高亮联动 ===== */
+  function highlightCard(id) {
+    document.querySelectorAll(".gg-index-pill").forEach(function (p) {
+      p.classList.toggle("active", p.getAttribute("data-jump") === id);
+    });
+    document.querySelectorAll(".gg-card[data-card]").forEach(function (c) {
+      c.classList.toggle("highlighted", c.getAttribute("data-card") === id);
+    });
+    const target = document.getElementById("card-" + id);
+    if (target && state.view === "lab") {
+      target.scrollIntoView({ behavior: "auto", block: "nearest" });
+    }
+  }
+  document.querySelectorAll("[data-jump]").forEach(function (el) {
+    el.addEventListener("click", function () {
+      const id = el.getAttribute("data-jump");
+      if (state.view !== "lab") {
+        state.view = "lab";
+        document.querySelectorAll('.preview-btn[data-ctrl="view"]').forEach(function (b) {
+          b.classList.toggle("active", b.getAttribute("data-val") === "lab");
+        });
+        applyGlobalFlags();
+      }
+      highlightCard(id);
+      logTele("聚焦试验台：" + id);
+    });
+  });
+
+  /* ===== 通用可打断缓动插值引擎（支持实时 0.1x 慢放与中途反向） ===== */
+  function cubicBezierY(t, x1, y1, x2, y2) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    let u = t;
+    for (let i = 0; i < 6; i++) {
+      const inv = 1 - u;
+      const x = 3 * inv * inv * u * x1 + 3 * inv * u * u * x2 + u * u * u;
+      const dx = 3 * inv * inv * x1 + 6 * inv * u * (x2 - x1) + 3 * u * u * (1 - x2);
+      if (Math.abs(dx) < 1e-5) break;
+      u = Math.max(0, Math.min(1, u - (x - t) / dx));
+    }
+    const inv = 1 - u;
+    return 3 * inv * inv * u * y1 + 3 * inv * u * u * y2 + u * u * u;
+  }
+
+  function createInterruptibleTrack(onRender, onSettled) {
+    let val = 0;
+    let startVal = 0;
+    let targetVal = 0;
+    let elapsed = 0;
+    let duration = 0;
+    let lastTs = 0;
+    let rafId = 0;
+
+    function tick(ts) {
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(64, ts - lastTs);
+      lastTs = ts;
+      const scaledDur = duration * state.speed;
+      if (state.reduced || scaledDur <= 0) {
+        val = targetVal;
+        rafId = 0;
+        onRender(val);
+        if (onSettled) onSettled(val);
+        return;
+      }
+      elapsed += dt;
+      const p = Math.min(1, elapsed / scaledDur);
+      const eased = cubicBezierY(p, 0.23, 1, 0.32, 1);
+      val = startVal + (targetVal - startVal) * eased;
+      onRender(val);
+      if (p < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        val = targetVal;
+        rafId = 0;
+        onRender(val);
+        if (onSettled) onSettled(val);
+      }
+    }
+
+    return {
+      get: function () { return val; },
+      to: function (nextTarget, baseMs) {
+        if (rafId) cancelAnimationFrame(rafId);
+        startVal = val;
+        targetVal = nextTarget;
+        elapsed = 0;
+        duration = baseMs;
+        lastTs = 0;
+        if (state.reduced || baseMs <= 0) {
+          val = nextTarget;
+          onRender(val);
+          if (onSettled) onSettled(val);
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+  }
+
+  /* ===== M-01：按压微反馈、SegmentedControl 与 ToggleSwitch ===== */
+  document.querySelectorAll("[data-tele]").forEach(function (el) {
+    el.addEventListener("pointerdown", function () {
+      logTele(el.getAttribute("data-tele"));
+    });
+  });
+
+  const m01Seg = document.getElementById("m01Seg");
+  const m01SegThumb = document.getElementById("m01SegThumb");
+  const m01SegOpts = Array.from(m01Seg.querySelectorAll(".gg-seg-opt"));
+  const m01SegReadout = document.getElementById("m01SegReadout");
+  let m01SegIndex = 0;
+
+  function placeSegThumb(idx, isKeyboard) {
+    const opt = m01SegOpts[idx];
+    if (!opt) return;
+    const ms = (isKeyboard || state.reduced || state.mode === "before") ? 0 : effMs(160);
+    m01SegThumb.style.transition = ms > 0
+      ? "transform " + ms + "ms cubic-bezier(0.22, 1, 0.36, 1), width " + ms + "ms cubic-bezier(0.22, 1, 0.36, 1)"
+      : "none";
+    m01SegThumb.style.width = opt.offsetWidth + "px";
+    m01SegThumb.style.transform = "translateX(" + opt.offsetLeft + "px)";
+    m01SegOpts.forEach(function (o, i) {
+      o.classList.toggle("active", i === idx);
+      o.setAttribute("aria-checked", String(i === idx));
+    });
+    m01SegIndex = idx;
+    const tag = isKeyboard ? "键盘 · 0ms（遵守频率闸门）" : (ms > 0 ? "指针 · " + ms + "ms ease-out" : "0ms 瞬切");
+    m01SegReadout.textContent = tag;
+    logTele("M-01 分段控件 → " + opt.textContent + "（" + tag + "）");
+  }
+
+  m01SegOpts.forEach(function (opt, idx) {
+    opt.addEventListener("click", function (e) {
+      placeSegThumb(idx, e.detail === 0);
+    });
+    opt.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        const next = (m01SegIndex + 1) % m01SegOpts.length;
+        m01SegOpts[next].focus();
+        placeSegThumb(next, true);
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const prev = (m01SegIndex - 1 + m01SegOpts.length) % m01SegOpts.length;
+        m01SegOpts[prev].focus();
+        placeSegThumb(prev, true);
+      }
+    });
+  });
+  setTimeout(function () { placeSegThumb(0, true); }, 0);
+
+  function bindSwitch(id, label) {
+    const sw = document.getElementById(id);
+    const thumb = sw.querySelector(".gg-switch-thumb");
+    function toggle(isKeyboard) {
+      const next = !sw.classList.contains("on");
+      const ms = (isKeyboard || state.reduced) ? 0 : (state.mode === "after" ? effMs(150) : effMs(150));
+      const kbInstant = isKeyboard && state.mode === "after";
+      const realMs = kbInstant || state.reduced ? 0 : ms;
+      sw.style.transition = realMs > 0 ? "background-color " + realMs + "ms ease-out, border-color " + realMs + "ms ease-out" : "none";
+      thumb.style.transition = realMs > 0 ? "transform " + realMs + "ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
+      sw.classList.toggle("on", next);
+      sw.setAttribute("aria-checked", String(next));
+      logTele("M-01 开关「" + label + "」→ " + (next ? "开" : "关") + "（" + (isKeyboard ? (state.mode === "after" ? "键盘 0ms 瞬切" : "改前键盘仍走 " + realMs + "ms") : "指针 " + realMs + "ms") + "）");
+    }
+    sw.addEventListener("click", function (e) {
+      toggle(e.detail === 0);
+    });
+  }
+  bindSwitch("m01Sw1", "自动签到");
+  bindSwitch("m01Sw2", "插件注入");
+
+  /* ===== M-02：锚定浮层（顶栏通知、卡内通知、圣遗物套装）+ Tooltip 连续 0ms 组 ===== */
+  function createPopoverController(panelEl, triggerEl, opts) {
+    let isOpen = false;
+    let wrongCenterMode = false;
+    const track = createInterruptibleTrack(function (v) {
+      if (v <= 0.001) {
+        panelEl.classList.remove("mounted");
+        return;
+      }
+      panelEl.classList.add("mounted");
+      if (state.mode === "before" && !wrongCenterMode) {
+        panelEl.style.opacity = String(v);
+        panelEl.style.transformOrigin = opts.origin;
+        panelEl.style.transform = "scale(" + (0.95 + 0.05 * v).toFixed(4) + ")";
+        return;
+      }
+      if (wrongCenterMode) {
+        panelEl.style.opacity = String(v);
+        panelEl.style.transformOrigin = "center center";
+        panelEl.style.transform = "scale(" + (0.86 + 0.14 * v).toFixed(4) + ")";
+        return;
+      }
+      const dy = (1 - v) * (opts.slideY || -6);
+      const sc = 0.96 + 0.04 * v;
+      panelEl.style.transformOrigin = opts.origin;
+      panelEl.style.opacity = String(v);
+      panelEl.style.transform = "translateY(" + dy.toFixed(2) + "px) scale(" + sc.toFixed(4) + ")";
+    });
+
+    return {
+      isOpen: function () { return isOpen; },
+      setWrongCenter: function (flag) { wrongCenterMode = flag; },
+      setOpen: function (next) {
+        isOpen = next;
+        triggerEl.setAttribute("aria-expanded", String(next));
+        if (next) panelEl.classList.add("mounted");
+        const dur = state.mode === "before" && !wrongCenterMode
+          ? (opts.beforeZero ? 0 : (next ? 150 : 120))
+          : (next ? (opts.enterMs || 160) : (opts.exitMs || 120));
+        track.to(next ? 1 : 0, dur);
+        logTele(opts.name + (next ? "展开" : "收起") + "（" + (state.reduced ? "0ms" : effMs(dur) + "ms") + (wrongCenterMode ? " · 错误中心弹出反例" : (state.mode === "after" ? " · 锚定 " + opts.origin + " + 6px 位移" : " · 改前无位移")) + "）");
+      }
+    };
+  }
+
+  const topbarNotifCtrl = createPopoverController(
+    document.getElementById("topbarNotifPanel"),
+    document.getElementById("topbarBellBtn"),
+    { name: "顶栏通知中心 ", origin: "right top", slideY: -6, enterMs: 160, exitMs: 120 }
+  );
+  document.getElementById("topbarBellBtn").addEventListener("click", function (e) {
+    e.stopPropagation();
+    topbarNotifCtrl.setOpen(!topbarNotifCtrl.isOpen());
+  });
+  document.getElementById("topbarNotifClose").addEventListener("click", function () {
+    topbarNotifCtrl.setOpen(false);
+  });
+
+  const m02NotifCtrl = createPopoverController(
+    document.getElementById("m02NotifPopover"),
+    document.getElementById("m02NotifBtn"),
+    { name: "M-02 通知浮层 ", origin: "left top", slideY: -6, enterMs: 160, exitMs: 120 }
+  );
+  document.getElementById("m02NotifBtn").addEventListener("click", function (e) {
+    e.stopPropagation();
+    m02NotifCtrl.setWrongCenter(false);
+    document.getElementById("m02NotifOrigin").textContent = "锚点：触发源左上";
+    m02NotifCtrl.setOpen(!m02NotifCtrl.isOpen());
+  });
+  document.getElementById("m02WrongOriginBtn").addEventListener("click", function (e) {
+    e.stopPropagation();
+    m02NotifCtrl.setWrongCenter(true);
+    document.getElementById("m02NotifOrigin").textContent = "反例：中心缩放弹出";
+    m02NotifCtrl.setOpen(false);
+    setTimeout(function () { m02NotifCtrl.setOpen(true); }, 30);
+  });
+
+  const m02SelectBtn = document.getElementById("m02SelectBtn");
+  const m02SelectPanel = document.getElementById("m02SelectPanel");
+  const m02SelectChev = document.getElementById("m02SelectChev");
+  const m02SelectState = document.getElementById("m02SelectState");
+  const m02SelectCtrl = createPopoverController(
+    m02SelectPanel,
+    m02SelectBtn,
+    { name: "M-02 圣遗物套装下拉 ", origin: "left top", slideY: -6, enterMs: 160, exitMs: 120, beforeZero: true }
+  );
+  function syncSelectChev(open) {
+    const ms = state.reduced ? 0 : effMs(150);
+    m02SelectChev.style.transition = ms > 0 ? "transform " + ms + "ms cubic-bezier(0.22,1,0.36,1)" : "none";
+    m02SelectChev.style.transform = open ? "rotate(180deg)" : "rotate(0deg)";
+    m02SelectState.textContent = open ? "已展开" : "已收起";
+  }
+  m02SelectBtn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    const next = !m02SelectCtrl.isOpen();
+    m02SelectCtrl.setOpen(next);
+    syncSelectChev(next);
+  });
+  const checkTemplate = m02SelectPanel.querySelector(".gg-menu-item.selected svg").cloneNode(true);
+  m02SelectPanel.querySelectorAll(".gg-menu-item").forEach(function (item) {
+    item.addEventListener("click", function () {
+      m02SelectPanel.querySelectorAll(".gg-menu-item").forEach(function (i) {
+        i.classList.remove("selected");
+        const svg = i.querySelector("svg");
+        if (svg) svg.remove();
+      });
+      item.classList.add("selected");
+      item.appendChild(checkTemplate.cloneNode(true));
+      document.getElementById("m02SelectLabel").innerHTML =
+        '<span class="gg-rarity-tile">' + item.getAttribute("data-glyph") + "</span>" + item.getAttribute("data-set");
+      m02SelectCtrl.setOpen(false);
+      syncSelectChev(false);
+    });
+  });
+
+  /* 连续 5 图标按钮 Tooltip 宽限期组 */
+  const m02TipGroup = document.getElementById("m02TipGroup");
+  const m02TipBadge = document.getElementById("m02TipBadge");
+  let tipGraceUntil = 0;
+  let tipDelayTimer = 0;
+  let activeTipWrap = null;
+
+  function hideTip(wrap) {
+    if (!wrap) return;
+    const bubble = wrap.querySelector(".gg-tooltip-bubble");
+    const ms = state.reduced || state.mode === "before" ? 0 : effMs(100);
+    bubble.style.transition = ms > 0 ? "opacity " + ms + "ms ease-out, transform " + ms + "ms ease-out" : "none";
+    bubble.style.opacity = "0";
+    bubble.style.transform = "translate(-50%, 4px) scale(0.95)";
+  }
+
+  m02TipGroup.querySelectorAll(".gg-anchor-wrap[data-tip]").forEach(function (wrap) {
+    const bubble = wrap.querySelector(".gg-tooltip-bubble");
+    const text = wrap.getAttribute("data-tip");
+
+    wrap.addEventListener("pointerenter", function () {
+      clearTimeout(tipDelayTimer);
+      if (activeTipWrap && activeTipWrap !== wrap) hideTip(activeTipWrap);
+      activeTipWrap = wrap;
+      const now = performance.now();
+      const inGrace = state.mode === "after" && now <= tipGraceUntil;
+
+      if (inGrace || state.reduced) {
+        bubble.style.transition = "none";
+        bubble.style.opacity = "1";
+        bubble.style.transform = "translate(-50%, 0px) scale(1)";
+        m02TipBadge.textContent = state.reduced ? "减弱动效 · 0ms" : "连续串联 · 0ms 直出";
+        m02TipBadge.className = "gg-pill accent";
+        logTele("M-02 Tooltip「" + text + "」· 宽限期内 0ms 零延迟直出");
+      } else {
+        const waitMs = effMs(150);
+        m02TipBadge.textContent = "首显等待 " + waitMs + "ms…";
+        m02TipBadge.className = "gg-pill";
+        tipDelayTimer = setTimeout(function () {
+          if (activeTipWrap !== wrap) return;
+          const animMs = state.mode === "after" ? effMs(125) : 0;
+          bubble.style.transition = animMs > 0
+            ? "opacity " + animMs + "ms cubic-bezier(0.23,1,0.32,1), transform " + animMs + "ms cubic-bezier(0.23,1,0.32,1)"
+            : "none";
+          bubble.style.opacity = "1";
+          bubble.style.transform = "translate(-50%, 0px) scale(1)";
+          m02TipBadge.textContent = state.mode === "after" ? "首显 " + animMs + "ms（已激活 300ms 宽限期）" : "改前 · 每次均重等 " + waitMs + "ms";
+          m02TipBadge.className = state.mode === "after" ? "gg-pill accent" : "gg-pill warn";
+          logTele("M-02 Tooltip「" + text + "」· 首显延迟 " + waitMs + "ms");
+        }, waitMs);
+      }
+    });
+
+    wrap.addEventListener("pointerleave", function () {
+      clearTimeout(tipDelayTimer);
+      if (activeTipWrap === wrap) {
+        const wasVisible = bubble.style.opacity === "1";
+        hideTip(wrap);
+        if (wasVisible && state.mode === "after") {
+          tipGraceUntil = performance.now() + 300 * state.speed;
+        }
+        activeTipWrap = null;
+      }
+    });
+  });
+
+  /* ===== M-03：可打断安全弹窗 & 368px 右侧滑出抽屉 ===== */
+  const m03ModalLayer = document.getElementById("m03ModalLayer");
+  const m03ModalBackdrop = document.getElementById("m03ModalBackdrop");
+  const m03DialogCard = document.getElementById("m03DialogCard");
+  const m03OpenDialogBtn = document.getElementById("m03OpenDialogBtn");
+  const m03DialogCancel = document.getElementById("m03DialogCancel");
+  let dialogOpen = false;
+
+  const dialogTrack = createInterruptibleTrack(function (v) {
+    if (v <= 0.001) {
+      m03ModalLayer.classList.remove("mounted");
+      return;
+    }
+    m03ModalLayer.classList.add("mounted");
+    m03ModalBackdrop.style.opacity = String(v);
+    m03DialogCard.style.opacity = String(v);
+    if (state.mode === "after" && !state.reduced) {
+      const sc = 0.96 + 0.04 * v;
+      m03DialogCard.style.transform = "scale(" + sc.toFixed(4) + ")";
+    } else {
+      m03DialogCard.style.transform = "scale(1)";
+    }
+  });
+
+  function setDialogOpen(next, reason) {
+    dialogOpen = next;
+    if (next) {
+      m03ModalLayer.classList.add("mounted");
+      setTimeout(function () { m03DialogCancel.focus(); }, 0);
+    } else {
+      m03OpenDialogBtn.focus();
+    }
+    const baseMs = state.mode === "after" ? (next ? 200 : 150) : (next ? 180 : 0);
+    dialogTrack.to(next ? 1 : 0, baseMs);
+    document.getElementById("m03DialogLog").textContent =
+      (next ? "已打开（焦点→取消）" : "已关闭（" + (reason || "取消") + " · 焦点已归还）") +
+      " · 进度起点 " + Math.round(dialogTrack.get() * 100) + "%";
+    logTele("M-03 确认弹窗 " + (next ? "进场 " : "退场 ") + effMs(baseMs) + "ms（可中途打断）");
+  }
+
+  m03OpenDialogBtn.addEventListener("click", function () { setDialogOpen(true); });
+  m03DialogCancel.addEventListener("click", function () { setDialogOpen(false, "点击取消"); });
+  document.getElementById("m03DialogConfirm").addEventListener("click", function () { setDialogOpen(false, "确认操作"); });
+  document.getElementById("m03DialogBurstBtn").addEventListener("click", function () {
+    setDialogOpen(true);
+    setTimeout(function () {
+      if (dialogOpen) setDialogOpen(false, "半途 Esc 打断反向");
+    }, Math.max(70, Math.round(effMs(200) * 0.48)));
+  });
+
+  /* 成就详情 368px 右侧抽屉 */
+  const m03DrawerLayer = document.getElementById("m03DrawerLayer");
+  const m03DrawerScrim = document.getElementById("m03DrawerScrim");
+  const m03DrawerPanel = document.getElementById("m03DrawerPanel");
+  const m03OpenDrawerBtn = document.getElementById("m03OpenDrawerBtn");
+  const m03DrawerProgress = document.getElementById("m03DrawerProgress");
+  let drawerOpen = false;
+
+  const drawerTrack = createInterruptibleTrack(function (v) {
+    m03DrawerProgress.textContent = "进度 " + Math.round(v * 100) + "%";
+    if (v <= 0.001) {
+      m03DrawerLayer.classList.remove("mounted");
+      return;
+    }
+    m03DrawerLayer.classList.add("mounted");
+    m03DrawerScrim.style.opacity = String(v * 0.6);
+    m03DrawerPanel.style.opacity = String(Math.min(1, v * 1.15));
+    const tx = state.reduced || state.mode === "before" ? 0 : (1 - v) * 28;
+    m03DrawerPanel.style.transform = "translateX(" + tx.toFixed(2) + "px)";
+  });
+
+  function setDrawerOpen(next, note) {
+    drawerOpen = next;
+    if (next) m03DrawerLayer.classList.add("mounted");
+    const baseMs = state.mode === "after" ? (next ? 220 : 150) : 0;
+    const fromPct = Math.round(drawerTrack.get() * 100);
+    drawerTrack.to(next ? 1 : 0, baseMs);
+    document.getElementById("m03DrawerLog").textContent =
+      (note || (next ? "抽屉滑入" : "抽屉收起")) + " · 从实时 " + fromPct + "% 无缝接续";
+    logTele("M-03 成就详情抽屉 " + (next ? "滑入 " : "收起 ") + effMs(baseMs) + "ms（起点 " + fromPct + "%）");
+  }
+
+  m03OpenDrawerBtn.addEventListener("click", function () { setDrawerOpen(!drawerOpen); });
+  document.getElementById("m03DrawerClose").addEventListener("click", function () { setDrawerOpen(false, "关闭按钮"); });
+  m03DrawerScrim.addEventListener("click", function () { setDrawerOpen(false, "点击遮罩"); });
+  document.getElementById("m03DrawerBurstBtn").addEventListener("click", function () {
+    const step = Math.max(85, Math.round(effMs(220) * 0.45));
+    setDrawerOpen(true, "连击 1/3：展开");
+    setTimeout(function () { setDrawerOpen(false, "连击 2/3：半途打断收起"); }, step);
+    setTimeout(function () { setDrawerOpen(true, "连击 3/3：半途反向再展开"); }, step * 2);
+  });
+
+  /* ===== M-04：临界阻尼弹簧就地展开与折叠 + 真实侧栏收放 ===== */
+  function createSpringDisclosure(clipEl, innerEl, chevEl, name, side) {
+    let open = false;
+    let h = 0;
+    let v = 0;
+    let target = 0;
+    let rafId = 0;
+    let lastTs = 0;
+
+    function effectiveFeelFor(side) {
+      if (state.mode === "split") return side;
+      return state.mode;
+    }
+
+    function step(ts) {
+      if (!lastTs) lastTs = ts;
+      const rawDt = Math.min(32, ts - lastTs) / 1000;
+      lastTs = ts;
+      const dt = rawDt / state.speed;
+      // 临界阻尼弹簧 k=420, c=41 (zeta ~= 1.00, 零多余回弹)
+      const k = 420;
+      const c = 41;
+      const a = -k * (h - target) - c * v;
+      v += a * dt;
+      h += v * dt;
+      if (Math.abs(target - h) < 0.35 && Math.abs(v) < 2) {
+        h = target;
+        v = 0;
+        rafId = 0;
+      }
+      clipEl.style.height = Math.max(0, h).toFixed(2) + "px";
+      if (rafId) rafId = requestAnimationFrame(step);
+    }
+
+    return function toggle(triggerEl) {
+      open = !open;
+      triggerEl.setAttribute("aria-expanded", String(open));
+      target = open ? innerEl.offsetHeight : 0;
+      if (chevEl) {
+        const ms = state.reduced ? 0 : effMs(150);
+        chevEl.style.transition = ms > 0 ? "transform " + ms + "ms cubic-bezier(0.22,1,0.36,1)" : "none";
+        chevEl.style.transform = open ? "rotate(90deg)" : "rotate(0deg)";
+      }
+      if (rafId) cancelAnimationFrame(rafId);
+      if (state.reduced || effectiveFeelFor(side) === "before") {
+        h = target;
+        v = 0;
+        clipEl.style.height = target + "px";
+        logTele("M-04「" + name + "」" + (open ? "展开" : "折叠") + "（0ms 生硬跳变）");
+        return;
+      }
+      lastTs = 0;
+      rafId = requestAnimationFrame(step);
+      logTele("M-04「" + name + "」" + (open ? "展开" : "折叠") + "（临界阻尼弹簧 k=420, c=41, ζ=1.0 · 可打断）");
+    };
+  }
+
+  const toggleDir = createSpringDisclosure(
+    document.getElementById("m04DirClip"),
+    document.getElementById("m04DirInner"),
+    null,
+    "游戏管理更换目录",
+    "before"
+  );
+  document.getElementById("m04DirToggle").addEventListener("click", function () { toggleDir(this); });
+  document.getElementById("m04DirSave").addEventListener("click", function () {
+    toggleDir(document.getElementById("m04DirToggle"));
+  });
+
+  const toggleAch = createSpringDisclosure(
+    document.getElementById("m04AchClip"),
+    document.getElementById("m04AchInner"),
+    document.getElementById("m04AchChev"),
+    "多阶段成就折叠组",
+    "after"
+  );
+  document.getElementById("m04AchToggle").addEventListener("click", function () { toggleAch(this); });
+
+  function toggleSidebar() {
+    state.sidebarCollapsed = !state.sidebarCollapsed;
+    const sb = document.getElementById("ggSidebar");
+    sb.classList.toggle("anim-layout", state.mode === "after" && !state.reduced);
+    sb.classList.toggle("collapsed", state.sidebarCollapsed);
+    logTele("M-04 左侧主导航栏 → " + (state.sidebarCollapsed ? "72px 仅图标" : "212px 展开") +
+      "（" + (state.mode === "after" && !state.reduced ? effMs(200) + "ms LayoutAnimation ease-in-out" : "0ms 瞬跳") + "）");
+  }
+  document.getElementById("topbarSidebarBtn").addEventListener("click", toggleSidebar);
+  document.getElementById("m04SidebarToggleBtn").addEventListener("click", toggleSidebar);
+
+  /* ===== M-05：祈愿 4 卡池真实拖拽排序（抓哪跟哪 + 兄弟让位 + 临界阻尼弹簧归位） ===== */
+  const POOLS_INIT = [
+    { key: "char", label: "角色活动祈愿", short: "角色", pity: 64, max: 90, total: 412, avg: "61.4", fill: "var(--gg-meter-mid)" },
+    { key: "weapon", label: "武器活动祈愿", short: "武器", pity: 42, max: 80, total: 168, avg: "54.0", fill: "var(--gg-meter-good)" },
+    { key: "std", label: "常驻祈愿", short: "常驻", pity: 76, max: 90, total: 229, avg: "68.2", fill: "var(--gg-meter-high)" },
+    { key: "chronicled", label: "集录祈愿", short: "集录", pity: 18, max: 90, total: 90, avg: "72.0", fill: "var(--gg-meter-good)" }
+  ];
+
+  const m05Board = document.getElementById("m05DragBoard");
+  const m05OrderText = document.getElementById("m05OrderText");
+  let poolOrder = POOLS_INIT.map(function (p) { return p.key; });
+  const poolPhysics = {};
+  const poolNodes = {};
+  let dragState = null;
+  let poolRafId = 0;
+  let poolLastTs = 0;
+
+  function slotX(index) {
+    const gap = 10;
+    const w = (m05Board.clientWidth - gap * 3) / 4;
+    return { x: index * (w + gap), w: w };
+  }
+
+  function updateOrderReadout() {
+    const names = poolOrder.map(function (k) {
+      return POOLS_INIT.find(function (p) { return p.key === k; }).short;
+    });
+    m05OrderText.textContent = "顺序：" + names.join(" · ");
+  }
+
+  function poolModeFor(key) {
+    if (state.mode === "split") {
+      return (key === "char" || key === "weapon") ? "before" : "after";
+    }
+    return state.mode;
+  }
+
+  function stepPoolSprings(ts) {
+    if (!poolLastTs) poolLastTs = ts;
+    const rawDt = Math.min(32, ts - poolLastTs) / 1000;
+    poolLastTs = ts;
+    const dt = rawDt / state.speed;
+    let moving = false;
+
+    poolOrder.forEach(function (key, idx) {
+      const ph = poolPhysics[key];
+      const node = poolNodes[key];
+      const slot = slotX(idx);
+      const cardMode = poolModeFor(key);
+      node.style.width = slot.w.toFixed(1) + "px";
+
+      if (dragState && dragState.key === key) {
+        if (cardMode === "after") {
+          ph.x = dragState.x;
+          ph.y = dragState.y;
+          ph.vx = 0;
+          ph.vy = 0;
+        } else {
+          ph.x = slot.x;
+          ph.y = 0;
+        }
+        node.style.transform = "translate3d(" + ph.x.toFixed(2) + "px," + ph.y.toFixed(2) + "px,0)";
+        return;
+      }
+
+      const tx = slot.x;
+      const ty = 0;
+      if (state.reduced || (dragState && poolModeFor(dragState.key) === "before") || state.mode === "before") {
+        ph.x = tx; ph.y = ty; ph.vx = 0; ph.vy = 0;
+      } else {
+        const k = ph.fromDrop ? 360 : 420;
+        const c = ph.fromDrop ? 35 : 41; // 落位 ζ≈0.92 极微顺滑，让位 ζ≈1.0 无晃动
+        const ax = -k * (ph.x - tx) - c * ph.vx;
+        const ay = -k * (ph.y - ty) - c * ph.vy;
+        ph.vx += ax * dt;
+        ph.vy += ay * dt;
+        ph.x += ph.vx * dt;
+        ph.y += ph.vy * dt;
+        if (Math.abs(tx - ph.x) < 0.3 && Math.abs(ty - ph.y) < 0.3 && Math.abs(ph.vx) < 2 && Math.abs(ph.vy) < 2) {
+          ph.x = tx; ph.y = ty; ph.vx = 0; ph.vy = 0; ph.fromDrop = false;
+        } else {
+          moving = true;
+        }
+      }
+      node.style.transform = "translate3d(" + ph.x.toFixed(2) + "px," + ph.y.toFixed(2) + "px,0)";
+    });
+
+    if (moving || dragState) {
+      poolRafId = requestAnimationFrame(stepPoolSprings);
+    } else {
+      poolRafId = 0;
+      poolLastTs = 0;
+    }
+  }
+
+  function kickPoolPhysics() {
+    if (!poolRafId) {
+      poolLastTs = 0;
+      poolRafId = requestAnimationFrame(stepPoolSprings);
+    }
+  }
+
+  function buildPoolCards() {
+    m05Board.innerHTML = "";
+    POOLS_INIT.forEach(function (pool, idx) {
+      const slot = slotX(idx);
+      poolPhysics[pool.key] = { x: slot.x, y: 0, vx: 0, vy: 0, fromDrop: false };
+      const card = document.createElement("div");
+      card.className = "gg-pool-card";
+      card.style.width = slot.w.toFixed(1) + "px";
+      card.style.transform = "translate3d(" + slot.x.toFixed(1) + "px,0,0)";
+      const pct = Math.round((pool.pity / pool.max) * 100);
+      card.innerHTML =
+        '<div style="display:flex;align-items:center;gap:4px">' +
+          '<button type="button" class="gg-grip" aria-label="调整' + pool.label + '顺序">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>' +
+          '</button>' +
+          '<span style="font-size:14px;font-weight:600;color:var(--gg-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + pool.label + '</span>' +
+        '</div>' +
+        '<div style="display:flex;align-items:baseline;justify-content:space-between">' +
+          '<span style="font-size:12px;color:var(--gg-muted)">五星已垫</span>' +
+          '<span style="font-size:20px;font-weight:600;color:var(--gg-ink)">' + pool.pity + '<span style="font-size:12px;color:var(--gg-muted);font-weight:400"> / ' + pool.max + '</span></span>' +
+        '</div>' +
+        '<div class="gg-meter-track"><div class="gg-meter-fill" style="width:' + pct + '%;background:' + pool.fill + '"></div></div>' +
+        '<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--gg-muted)"><span>总计 ' + pool.total + ' 抽</span><span>均值 ' + pool.avg + '</span></div>';
+
+      const grip = card.querySelector(".gg-grip");
+      grip.addEventListener("keydown", function (e) {
+        const cur = poolOrder.indexOf(pool.key);
+        if (e.key === "ArrowLeft" && cur > 0) {
+          e.preventDefault();
+          poolOrder.splice(cur, 1);
+          poolOrder.splice(cur - 1, 0, pool.key);
+          updateOrderReadout();
+          // 键盘重排 0ms 瞬切
+          poolOrder.forEach(function (k, i) {
+            poolPhysics[k].x = slotX(i).x;
+            poolPhysics[k].y = 0;
+            poolPhysics[k].vx = 0;
+          });
+          kickPoolPhysics();
+          logTele("M-05 键盘左移「" + pool.label + "」· 0ms 瞬切");
+        } else if (e.key === "ArrowRight" && cur < poolOrder.length - 1) {
+          e.preventDefault();
+          poolOrder.splice(cur, 1);
+          poolOrder.splice(cur + 1, 0, pool.key);
+          updateOrderReadout();
+          poolOrder.forEach(function (k, i) {
+            poolPhysics[k].x = slotX(i).x;
+            poolPhysics[k].y = 0;
+            poolPhysics[k].vx = 0;
+          });
+          kickPoolPhysics();
+          logTele("M-05 键盘右移「" + pool.label + "」· 0ms 瞬切");
+        }
+      });
+
+      card.addEventListener("pointerdown", function (e) {
+        if (e.button !== 0) return;
+        const rect = ggWindow.getBoundingClientRect();
+        const scale = rect.width / 1920;
+        const ph = poolPhysics[pool.key];
+        card.setPointerCapture(e.pointerId);
+        card.classList.add("dragging");
+        dragState = {
+          key: pool.key,
+          pointerId: e.pointerId,
+          scale: scale,
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          originX: ph.x,
+          originY: ph.y,
+          x: ph.x,
+          y: ph.y,
+          lastX: ph.x,
+          lastY: ph.y,
+          lastT: performance.now(),
+          vx: 0,
+          vy: 0,
+          pendingIdx: poolOrder.indexOf(pool.key)
+        };
+        kickPoolPhysics();
+        logTele("M-05 抓住「" + pool.label + "」· " + (state.mode === "after" ? "抓哪跟哪 1:1 位移" : "改前模式：原地不动，松手才跳格"));
+      });
+
+      card.addEventListener("pointermove", function (e) {
+        if (!dragState || dragState.key !== pool.key) return;
+        const dx = (e.clientX - dragState.startClientX) / dragState.scale;
+        const dy = (e.clientY - dragState.startClientY) / dragState.scale;
+        const nextX = dragState.originX + dx;
+        const nextY = Math.max(-24, Math.min(24, dy * 0.45));
+        const now = performance.now();
+        const dt = Math.max(0.008, (now - dragState.lastT) / 1000);
+        dragState.vx = dragState.vx * 0.6 + ((nextX - dragState.lastX) / dt) * 0.4;
+        dragState.vy = dragState.vy * 0.6 + ((nextY - dragState.lastY) / dt) * 0.4;
+        dragState.lastX = nextX;
+        dragState.lastY = nextY;
+        dragState.lastT = now;
+        dragState.x = nextX;
+        dragState.y = nextY;
+
+        const slot0 = slotX(0);
+        const stepW = slot0.w + 10;
+        const centerX = nextX + slot0.w / 2;
+        const targetIdx = Math.max(0, Math.min(3, Math.floor(centerX / stepW)));
+
+        if (poolModeFor(pool.key) === "after") {
+          const curIdx = poolOrder.indexOf(pool.key);
+          if (targetIdx !== curIdx) {
+            poolOrder.splice(curIdx, 1);
+            poolOrder.splice(targetIdx, 0, pool.key);
+            updateOrderReadout();
+          }
+        } else {
+          dragState.pendingIdx = targetIdx;
+          poolOrder.forEach(function (k, i) {
+            poolNodes[k].classList.toggle("target-slot", i === targetIdx && k !== pool.key);
+          });
+        }
+      });
+
+      function finishDrag() {
+        if (!dragState || dragState.key !== pool.key) return;
+        card.classList.remove("dragging");
+        poolOrder.forEach(function (k) { poolNodes[k].classList.remove("target-slot"); });
+        const ph = poolPhysics[pool.key];
+        if (poolModeFor(pool.key) === "before") {
+          const curIdx = poolOrder.indexOf(pool.key);
+          if (dragState.pendingIdx !== curIdx) {
+            poolOrder.splice(curIdx, 1);
+            poolOrder.splice(dragState.pendingIdx, 0, pool.key);
+            updateOrderReadout();
+          }
+          logTele("M-05 改前松手「" + pool.label + "」· 0ms 生硬跳格");
+        } else {
+          ph.vx = Math.max(-1400, Math.min(1400, dragState.vx * 0.45));
+          ph.vy = Math.max(-600, Math.min(600, dragState.vy * 0.45));
+          ph.fromDrop = true;
+          logTele("M-05 松手「" + pool.label + "」· 临界阻尼弹簧归位（初速 " + Math.round(ph.vx) + " px/s）");
+        }
+        dragState = null;
+        kickPoolPhysics();
+      }
+
+      card.addEventListener("pointerup", finishDrag);
+      card.addEventListener("pointercancel", finishDrag);
+      poolNodes[pool.key] = card;
+      m05Board.appendChild(card);
+    });
+    updateOrderReadout();
+  }
+
+  buildPoolCards();
+  document.getElementById("m05ResetBtn").addEventListener("click", function () {
+    poolOrder = POOLS_INIT.map(function (p) { return p.key; });
+    updateOrderReadout();
+    kickPoolPhysics();
+    logTele("M-05 已恢复默认卡池顺序");
+  });
+
+  /* ===== M-06：频率闸门 0ms 红线演示 ===== */
+  const SAMPLE_ROWS = [
+    { name: "芙宁娜", pool: "char", poolLabel: "角色活动", rarity: 5, pity: 74, time: "2026-12-20 20:14" },
+    { name: "静水流涌之辉", pool: "weapon", poolLabel: "武器活动", rarity: 5, pity: 62, time: "2026-12-19 19:02" },
+    { name: "菲谢尔", pool: "char", poolLabel: "角色活动", rarity: 4, pity: 8, time: "2026-12-18 18:45" },
+    { name: "琴", pool: "std", poolLabel: "常驻祈愿", rarity: 5, pity: 78, time: "2026-12-15 11:30" },
+    { name: "西风长枪", pool: "weapon", poolLabel: "武器活动", rarity: 4, pity: 9, time: "2026-12-14 22:10" }
+  ];
+
+  let m06Tab = "all";
+  let m06Pool = "all";
+  const m06Body = document.getElementById("m06TableBody");
+  const m06LagPill = document.getElementById("m06LagPill");
+  const m06GoodBtn = document.getElementById("m06GoodBtn");
+  const m06BadBtn = document.getElementById("m06BadBtn");
+
+  function renderM06Table(animatedWrong) {
+    const filtered = SAMPLE_ROWS.filter(function (r) {
+      if (m06Tab === "five" && r.rarity !== 5) return false;
+      if (m06Tab === "four" && r.rarity !== 4) return false;
+      if (m06Pool !== "all" && r.pool !== m06Pool) return false;
+      return true;
+    });
+    m06Body.innerHTML = filtered.map(function (r) {
+      const color = r.rarity === 5 ? "var(--gg-r5-ink)" : "var(--gg-r4-ink)";
+      return "<tr><td><strong>" + r.name + "</strong></td><td>" + r.poolLabel + '</td><td class="num" style="color:' + color + ';font-weight:600">' + r.rarity + '★</td><td class="num">' + r.pity + '</td><td class="num" style="color:var(--gg-muted)">' + r.time + "</td></tr>";
+    }).join("");
+
+    if (animatedWrong && !state.reduced) {
+      const ms = effMs(260);
+      m06Body.style.transition = "none";
+      m06Body.style.opacity = "0.15";
+      m06Body.style.transform = "translateY(8px)";
+      void m06Body.offsetHeight;
+      m06Body.style.transition = "opacity " + ms + "ms ease-in, transform " + ms + "ms ease-in";
+      m06Body.style.opacity = "1";
+      m06Body.style.transform = "translateY(0)";
+    } else {
+      m06Body.style.transition = "none";
+      m06Body.style.opacity = "1";
+      m06Body.style.transform = "none";
+    }
+  }
+
+  function applyM06TabVisual() {
+    document.querySelectorAll("#m06Tabs .gg-tab").forEach(function (t) {
+      const active = t.getAttribute("data-tab") === m06Tab;
+      t.classList.toggle("active", active);
+      t.setAttribute("aria-selected", String(active));
+      const line = t.querySelector(".gg-tab-line");
+      line.style.transition = (state.m06BadMode && !state.reduced)
+        ? "transform " + effMs(260) + "ms ease-in"
+        : "none";
+    });
+  }
+
+  function triggerM06Switch(desc) {
+    const lag = (state.m06BadMode && !state.reduced) ? effMs(260) : 0;
+    state.m06CumulativeLag += lag;
+    m06LagPill.textContent = "累计切换延迟：" + state.m06CumulativeLag + " ms";
+    m06LagPill.className = lag > 0 ? "gg-pill danger" : "gg-pill accent";
+    applyM06TabVisual();
+    renderM06Table(lag > 0);
+    logTele("M-06 " + desc + " · " + (lag > 0 ? "错误反例拖沓 " + lag + "ms（ease-in + 表格闪烁）" : "严守 0ms 瞬切"));
+  }
+
+  m06GoodBtn.addEventListener("click", function () {
+    state.m06BadMode = false;
+    state.m06CumulativeLag = 0;
+    m06GoodBtn.classList.add("active");
+    m06BadBtn.classList.remove("active");
+    triggerM06Switch("切回合规 0ms 模式");
+  });
+  m06BadBtn.addEventListener("click", function () {
+    state.m06BadMode = true;
+    state.m06CumulativeLag = 0;
+    m06BadBtn.classList.add("active");
+    m06GoodBtn.classList.remove("active");
+    triggerM06Switch("切到错误 260ms 反例");
+  });
+
+  document.querySelectorAll("#m06Tabs .gg-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      m06Tab = tab.getAttribute("data-tab");
+      triggerM06Switch("页签→" + tab.textContent.trim());
+    });
+  });
+  document.querySelectorAll("#m06Chips .gg-chip").forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      m06Pool = chip.getAttribute("data-pool");
+      document.querySelectorAll("#m06Chips .gg-chip").forEach(function (c) { c.classList.remove("selected"); });
+      chip.classList.add("selected");
+      triggerM06Switch("筛选→" + chip.textContent.trim());
+    });
+  });
+
+  document.getElementById("m06BurstTestBtn").addEventListener("click", function () {
+    const seq = ["five", "four", "all", "five", "all"];
+    seq.forEach(function (val, i) {
+      setTimeout(function () {
+        m06Tab = val;
+        triggerM06Switch("连切 " + (i + 1) + "/5");
+      }, i * 160);
+    });
+  });
+
+  renderM06Table(false);
+
+  /* ===== 全局 Escape & 点击外部关闭 ===== */
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      if (dialogOpen) { setDialogOpen(false, "按 Esc"); return; }
+      if (drawerOpen) { setDrawerOpen(false, "按 Esc 中途收起"); return; }
+      if (topbarNotifCtrl.isOpen()) { topbarNotifCtrl.setOpen(false); return; }
+      if (m02NotifCtrl.isOpen()) { m02NotifCtrl.setOpen(false); return; }
+      if (m02SelectCtrl.isOpen()) { m02SelectCtrl.setOpen(false); syncSelectChev(false); return; }
+    }
+  });
+
+  document.addEventListener("click", function (e) {
+    if (topbarNotifCtrl.isOpen() && !document.getElementById("topbarBellAnchor").contains(e.target)) {
+      topbarNotifCtrl.setOpen(false);
+    }
+    if (m02NotifCtrl.isOpen() && !document.getElementById("m02NotifPopover").contains(e.target) && e.target !== document.getElementById("m02NotifBtn")) {
+      m02NotifCtrl.setOpen(false);
+    }
+    if (m02SelectCtrl.isOpen() && !m02SelectPanel.contains(e.target) && !m02SelectBtn.contains(e.target)) {
+      m02SelectCtrl.setOpen(false);
+      syncSelectChev(false);
+    }
+  });
+
+  /* 侧栏主导航演示 0ms 切页反馈 */
+  document.querySelectorAll("#ggSidebar .gg-nav-item").forEach(function (nav) {
+    nav.addEventListener("click", function () {
+      document.querySelectorAll("#ggSidebar .gg-nav-item").forEach(function (n) { n.classList.remove("active"); });
+      nav.classList.add("active");
+      logTele("主导航切换「" + nav.textContent.trim() + "」· 0ms 高频瞬切（遵守频率闸门）");
+    });
+  });
+
+  applyGlobalFlags();
+})();
+</script>
+</body>
+</html>

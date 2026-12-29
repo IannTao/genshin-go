@@ -1,0 +1,3976 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 游戏管理 方案 A · v2（修复目录失效重复警告 · 真 1920×1280）</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans, "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif);
+  background: var(--background, #ffffff);
+  color: var(--foreground, #171717);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font-family: inherit; }
+
+/* ===== Outer Orca Review Shell (Orca tokens + fallbacks; never overrides host theme vars; no outer padding/border) ===== */
+.review-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.control-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--card, #ffffff);
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: var(--radius, 8px);
+}
+
+.control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ctrl-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground, #666666);
+  white-space: nowrap;
+}
+
+.seg-group {
+  display: inline-flex;
+  align-items: center;
+  background: var(--muted, #f4f4f5);
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.seg-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground, #52525b);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.seg-btn:hover {
+  background: var(--accent, #e4e4e7);
+  color: var(--accent-foreground, #18181b);
+}
+
+.seg-btn.is-active {
+  background: var(--card, #ffffff);
+  color: var(--foreground, #171717);
+  border-color: var(--border, #d4d4d8);
+}
+
+.seg-btn.is-rec.is-active {
+  border-color: #845e22;
+  color: #674715;
+}
+
+.scope-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d4d4d8);
+  background: var(--card, #ffffff);
+  color: var(--foreground, #171717);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.scope-toggle:hover {
+  background: var(--accent, #f4f4f5);
+  color: var(--accent-foreground, #171717);
+}
+
+.scope-toggle.is-on {
+  background: #ece2cd;
+  border-color: #845e22;
+  color: #674715;
+}
+
+.scope-toggle .chk {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--muted-foreground, #999999);
+}
+
+.scope-toggle.is-on .chk {
+  background: #845e22;
+}
+
+.plan-brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  background: var(--muted, #f6f6f7);
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: var(--radius, 8px);
+  font-size: 12px;
+}
+
+.plan-brief-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.plan-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--card, #ffffff);
+  border: 1px solid var(--border, #d4d4d8);
+  color: var(--foreground, #171717);
+  white-space: nowrap;
+}
+
+.plan-tag.rec {
+  background: #ece2cd;
+  border-color: #b7965c;
+  color: #674715;
+}
+
+.plan-meta {
+  color: var(--muted-foreground, #666666);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ===== True 1920x1280 Desktop Stage Scaler ===== */
+.stage-outer {
+  position: relative;
+  border: 1px solid var(--border, #d4d4d8);
+  border-radius: var(--radius, 8px);
+  overflow: hidden;
+  background: var(--muted, #f4f4f5);
+}
+
+.stage-viewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+
+.stage-viewport.is-native {
+  overflow: auto;
+  height: 760px;
+}
+
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  color: var(--gg-ink);
+  background: var(--gg-paper);
+  position: relative;
+  user-select: none;
+}
+
+.stage-viewport:not(.is-native) .gg-window {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.stage-viewport.is-native .gg-window {
+  position: relative;
+}
+
+/* ===== Isolated Genshin-Go Dual Theme Tokens (--gg-*) ===== */
+/* Light: Exact feat/light-theme-sand-amber palette from ui/design/tokens.ts */
+.gg-window[data-gg-theme="light"] {
+  --gg-paper: #efe9de;
+  --gg-surface: #e5ded0;
+  --gg-card: #fbf8f3;
+  --gg-dialog-surface: #fbf8f3;
+  --gg-control: #ddd5c5;
+  --gg-table-header: #ece5d8;
+  --gg-nav-hover-bg: #dcd3c3;
+  --gg-border: #c6bca9;
+  --gg-dialog-backdrop: rgba(37, 42, 54, 0.45);
+  --gg-ink: #252a36;
+  --gg-body-ink: #404756;
+  --gg-muted-ink: #505766;
+  --gg-disabled-ink: #888c96;
+  --gg-tooltip-bg: #252a36;
+  --gg-tooltip-ink: #fbf8f3;
+  --gg-primary-bg: #252a36;
+  --gg-primary-ink: #fbf8f3;
+  --gg-primary-hover-bg: #363d4d;
+  --gg-primary-press-bg: #454d61;
+  --gg-accent: #845e22;
+  --gg-nav-active-bg: #ece2cd;
+  --gg-nav-active-ink: #674715;
+  --gg-danger-bg: #faeceb;
+  --gg-danger-border: #d8a2a0;
+  --gg-danger-ink: #b83c36;
+  --gg-danger-solid-bg: #b83c36;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover-bg: #a8322d;
+  --gg-warning-bg: #fef7ec;
+  --gg-warning-border: #e9c992;
+  --gg-warning-badge-bg: #f5e2bf;
+  --gg-warning-badge-ink: #865715;
+  --gg-warning-ink: #6e4811;
+  --gg-button-hover-bg: #f4efe5;
+  --gg-button-press-bg: #eae2d4;
+  --gg-control-hover-bg: #d3cab8;
+  --gg-card-hover-bg: #f6f2ea;
+  --gg-progress-track: #d5ccb9;
+  --gg-subtle-badge-bg: #e6dfd1;
+  --gg-subtle-cell-bg: #f4efe5;
+  --gg-subtle-cell-border: #ccc2af;
+  --gg-positive-badge-bg: #dcfce7;
+  --gg-positive-badge-ink: #166534;
+  --gg-info-badge-bg: #eaf2ff;
+  --gg-info-border: #bfd4f2;
+  --gg-info-badge-ink: #1d4e89;
+  --gg-focus-ring: #845e22;
+  --gg-anno-bg: #845e22;
+  --gg-anno-ink: #fbf8f3;
+  --gg-anno-ring: rgba(132, 94, 34, 0.22);
+}
+
+/* Dark: Exact ui/design/tokens.ts DARK palette */
+.gg-window[data-gg-theme="dark"] {
+  --gg-paper: #101720;
+  --gg-surface: #151f29;
+  --gg-card: #17232d;
+  --gg-dialog-surface: #1b2733;
+  --gg-control: #1b2733;
+  --gg-table-header: #1b2733;
+  --gg-nav-hover-bg: #1a2530;
+  --gg-border: #304452;
+  --gg-dialog-backdrop: rgba(0, 0, 0, 0.45);
+  --gg-ink: #e6f0f5;
+  --gg-body-ink: #b9c8d2;
+  --gg-muted-ink: #a6b8c6;
+  --gg-disabled-ink: #6f8494;
+  --gg-tooltip-bg: #ebebeb;
+  --gg-tooltip-ink: #171717;
+  --gg-primary-bg: #e8eef0;
+  --gg-primary-ink: #101720;
+  --gg-primary-hover-bg: #f4f8fa;
+  --gg-primary-press-bg: #dfe8eb;
+  --gg-accent: #83dfc3;
+  --gg-nav-active-bg: #1b332e;
+  --gg-nav-active-ink: #83dfc3;
+  --gg-danger-bg: #3d2225;
+  --gg-danger-border: #70454a;
+  --gg-danger-ink: #f29b95;
+  --gg-danger-solid-bg: #a3453f;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover-bg: #8f3a35;
+  --gg-warning-bg: #2a2216;
+  --gg-warning-border: #5c4626;
+  --gg-warning-badge-bg: #3d301c;
+  --gg-warning-badge-ink: #f1c580;
+  --gg-warning-ink: #e8cfa3;
+  --gg-button-hover-bg: #1d2a36;
+  --gg-button-press-bg: #22313e;
+  --gg-control-hover-bg: #22313e;
+  --gg-card-hover-bg: #1c2a35;
+  --gg-progress-track: #2a3a48;
+  --gg-subtle-badge-bg: #243440;
+  --gg-subtle-cell-bg: #1f2b35;
+  --gg-subtle-cell-border: #344652;
+  --gg-positive-badge-bg: #1f4031;
+  --gg-positive-badge-ink: #86efac;
+  --gg-info-badge-bg: #1b3342;
+  --gg-info-border: #2c4e66;
+  --gg-info-badge-ink: #94c6f5;
+  --gg-focus-ring: #83dfc3;
+  --gg-anno-bg: #83dfc3;
+  --gg-anno-ink: #101720;
+  --gg-anno-ring: rgba(131, 223, 195, 0.22);
+}
+
+/* ===== TopBar (48px, mirrors AppShell + finalized Bell Notification Center) ===== */
+.gg-topbar {
+  height: 48px;
+  min-height: 48px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: center;
+  padding: 0 0 0 12px;
+  gap: 12px;
+  position: relative;
+  z-index: 30;
+}
+
+.gg-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--gg-ink);
+}
+
+.gg-spacer { flex: 1; min-width: 0; }
+
+.gg-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+  position: relative;
+}
+
+.gg-icon-btn {
+  appearance: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gg-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  position: relative;
+  transition: background-color 120ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-icon-btn:hover { background: var(--gg-nav-hover-bg); }
+.gg-icon-btn:active { background: var(--gg-button-press-bg); transform: scale(0.95); }
+.gg-icon-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-icon-btn.is-open { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); }
+.gg-icon-btn.sm { width: 28px; height: 28px; }
+
+.gg-bell-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--gg-accent);
+  color: var(--gg-primary-ink);
+  border: 1px solid var(--gg-surface);
+  pointer-events: none;
+}
+.gg-window[data-gg-theme="dark"] .gg-bell-badge { color: #101720; }
+.gg-bell-badge.is-danger { background: var(--gg-danger-solid-bg); color: var(--gg-danger-solid-ink); }
+
+.gg-win-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  border-left: 1px solid var(--gg-border);
+  margin-left: 4px;
+}
+
+.gg-win-btn {
+  width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gg-muted-ink);
+  font-size: 11px;
+  border: none;
+  background: transparent;
+}
+
+/* ===== Notification Center Popover (384px, flat 1px border, <=6px radius) ===== */
+.gg-notif-popover {
+  position: absolute;
+  top: 46px;
+  right: 144px;
+  width: 384px;
+  max-width: calc(100% - 24px);
+  max-height: 540px;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform-origin: top right;
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+  pointer-events: none;
+  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1), transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-notif-popover.is-open {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+  transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1), transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gg-notif-popover, .gg-notif-popover.is-open { transition: none; transform: none; }
+}
+
+.gg-notif-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--gg-border);
+  background: var(--gg-surface);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gg-notif-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--gg-ink); }
+.gg-notif-head-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+
+.gg-text-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.gg-text-btn:hover:not(:disabled) { background: var(--gg-nav-hover-bg); color: var(--gg-ink); }
+.gg-text-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.gg-text-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+.gg-notif-live {
+  padding: 12px 14px;
+  background: var(--gg-subtle-cell-bg);
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gg-notif-live.is-danger { background: var(--gg-danger-bg); border-bottom-color: var(--gg-danger-border); }
+.gg-notif-live-head { display: flex; align-items: center; gap: 6px; }
+
+.gg-notif-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.gg-notif-item {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  background: var(--gg-card);
+  transition: background-color 120ms ease;
+}
+.gg-notif-item:last-child { border-bottom: none; }
+.gg-notif-item:hover { background: var(--gg-card-hover-bg); }
+.gg-notif-item.is-unread { background: var(--gg-subtle-cell-bg); }
+.gg-notif-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gg-notif-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gg-notif-item-title { font-size: 13px; font-weight: 500; color: var(--gg-ink); }
+.gg-notif-item-time { font-size: 11px; color: var(--gg-muted-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gg-notif-item-msg { font-size: 12px; color: var(--gg-body-ink); line-height: 1.45; word-break: break-word; }
+.gg-notif-empty { padding: 36px 16px; text-align: center; color: var(--gg-muted-ink); font-size: 13px; }
+
+/* ===== Sidebar & Main Body ===== */
+.gg-body { flex: 1; min-height: 0; display: flex; overflow: hidden; position: relative; }
+
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-right: 1px solid var(--gg-border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: width 200ms cubic-bezier(0.77, 0, 0.175, 1);
+}
+.gg-sidebar.is-collapsed { width: 72px; }
+
+.gg-nav-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+
+.gg-nav-item {
+  appearance: none;
+  width: 100%;
+  height: 40px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 400;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  flex-shrink: 0;
+}
+.gg-sidebar.is-collapsed .gg-nav-item { justify-content: center; padding: 0 4px; }
+.gg-nav-item .gg-nav-icon { color: var(--gg-muted-ink); display: inline-flex; flex-shrink: 0; }
+.gg-nav-item:hover { background: var(--gg-nav-hover-bg); }
+.gg-nav-item:active { background: var(--gg-button-press-bg); }
+.gg-nav-item:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-nav-item.is-active { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); font-weight: 500; }
+.gg-nav-item.is-active .gg-nav-icon { color: var(--gg-nav-active-ink); }
+.gg-sidebar.is-collapsed .gg-nav-label { display: none; }
+
+.gg-sidebar-bottom { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+.gg-hairline { height: 1px; width: 100%; background: var(--gg-border); flex-shrink: 0; }
+
+.gg-account-card {
+  appearance: none;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-sidebar.is-collapsed .gg-account-card {
+  height: 40px; padding: 4px; align-items: center; justify-content: center;
+  border-color: transparent; background: transparent;
+}
+.gg-account-card:hover { background: var(--gg-nav-hover-bg); }
+.gg-avatar {
+  width: 28px; height: 28px; border-radius: 999px;
+  background: var(--gg-control); border: 1px solid var(--gg-border); color: var(--gg-muted-ink);
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 12px; font-weight: 600;
+}
+.gg-account-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gg-account-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--gg-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gg-account-sub { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--gg-muted-ink); font-variant-numeric: tabular-nums; min-width: 0; }
+.gg-account-sub-uid { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+
+/* ===== Main Content Scroll & Page Shell (1440px CONTENT_MAX_WIDTH) ===== */
+.gg-content-area {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--gg-paper);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.gg-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  justify-content: center;
+}
+
+.gg-page-shell {
+  width: 100%;
+  max-width: 1440px;
+  min-width: 0;
+  padding: 24px 28px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ===== Shared Primitives (Route B: ELY NSH Shadcn Craft) ===== */
+.gg-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+}
+
+.gg-page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--gg-ink);
+}
+
+.gg-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* PageTabs (2px bottom accent bar, 0ms switch per motion-gate) */
+.gg-tabs {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  border-bottom: 1px solid var(--gg-border);
+  position: relative;
+}
+.gg-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 8px 2px 10px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--gg-muted-ink);
+  cursor: pointer;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gg-tab:hover { color: var(--gg-ink); }
+.gg-tab.is-active { color: var(--gg-ink); font-weight: 500; }
+.gg-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gg-accent);
+}
+
+.gg-card {
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  position: relative;
+}
+
+.gg-card.compact { padding: 14px 16px; gap: 10px; }
+
+.gg-card-nested {
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gg-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.gg-card-heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  line-height: 1.35;
+}
+
+.gg-sub-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  line-height: 1.4;
+}
+
+/* Badges: Route B restrained completed state (neutral bg + solid border + green icon only!) */
+.gg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-subtle-badge-bg);
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gg-pill.accent { background: var(--gg-nav-active-bg); border-color: var(--gg-border); color: var(--gg-nav-active-ink); }
+.gg-pill.ok {
+  /* Route B restrained positive: neutral card/subtle surface + normal border + green icon only */
+  background: var(--gg-card);
+  border-color: var(--gg-border);
+  color: var(--gg-ink);
+}
+.gg-pill.ok .gg-ok-ic { color: var(--gg-positive-badge-ink); display: inline-flex; }
+.gg-pill.warning { background: var(--gg-warning-badge-bg); border-color: var(--gg-warning-border); color: var(--gg-warning-badge-ink); }
+.gg-pill.danger { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); color: var(--gg-danger-ink); }
+
+.gg-ok-ic { color: var(--gg-positive-badge-ink); display: inline-flex; flex-shrink: 0; }
+.gg-warn-ic { color: var(--gg-warning-badge-ink); display: inline-flex; flex-shrink: 0; }
+.gg-danger-ic { color: var(--gg-danger-ink); display: inline-flex; flex-shrink: 0; }
+.gg-accent-ic { color: var(--gg-accent); display: inline-flex; flex-shrink: 0; }
+.gg-muted-ic { color: var(--gg-muted-ink); display: inline-flex; flex-shrink: 0; }
+
+.gg-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--gg-muted-ink); flex-shrink: 0; }
+.gg-dot.md { width: 8px; height: 8px; }
+.gg-dot.accent { background: var(--gg-accent); }
+.gg-dot.ok { background: var(--gg-positive-badge-ink); }
+.gg-dot.warning { background: var(--gg-warning-badge-ink); }
+.gg-dot.danger { background: var(--gg-danger-ink); }
+
+/* Buttons (36px standard / 28px compact) */
+.gg-btn {
+  appearance: none;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-btn:hover:not(:disabled) { background: var(--gg-button-hover-bg); }
+.gg-btn:active:not(:disabled) { background: var(--gg-button-press-bg); transform: scale(0.97); }
+.gg-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.gg-btn.primary { background: var(--gg-primary-bg); border-color: var(--gg-primary-bg); color: var(--gg-primary-ink); }
+.gg-btn.primary:hover:not(:disabled) { background: var(--gg-primary-hover-bg); border-color: var(--gg-primary-hover-bg); }
+.gg-btn.primary:active:not(:disabled) { background: var(--gg-primary-press-bg); }
+.gg-btn.danger-solid { background: var(--gg-danger-solid-bg); border-color: var(--gg-danger-solid-bg); color: var(--gg-danger-solid-ink); }
+.gg-btn.danger-solid:hover:not(:disabled) { background: var(--gg-danger-hover-bg); border-color: var(--gg-danger-hover-bg); }
+.gg-btn.danger-ghost { background: transparent; border-color: transparent; color: var(--gg-danger-ink); }
+.gg-btn.danger-ghost:hover:not(:disabled) { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); }
+.gg-btn.ghost { background: transparent; border-color: transparent; color: var(--gg-body-ink); }
+.gg-btn.ghost:hover:not(:disabled) { background: var(--gg-nav-hover-bg); color: var(--gg-ink); }
+.gg-btn.sm { min-height: 28px; padding: 4px 10px; font-size: 12px; gap: 5px; }
+
+.gg-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* FilterChip (28px compact) */
+.gg-chip {
+  appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-body-ink);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gg-chip:hover { background: var(--gg-button-hover-bg); color: var(--gg-ink); }
+.gg-chip.is-selected {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  border-color: var(--gg-border);
+}
+
+/* TextInput & FormRow (96px LABEL_SPINE) */
+.gg-form-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  width: 100%;
+}
+.gg-form-label {
+  width: 96px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--gg-body-ink);
+}
+.gg-input {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 13px;
+  width: 100%;
+  max-width: 520px;
+  min-width: 180px;
+  font-variant-numeric: tabular-nums;
+}
+.gg-input::placeholder { color: var(--gg-disabled-ink); }
+.gg-input:focus { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+/* Selectable candidate option (36px, NAV_ACTIVE_BG + NAV_ACTIVE_INK, no leading edge bar) */
+.gg-selectable {
+  appearance: none;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.gg-selectable:hover { background: var(--gg-card-hover-bg); }
+.gg-selectable.is-selected {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+
+/* ProgressBar (8px Shadcn compact capsule) */
+.gg-progress-wrap { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; }
+.gg-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--gg-progress-track);
+  overflow: hidden;
+}
+.gg-progress-track.thin { height: 4px; }
+.gg-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gg-accent);
+  transition: width 160ms linear;
+}
+.gg-progress-fill.warn { background: var(--gg-warning-badge-ink); }
+.gg-progress-fill.danger { background: var(--gg-danger-ink); }
+.gg-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* #0118 StepIndicator (Route B ELY Shadcn horizontal step indicator) */
+.gg-steps {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+}
+.gg-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.gg-step-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-muted-ink);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.gg-step.is-done .gg-step-dot {
+  /* Restrained completed step: neutral surface + normal border + green check icon */
+  background: var(--gg-card);
+  border-color: var(--gg-border);
+  color: var(--gg-positive-badge-ink);
+}
+.gg-step.is-current .gg-step-dot {
+  background: var(--gg-nav-active-bg);
+  border-color: var(--gg-accent);
+  color: var(--gg-nav-active-ink);
+}
+.gg-step.is-error .gg-step-dot {
+  background: var(--gg-danger-bg);
+  border-color: var(--gg-danger-border);
+  color: var(--gg-danger-ink);
+}
+.gg-step-label {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--gg-muted-ink);
+  white-space: nowrap;
+}
+.gg-step.is-done .gg-step-label { color: var(--gg-body-ink); }
+.gg-step.is-current .gg-step-label { color: var(--gg-ink); font-weight: 500; }
+.gg-step.is-error .gg-step-label { color: var(--gg-danger-ink); font-weight: 500; }
+.gg-step-line {
+  flex: 1;
+  min-width: 16px;
+  height: 1px;
+  background: var(--gg-border);
+  margin: 0 10px;
+}
+.gg-step-line.is-done { background: var(--gg-accent); opacity: 0.65; }
+
+/* AlertBanner & Restrained Notice */
+.gg-alert {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-subtle-cell-bg);
+  color: var(--gg-ink);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gg-alert-main { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 240px; }
+.gg-alert.warning { background: var(--gg-warning-bg); border-color: var(--gg-warning-border); color: var(--gg-warning-ink); }
+.gg-alert.danger { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); color: var(--gg-danger-ink); }
+.gg-alert.info { background: var(--gg-info-badge-bg); border-color: var(--gg-info-border); color: var(--gg-info-badge-ink); }
+/* Legacy bright green banner ONLY rendered in Current view for honest before/after contrast */
+.gg-alert.legacy-success { background: var(--gg-positive-badge-bg); border-color: var(--gg-border); color: var(--gg-positive-badge-ink); }
+/* Route B restrained completion bar: neutral surface + normal border + green icon only */
+.gg-alert.ok-restrained { background: var(--gg-subtle-cell-bg); border-color: var(--gg-border); color: var(--gg-ink); }
+
+/* DisclosureSection */
+.gg-disclosure {
+  width: 100%;
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  background: var(--gg-subtle-cell-bg);
+  overflow: hidden;
+}
+.gg-disclosure-btn {
+  appearance: none;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  color: var(--gg-ink);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-disclosure-btn:hover { background: var(--gg-button-hover-bg); }
+.gg-disclosure-summary { margin-left: auto; font-size: 12px; color: var(--gg-muted-ink); font-weight: 400; font-variant-numeric: tabular-nums; }
+.gg-disclosure-body {
+  padding: 12px 14px;
+  border-top: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Metrics Strip */
+.gg-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+.gg-kpi-grid.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.gg-kpi-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gg-kpi-cell {
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.gg-kpi-label { font-size: 12px; color: var(--gg-muted-ink); }
+.gg-kpi-val {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gg-kpi-val.hero { font-size: 20px; }
+.gg-kpi-val.body { font-size: 14px; font-weight: 500; color: var(--gg-body-ink); }
+
+/* 7-Day Playtime Bar Chart (pure flat CSS/SVG, zero gradients) */
+.gg-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.gg-bar-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  height: 164px;
+  padding: 20px 8px 0;
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  border-bottom: 1px solid var(--gg-border);
+}
+.gg-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+}
+.gg-bar-val {
+  font-size: 11px;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gg-bar-col.is-today .gg-bar-val { color: var(--gg-accent); font-weight: 600; }
+.gg-bar-pillar-wrap {
+  width: 100%;
+  max-width: 34px;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+}
+.gg-bar-pillar {
+  width: 100%;
+  min-height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--gg-progress-track);
+  transition: height 150ms ease;
+}
+.gg-bar-col.has-time .gg-bar-pillar { background: var(--gg-control-hover-bg); border: 1px solid var(--gg-border); border-bottom: none; }
+.gg-bar-col.is-today .gg-bar-pillar { background: var(--gg-accent); border: none; }
+.gg-bar-labels {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0 8px;
+}
+.gg-bar-day {
+  text-align: center;
+  font-size: 11px;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+.gg-bar-day.is-today { color: var(--gg-accent); font-weight: 600; }
+
+/* Data Table (Shadcn compact desktop table: TABLE_HEADER + 36px rows + 1px borders) */
+.gg-table-wrap {
+  width: 100%;
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--gg-card);
+}
+.gg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.gg-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gg-muted-ink);
+  background: var(--gg-table-header);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--gg-border);
+  white-space: nowrap;
+}
+.gg-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--gg-border);
+  color: var(--gg-ink);
+  vertical-align: middle;
+}
+.gg-table tr:last-child td { border-bottom: none; }
+.gg-table tbody tr:hover td { background: var(--gg-nav-hover-bg); }
+.gg-table tr.is-running td { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); font-weight: 500; }
+.gg-table .num { text-align: right; white-space: nowrap; }
+.gg-table .muted { color: var(--gg-muted-ink); }
+.gg-mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+
+/* Layout Helpers */
+.gg-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.gg-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.gg-split-5-7 { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; width: 100%; align-items: start; }
+.gg-plan-c-layout { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 16px; width: 100%; align-items: start; }
+
+/* Plan B Maintenance Task Rows */
+.gg-task-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  background: var(--gg-card);
+  overflow: hidden;
+}
+.gg-task-row {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: 1px solid var(--gg-border);
+  position: relative;
+}
+.gg-task-row:last-child { border-bottom: none; }
+.gg-task-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.gg-task-row-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.gg-task-row-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.gg-task-row-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gg-task-row-meta { font-size: 12px; color: var(--gg-muted-ink); font-variant-numeric: tabular-nums; }
+
+/* Overview Anchor Strip */
+.gg-install-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.gg-install-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.gg-install-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-subtle-cell-bg);
+  color: var(--gg-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gg-install-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+.gg-path-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--gg-subtle-cell-bg);
+  border: 1px solid var(--gg-border);
+  color: var(--gg-body-ink);
+  font-size: 12px;
+  max-width: 520px;
+  min-width: 0;
+}
+.gg-path-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Empty State */
+.gg-empty {
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.gg-empty-title { font-size: 16px; font-weight: 600; color: var(--gg-ink); margin: 0; }
+.gg-empty-msg { font-size: 13px; color: var(--gg-muted-ink); margin: 0; }
+
+/* Modal Dialog (ConfirmDialog & ContentDialog, DESIGN.md §06.2) */
+.gg-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--gg-dialog-backdrop);
+  z-index: 60;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.gg-modal-backdrop.is-open { display: flex; }
+.gg-modal {
+  width: 100%;
+  max-width: 480px;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gg-modal.wide { max-width: 620px; }
+.gg-modal-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--gg-ink); }
+.gg-modal-desc { margin: 0; font-size: 13px; color: var(--gg-body-ink); line-height: 1.55; }
+.gg-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* Toast inside window (non-blocking) */
+.gg-toast {
+  position: absolute;
+  bottom: 20px;
+  right: 24px;
+  z-index: 55;
+  background: var(--gg-tooltip-bg);
+  color: var(--gg-tooltip-ink);
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  display: none;
+  align-items: center;
+  gap: 10px;
+}
+.gg-toast.is-open { display: inline-flex; }
+
+/* ===== Bidirectional Audit Annotations (G-01 .. G-09) ===== */
+.gg-anno-pin {
+  position: absolute;
+  top: -10px;
+  right: 12px;
+  z-index: 20;
+  appearance: none;
+  border: 1px solid var(--gg-card);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--gg-anno-bg);
+  color: var(--gg-anno-ink);
+  cursor: pointer;
+  display: none;
+}
+.gg-window.show-anno .gg-anno-pin { display: inline-flex; align-items: center; gap: 4px; }
+.gg-window.show-anno .is-anno-target {
+  box-shadow: 0 0 0 2px var(--gg-anno-bg), 0 0 0 5px var(--gg-anno-ring);
+}
+
+/* ===== Bottom Review Panels (Direction Card + G-01..G-09 Audit List) ===== */
+.meta-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.review-panel {
+  background: var(--card, #ffffff);
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: var(--radius, 8px);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.review-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-panel-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground, #171717);
+}
+
+.audit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 8px;
+}
+
+.audit-card {
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--background, #fafafa);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.audit-card:hover { background: var(--accent, #f4f4f5); }
+.audit-card.is-selected {
+  border-color: #845e22;
+  background: var(--card, #ffffff);
+  box-shadow: 0 0 0 1px #845e22;
+}
+.audit-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.audit-id {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #ece2cd;
+  color: #674715;
+  font-variant-numeric: tabular-nums;
+}
+.audit-scope {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--muted, #e4e4e7);
+  color: var(--muted-foreground, #52525b);
+}
+.audit-scope.bridge { background: #fef3c7; color: #865715; }
+.audit-title { font-size: 12px; font-weight: 600; color: var(--foreground, #171717); }
+.audit-desc { font-size: 12px; color: var(--muted-foreground, #52525b); line-height: 1.45; }
+.audit-jump {
+  align-self: flex-start;
+  appearance: none;
+  border: 1px solid var(--border, #d4d4d8);
+  background: var(--card, #ffffff);
+  color: var(--foreground, #171717);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.audit-jump:hover { background: var(--accent, #e4e4e7); }
+
+.dir-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
+}
+.dir-item {
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: var(--background, #fafafa);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dir-item strong { color: var(--foreground, #171717); }
+.dir-item span { color: var(--muted-foreground, #52525b); }
+</style>
+</head>
+<body>
+<div class="review-root">
+  <!-- Top Review Control Bar -->
+  <div class="control-bar">
+    <div class="control-row">
+      <div class="ctrl-group">
+        <span class="ctrl-label">方案对比</span>
+        <div class="seg-group" id="viewGroup">
+          <button class="seg-btn" data-view="current">现状（改造前）</button>
+          <button class="seg-btn is-rec is-active" data-view="planA">方案 A · v2（已定骨架 · 修复失效重复警告）</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">主题</span>
+        <div class="seg-group" id="themeGroup">
+          <button class="seg-btn is-active" data-theme="light">浅色（沙米琥珀金）</button>
+          <button class="seg-btn" data-theme="dark">深色（石板绿）</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">视口（1920×1280）</span>
+        <div class="seg-group" id="zoomGroup">
+          <button class="seg-btn is-active" data-zoom="fit">适配宽度</button>
+          <button class="seg-btn" data-zoom="native">100% 原始像素</button>
+        </div>
+      </div>
+
+      <button class="scope-toggle" id="annoToggle" type="button">
+        <span class="chk"></span>
+        <span>审核标注 G-01–G-09</span>
+      </button>
+    </div>
+
+    <div class="control-row">
+      <div class="ctrl-group">
+        <span class="ctrl-label">业务状态</span>
+        <div class="seg-group" id="stateGroup">
+          <button class="seg-btn" data-state="installed">已安装最新</button>
+          <button class="seg-btn" data-state="active">下载·更新·校验进行中</button>
+          <button class="seg-btn" data-state="empty">首次未安装空态</button>
+          <button class="seg-btn is-active" data-state="error">需管理员权限 / 目录损坏</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group" id="subStateGroup" style="display:none;">
+        <span class="ctrl-label" id="subStateLabel">模拟子态</span>
+        <div class="seg-group" id="subStateButtons"></div>
+      </div>
+
+      <div class="ctrl-group" id="dirModeWrap">
+        <span class="ctrl-label">更换目录交互</span>
+        <div class="seg-group" id="dirModeGroup">
+          <button class="seg-btn is-rec is-active" data-dir-mode="inline">就地展开（推荐）</button>
+          <button class="seg-btn" data-dir-mode="modal">独立弹窗</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group" id="bridgeScopeWrap">
+        <span class="ctrl-label">底层能力范围</span>
+        <div class="seg-group" id="bridgeScopeGroup">
+          <button class="seg-btn is-rec is-active" data-bridge-scope="enhanced">含 3 项轻量补充（推荐）</button>
+          <button class="seg-btn" data-bridge-scope="uiOnly">仅纯界面</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Plan Brief & Live Scale Readout -->
+  <div class="plan-brief">
+    <div class="plan-brief-main">
+      <span class="plan-tag rec" id="planTag">方案 A · v2</span>
+      <span id="planDesc">已锁定方案 A 主次分层骨架，并修复「默认目录已失效」重复警告（全页严格单条失效警告 + 唯一主按钮）。默认停留在失效态供核验。</span>
+    </div>
+    <span class="plan-meta" id="zoomBadge">真实画布 1920×1280 · 等比缩放 --%</span>
+  </div>
+
+  <!-- True 1920x1280 Desktop Stage -->
+  <div class="stage-outer" id="stageOuter">
+    <div class="stage-viewport" id="stageViewport">
+      <div class="gg-window" id="ggWindow" data-gg-theme="light">
+        <!-- 48px TopBar -->
+        <header class="gg-topbar">
+          <button class="gg-icon-btn" id="btnSidebarToggle" type="button" title="收起侧栏" aria-label="收起侧栏"></button>
+          <div class="gg-brand">
+            <span id="brandIcon"></span>
+            <span>Genshin-Go</span>
+          </div>
+          <div class="gg-spacer"></div>
+          <div class="gg-topbar-right">
+            <button class="gg-icon-btn" id="btnNotifToggle" type="button" title="通知中心" aria-label="通知中心"></button>
+            <button class="gg-anno-pin" type="button" data-anno="G-08" style="top:34px;right:44px;">G-08</button>
+            <button class="gg-icon-btn" id="btnThemeToggle" type="button" title="切换深色模式" aria-label="切换深色模式"></button>
+          </div>
+          <div class="gg-win-controls" aria-hidden="true">
+            <span class="gg-win-btn">—</span>
+            <span class="gg-win-btn">□</span>
+            <span class="gg-win-btn">×</span>
+          </div>
+        </header>
+
+        <!-- 384px Notification Center Popover (consistent with Station 2) -->
+        <aside class="gg-notif-popover" id="ggNotifPopover" role="dialog" aria-label="通知中心">
+          <div class="gg-notif-head">
+            <h3 class="gg-notif-title">通知中心</h3>
+            <span class="gg-pill" id="notifCountPill">0</span>
+            <div class="gg-notif-head-actions">
+              <button class="gg-text-btn" data-act="mark-all-read" id="btnMarkAllRead" type="button">全部已读</button>
+              <button class="gg-text-btn" data-act="clear-notifs" id="btnClearNotifs" type="button">清空</button>
+            </div>
+          </div>
+          <div id="notifLiveHost"></div>
+          <div class="gg-notif-list" id="notifListHost"></div>
+        </aside>
+
+        <!-- Main Workbench Body -->
+        <div class="gg-body">
+          <!-- 212px / 72px Sidebar -->
+          <nav class="gg-sidebar" id="ggSidebar" aria-label="主导航">
+            <div class="gg-nav-scroll" id="ggNavScroll"></div>
+            <div class="gg-sidebar-bottom">
+              <div class="gg-hairline"></div>
+              <button class="gg-account-card" id="ggAccountCard" type="button">
+                <div class="gg-account-row">
+                  <span class="gg-avatar">旅</span>
+                  <span class="gg-account-name">旅行者 · 官服</span>
+                  <span class="gg-muted-ic" id="accChevron"></span>
+                </div>
+                <div class="gg-account-sub">
+                  <span class="gg-dot ok"></span>
+                  <span>已授权</span>
+                  <span>·</span>
+                  <span class="gg-account-sub-uid">UID 123450541</span>
+                </div>
+              </button>
+              <button class="gg-nav-item" data-nav="settings" type="button" id="ggSettingsNav"></button>
+            </div>
+          </nav>
+
+          <!-- Main Content Area -->
+          <main class="gg-content-area" aria-label="主内容">
+            <div class="gg-scroll" id="ggScroll">
+              <div class="gg-page-shell" id="ggPageShell"></div>
+            </div>
+          </main>
+        </div>
+
+        <!-- Shared ConfirmDialog (DESIGN.md §06.2: default focus on Cancel, Esc closes & restores focus) -->
+        <div class="gg-modal-backdrop" id="ggConfirmBackdrop" role="dialog" aria-modal="true" aria-labelledby="ggConfirmTitle">
+          <div class="gg-modal">
+            <h3 class="gg-modal-title" id="ggConfirmTitle">确认操作？</h3>
+            <p class="gg-modal-desc" id="ggConfirmDesc"></p>
+            <div class="gg-modal-footer">
+              <button class="gg-btn" id="ggConfirmCancel" type="button">取消</button>
+              <button class="gg-btn danger-solid" id="ggConfirmAccept" type="button">确认</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Shared ContentDialog for Plan B Directory Picker -->
+        <div class="gg-modal-backdrop" id="ggDirModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="ggDirModalTitle">
+          <div class="gg-modal wide">
+            <div class="gg-card-header" style="justify-content:space-between;">
+              <h3 class="gg-modal-title" id="ggDirModalTitle">更换游戏目录</h3>
+              <button class="gg-icon-btn sm" id="ggDirModalClose" type="button" aria-label="关闭"></button>
+            </div>
+            <div id="ggDirModalBody" style="display:flex;flex-direction:column;gap:12px;"></div>
+          </div>
+        </div>
+
+        <!-- Non-blocking Toast -->
+        <div class="gg-toast" id="ggToast">
+          <span id="ggToastText"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Meta Panels: Direction Card + Interactive G-01..G-09 Audit List -->
+  <div class="meta-grid">
+    <section class="review-panel" id="auditPanel">
+      <div class="review-panel-head">
+        <h2 class="review-panel-title">游戏管理 UI/UX 逐条诊断清单（G-01 – G-09，点击卡片双向高亮画布）</h2>
+        <span class="plan-meta" id="auditSelectionHint">点击任意项自动开启画布标注</span>
+      </div>
+      <div class="audit-grid" id="auditGrid"></div>
+    </section>
+
+    <section class="review-panel">
+      <div class="review-panel-head">
+        <h2 class="review-panel-title">ui-design-workflow 六行方向卡</h2>
+        <span class="plan-meta">路线 B · ELY NSH Shadcn 桌面质感 · 1440px 居中限宽 · 与首页方案 C · v2 清晰分工</span>
+      </div>
+      <div class="dir-grid">
+        <div class="dir-item"><strong>1. 用户与任务：</strong><span>Windows 桌面《原神》玩家在 1920×1280 宽屏定位/切换游戏目录，执行完整安装、增量更新、校验修复、预下载，并复盘详尽游玩时间趋势与会话明细。</span></div>
+        <div class="dir-item"><strong>2. 主角与主动作：</strong><span>已安装态主角为「目录健康 + 维护任务」，主按钮唯一（检查更新 / 继续任务 / 提权重启）；未安装空态主角为「定位或获取游戏」（主 CTA 选择已有目录，次 CTA 全新下载）；动作 → 进度/步骤点即时反馈 → 结果落顶栏通知中心。</span></div>
+        <div class="dir-item"><strong>3. 基线与偏离：</strong><span>沿用 Operate 左侧栏 + 48px 顶栏（含 36×36 通知铃铛）+ 30px 页头；偏离现状「游玩时间置顶、目录沉底」的倒置结构，把安装资产与目录健康提到顶部锚点，零复述副标题与无意义横幅。</span></div>
+        <div class="dir-item"><strong>4. 方向北极星：</strong><span>「资产清晰、进度透明、克制不吵」——30/16/14/13/12px 阶梯与 4px 网格对齐，完成态只用中性底 + 实线边 + 绿图标，每屏只留 1 个实心主按钮，删去多条常驻成功横幅与操作说明书。</span></div>
+        <div class="dir-item"><strong>5. 字体色彩主视觉：</strong><span>锁定沙米琥珀金浅色与石板绿深色令牌、系统无衬线字体 + 等宽数字、Lucide 2px 图标；主视觉由真实版本/盘符状态、#0118 步骤点、8px 进度条与 7 日柱状图构成，零装饰配图。</span></div>
+        <div class="dir-item"><strong>6. 动效与五态：</strong><span>页签/筛选/导航 0ms 即时切换；按钮按压 scale(0.97) 150ms ease-out；弹窗/通知浮层 scale(0.95) 200ms 进 / 150ms 出并尊重 reduceMotion；完整覆盖已安装、进行中、未安装空态、需提权与目录损坏态。</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  // ===== Lucide-style SVG Icons (stroke-width=2, zero external URLs) =====
+  function svg(paths, size) {
+    var s = size || 16;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
+  }
+
+  var IC = {
+    panelClose: svg('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><path d="m16 15-3-3 3-3"/>', 20),
+    panelOpen: svg('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><path d="m14 9 3 3-3 3"/>', 20),
+    compass: svg('<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>', 20),
+    bell: svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>', 20),
+    sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>', 20),
+    moon: svg('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>', 20),
+    home: svg('<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>', 20),
+    gamepad: svg('<line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><rect x="2" y="6" width="20" height="12" rx="2"/>', 20),
+    users: svg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', 20),
+    sparkles: svg('<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>', 20),
+    pkg: svg('<path d="m16.5 9.4-9-5.19"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>', 20),
+    trophy: svg('<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>', 20),
+    database: svg('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>', 20),
+    puzzle: svg('<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/>', 20),
+    settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>', 20),
+    chevronRight: svg('<polyline points="9 18 15 12 9 6"/>', 16),
+    chevronDown: svg('<polyline points="6 9 12 15 18 9"/>', 16),
+    folder: svg('<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>', 16),
+    folderOpen: svg('<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>', 16),
+    refresh: svg('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>', 16),
+    download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>', 16),
+    shieldCheck: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/>', 16),
+    checkCircle: svg('<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>', 15),
+    check: svg('<polyline points="20 6 9 17 4 12"/>', 12),
+    warn: svg('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>', 16),
+    danger: svg('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>', 16),
+    clock: svg('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>', 16),
+    pause: svg('<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>', 15),
+    play: svg('<polygon points="6 3 20 12 6 21 6 3"/>', 15),
+    x: svg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 16),
+    copy: svg('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>', 14),
+    trash: svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', 15),
+    drive: svg('<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>', 16),
+    lock: svg('<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 16),
+    sparklesSm: svg('<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>', 16),
+    gamepadLg: svg('<line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><rect x="2" y="6" width="20" height="12" rx="2"/>', 20)
+  };
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ===== Audit Items G-01 .. G-09 =====
+  var AUDIT_ITEMS = [
+    {
+      id: 'G-01',
+      scope: '纯前端 + 小幅桥接',
+      bridge: true,
+      title: '信息架构倒置：安装与目录沉底，游玩时间抢占首屏',
+      desc: '现状把「游玩时间」放最顶、核心「游戏目录」放最底；改造后把目录健康、版本、盘符空间与打开目录提到顶部锚点，游玩时间下沉或入独立页签，与首页分工去重。',
+      bestState: 'installed'
+    },
+    {
+      id: 'G-02',
+      scope: '小幅桥接（补进度比）',
+      bridge: true,
+      title: '更新/校验/预下载缺进度条与步骤点，仅靠纯文本读数',
+      desc: '现状仅全新下载有进度条；改造后全任务补齐 8px 确定进度条，并引入路线 B #0118 StepIndicator 多阶段步骤点条，让检查→下载→应用→校验一目了然。',
+      bestState: 'active'
+    },
+    {
+      id: 'G-03',
+      scope: '纯前端布局',
+      bridge: false,
+      title: '单卡四合一拥挤、徽标无语义分层、按钮位置漂移',
+      desc: '拆解大杂烩任务卡，统一卡片/任务行操作热区；语义徽标清晰分级（进行中强调色、完成态中性底+绿图标、提权警告、失败危险），全页主按钮唯一。',
+      bestState: 'installed'
+    },
+    {
+      id: 'G-04',
+      scope: '纯前端条件渲染',
+      bridge: false,
+      title: '首次未安装空态首尾割裂，先见空游玩卡再找目录',
+      desc: '无有效目录时隐藏空游玩时间卡与不可用维护区，首屏直接呈现「选择已有游戏目录 | 全新下载国服官服」双路径引导工作区，一步完成定位或安装。',
+      bestState: 'empty'
+    },
+    {
+      id: 'G-05',
+      scope: '纯前端 + 打开目录桥接',
+      bridge: true,
+      title: '更换目录展开 4 排零散按钮，缺打开目录与复制路径',
+      desc: '常态增加「打开目录」与路径一键复制；更换目录收拢为「自动探测候选（含重新查找）」与「浏览 / 手动路径输入」清晰两段（方案 B 可用弹窗隔离）。',
+      bestState: 'installed'
+    },
+    {
+      id: 'G-06',
+      scope: '纯前端（复用 ConfirmDialog）',
+      bridge: false,
+      title: '提权/异常分散、校验清单纯文本、取消进行中任务缺确认',
+      desc: '需管理员权限或目录失效时顶部升起统一焦点 AlertBanner；校验明细按「缺失/大小不符/内容不一致」分类筛选；取消进行中任务与清理/清空统一用安全 ConfirmDialog（默认焦点在取消）。',
+      bestState: 'error'
+    },
+    {
+      id: 'G-07',
+      scope: '纯前端（复用现有数据）',
+      bridge: false,
+      title: '游玩时间与首页浅层重复，缺 7 日柱状图与会话筛选',
+      desc: '用纯平 7 日垂直柱状图替代水平进度条列表，会话表补齐 TABLE_HEADER 表头、等宽右对齐与「全部 / 近 7 天 / 跨日」筛选芯片，默认展开形成深度分析区。',
+      bestState: 'installed'
+    },
+    {
+      id: 'G-08',
+      scope: '纯前端 + 壳层复用',
+      bridge: false,
+      title: '完成态消除刺眼大绿底，操作回执收纳至顶栏通知中心',
+      desc: '遵循路线 B 质感：已最新/校验通过/目录正常统一「中性底 + 正常实线边 + 仅绿图标」；一次性回执统一写入 48px 顶栏 36×36 通知中心铃铛与 384px Popover。',
+      bestState: 'installed'
+    },
+    {
+      id: 'G-09',
+      scope: '纯前端 + 小幅桥接文案',
+      bridge: true,
+      title: '零注释性废话文案与技术内部词清零',
+      desc: '砍掉复述按钮的长提醒与括号内部解释（如「跨日拆分统计」改为轻量「跨日」徽标），页头无复述副标题，错误与禁用原因压成一短句可操作。',
+      bestState: 'error'
+    }
+  ];
+
+  // ===== Plan Metadata =====
+  var PLAN_META = {
+    current: {
+      tag: '现状 · 改造前',
+      rec: false,
+      desc: '忠实还原当前 GamePage.tsx：顶部游玩时间（明细默认折叠）→ 中间单卡四合一（无进度条、中性徽标）→ 最底游戏目录（展开 4 排零散按钮）。'
+    },
+    planA: {
+      tag: '方案 A · v2（修复重复警告）',
+      rec: true,
+      desc: '已定稿主次分层骨架：修复「默认目录已失效」重复警告与双主按钮，拆离手动输入校验错误；可实时对比「就地展开 / 独立弹窗」与「含 3 项轻量补充 / 仅纯界面」。'
+    },
+    planB: {
+      tag: '方案 B · 双页签聚焦',
+      rec: false,
+      desc: '常驻顶部精简安装概览条 + 模态目录切换弹窗；下方以「安装与维护 / 游玩时间」双页签隔离，维护区采用高密度水平任务行，游玩区独占整页分析视口。'
+    },
+    planC: {
+      tag: '方案 C · 左右主从分栏',
+      rec: false,
+      desc: '1440px 宽屏左 380px / 右 1fr 主从双栏：左栏常驻目录资产、盘符与迷你 7 日趋势；右栏上区执行维护任务与步骤点，下区切换浏览会话明细与校验报告。'
+    }
+  };
+
+  // ===== Realistic Business State Factory =====
+  function buildPlaytime(empty, running) {
+    if (empty) {
+      return {
+        empty: true,
+        running: false,
+        badgeLabel: '未运行',
+        totalLabel: '0 分',
+        todayLabel: '0 分',
+        weekLabel: '0 分',
+        monthLabel: '0 分',
+        countLabel: '0 次',
+        avgLabel: '0 分',
+        days: [
+          { label: '12-26', fullLabel: '12-26（今天）', duration: '0 分', mins: 0, fraction: 0, today: true, hasTime: false },
+          { label: '12-25', fullLabel: '12-25', duration: '0 分', mins: 0, fraction: 0, today: false, hasTime: false },
+          { label: '12-24', fullLabel: '12-24', duration: '0 分', mins: 0, fraction: 0, today: false, hasTime: false },
+          { label: '12-23', fullLabel: '12-23', duration: '0 分', mins: 0, fraction: 0, today: false, hasTime: false },
+          { label: '12-22', fullLabel: '12-22', duration: '0 分', mins: 0, fraction: 0, today: false, hasTime: false },
+          { label: '12-21', fullLabel: '12-21', duration: '0 分', mins: 0, fraction: 0, today: false, hasTime: false },
+          { label: '12-20', fullLabel: '12-20', duration: '0 分', mins: 0, fraction: 0, today: false, hasTime: false }
+        ],
+        sessions: []
+      };
+    }
+    var sessions = [
+      { key: 's1', start: '2026-12-26 14:18', end: running ? '进行中（实时更新）' : '2026-12-26 15:30', duration: '1 小时 12 分', crossDay: false, inWeek: true, running: !!running },
+      { key: 's2', start: '2026-12-25 22:45', end: '2026-12-26 00:35', duration: '1 小时 50 分', crossDay: true, inWeek: true, running: false },
+      { key: 's3', start: '2026-12-25 13:10', end: '2026-12-25 14:42', duration: '1 小时 32 分', crossDay: false, inWeek: true, running: false },
+      { key: 's4', start: '2026-12-24 20:05', end: '2026-12-24 22:15', duration: '2 小时 10 分', crossDay: false, inWeek: true, running: false },
+      { key: 's5', start: '2026-12-22 19:20', end: '2026-12-22 20:08', duration: '48 分', crossDay: false, inWeek: true, running: false },
+      { key: 's6', start: '2026-12-21 23:12', end: '2026-12-22 01:28', duration: '2 小时 16 分', crossDay: true, inWeek: true, running: false },
+      { key: 's7', start: '2026-12-20 15:00', end: '2026-12-20 18:15', duration: '3 小时 15 分', crossDay: false, inWeek: true, running: false },
+      { key: 's8', start: '2026-12-17 21:00', end: '2026-12-17 22:24', duration: '1 小时 24 分', crossDay: false, inWeek: false, running: false }
+    ];
+    return {
+      empty: false,
+      running: !!running,
+      badgeLabel: running ? '游戏中 · 本次已玩 1 小时 12 分' : '未运行',
+      totalLabel: '128 小时 35 分',
+      todayLabel: '1 小时 47 分',
+      weekLabel: '13 小时 03 分',
+      monthLabel: '42 小时 18 分',
+      countLabel: '86 次',
+      avgLabel: '1 小时 30 分',
+      days: [
+        { label: '12-20', fullLabel: '12-20', duration: '3 小时 15 分', mins: 195, fraction: 1.0, today: false, hasTime: true },
+        { label: '12-21', fullLabel: '12-21', duration: '1 小时 28 分', mins: 88, fraction: 0.45, today: false, hasTime: true },
+        { label: '12-22', fullLabel: '12-22', duration: '1 小时 36 分', mins: 96, fraction: 0.49, today: false, hasTime: true },
+        { label: '12-23', fullLabel: '12-23', duration: '0 分', mins: 0, fraction: 0, today: false, hasTime: false },
+        { label: '12-24', fullLabel: '12-24', duration: '2 小时 10 分', mins: 130, fraction: 0.67, today: false, hasTime: true },
+        { label: '12-25', fullLabel: '12-25', duration: '2 小时 47 分', mins: 167, fraction: 0.86, today: false, hasTime: true },
+        { label: '今天', fullLabel: '12-26（今天）', duration: '1 小时 47 分', mins: 107, fraction: 0.55, today: true, hasTime: true }
+      ],
+      sessions: sessions
+    };
+  }
+
+  function buildScenario(scene, subMode) {
+    var baseNotifs = [
+      { id: 1, tone: 'ok', title: '游戏目录校验正常', msg: '已加载版本 7.3.0（D:\\Games\\Genshin Impact\\Genshin Impact Game）。', time: '14:15', unread: false },
+      { id: 2, tone: 'accent', title: '检测到新版本预下载', msg: '7.4.0 预下载资源已开放，大小约 8.62 GB。', time: '11:40', unread: true }
+    ];
+
+    if (scene === 'installed') {
+      return {
+        dir: {
+          ready: true,
+          invalid: false,
+          path: 'D:\\Games\\Genshin Impact\\Genshin Impact Game',
+          version: '7.3.0',
+          channel: '国服官服',
+          diskDrive: 'D:',
+          diskFree: '186.4 GB',
+          diskUsedPct: 62,
+          editing: false,
+          directories: [
+            { path: 'D:\\Games\\Genshin Impact\\Genshin Impact Game', version: '7.3.0', current: true },
+            { path: 'E:\\Mihoyo\\Genshin Impact Game', version: '7.2.0', current: false }
+          ],
+          candidate: 'D:\\Games\\Genshin Impact\\Genshin Impact Game',
+          manualInput: '',
+          inputError: null,
+          notice: null
+        },
+        activeTask: null,
+        update: {
+          phase: 'complete',
+          phaseLabel: '已是最新',
+          versionLine: '当前版本 7.3.0 · 与官方一致',
+          notice: { tone: 'ok', text: '已是最新版本 7.3.0' },
+          ratio: 0,
+          progressLabel: ''
+        },
+        verify: {
+          phase: 'complete',
+          phaseLabel: '校验通过',
+          notice: { tone: 'ok', text: '共检查 2,088 个文件，全部完整' },
+          ratio: 1,
+          progressLabel: '',
+          report: { total: 2088, clean: true, issues: [] }
+        },
+        preload: {
+          phase: 'available',
+          phaseLabel: '可预下载',
+          versionLine: '7.3.0 → 7.4.0（约 8.62 GB）',
+          notice: null,
+          ratio: 0,
+          progressLabel: '',
+          canClear: false
+        },
+        fresh: {
+          phase: 'setup',
+          phaseLabel: '尚未开始',
+          destination: '',
+          ratio: 0,
+          progressLabel: ''
+        },
+        playtime: buildPlaytime(false, false),
+        notifications: baseNotifs
+      };
+    }
+
+    if (scene === 'active') {
+      var mode = subMode || 'update';
+      var isVerify = mode === 'verify';
+      var isPreload = mode === 'preload';
+      var isUpdate = mode === 'update';
+      return {
+        dir: {
+          ready: true,
+          invalid: false,
+          path: 'D:\\Games\\Genshin Impact\\Genshin Impact Game',
+          version: '7.3.0',
+          channel: '国服官服',
+          diskDrive: 'D:',
+          diskFree: '178.2 GB',
+          diskUsedPct: 64,
+          editing: false,
+          directories: [
+            { path: 'D:\\Games\\Genshin Impact\\Genshin Impact Game', version: '7.3.0', current: true }
+          ],
+          candidate: 'D:\\Games\\Genshin Impact\\Genshin Impact Game',
+          manualInput: '',
+          inputError: null,
+          notice: null
+        },
+        activeTask: isUpdate ? {
+          kind: 'update',
+          title: '增量更新 · 7.3.0 → 7.4.0',
+          paused: false,
+          stepIndex: 1,
+          steps: ['检查清单', '下载增量包', '应用更新', '校验完成'],
+          ratio: 0.64,
+          written: '4.86 GB',
+          total: '7.60 GB',
+          speed: '28.4 MB/s · 剩余约 1 分 38 秒',
+          progressLabel: '已下载 64%（4.86 GB / 7.60 GB）'
+        } : isVerify ? {
+          kind: 'verify',
+          title: '校验游戏文件完整性',
+          paused: false,
+          stepIndex: 1,
+          steps: ['读取清单', '扫描文件', '修复异常', '重新校验'],
+          ratio: 0.68,
+          written: '1,420 个文件',
+          total: '2,088 个文件',
+          speed: '只读扫描中 · 不影响游戏文件',
+          progressLabel: '已校验 68%（1,420 / 2,088 个文件）'
+        } : {
+          kind: 'preload',
+          title: '预下载更新 · 7.4.0',
+          paused: false,
+          stepIndex: 1,
+          steps: ['检查预下载', '下载至暂存区', '校验暂存', '待发布安装'],
+          ratio: 0.42,
+          written: '3.62 GB',
+          total: '8.62 GB',
+          speed: '24.1 MB/s · 暂存区下载，不改动现版本',
+          progressLabel: '已下载 42%（3.62 GB / 8.62 GB）'
+        },
+        update: {
+          phase: isUpdate ? 'downloading' : 'idle',
+          phaseLabel: isUpdate ? '下载中 64%' : '尚未检查',
+          versionLine: isUpdate ? '7.3.0 → 7.4.0（7.60 GB）' : '当前版本 7.3.0',
+          notice: null,
+          ratio: isUpdate ? 0.64 : 0,
+          progressLabel: isUpdate ? '已下载 64%（4.86 GB / 7.60 GB）' : ''
+        },
+        verify: {
+          phase: isVerify ? 'scanning' : 'idle',
+          phaseLabel: isVerify ? '校验中 68%' : '尚未校验',
+          notice: null,
+          ratio: isVerify ? 0.68 : 0,
+          progressLabel: isVerify ? '已校验 68%（1,420 / 2,088 个文件）' : '',
+          report: null
+        },
+        preload: {
+          phase: isPreload ? 'downloading' : 'available',
+          phaseLabel: isPreload ? '预下载中 42%' : '可预下载',
+          versionLine: '7.3.0 → 7.4.0（约 8.62 GB）',
+          notice: null,
+          ratio: isPreload ? 0.42 : 0,
+          progressLabel: isPreload ? '已下载 42%（3.62 GB / 8.62 GB）' : '',
+          canClear: isPreload
+        },
+        fresh: {
+          phase: 'setup',
+          phaseLabel: '尚未开始',
+          destination: '',
+          ratio: 0,
+          progressLabel: ''
+        },
+        playtime: buildPlaytime(false, true),
+        notifications: [
+          { id: 10, tone: 'accent', title: isUpdate ? '正在执行增量更新' : isVerify ? '正在校验游戏文件' : '正在预下载 7.4.0', msg: isUpdate ? '已下载 64%（4.86 GB / 7.60 GB），可随时暂停。' : isVerify ? '已扫描 1,420 / 2,088 个文件。' : '已下载 42% 至暂存区。', time: '刚刚', unread: true },
+          baseNotifs[0]
+        ]
+      };
+    }
+
+    if (scene === 'empty') {
+      return {
+        dir: {
+          ready: false,
+          invalid: false,
+          path: '',
+          version: '',
+          channel: '国服官服',
+          diskDrive: '',
+          diskFree: '',
+          diskUsedPct: 0,
+          editing: false,
+          directories: [
+            { path: 'D:\\Games\\Genshin Impact\\Genshin Impact Game', version: '7.3.0', current: false },
+            { path: 'E:\\Mihoyo\\Genshin Impact Game', version: '7.2.0', current: false }
+          ],
+          candidate: 'D:\\Games\\Genshin Impact\\Genshin Impact Game',
+          manualInput: '',
+          inputError: null,
+          notice: { tone: 'info', text: '已探测到 2 个本机目录，确认后即可使用。' }
+        },
+        activeTask: null,
+        update: { phase: 'idle', phaseLabel: '不可用', versionLine: '', notice: null, ratio: 0, progressLabel: '' },
+        verify: { phase: 'idle', phaseLabel: '不可用', notice: null, ratio: 0, progressLabel: '', report: null },
+        preload: { phase: 'idle', phaseLabel: '不可用', versionLine: '', notice: null, ratio: 0, progressLabel: '', canClear: false },
+        fresh: {
+          phase: 'setup',
+          phaseLabel: '尚未开始',
+          destination: '',
+          ratio: 0,
+          progressLabel: ''
+        },
+        playtime: buildPlaytime(true, false),
+        notifications: [
+          { id: 20, tone: 'warning', title: '尚未设置默认游戏目录', msg: '已在本机发现 2 个可用客户端目录，请在游戏管理页确认。', time: '刚刚', unread: true }
+        ]
+      };
+    }
+
+    // scene === 'error'
+    var errMode = subMode || 'elevation';
+    var isBroken = errMode === 'broken';
+    return {
+      dir: {
+        ready: !isBroken,
+        invalid: isBroken,
+        path: isBroken ? 'C:\\Games\\Genshin Impact\\Genshin Impact Game' : 'C:\\Program Files\\Genshin Impact\\Genshin Impact Game',
+        version: isBroken ? '无法识别' : '7.3.0',
+        channel: '国服官服',
+        diskDrive: 'C:',
+        diskFree: '34.8 GB',
+        diskUsedPct: 86,
+        editing: isBroken,
+        directories: [
+          { path: 'D:\\Games\\Genshin Impact\\Genshin Impact Game', version: '7.3.0', current: false }
+        ],
+        candidate: 'D:\\Games\\Genshin Impact\\Genshin Impact Game',
+        manualInput: '',
+          inputError: null,
+        notice: isBroken ? { tone: 'danger', text: '默认目录已失效：未找到 YuanShen.exe，请重新选择游戏目录。' } : null
+      },
+      activeTask: null,
+      update: {
+        phase: isBroken ? 'idle' : 'complete',
+        phaseLabel: isBroken ? '目录失效' : '已是最新',
+        versionLine: isBroken ? '请先恢复有效游戏目录' : '当前版本 7.3.0',
+        notice: null,
+        ratio: 0,
+        progressLabel: ''
+      },
+      verify: {
+        phase: isBroken ? 'failed' : 'needsElevation',
+        phaseLabel: isBroken ? '无法校验' : '需要管理员权限',
+        notice: isBroken
+          ? { tone: 'danger', text: '目录已失效，无法执行文件校验。' }
+          : { tone: 'warning', text: '当前目录位于受保护位置，修复需要管理员权限；取消不会修改游戏文件。' },
+        legacyNotice: '当前游戏目录需要管理员权限才能修复：请以管理员身份重启启动器，重启后继续修复即可；取消不会修改任何游戏文件',
+        ratio: 0,
+        progressLabel: '',
+        report: isBroken ? null : {
+          total: 2088,
+          clean: false,
+          summary: '共检查 2,088 个文件：缺失 1，大小不符 1，内容不一致 2',
+          issues: [
+            { kind: '缺失', path: 'GenshinImpact_Data/StreamingAssets/AudioAssets/Chinese/Voice_07.pck', detail: '缺少 142.8 MB' },
+            { kind: '大小不符', path: 'GenshinImpact_Data/StreamingAssets/AssetBundles/blocks/00/29342328.blk', detail: '期望 68.4 MB，实测 61.2 MB' },
+            { kind: '内容不一致', path: 'GenshinImpact_Data/Managed/Metadata/global-metadata.dat', detail: '校验和不匹配' },
+            { kind: '内容不一致', path: 'GenshinImpact_Data/Plugins/x86_64/mhyprot2.sys', detail: '校验和不匹配' }
+          ]
+        }
+      },
+      preload: {
+        phase: 'expired',
+        phaseLabel: '已过期',
+        versionLine: '暂存 7.2.0 已过期（官方当前 7.3.0）',
+        notice: { tone: 'warning', text: '预下载暂存已过期，可清理后重新检查。' },
+        ratio: 0,
+        progressLabel: '',
+        canClear: true
+      },
+      fresh: { phase: 'setup', phaseLabel: '尚未开始', destination: '', ratio: 0, progressLabel: '' },
+      playtime: buildPlaytime(false, false),
+      notifications: [
+        {
+          id: 30,
+          tone: isBroken ? 'danger' : 'warning',
+          title: isBroken ? '默认游戏目录已失效' : '修复任务等待管理员权限',
+          msg: isBroken ? '找不到 YuanShen.exe，请重新定位目录。' : '发现 4 个问题文件，位于 Program Files 目录，需以管理员身份重启启动器后继续。',
+          time: '刚刚',
+          unread: true
+        },
+        baseNotifs[0]
+      ]
+    };
+  }
+
+  // ===== Application State =====
+  var appState = {
+    view: 'planA',
+    theme: 'light',
+    scene: 'error',
+    subMode: 'broken',
+    dirMode: 'inline',
+    bridgeScope: 'enhanced',
+    zoomMode: 'fit',
+    collapsed: false,
+    notifOpen: false,
+    annotationsOn: false,
+    selectedAudit: null,
+    planBTab: 'maint',
+    planCTab: 'sessions',
+    playtimeFilter: 'all',
+    issueFilter: 'all',
+    currentDetailsOpen: false,
+    freshDisclosureOpen: false,
+    issuesOpen: true,
+    dirModalOpen: false,
+    confirmAction: null,
+    confirmRestoreEl: null,
+    tickTimer: null,
+    toastTimer: null,
+    data: buildScenario('error', 'broken')
+  };
+
+  function clearTicker() {
+    if (appState.tickTimer) {
+      clearInterval(appState.tickTimer);
+      appState.tickTimer = null;
+    }
+  }
+
+  function startTickerIfActive() {
+    clearTicker();
+    var t = appState.data.activeTask;
+    if (!t || t.paused) return;
+    appState.tickTimer = setInterval(function () {
+      var task = appState.data.activeTask;
+      if (!task || task.paused) { clearTicker(); return; }
+      task.ratio = Math.min(1, +(task.ratio + 0.03).toFixed(2));
+      var pct = Math.round(task.ratio * 100);
+      if (task.kind === 'update') {
+        var gb = (7.6 * task.ratio).toFixed(2);
+        task.written = gb + ' GB';
+        task.progressLabel = '已下载 ' + pct + '%（' + gb + ' GB / 7.60 GB）';
+        appState.data.update.ratio = task.ratio;
+        appState.data.update.phaseLabel = pct < 85 ? '下载中 ' + pct + '%' : '应用中 ' + pct + '%';
+        appState.data.update.progressLabel = task.progressLabel;
+        if (pct >= 85) task.stepIndex = 2;
+      } else if (task.kind === 'verify') {
+        var cnt = Math.round(2088 * task.ratio);
+        task.written = cnt.toLocaleString() + ' 个文件';
+        task.progressLabel = '已校验 ' + pct + '%（' + cnt.toLocaleString() + ' / 2,088 个文件）';
+        appState.data.verify.ratio = task.ratio;
+        appState.data.verify.phaseLabel = '校验中 ' + pct + '%';
+        appState.data.verify.progressLabel = task.progressLabel;
+      } else if (task.kind === 'preload') {
+        var pgb = (8.62 * task.ratio).toFixed(2);
+        task.written = pgb + ' GB';
+        task.progressLabel = '已下载 ' + pct + '%（' + pgb + ' GB / 8.62 GB）';
+        appState.data.preload.ratio = task.ratio;
+        appState.data.preload.phaseLabel = '预下载中 ' + pct + '%';
+        appState.data.preload.progressLabel = task.progressLabel;
+      } else if (task.kind === 'fresh') {
+        var fgb = (84.2 * task.ratio).toFixed(1);
+        task.written = fgb + ' GB';
+        task.progressLabel = '已写入 ' + pct + '%（' + fgb + ' GB / 84.2 GB）';
+        appState.data.fresh.ratio = task.ratio;
+        appState.data.fresh.phaseLabel = '下载中 ' + pct + '%';
+        appState.data.fresh.progressLabel = task.progressLabel;
+      }
+
+      if (task.ratio >= 1) {
+        clearTicker();
+        if (task.kind === 'update') {
+          appState.data.dir.version = '7.4.0';
+          appState.data.update.phase = 'complete';
+          appState.data.update.phaseLabel = '已是最新';
+          appState.data.update.versionLine = '当前版本 7.4.0 · 与官方一致';
+          appState.data.update.notice = { tone: 'ok', text: '已更新到 7.4.0' };
+          pushNotif('ok', '增量更新完成', '游戏已更新至 7.4.0，校验全部通过。');
+          showToast('增量更新完成，当前版本 7.4.0');
+        } else if (task.kind === 'verify') {
+          appState.data.verify.phase = 'complete';
+          appState.data.verify.phaseLabel = '校验通过';
+          appState.data.verify.notice = { tone: 'ok', text: '共检查 2,088 个文件，全部完整' };
+          appState.data.verify.report = { total: 2088, clean: true, issues: [] };
+          pushNotif('ok', '文件校验完成', '共检查 2,088 个文件，全部完整，无需修复。');
+          showToast('校验完成，全部文件完整');
+        } else if (task.kind === 'preload') {
+          appState.data.preload.phase = 'downloaded';
+          appState.data.preload.phaseLabel = '已下载 · 待发布';
+          appState.data.preload.canClear = true;
+          pushNotif('ok', '预下载完成', '7.4.0 资源已下载至暂存区，正式发布后可直接安装。');
+          showToast('预下载已完成并写入暂存区');
+        } else if (task.kind === 'fresh') {
+          appState.data.dir.ready = true;
+          appState.data.dir.path = appState.data.fresh.destination || 'D:\\Games\\Genshin Impact Game';
+          appState.data.dir.version = '7.3.0';
+          appState.data.dir.diskDrive = 'D:';
+          appState.data.dir.diskFree = '102.2 GB';
+          appState.data.dir.diskUsedPct = 78;
+          appState.data.fresh.phase = 'complete';
+          appState.data.fresh.phaseLabel = '已完成';
+          pushNotif('ok', '游戏安装完成', '已自动设为默认游戏目录。');
+          showToast('国服官服下载并安装完成');
+        }
+        appState.data.activeTask = null;
+      }
+      renderChrome();
+      renderPage();
+    }, 1100);
+  }
+
+  function pushNotif(tone, title, msg) {
+    appState.data.notifications.unshift({
+      id: Date.now() + Math.floor(Math.random() * 100),
+      tone: tone,
+      title: title,
+      msg: msg,
+      time: '刚刚',
+      unread: true
+    });
+  }
+
+  function showToast(text) {
+    var el = document.getElementById('ggToast');
+    document.getElementById('ggToastText').textContent = text;
+    el.classList.add('is-open');
+    if (appState.toastTimer) clearTimeout(appState.toastTimer);
+    appState.toastTimer = setTimeout(function () {
+      el.classList.remove('is-open');
+    }, 2600);
+  }
+
+  // ===== Annotation Helper =====
+  function annoPin(id) {
+    return '<button class="gg-anno-pin" type="button" data-anno="' + id + '">' + id + '</button>';
+  }
+  function annoCls(id) {
+    return (appState.annotationsOn && appState.selectedAudit === id) ? ' is-anno-target' : '';
+  }
+
+  // ===== Shared UI Renderers =====
+  function renderStepIndicator(steps, currentIdx, isError) {
+    var html = '<div class="gg-steps" role="list" aria-label="任务阶段">';
+    for (var i = 0; i < steps.length; i++) {
+      var st = i < currentIdx ? 'is-done' : i === currentIdx ? (isError ? 'is-error' : 'is-current') : '';
+      var dotContent = i < currentIdx ? IC.check : String(i + 1);
+      html += '<div class="gg-step ' + st + '" role="listitem">' +
+        '<span class="gg-step-dot">' + dotContent + '</span>' +
+        '<span class="gg-step-label">' + esc(steps[i]) + '</span>' +
+      '</div>';
+      if (i < steps.length - 1) {
+        html += '<div class="gg-step-line' + (i < currentIdx ? ' is-done' : '') + '"></div>';
+      }
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderPill(label, tone) {
+    if (tone === 'ok') {
+      return '<span class="gg-pill ok"><span class="gg-ok-ic">' + IC.checkCircle + '</span><span>' + esc(label) + '</span></span>';
+    }
+    if (tone === 'accent') {
+      return '<span class="gg-pill accent"><span class="gg-dot accent"></span><span>' + esc(label) + '</span></span>';
+    }
+    if (tone === 'warning') {
+      return '<span class="gg-pill warning"><span class="gg-dot warning"></span><span>' + esc(label) + '</span></span>';
+    }
+    if (tone === 'danger') {
+      return '<span class="gg-pill danger"><span class="gg-dot danger"></span><span>' + esc(label) + '</span></span>';
+    }
+    return '<span class="gg-pill">' + esc(label) + '</span>';
+  }
+
+  function renderDirectoryEditor(isModal) {
+    var dir = appState.data.dir;
+    var html = '<div class="' + (isModal ? '' : 'gg-card-nested') + '" style="display:flex;flex-direction:column;gap:12px;position:relative;">';
+    if (!isModal) html += annoPin('G-05');
+
+    // Section 1: Auto-discovered candidates
+    html += '<div style="display:flex;flex-direction:column;gap:8px;">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+        '<span class="gg-sub-heading">本机探测到的安装目录</span>' +
+        '<button class="gg-btn sm" type="button" data-act="rediscover">' + IC.refresh + '<span>重新查找</span></button>' +
+      '</div>';
+    if (dir.directories.length > 0) {
+      html += '<div style="display:flex;flex-direction:column;gap:6px;">';
+      dir.directories.forEach(function (item) {
+        var sel = dir.candidate === item.path;
+        html += '<button class="gg-selectable' + (sel ? ' is-selected' : '') + '" type="button" data-act="select-candidate" data-path="' + esc(item.path) + '">' +
+          '<span style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+            '<span class="' + (sel ? 'gg-accent-ic' : 'gg-muted-ic') + '">' + IC.folder + '</span>' +
+            '<span class="gg-path-text">' + esc(item.path) + '</span>' +
+          '</span>' +
+          '<span style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+            (appState.bridgeScope === 'uiOnly' ? '' : '<span class="gg-pill">v' + esc(item.version) + '</span>') +
+            (item.current ? renderPill('当前使用', 'ok') : '') +
+          '</span>' +
+        '</button>';
+      });
+      html += '</div>' +
+        '<div class="gg-action-row">' +
+          '<button class="gg-btn primary sm" type="button" data-act="confirm-candidate"' + (!dir.candidate ? ' disabled' : '') + '>确认使用选中目录</button>' +
+        '</div>';
+    } else {
+      html += '<span style="font-size:12px;color:var(--gg-muted-ink);">未自动探测到其他安装目录。</span>';
+    }
+    html += '</div>';
+
+    html += '<div class="gg-hairline"></div>';
+
+    // Section 2: Browse or Manual input
+    html += '<div style="display:flex;flex-direction:column;gap:8px;">' +
+      '<span class="gg-sub-heading">浏览或手动指定</span>' +
+      '<div class="gg-form-row">' +
+        '<label class="gg-form-label" for="manualDirInput">目录路径</label>' +
+        '<input class="gg-input" id="manualDirInput" type="text" placeholder="含 YuanShen.exe 的目录路径" value="' + esc(dir.manualInput) + '">' +
+        '<button class="gg-btn" type="button" data-act="pick-folder">' + IC.folderOpen + '<span>浏览…</span></button>' +
+      '</div>' +
+      (dir.inputError ? '<div class="gg-alert danger"><div class="gg-alert-main">' + IC.danger + '<span>' + esc(dir.inputError) + '</span></div></div>' : '') +
+      '<div class="gg-action-row">' +
+        '<button class="gg-btn' + (dir.invalid && dir.directories.length === 0 ? ' primary' : '') + '" type="button" data-act="use-manual-dir">使用此目录</button>' +
+        '<button class="gg-btn ghost" type="button" data-act="' + (isModal ? 'close-dir-modal' : 'toggle-dir-edit') + '">取消</button>' +
+      '</div>' +
+    '</div>';
+
+    html += '</div>';
+    return html;
+  }
+
+  function renderVerifyIssuesList() {
+    var rep = appState.data.verify.report;
+    if (!rep || rep.clean) return '';
+    var filter = appState.issueFilter;
+    var counts = { all: rep.issues.length, missing: 0, size: 0, hash: 0 };
+    rep.issues.forEach(function (it) {
+      if (it.kind === '缺失') counts.missing++;
+      else if (it.kind === '大小不符') counts.size++;
+      else counts.hash++;
+    });
+    var filtered = rep.issues.filter(function (it) {
+      if (filter === 'all') return true;
+      if (filter === 'missing') return it.kind === '缺失';
+      if (filter === 'size') return it.kind === '大小不符';
+      return it.kind === '内容不一致';
+    });
+
+    var html = '<div class="gg-disclosure" style="position:relative;">' +
+      '<button class="gg-disclosure-btn" type="button" data-act="toggle-issues">' +
+        '<span>' + (appState.issuesOpen ? IC.chevronDown : IC.chevronRight) + '</span>' +
+        '<span>问题文件清单</span>' +
+        '<span class="gg-disclosure-summary">' + esc(rep.summary) + '</span>' +
+      '</button>';
+
+    if (appState.issuesOpen) {
+      html += '<div class="gg-disclosure-body">' +
+        '<div class="gg-action-row">' +
+          '<button class="gg-chip' + (filter === 'all' ? ' is-selected' : '') + '" type="button" data-issue-filter="all">全部 (' + counts.all + ')</button>' +
+          '<button class="gg-chip' + (filter === 'missing' ? ' is-selected' : '') + '" type="button" data-issue-filter="missing">缺失 (' + counts.missing + ')</button>' +
+          '<button class="gg-chip' + (filter === 'size' ? ' is-selected' : '') + '" type="button" data-issue-filter="size">大小不符 (' + counts.size + ')</button>' +
+          '<button class="gg-chip' + (filter === 'hash' ? ' is-selected' : '') + '" type="button" data-issue-filter="hash">内容不一致 (' + counts.hash + ')</button>' +
+        '</div>' +
+        '<div class="gg-table-wrap"><table class="gg-table"><thead><tr><th style="width:110px;">异常类型</th><th>相对路径</th><th class="num" style="width:180px;">详情</th></tr></thead><tbody>';
+      filtered.forEach(function (it) {
+        var tone = it.kind === '缺失' ? 'danger' : 'warning';
+        html += '<tr><td>' + renderPill(it.kind, tone) + '</td><td class="gg-mono" style="word-break:break-all;">' + esc(it.path) + '</td><td class="num muted">' + esc(it.detail) + '</td></tr>';
+      });
+      html += '</tbody></table></div></div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderActiveTaskBanner() {
+    var t = appState.data.activeTask;
+    if (!t) return '';
+    var pct = Math.round(t.ratio * 100);
+    var html = '<section class="gg-card' + annoCls('G-02') + '" style="border-color:var(--gg-accent);">' +
+      annoPin('G-02') +
+      '<div class="gg-card-header" style="justify-content:space-between;">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '<span class="gg-accent-ic">' + (t.kind === 'verify' ? IC.shieldCheck : IC.download) + '</span>' +
+          '<h2 class="gg-card-heading">' + esc(t.title) + '</h2>' +
+          renderPill(t.paused ? '已暂停' : '进行中 · ' + pct + '%', t.paused ? 'warning' : 'accent') +
+        '</div>' +
+        '<div class="gg-action-row">' +
+          (t.paused
+            ? '<button class="gg-btn primary sm" type="button" data-act="resume-task">' + IC.play + '<span>继续</span></button>'
+            : '<button class="gg-btn sm" type="button" data-act="pause-task">' + IC.pause + '<span>暂停</span></button>') +
+          '<button class="gg-btn danger-ghost sm" type="button" data-act="cancel-task">' + IC.x + '<span>取消任务</span></button>' +
+        '</div>' +
+      '</div>' +
+      (!(appState.bridgeScope === 'uiOnly' && t.kind !== 'fresh') ? renderStepIndicator(t.steps, t.stepIndex, false) : '') +
+      '<div class="gg-progress-wrap">' +
+        (!(appState.bridgeScope === 'uiOnly' && t.kind !== 'fresh') ? '<div class="gg-progress-track"><div class="gg-progress-fill' + (t.paused ? ' warn' : '') + '" style="width:' + pct + '%"></div></div>' : '') +
+        '<div class="gg-progress-meta">' +
+          '<span>' + esc(t.progressLabel) + '</span>' +
+          '<span>' + esc(t.paused ? '已保存断点，点击继续即可恢复' : t.speed) + '</span>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+    return html;
+  }
+
+  function renderErrorFocusBanner(isModalMode) {
+    var d = appState.data;
+    if (d.dir.invalid) {
+      if (!isModalMode && d.dir.editing) return '';
+      return '<div class="gg-alert danger' + annoCls('G-06') + '" style="position:relative;">' +
+        annoPin('G-06') +
+        '<div class="gg-alert-main">' +
+          '<span class="gg-danger-ic">' + IC.danger + '</span>' +
+          '<span>默认目录已失效：未找到 YuanShen.exe，请重新定位有效目录。</span>' +
+        '</div>' +
+        '<div class="gg-action-row">' +
+          '<button class="gg-btn primary sm" type="button" data-act="open-dir-recovery">重新定位目录</button>' +
+          '<button class="gg-btn sm" type="button" data-act="rediscover">自动探测</button>' +
+        '</div>' +
+      '</div>';
+    }
+    if (d.verify.phase === 'needsElevation') {
+      return '<div class="gg-alert warning' + annoCls('G-06') + '" style="position:relative;">' +
+        annoPin('G-06') +
+        '<div class="gg-alert-main">' +
+          '<span class="gg-warn-ic">' + IC.lock + '</span>' +
+          '<span>当前目录需要管理员权限才能修复 4 个问题文件；取消不会修改游戏文件。</span>' +
+        '</div>' +
+        '<div class="gg-action-row">' +
+          '<button class="gg-btn primary sm" type="button" data-act="elevate-restart">以管理员身份重启启动器</button>' +
+          '<button class="gg-btn sm" type="button" data-act="cancel-elevation">取消等待</button>' +
+        '</div>' +
+      '</div>';
+    }
+    return '';
+  }
+
+  function renderEmptyOnboarding() {
+    var d = appState.data;
+    var fresh = d.fresh;
+    var hasDest = fresh.destination !== '';
+    return '<div class="gg-grid-2' + annoCls('G-04') + '" style="position:relative;">' +
+      annoPin('G-04') +
+      // Left: Locate existing
+      '<section class="gg-card">' +
+        '<div class="gg-card-header">' +
+          '<span class="gg-accent-ic">' + IC.folderOpen + '</span>' +
+          '<h2 class="gg-card-heading">定位已有游戏目录</h2>' +
+          (d.dir.directories.length > 0 ? renderPill('发现 ' + d.dir.directories.length + ' 个候选', 'accent') : renderPill('未配置', 'neutral')) +
+        '</div>' +
+        (d.dir.directories.length > 0
+          ? '<div style="display:flex;flex-direction:column;gap:6px;">' +
+              d.dir.directories.map(function (item) {
+                var sel = d.dir.candidate === item.path;
+                return '<button class="gg-selectable' + (sel ? ' is-selected' : '') + '" type="button" data-act="select-candidate" data-path="' + esc(item.path) + '">' +
+                  '<span class="gg-path-text">' + esc(item.path) + '</span>' +
+                  '<span class="gg-pill">v' + esc(item.version) + '</span>' +
+                '</button>';
+              }).join('') +
+            '</div>'
+          : '') +
+        '<div class="gg-action-row" style="margin-top:auto;">' +
+          (d.dir.directories.length > 0
+            ? '<button class="gg-btn primary" type="button" data-act="confirm-candidate">确认使用选中目录</button>' +
+              '<button class="gg-btn" type="button" data-act="pick-folder">浏览其他位置…</button>'
+            : '<button class="gg-btn primary" type="button" data-act="pick-folder">选择已有游戏目录</button>') +
+          '<button class="gg-btn ghost" type="button" data-act="rediscover">' + IC.refresh + '<span>重新查找</span></button>' +
+        '</div>' +
+      '</section>' +
+      // Right: Fresh install
+      '<section class="gg-card">' +
+        '<div class="gg-card-header">' +
+          '<span class="gg-muted-ic">' + IC.download + '</span>' +
+          '<h2 class="gg-card-heading">全新下载国服官服</h2>' +
+          renderPill(fresh.phaseLabel, fresh.phase === 'complete' ? 'ok' : 'neutral') +
+        '</div>' +
+        '<div class="gg-card-nested">' +
+          '<div class="gg-install-meta-row">' +
+            '<span>安装路径：' + esc(hasDest ? fresh.destination : '尚未选择安装位置') + '</span>' +
+          '</div>' +
+          '<div class="gg-install-meta-row">' +
+            '<span>预计所需空间约 84.2 GB · 自动下载最新官方版本</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="gg-action-row" style="margin-top:auto;">' +
+          '<button class="gg-btn" type="button" data-act="pick-install">选择安装位置…</button>' +
+          (hasDest ? '<button class="gg-btn primary" type="button" data-act="start-fresh">开始下载</button>' : '') +
+        '</div>' +
+      '</section>' +
+    '</div>';
+  }
+
+  function renderPlaytimeChart(compact) {
+    var pt = appState.data.playtime;
+    var h = compact ? 110 : 164;
+    var html = '<div class="gg-chart-wrap">' +
+      '<div class="gg-bar-chart" style="height:' + h + 'px;">';
+    pt.days.forEach(function (d) {
+      var barPct = d.hasTime ? Math.max(8, Math.round(d.fraction * 100)) : 2;
+      var cls = 'gg-bar-col' + (d.today ? ' is-today' : '') + (d.hasTime ? ' has-time' : '');
+      html += '<div class="' + cls + '" title="' + esc(d.fullLabel + '：' + d.duration) + '">' +
+        '<span class="gg-bar-val">' + esc(d.hasTime ? (compact ? d.duration.replace(' 小时 ', 'h').replace(' 分', 'm') : d.duration.replace(' 小时 ', 'h ')) : '0') + '</span>' +
+        '<div class="gg-bar-pillar-wrap"><div class="gg-bar-pillar" style="height:' + barPct + '%;"></div></div>' +
+      '</div>';
+    });
+    html += '</div><div class="gg-bar-labels">';
+    pt.days.forEach(function (d) {
+      html += '<span class="gg-bar-day' + (d.today ? ' is-today' : '') + '">' + esc(d.label) + '</span>';
+    });
+    html += '</div></div>';
+    return html;
+  }
+
+  function renderSessionsTable() {
+    var pt = appState.data.playtime;
+    var filter = appState.playtimeFilter;
+    var rows = pt.sessions.filter(function (s) {
+      if (filter === 'week') return s.inWeek;
+      if (filter === 'cross') return s.crossDay;
+      return true;
+    });
+    var html = '<div style="display:flex;flex-direction:column;gap:8px;min-width:0;">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+        '<div class="gg-action-row">' +
+          '<button class="gg-chip' + (filter === 'all' ? ' is-selected' : '') + '" type="button" data-pt-filter="all">全部 (' + pt.sessions.length + ')</button>' +
+          '<button class="gg-chip' + (filter === 'week' ? ' is-selected' : '') + '" type="button" data-pt-filter="week">近 7 天</button>' +
+          '<button class="gg-chip' + (filter === 'cross' ? ' is-selected' : '') + '" type="button" data-pt-filter="cross">跨日会话</button>' +
+        '</div>' +
+        '<button class="gg-btn danger-ghost sm" type="button" data-act="clear-playtime"' + (pt.empty ? ' disabled' : '') + '>' + IC.trash + '<span>清空记录</span></button>' +
+      '</div>';
+
+    if (rows.length === 0) {
+      html += '<div class="gg-card-nested" style="padding:20px;text-align:center;color:var(--gg-muted-ink);">当前筛选条件下无会话记录</div>';
+    } else {
+      html += '<div class="gg-table-wrap"><table class="gg-table" aria-label="近期游玩会话">' +
+        '<thead><tr><th>开始时间</th><th>结束时间</th><th class="num">持续时长</th></tr></thead><tbody>';
+      rows.forEach(function (r) {
+        html += '<tr class="' + (r.running ? 'is-running' : '') + '">' +
+          '<td>' + esc(r.start) + '</td>' +
+          '<td class="' + (r.running ? '' : 'muted') + '">' + esc(r.end) + '</td>' +
+          '<td class="num">' +
+            (r.crossDay ? '<span class="gg-pill" style="margin-right:6px;">跨日</span>' : '') +
+            '<span>' + esc(r.duration) + '</span>' +
+          '</td>' +
+        '</tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderInstallOverviewStrip(isModalMode) {
+    var d = appState.data;
+    var dir = d.dir;
+    var statusPill = dir.invalid
+      ? renderPill('目录已失效', 'danger')
+      : d.verify.phase === 'needsElevation'
+        ? renderPill('需管理员权限', 'warning')
+        : dir.ready
+          ? renderPill('目录正常', 'ok')
+          : renderPill('未定位', 'neutral');
+
+    // Decide single page-level primary CTA (when no active task & no top error banner already holding primary)
+    var hasTopBannerPrimary = dir.invalid || d.verify.phase === 'needsElevation' || !!d.activeTask || !dir.ready;
+    var mainCta = !hasTopBannerPrimary
+      ? '<button class="gg-btn primary" type="button" data-act="start-update">' + IC.refresh + '<span>检查更新</span></button>'
+      : '';
+
+    var html = '<section class="gg-card' + annoCls('G-01') + annoCls('G-05') + annoCls('G-08') + '">' +
+      annoPin('G-01') +
+      '<div class="gg-install-strip">' +
+        '<div class="gg-install-id">' +
+          '<div class="gg-install-icon-box">' + IC.gamepadLg + '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<span style="font-size:16px;font-weight:600;color:var(--gg-ink);">原神 · ' + esc(dir.channel) + '</span>' +
+              statusPill +
+              (appState.bridgeScope !== 'uiOnly' && dir.version ? '<span class="gg-pill">版本 ' + esc(dir.version) + '</span>' : '') +
+            '</div>' +
+            '<div class="gg-install-meta-row">' +
+              '<span class="gg-path-pill" title="' + esc(dir.path || '尚未选择默认目录') + '">' +
+                '<span class="gg-path-text gg-mono">' + esc(dir.path || '尚未选择默认目录') + '</span>' +
+                (dir.path ? '<button class="gg-icon-btn sm" style="width:20px;height:20px;" type="button" data-act="copy-path" title="复制目录路径" aria-label="复制目录路径">' + IC.copy + '</button>' : '') +
+              '</span>' +
+              (appState.bridgeScope !== 'uiOnly' && dir.diskFree ? '<span style="display:inline-flex;align-items:center;gap:4px;">' + IC.drive + '<span>' + esc(dir.diskDrive) + ' 剩余 ' + esc(dir.diskFree) + '</span></span>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="gg-action-row">' +
+          (appState.bridgeScope !== 'uiOnly' && dir.ready ? '<button class="gg-btn" type="button" data-act="open-dir">' + IC.folderOpen + '<span>打开目录</span></button>' : '') +
+          '<button class="gg-btn" type="button" data-act="' + (isModalMode ? 'open-dir-modal' : 'toggle-dir-edit') + '">' +
+            (dir.editing && !isModalMode ? '收起目录设置' : '更换目录') +
+          '</button>' +
+          mainCta +
+        '</div>' +
+      '</div>' +
+      (!isModalMode && dir.editing
+        ? '<div class="gg-hairline"></div>' +
+          (dir.invalid
+            ? '<div class="gg-alert danger' + annoCls('G-06') + '" style="position:relative;">' +
+                annoPin('G-06') +
+                '<div class="gg-alert-main"><span class="gg-danger-ic">' + IC.danger + '</span><span>默认目录已失效：未找到 YuanShen.exe，请从下方重新定位有效目录。</span></div>' +
+              '</div>'
+            : '') +
+          renderDirectoryEditor(false)
+        : '') +
+    '</section>';
+    return html;
+  }
+
+  // ===== View 1: Current (Before Refactor) =====
+  function renderCurrentView() {
+    var d = appState.data;
+    var pt = d.playtime;
+    var dir = d.dir;
+    var html = '<div class="gg-page-header' + annoCls('G-09') + '"><h1 class="gg-page-title">游戏管理</h1>' + annoPin('G-09') + '</div>';
+
+    // 1. PlaytimeCard on TOP (exact current GamePage.tsx order!)
+    html += '<section class="gg-card' + annoCls('G-01') + annoCls('G-07') + '">' +
+      annoPin('G-01') +
+      '<div class="gg-card-header">' +
+        '<h2 class="gg-card-heading">游玩时间</h2>' +
+        '<span class="gg-pill' + (pt.running ? ' accent' : '') + '">' + esc(pt.badgeLabel) + '</span>' +
+      '</div>';
+    if (pt.empty) {
+      html += '<div class="gg-empty"><h3 class="gg-empty-title">暂无游玩记录</h3><p class="gg-empty-msg">启动游戏后自动记录。</p></div>';
+    } else {
+      html += '<div style="display:flex;flex-wrap:wrap;gap:16px;">' +
+        '<div style="flex:1;min-width:112px;"><div class="gg-kpi-label">累计总时长</div><div class="gg-kpi-val hero">' + esc(pt.totalLabel) + '</div></div>' +
+        '<div style="flex:1;min-width:112px;"><div class="gg-kpi-label">今日时长</div><div class="gg-kpi-val">' + esc(pt.todayLabel) + '</div></div>' +
+        '<div style="flex:1;min-width:112px;"><div class="gg-kpi-label">近 7 天时长</div><div class="gg-kpi-val body">' + esc(pt.weekLabel) + '</div></div>' +
+        '<div style="flex:1;min-width:112px;"><div class="gg-kpi-label">本月时长</div><div class="gg-kpi-val body">' + esc(pt.monthLabel) + '</div></div>' +
+        '<div style="flex:1;min-width:112px;"><div class="gg-kpi-label">累计游玩次数</div><div class="gg-kpi-val body">' + esc(pt.countLabel) + '</div></div>' +
+      '</div>' +
+      '<div class="gg-disclosure">' +
+        '<button class="gg-disclosure-btn" type="button" data-act="toggle-cur-details">' +
+          '<span>' + (appState.currentDetailsOpen ? IC.chevronDown : IC.chevronRight) + '</span>' +
+          '<span>近 7 日统计与游玩记录</span>' +
+        '</button>';
+      if (appState.currentDetailsOpen) {
+        html += '<div class="gg-disclosure-body">' +
+          '<div class="gg-grid-2">' +
+            '<div style="display:flex;flex-direction:column;gap:8px;">' +
+              '<span class="gg-sub-heading">近 7 天每日时长</span>' +
+              pt.days.slice().reverse().map(function (day) {
+                return '<div style="display:flex;align-items:center;gap:8px;">' +
+                  '<span style="width:92px;font-size:12px;color:' + (day.today ? 'var(--gg-accent)' : 'var(--gg-muted-ink)') + ';font-variant-numeric:tabular-nums;">' + esc(day.fullLabel) + '</span>' +
+                  '<div class="gg-progress-track"><div class="gg-progress-fill" style="width:' + Math.round(day.fraction * 100) + '%"></div></div>' +
+                  '<span style="width:88px;text-align:right;font-size:12px;color:' + (day.hasTime ? 'var(--gg-accent)' : 'var(--gg-muted-ink)') + ';font-variant-numeric:tabular-nums;">' + esc(day.duration) + '</span>' +
+                '</div>';
+              }).join('') +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:8px;">' +
+              '<span class="gg-sub-heading">近期游玩会话（最近 20 条）</span>' +
+              '<div style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-variant-numeric:tabular-nums;">' +
+                '<div style="display:flex;gap:12px;font-size:12px;color:var(--gg-muted-ink);font-weight:500;"><span style="flex:1;">开始时间</span><span style="flex:1;">结束时间</span><span style="width:150px;text-align:right;">持续时长</span></div>' +
+                pt.sessions.slice(0, 6).map(function (s) {
+                  return '<div style="display:flex;gap:12px;padding:3px 0;"><span style="flex:1;">' + esc(s.start) + '</span><span style="flex:1;color:var(--gg-muted-ink);">' + esc(s.end) + '</span><span style="width:150px;text-align:right;">' + esc(s.duration + (s.crossDay ? '（跨日拆分统计）' : '')) + '</span></div>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="gg-hairline"></div>' +
+          '<div><button class="gg-btn" type="button" data-act="clear-playtime">清空游玩记录</button></div>' +
+        '</div>';
+      }
+      html += '</div>';
+    }
+    html += '</section>';
+
+    // 2. InstallTaskCard (Mega 4-in-1 Card)
+    html += '<section class="gg-card' + annoCls('G-02') + annoCls('G-03') + annoCls('G-08') + annoCls('G-09') + '">' +
+      annoPin('G-03');
+    if (!dir.ready) {
+      html += '<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start;">' +
+        '<div class="gg-card-header"><h2 class="gg-card-heading">下载国服官服</h2><span class="gg-pill">' + esc(d.fresh.phaseLabel) + '</span></div>' +
+        '<div style="font-size:13px;">' + esc(d.fresh.destination || '尚未选择安装位置') + '</div>' +
+        '<div class="gg-action-row"><button class="gg-btn primary" type="button" data-act="pick-install">选择安装位置</button></div>' +
+      '</div>';
+    } else {
+      // Update top
+      html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">' +
+        '<div class="gg-card-header"><h2 class="gg-card-heading">增量更新</h2><span class="gg-pill">' + esc(d.update.phaseLabel) + '</span></div>' +
+        '<div class="gg-action-row">' +
+          (d.activeTask && d.activeTask.kind === 'update'
+            ? '<button class="gg-btn" type="button" data-act="pause-task">暂停更新</button>'
+            : '<button class="gg-btn primary" type="button" data-act="start-update">检查并更新</button>') +
+        '</div>' +
+      '</div>';
+      if (d.update.notice) {
+        html += '<div class="gg-alert legacy-success"><div class="gg-alert-main">' + IC.checkCircle + '<span>' + esc(d.update.notice.text) + '</span></div></div>';
+      }
+      if (d.update.progressLabel) {
+        html += '<div style="font-size:14px;font-variant-numeric:tabular-nums;position:relative;">' + esc(d.update.progressLabel) + '</div>';
+      }
+      html += '<div class="gg-hairline"></div>';
+      // Verify + Preload side by side
+      html += '<div class="gg-grid-2">' +
+        '<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start;">' +
+          '<div class="gg-card-header"><h2 class="gg-card-heading">校验并修复游戏文件</h2><span class="gg-pill">' + esc(d.verify.phaseLabel) + '</span></div>' +
+          (d.verify.legacyNotice ? '<div class="gg-alert warning"><div class="gg-alert-main">' + IC.warn + '<span>' + esc(d.verify.legacyNotice) + '</span></div></div>' : (d.verify.notice ? '<div class="gg-alert ' + (d.verify.notice.tone === 'ok' ? 'legacy-success' : d.verify.notice.tone) + '"><div class="gg-alert-main"><span>' + esc(d.verify.notice.text) + '</span></div></div>' : '')) +
+          (d.verify.progressLabel ? '<div style="font-size:14px;font-variant-numeric:tabular-nums;">' + esc(d.verify.progressLabel) + '</div>' : '') +
+          (d.verify.report && !d.verify.report.clean ? '<div style="font-size:12px;color:var(--gg-muted-ink);">' + d.verify.report.issues.map(function (it) { return '<div>' + esc(it.kind + '：' + it.path) + '</div>'; }).join('') + '</div>' : '') +
+          '<div class="gg-action-row">' +
+            (d.verify.phase === 'needsElevation'
+              ? '<button class="gg-btn primary" type="button" data-act="elevate-restart">以管理员身份重启启动器</button><button class="gg-btn" type="button" data-act="cancel-elevation">取消</button>'
+              : (d.activeTask && d.activeTask.kind === 'verify'
+                ? '<button class="gg-btn" type="button" data-act="pause-task">暂停校验</button><button class="gg-btn" type="button" data-act="cancel-task-direct">取消校验</button>'
+                : '<button class="gg-btn" type="button" data-act="start-verify">开始校验</button>')) +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start;">' +
+          '<div class="gg-card-header"><h2 class="gg-card-heading">预下载更新</h2><span class="gg-pill">' + esc(d.preload.phaseLabel) + '</span></div>' +
+          (d.preload.versionLine ? '<div style="font-size:13px;font-variant-numeric:tabular-nums;">' + esc(d.preload.versionLine) + '</div>' : '') +
+          (d.preload.notice ? '<div class="gg-alert ' + d.preload.notice.tone + '"><div class="gg-alert-main"><span>' + esc(d.preload.notice.text) + '</span></div></div>' : '') +
+          (d.preload.progressLabel ? '<div style="font-size:14px;font-variant-numeric:tabular-nums;">' + esc(d.preload.progressLabel) + '</div>' : '') +
+          '<div class="gg-action-row">' +
+            '<button class="gg-btn" type="button" data-act="start-preload">检查预下载</button>' +
+            (d.preload.canClear ? '<button class="gg-btn" type="button" data-act="clear-preload">清理预下载</button>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>';
+      html += '<div class="gg-disclosure"><button class="gg-disclosure-btn" type="button" data-act="toggle-fresh"><span>' + (appState.freshDisclosureOpen ? IC.chevronDown : IC.chevronRight) + '</span><span>全新下载安装</span></button>' +
+        (appState.freshDisclosureOpen ? '<div class="gg-disclosure-body"><div class="gg-action-row"><button class="gg-btn" type="button" data-act="pick-install">选择安装位置</button></div></div>' : '') +
+      '</div>';
+    }
+    html += '</section>';
+
+    // 3. DirectoryCard buried at the BOTTOM
+    html += '<section class="gg-card' + annoCls('G-04') + annoCls('G-05') + '">' +
+      annoPin('G-05') +
+      '<h2 class="gg-card-heading">游戏目录</h2>' +
+      '<div style="font-size:14px;font-variant-numeric:tabular-nums;">' + esc(dir.path ? (dir.invalid ? '已失效的默认目录：' + dir.path : '默认目录：' + dir.path) : '尚未选择默认目录') + '</div>' +
+      (dir.notice ? '<div class="gg-alert ' + dir.notice.tone + '"><div class="gg-alert-main"><span>' + esc(dir.notice.text) + '</span></div></div>' : '') +
+      '<div class="gg-action-row"><button class="gg-btn" type="button" data-act="toggle-dir-edit">' + (dir.editing ? '收起目录设置' : '更换目录') + '</button></div>';
+    if (dir.editing) {
+      html += '<div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start;">' +
+        '<button class="gg-btn" type="button" data-act="rediscover">重新查找</button>' +
+        (dir.directories.length > 0 ? dir.directories.map(function (it) {
+          return '<button class="gg-selectable' + (dir.candidate === it.path ? ' is-selected' : '') + '" type="button" data-act="select-candidate" data-path="' + esc(it.path) + '">选择：' + esc(it.path) + '</button>';
+        }).join('') + '<button class="gg-btn" type="button" data-act="confirm-candidate">确认保存目录</button>' : '') +
+        '<button class="gg-btn" type="button" data-act="pick-folder">选择游戏目录</button>' +
+        '<div class="gg-form-row"><label class="gg-form-label">目录路径</label><input class="gg-input" id="manualDirInput" type="text" placeholder="游戏目录（含 YuanShen.exe）" value="' + esc(dir.manualInput) + '"></div>' +
+        '<div class="gg-action-row"><button class="gg-btn" type="button" data-act="use-manual-dir">使用此目录</button><button class="gg-btn" type="button" data-act="toggle-dir-edit">取消</button></div>' +
+      '</div>';
+    }
+    html += '</section>';
+
+    return html;
+  }
+
+  // ===== View 2: Plan A (Recommended — Layered Workbench) =====
+  function renderPlanA() {
+    var d = appState.data;
+    var dir = d.dir;
+    var pt = d.playtime;
+    var html = '<div class="gg-page-header' + annoCls('G-09') + '"><h1 class="gg-page-title">游戏管理</h1>' + annoPin('G-09') + '</div>';
+
+    // Empty / Uninstalled onboarding replaces everything cleanly
+    if (!dir.ready && !dir.invalid) {
+      html += renderActiveTaskBanner();
+      html += renderEmptyOnboarding();
+      return html;
+    }
+
+    var isModalMode = appState.dirMode === 'modal';
+
+    // 1. Top Installation & Directory Anchor Strip
+    html += renderInstallOverviewStrip(isModalMode);
+
+    // 2. Top Focus Error / Elevation Banner (when applicable)
+    html += renderErrorFocusBanner(isModalMode);
+
+    // 3. Active Task Spotlight with #0118 StepIndicator + 8px ProgressBar
+    html += renderActiveTaskBanner();
+
+    // 4. 3-Column Symmetric Maintenance Matrix
+    if (dir.ready) {
+      var u = d.update, v = d.verify, pr = d.preload;
+      var busy = !!d.activeTask;
+      html += '<section class="gg-grid-3' + annoCls('G-03') + annoCls('G-08') + '" style="position:relative;">' +
+        annoPin('G-03') +
+        // Card 1: Update
+        '<div class="gg-card">' +
+          '<div class="gg-card-header" style="justify-content:space-between;">' +
+            '<div style="display:flex;align-items:center;gap:8px;"><span class="gg-muted-ic">' + IC.refresh + '</span><h2 class="gg-card-heading">增量更新</h2></div>' +
+            renderPill(u.phaseLabel, u.phase === 'complete' ? 'ok' : u.phase === 'downloading' ? 'accent' : 'neutral') +
+          '</div>' +
+          '<div style="font-size:13px;color:var(--gg-body-ink);font-variant-numeric:tabular-nums;">' + esc(u.versionLine) + '</div>' +
+          (u.phase === 'downloading' ? '<div class="gg-progress-track thin"><div class="gg-progress-fill" style="width:' + Math.round(u.ratio * 100) + '%"></div></div>' : '') +
+          '<div class="gg-action-row" style="margin-top:auto;">' +
+            '<button class="gg-btn sm" type="button" data-act="start-update"' + (busy ? ' disabled' : '') + '>检查并更新</button>' +
+          '</div>' +
+        '</div>' +
+        // Card 2: Verify & Repair
+        '<div class="gg-card">' +
+          '<div class="gg-card-header" style="justify-content:space-between;">' +
+            '<div style="display:flex;align-items:center;gap:8px;"><span class="gg-muted-ic">' + IC.shieldCheck + '</span><h2 class="gg-card-heading">校验与修复</h2></div>' +
+            renderPill(v.phaseLabel, v.phase === 'complete' ? 'ok' : v.phase === 'scanning' ? 'accent' : v.phase === 'needsElevation' ? 'warning' : 'neutral') +
+          '</div>' +
+          '<div style="font-size:13px;color:var(--gg-body-ink);font-variant-numeric:tabular-nums;">' +
+            esc(v.report ? (v.report.clean ? '共检查 ' + v.report.total.toLocaleString() + ' 个文件，全部完整' : '发现 ' + v.report.issues.length + ' 个问题文件待修复') : (v.progressLabel || '只读扫描客户端文件完整性')) +
+          '</div>' +
+          (v.phase === 'scanning' ? '<div class="gg-progress-track thin"><div class="gg-progress-fill" style="width:' + Math.round(v.ratio * 100) + '%"></div></div>' : '') +
+          '<div class="gg-action-row" style="margin-top:auto;">' +
+            (v.phase === 'needsElevation'
+              ? '<button class="gg-btn sm" type="button" data-act="elevate-restart">提权修复</button>'
+              : '<button class="gg-btn sm" type="button" data-act="start-verify"' + (busy ? ' disabled' : '') + '>开始校验</button>') +
+          '</div>' +
+        '</div>' +
+        // Card 3: Preload
+        '<div class="gg-card">' +
+          '<div class="gg-card-header" style="justify-content:space-between;">' +
+            '<div style="display:flex;align-items:center;gap:8px;"><span class="gg-muted-ic">' + IC.sparklesSm + '</span><h2 class="gg-card-heading">预下载管理</h2></div>' +
+            renderPill(pr.phaseLabel, pr.phase === 'downloaded' ? 'ok' : pr.phase === 'downloading' ? 'accent' : pr.phase === 'expired' ? 'warning' : 'neutral') +
+          '</div>' +
+          '<div style="font-size:13px;color:var(--gg-body-ink);font-variant-numeric:tabular-nums;">' + esc(pr.versionLine || '检查下个版本预下载资源') + '</div>' +
+          (pr.phase === 'downloading' ? '<div class="gg-progress-track thin"><div class="gg-progress-fill" style="width:' + Math.round(pr.ratio * 100) + '%"></div></div>' : '') +
+          '<div class="gg-action-row" style="margin-top:auto;">' +
+            (pr.phase === 'available'
+              ? '<button class="gg-btn sm" type="button" data-act="start-preload"' + (busy ? ' disabled' : '') + '>开始预下载</button>'
+              : '<button class="gg-btn sm" type="button" data-act="check-preload"' + (busy ? ' disabled' : '') + '>检查预下载</button>') +
+            (pr.canClear ? '<button class="gg-btn danger-ghost sm" type="button" data-act="clear-preload"' + (busy ? ' disabled' : '') + '>清理暂存</button>' : '') +
+          '</div>' +
+        '</div>' +
+      '</section>';
+
+      // Expandable Verify Issue Table (only when issues exist)
+      html += renderVerifyIssuesList();
+
+      // Secondary Fresh Install Disclosure (collapsed by default)
+      html += '<div class="gg-disclosure">' +
+        '<button class="gg-disclosure-btn" type="button" data-act="toggle-fresh">' +
+          '<span>' + (appState.freshDisclosureOpen ? IC.chevronDown : IC.chevronRight) + '</span>' +
+          '<span>全新下载安装</span>' +
+          '<span class="gg-disclosure-summary">在另一目录安装新副本</span>' +
+        '</button>' +
+        (appState.freshDisclosureOpen ? '<div class="gg-disclosure-body">' +
+          '<div class="gg-action-row">' +
+            '<button class="gg-btn sm" type="button" data-act="pick-install">选择安装位置…</button>' +
+            (d.fresh.destination ? '<span style="font-size:12px;color:var(--gg-muted-ink);">' + esc(d.fresh.destination) + '</span><button class="gg-btn primary sm" type="button" data-act="start-fresh">开始下载</button>' : '') +
+          '</div>' +
+        '</div>' : '') +
+      '</div>';
+    }
+
+    // 5. Deep Playtime Analytics Section (always expanded when populated, differentiating from Home)
+    html += '<section class="gg-card' + annoCls('G-07') + annoCls('G-09') + '">' +
+      annoPin('G-07') +
+      '<div class="gg-card-header" style="justify-content:space-between;">' +
+        '<div style="display:flex;align-items:center;gap:8px;">' +
+          '<span class="gg-muted-ic">' + IC.clock + '</span>' +
+          '<h2 class="gg-card-heading">游玩时间分析</h2>' +
+          renderPill(pt.badgeLabel, pt.running ? 'accent' : 'neutral') +
+        '</div>' +
+        '<button class="gg-btn sm ghost" type="button" data-act="toggle-running">' + (pt.running ? '模拟结束游戏' : '模拟运行中') + '</button>' +
+      '</div>';
+
+    if (pt.empty) {
+      html += '<div class="gg-empty"><h3 class="gg-empty-title">暂无游玩记录</h3><p class="gg-empty-msg">启动游戏后自动记录。</p></div>';
+    } else {
+      html += '<div class="gg-kpi-grid cols-6">' +
+        '<div class="gg-kpi-cell"><span class="gg-kpi-label">累计总时长</span><span class="gg-kpi-val hero">' + esc(pt.totalLabel) + '</span></div>' +
+        '<div class="gg-kpi-cell"><span class="gg-kpi-label">今日时长</span><span class="gg-kpi-val">' + esc(pt.todayLabel) + '</span></div>' +
+        '<div class="gg-kpi-cell"><span class="gg-kpi-label">近 7 天</span><span class="gg-kpi-val">' + esc(pt.weekLabel) + '</span></div>' +
+        '<div class="gg-kpi-cell"><span class="gg-kpi-label">本月时长</span><span class="gg-kpi-val">' + esc(pt.monthLabel) + '</span></div>' +
+        '<div class="gg-kpi-cell"><span class="gg-kpi-label">累计次数</span><span class="gg-kpi-val">' + esc(pt.countLabel) + '</span></div>' +
+        '<div class="gg-kpi-cell"><span class="gg-kpi-label">单次均值</span><span class="gg-kpi-val body">' + esc(pt.avgLabel) + '</span></div>' +
+      '</div>' +
+      '<div class="gg-split-5-7">' +
+        '<div style="display:flex;flex-direction:column;gap:8px;min-width:0;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;"><span class="gg-sub-heading">近 7 日每日时长</span><span style="font-size:12px;color:var(--gg-muted-ink);">已扣除系统休眠</span></div>' +
+          renderPlaytimeChart(false) +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;min-width:0;">' +
+          '<span class="gg-sub-heading">近期游玩会话</span>' +
+          renderSessionsTable() +
+        '</div>' +
+      '</div>';
+    }
+    html += '</section>';
+
+    return html;
+  }
+
+  // ===== View 3: Plan B (Dual-Tab Focused Workbench) =====
+  function renderPlanB() {
+    var d = appState.data;
+    var dir = d.dir;
+    var pt = d.playtime;
+    var tab = appState.planBTab;
+    var html = '<div class="gg-page-header' + annoCls('G-09') + '"><h1 class="gg-page-title">游戏管理</h1>' + annoPin('G-09') + '</div>';
+
+    if (!dir.ready && !dir.invalid) {
+      html += renderActiveTaskBanner();
+      html += renderEmptyOnboarding();
+      return html;
+    }
+
+    // Persistent Slim Overview Strip (modal directory switcher)
+    html += renderInstallOverviewStrip(true);
+    html += renderErrorFocusBanner();
+
+    // PageTabs (2px bottom accent indicator, 0ms instant switch)
+    html += '<div class="gg-tabs" role="tablist">' +
+      '<button class="gg-tab' + (tab === 'maint' ? ' is-active' : '') + '" role="tab" type="button" data-planb-tab="maint">安装与维护' + (d.activeTask ? ' · 进行中' : '') + '</button>' +
+      '<button class="gg-tab' + (tab === 'playtime' ? ' is-active' : '') + '" role="tab" type="button" data-planb-tab="playtime">游玩时间' + (!pt.empty ? ' · ' + esc(pt.totalLabel) : '') + '</button>' +
+    '</div>';
+
+    if (tab === 'maint') {
+      html += renderActiveTaskBanner();
+      var u = d.update, v = d.verify, pr = d.preload;
+      var busy = !!d.activeTask;
+      // Horizontal Maintenance Rows (distinct from Plan A's 3-col cards)
+      html += '<div class="gg-task-list' + annoCls('G-03') + annoCls('G-08') + '" style="position:relative;">' +
+        annoPin('G-03') +
+        // Row 1: Update
+        '<div class="gg-task-row">' +
+          '<div class="gg-task-row-top">' +
+            '<div class="gg-task-row-left">' +
+              '<span class="gg-install-icon-box" style="width:36px;height:36px;">' + IC.refresh + '</span>' +
+              '<div class="gg-task-row-info">' +
+                '<div class="gg-task-row-title-line"><span class="gg-sub-heading">增量更新</span>' + renderPill(u.phaseLabel, u.phase === 'complete' ? 'ok' : u.phase === 'downloading' ? 'accent' : 'neutral') + '</div>' +
+                '<span class="gg-task-row-meta">' + esc(u.versionLine) + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="gg-action-row"><button class="gg-btn sm" type="button" data-act="start-update"' + (busy ? ' disabled' : '') + '>检查并更新</button></div>' +
+          '</div>' +
+        '</div>' +
+        // Row 2: Verify & Repair
+        '<div class="gg-task-row">' +
+          '<div class="gg-task-row-top">' +
+            '<div class="gg-task-row-left">' +
+              '<span class="gg-install-icon-box" style="width:36px;height:36px;">' + IC.shieldCheck + '</span>' +
+              '<div class="gg-task-row-info">' +
+                '<div class="gg-task-row-title-line"><span class="gg-sub-heading">文件校验与修复</span>' + renderPill(v.phaseLabel, v.phase === 'complete' ? 'ok' : v.phase === 'scanning' ? 'accent' : v.phase === 'needsElevation' ? 'warning' : 'neutral') + '</div>' +
+                '<span class="gg-task-row-meta">' + esc(v.report ? (v.report.clean ? '共检查 2,088 个文件，全部完整' : v.report.summary) : (v.progressLabel || '只读校验官方文件清单')) + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="gg-action-row">' +
+              (v.phase === 'needsElevation'
+                ? '<button class="gg-btn sm" type="button" data-act="elevate-restart">提权修复</button>'
+                : '<button class="gg-btn sm" type="button" data-act="start-verify"' + (busy ? ' disabled' : '') + '>开始校验</button>') +
+            '</div>' +
+          '</div>' +
+          (v.report && !v.report.clean ? renderVerifyIssuesList() : '') +
+        '</div>' +
+        // Row 3: Preload
+        '<div class="gg-task-row">' +
+          '<div class="gg-task-row-top">' +
+            '<div class="gg-task-row-left">' +
+              '<span class="gg-install-icon-box" style="width:36px;height:36px;">' + IC.sparklesSm + '</span>' +
+              '<div class="gg-task-row-info">' +
+                '<div class="gg-task-row-title-line"><span class="gg-sub-heading">版本预下载</span>' + renderPill(pr.phaseLabel, pr.phase === 'downloaded' ? 'ok' : pr.phase === 'downloading' ? 'accent' : pr.phase === 'expired' ? 'warning' : 'neutral') + '</div>' +
+                '<span class="gg-task-row-meta">' + esc(pr.versionLine) + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="gg-action-row">' +
+              (pr.phase === 'available'
+                ? '<button class="gg-btn sm" type="button" data-act="start-preload"' + (busy ? ' disabled' : '') + '>开始预下载</button>'
+                : '<button class="gg-btn sm" type="button" data-act="check-preload"' + (busy ? ' disabled' : '') + '>检查预下载</button>') +
+              (pr.canClear ? '<button class="gg-btn danger-ghost sm" type="button" data-act="clear-preload"' + (busy ? ' disabled' : '') + '>清理暂存</button>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        // Row 4: Fresh Install
+        '<div class="gg-task-row">' +
+          '<div class="gg-task-row-top">' +
+            '<div class="gg-task-row-left">' +
+              '<span class="gg-install-icon-box" style="width:36px;height:36px;">' + IC.download + '</span>' +
+              '<div class="gg-task-row-info">' +
+                '<div class="gg-task-row-title-line"><span class="gg-sub-heading">全新下载安装</span>' + renderPill(d.fresh.phaseLabel, 'neutral') + '</div>' +
+                '<span class="gg-task-row-meta">' + esc(d.fresh.destination || '在独立路径重新下载官方完整客户端') + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="gg-action-row"><button class="gg-btn sm" type="button" data-act="pick-install">选择安装位置…</button></div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    } else {
+      // Dedicated Playtime Full-Page Analytics Tab
+      html += '<section class="gg-card' + annoCls('G-07') + '">' +
+        annoPin('G-07') +
+        '<div class="gg-card-header" style="justify-content:space-between;">' +
+          '<div style="display:flex;align-items:center;gap:8px;"><h2 class="gg-card-heading">游玩时间总览</h2>' + renderPill(pt.badgeLabel, pt.running ? 'accent' : 'neutral') + '</div>' +
+          '<button class="gg-btn sm ghost" type="button" data-act="toggle-running">' + (pt.running ? '模拟结束游戏' : '模拟运行中') + '</button>' +
+        '</div>' +
+        '<div class="gg-kpi-grid cols-6">' +
+          '<div class="gg-kpi-cell"><span class="gg-kpi-label">累计总时长</span><span class="gg-kpi-val hero">' + esc(pt.totalLabel) + '</span></div>' +
+          '<div class="gg-kpi-cell"><span class="gg-kpi-label">今日时长</span><span class="gg-kpi-val">' + esc(pt.todayLabel) + '</span></div>' +
+          '<div class="gg-kpi-cell"><span class="gg-kpi-label">近 7 天</span><span class="gg-kpi-val">' + esc(pt.weekLabel) + '</span></div>' +
+          '<div class="gg-kpi-cell"><span class="gg-kpi-label">本月时长</span><span class="gg-kpi-val">' + esc(pt.monthLabel) + '</span></div>' +
+          '<div class="gg-kpi-cell"><span class="gg-kpi-label">累计次数</span><span class="gg-kpi-val">' + esc(pt.countLabel) + '</span></div>' +
+          '<div class="gg-kpi-cell"><span class="gg-kpi-label">单次均值</span><span class="gg-kpi-val body">' + esc(pt.avgLabel) + '</span></div>' +
+        '</div>' +
+        renderPlaytimeChart(false) +
+      '</section>' +
+      '<section class="gg-card">' +
+        '<h2 class="gg-card-heading">游玩会话明细</h2>' +
+        renderSessionsTable() +
+      '</section>';
+    }
+    return html;
+  }
+
+  // ===== View 4: Plan C (Left 380px Asset Rail + Right Console) =====
+  function renderPlanC() {
+    var d = appState.data;
+    var dir = d.dir;
+    var pt = d.playtime;
+    var html = '<div class="gg-page-header' + annoCls('G-09') + '"><h1 class="gg-page-title">游戏管理</h1>' + annoPin('G-09') + '</div>';
+
+    if (!dir.ready && !dir.invalid) {
+      html += renderActiveTaskBanner();
+      html += renderEmptyOnboarding();
+      return html;
+    }
+
+    html += renderErrorFocusBanner();
+
+    html += '<div class="gg-plan-c-layout">';
+
+    // Left 380px Asset & Directory Rail
+    html += '<div style="display:flex;flex-direction:column;gap:12px;min-width:0;">' +
+      '<section class="gg-card' + annoCls('G-01') + annoCls('G-05') + '">' +
+        annoPin('G-01') +
+        '<div class="gg-card-header" style="justify-content:space-between;">' +
+          '<h2 class="gg-card-heading">客户端资产</h2>' +
+          (dir.invalid ? renderPill('目录失效', 'danger') : renderPill('目录正常', 'ok')) +
+        '</div>' +
+        '<div class="gg-card-nested" style="gap:8px;">' +
+          '<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--gg-muted-ink);">当前版本</span><span style="font-weight:600;font-variant-numeric:tabular-nums;">' + esc(dir.version + ' · ' + dir.channel) + '</span></div>' +
+          '<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--gg-muted-ink);">磁盘空间</span><span style="font-variant-numeric:tabular-nums;">' + esc(dir.diskDrive + ' 剩余 ' + dir.diskFree) + '</span></div>' +
+          '<div class="gg-progress-track thin"><div class="gg-progress-fill' + (dir.diskUsedPct > 80 ? ' warn' : '') + '" style="width:' + dir.diskUsedPct + '%"></div></div>' +
+          '<div style="font-size:12px;color:var(--gg-muted-ink);word-break:break-all;" class="gg-mono">' + esc(dir.path) + '</div>' +
+        '</div>' +
+        '<div class="gg-action-row">' +
+          '<button class="gg-btn sm" type="button" data-act="open-dir">' + IC.folderOpen + '<span>打开目录</span></button>' +
+          '<button class="gg-btn sm" type="button" data-act="copy-path">' + IC.copy + '<span>复制路径</span></button>' +
+          '<button class="gg-btn sm" type="button" data-act="toggle-dir-edit">' + (dir.editing ? '收起' : '更换目录') + '</button>' +
+        '</div>' +
+        (dir.editing ? '<div class="gg-hairline"></div>' + renderDirectoryEditor(false) : '') +
+      '</section>' +
+      // Left Playtime Summary + Mini 7-Day Trend
+      '<section class="gg-card' + annoCls('G-07') + '">' +
+        annoPin('G-07') +
+        '<div class="gg-card-header" style="justify-content:space-between;">' +
+          '<h2 class="gg-card-heading">游玩概览</h2>' +
+          renderPill(pt.running ? '游戏中' : '未运行', pt.running ? 'accent' : 'neutral') +
+        '</div>' +
+        '<div class="gg-kpi-grid cols-3">' +
+          '<div class="gg-kpi-cell"><span class="gg-kpi-label">累计</span><span class="gg-kpi-val" style="font-size:14px;">' + esc(pt.totalLabel) + '</span></div>' +
+          '<div class="gg-kpi-cell"><span class="gg-kpi-label">今日</span><span class="gg-kpi-val" style="font-size:14px;">' + esc(pt.todayLabel) + '</span></div>' +
+          '<div class="gg-kpi-cell"><span class="gg-kpi-label">近 7 天</span><span class="gg-kpi-val" style="font-size:14px;">' + esc(pt.weekLabel) + '</span></div>' +
+        '</div>' +
+        renderPlaytimeChart(true) +
+      '</section>' +
+    '</div>';
+
+    // Right Main Console (Tasks + Detail Table)
+    var u = d.update, v = d.verify, pr = d.preload;
+    var busy = !!d.activeTask;
+    var hasTopPrimary = dir.invalid || v.phase === 'needsElevation' || busy;
+    html += '<div style="display:flex;flex-direction:column;gap:12px;min-width:0;">' +
+      renderActiveTaskBanner() +
+      '<section class="gg-card' + annoCls('G-03') + annoCls('G-08') + '">' +
+        annoPin('G-03') +
+        '<div class="gg-card-header" style="justify-content:space-between;">' +
+          '<h2 class="gg-card-heading">维护与更新</h2>' +
+          (!hasTopPrimary ? '<button class="gg-btn primary sm" type="button" data-act="start-update">' + IC.refresh + '<span>检查更新</span></button>' : '') +
+        '</div>' +
+        '<div class="gg-grid-3">' +
+          '<div class="gg-card-nested">' +
+            '<div class="gg-card-header" style="justify-content:space-between;"><span class="gg-sub-heading">增量更新</span>' + renderPill(u.phaseLabel, u.phase === 'complete' ? 'ok' : u.phase === 'downloading' ? 'accent' : 'neutral') + '</div>' +
+            '<span style="font-size:12px;color:var(--gg-muted-ink);">' + esc(u.versionLine) + '</span>' +
+            '<div class="gg-action-row" style="margin-top:auto;"><button class="gg-btn sm" type="button" data-act="start-update"' + (busy ? ' disabled' : '') + '>检查更新</button></div>' +
+          '</div>' +
+          '<div class="gg-card-nested">' +
+            '<div class="gg-card-header" style="justify-content:space-between;"><span class="gg-sub-heading">校验修复</span>' + renderPill(v.phaseLabel, v.phase === 'complete' ? 'ok' : v.phase === 'needsElevation' ? 'warning' : v.phase === 'scanning' ? 'accent' : 'neutral') + '</div>' +
+            '<span style="font-size:12px;color:var(--gg-muted-ink);">' + esc(v.report ? (v.report.clean ? '2,088 文件完整' : v.report.issues.length + ' 个问题文件') : '只读校验文件') + '</span>' +
+            '<div class="gg-action-row" style="margin-top:auto;"><button class="gg-btn sm" type="button" data-act="' + (v.phase === 'needsElevation' ? 'elevate-restart' : 'start-verify') + '"' + (busy ? ' disabled' : '') + '>' + (v.phase === 'needsElevation' ? '提权修复' : '开始校验') + '</button></div>' +
+          '</div>' +
+          '<div class="gg-card-nested">' +
+            '<div class="gg-card-header" style="justify-content:space-between;"><span class="gg-sub-heading">预下载</span>' + renderPill(pr.phaseLabel, pr.phase === 'downloaded' ? 'ok' : pr.phase === 'expired' ? 'warning' : pr.phase === 'downloading' ? 'accent' : 'neutral') + '</div>' +
+            '<span style="font-size:12px;color:var(--gg-muted-ink);">' + esc(pr.versionLine) + '</span>' +
+            '<div class="gg-action-row" style="margin-top:auto;">' +
+              '<button class="gg-btn sm" type="button" data-act="' + (pr.phase === 'available' ? 'start-preload' : 'check-preload') + '"' + (busy ? ' disabled' : '') + '>' + (pr.phase === 'available' ? '开始预下载' : '检查预下载') + '</button>' +
+              (pr.canClear ? '<button class="gg-btn danger-ghost sm" type="button" data-act="clear-preload">清理</button>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+      // Shared Detail Console (Sessions / Verify Report)
+      '<section class="gg-card">' +
+        '<div class="gg-card-header" style="justify-content:space-between;">' +
+          '<div class="gg-action-row">' +
+            '<button class="gg-chip' + (appState.planCTab === 'sessions' ? ' is-selected' : '') + '" type="button" data-planc-tab="sessions">近期游玩会话</button>' +
+            '<button class="gg-chip' + (appState.planCTab === 'verify' ? ' is-selected' : '') + '" type="button" data-planc-tab="verify">文件校验报告' + (v.report && !v.report.clean ? ' (' + v.report.issues.length + ')' : '') + '</button>' +
+          '</div>' +
+          '<button class="gg-btn sm ghost" type="button" data-act="toggle-running">' + (pt.running ? '模拟结束游戏' : '模拟运行中') + '</button>' +
+        '</div>' +
+        (appState.planCTab === 'verify'
+          ? (v.report && !v.report.clean
+              ? renderVerifyIssuesList()
+              : '<div class="gg-alert ok-restrained"><div class="gg-alert-main"><span class="gg-ok-ic">' + IC.checkCircle + '</span><span>最近校验全部通过（2,088 个文件完整）。</span></div></div>')
+          : renderSessionsTable()) +
+      '</section>' +
+    '</div>';
+
+    html += '</div>';
+    return html;
+  }
+
+  // ===== Chrome & Page Rendering =====
+  var NAV_ITEMS = [
+    { key: 'home', label: '首页', icon: IC.home },
+    { key: 'game', label: '游戏管理', icon: IC.gamepad },
+    { key: 'profile', label: '已拥有角色', icon: IC.users },
+    { key: 'wishes', label: '祈愿分析', icon: IC.sparkles },
+    { key: 'inventory', label: '背包仓库', icon: IC.pkg },
+    { key: 'achievements', label: '成就管理', icon: IC.trophy },
+    { key: 'encyclopedia', label: '游戏资料库', icon: IC.database },
+    { key: 'plugins', label: '插件管理', icon: IC.puzzle }
+  ];
+
+  function renderChrome() {
+    var win = document.getElementById('ggWindow');
+    win.setAttribute('data-gg-theme', appState.theme);
+    win.classList.toggle('show-anno', appState.annotationsOn);
+
+    var sb = document.getElementById('ggSidebar');
+    sb.classList.toggle('is-collapsed', appState.collapsed);
+
+    document.getElementById('btnSidebarToggle').innerHTML = appState.collapsed ? IC.panelOpen : IC.panelClose;
+    document.getElementById('brandIcon').innerHTML = IC.compass;
+    document.getElementById('accChevron').innerHTML = IC.chevronRight;
+
+    var themeBtn = document.getElementById('btnThemeToggle');
+    themeBtn.innerHTML = appState.theme === 'dark' ? IC.sun : IC.moon;
+    themeBtn.title = appState.theme === 'dark' ? '切换浅色模式' : '切换深色模式';
+
+    // Topbar Notification Bell (hidden in Current view to show before/after contrast)
+    var notifBtn = document.getElementById('btnNotifToggle');
+    var showBell = appState.view !== 'current';
+    notifBtn.style.display = showBell ? 'inline-flex' : 'none';
+    var unread = appState.data.notifications.filter(function (n) { return n.unread; }).length;
+    var hasDanger = appState.data.notifications.some(function (n) { return n.unread && n.tone === 'danger'; });
+    notifBtn.classList.toggle('is-open', appState.notifOpen && showBell);
+    notifBtn.innerHTML = IC.bell + (unread > 0 ? '<span class="gg-bell-badge' + (hasDanger ? ' is-danger' : '') + '">' + unread + '</span>' : '');
+
+    // Popover content
+    var pop = document.getElementById('ggNotifPopover');
+    pop.classList.toggle('is-open', appState.notifOpen && showBell);
+    document.getElementById('notifCountPill').textContent = unread + ' 未读';
+    document.getElementById('btnMarkAllRead').disabled = unread === 0;
+    document.getElementById('btnClearNotifs').disabled = appState.data.notifications.length === 0;
+
+    var liveHost = document.getElementById('notifLiveHost');
+    if (appState.data.activeTask) {
+      var t = appState.data.activeTask;
+      var pct = Math.round(t.ratio * 100);
+      liveHost.innerHTML = '<div class="gg-notif-live">' +
+        '<div class="gg-notif-live-head"><span class="gg-dot md accent"></span><strong style="font-size:13px;">' + esc(t.title) + '</strong><span style="margin-left:auto;font-size:12px;color:var(--gg-muted-ink);font-variant-numeric:tabular-nums;">' + pct + '%</span></div>' +
+        '<div class="gg-progress-track thin"><div class="gg-progress-fill" style="width:' + pct + '%"></div></div>' +
+        '<div style="font-size:12px;color:var(--gg-muted-ink);">' + esc(t.progressLabel) + '</div>' +
+      '</div>';
+    } else {
+      liveHost.innerHTML = '';
+    }
+
+    var listHost = document.getElementById('notifListHost');
+    if (appState.data.notifications.length === 0) {
+      listHost.innerHTML = '<div class="gg-notif-empty">暂无通知</div>';
+    } else {
+      listHost.innerHTML = appState.data.notifications.map(function (n) {
+        var dotCls = n.tone === 'danger' ? 'danger' : n.tone === 'warning' ? 'warning' : n.tone === 'ok' ? 'ok' : 'accent';
+        return '<div class="gg-notif-item' + (n.unread ? ' is-unread' : '') + '" data-read-notif="' + n.id + '">' +
+          '<span class="gg-dot md ' + dotCls + '" style="margin-top:5px;"></span>' +
+          '<div class="gg-notif-item-body">' +
+            '<div class="gg-notif-item-top"><span class="gg-notif-item-title">' + esc(n.title) + '</span><span class="gg-notif-item-time">' + esc(n.time) + '</span></div>' +
+            '<div class="gg-notif-item-msg">' + esc(n.msg) + '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    // Sidebar nav (Game active)
+    document.getElementById('ggNavScroll').innerHTML = NAV_ITEMS.map(function (item) {
+      var act = item.key === 'game';
+      return '<button class="gg-nav-item' + (act ? ' is-active' : '') + '" type="button" data-nav="' + item.key + '">' +
+        '<span class="gg-nav-icon">' + item.icon + '</span>' +
+        '<span class="gg-nav-label">' + item.label + '</span>' +
+      '</button>';
+    }).join('');
+    document.getElementById('ggSettingsNav').innerHTML = '<span class="gg-nav-icon">' + IC.settings + '</span><span class="gg-nav-label">系统设置</span>';
+
+    // Plan B Directory Modal
+    var modalBd = document.getElementById('ggDirModalBackdrop');
+    modalBd.classList.toggle('is-open', appState.dirModalOpen);
+    document.getElementById('ggDirModalClose').innerHTML = IC.x;
+    if (appState.dirModalOpen) {
+      document.getElementById('ggDirModalBody').innerHTML = renderDirectoryEditor(true);
+    }
+  }
+
+  function renderPage() {
+    var shell = document.getElementById('ggPageShell');
+    if (appState.view === 'current') shell.innerHTML = renderCurrentView();
+    else if (appState.view === 'planB') shell.innerHTML = renderPlanB();
+    else if (appState.view === 'planC') shell.innerHTML = renderPlanC();
+    else shell.innerHTML = renderPlanA();
+  }
+
+  function renderControlsAndMeta() {
+    document.querySelectorAll('#viewGroup [data-view]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-view') === appState.view);
+    });
+    document.querySelectorAll('#themeGroup [data-theme]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-theme') === appState.theme);
+    });
+    document.querySelectorAll('#stateGroup [data-state]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-state') === appState.scene);
+    });
+    document.querySelectorAll('#zoomGroup [data-zoom]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-zoom') === appState.zoomMode);
+    });
+    document.querySelectorAll('#dirModeGroup [data-dir-mode]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-dir-mode') === appState.dirMode);
+    });
+    document.querySelectorAll('#bridgeScopeGroup [data-bridge-scope]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-bridge-scope') === appState.bridgeScope);
+    });
+    document.getElementById('dirModeWrap').style.display = appState.view === 'planA' ? 'flex' : 'none';
+    document.getElementById('bridgeScopeWrap').style.display = appState.view === 'planA' ? 'flex' : 'none';
+    document.getElementById('annoToggle').classList.toggle('is-on', appState.annotationsOn);
+
+    // Sub-state switcher for active & error scenes
+    var subGroup = document.getElementById('subStateGroup');
+    var subBtns = document.getElementById('subStateButtons');
+    if (appState.scene === 'active') {
+      subGroup.style.display = 'flex';
+      document.getElementById('subStateLabel').textContent = '进行中任务';
+      subBtns.innerHTML = [
+        { k: 'update', l: '增量更新中' },
+        { k: 'verify', l: '校验扫描中' },
+        { k: 'preload', l: '预下载中' }
+      ].map(function (it) {
+        return '<button class="seg-btn' + (appState.subMode === it.k ? ' is-active' : '') + '" data-sub="' + it.k + '">' + it.l + '</button>';
+      }).join('');
+    } else if (appState.scene === 'error') {
+      subGroup.style.display = 'flex';
+      document.getElementById('subStateLabel').textContent = '异常类型';
+      subBtns.innerHTML = [
+        { k: 'elevation', l: '需管理员权限 + 4 问题文件' },
+        { k: 'broken', l: '默认目录已失效' }
+      ].map(function (it) {
+        return '<button class="seg-btn' + (appState.subMode === it.k ? ' is-active' : '') + '" data-sub="' + it.k + '">' + it.l + '</button>';
+      }).join('');
+    } else {
+      subGroup.style.display = 'none';
+    }
+
+    var meta = PLAN_META[appState.view];
+    var tag = document.getElementById('planTag');
+    tag.textContent = meta.tag;
+    tag.classList.toggle('rec', !!meta.rec);
+    document.getElementById('planDesc').textContent = meta.desc;
+
+    // Audit Grid
+    document.getElementById('auditGrid').innerHTML = AUDIT_ITEMS.map(function (it) {
+      var sel = appState.selectedAudit === it.id;
+      return '<div class="audit-card' + (sel ? ' is-selected' : '') + '" data-select-audit="' + it.id + '">' +
+        '<div class="audit-head">' +
+          '<span class="audit-id">' + it.id + '</span>' +
+          '<span class="audit-scope' + (it.bridge ? ' bridge' : '') + '">' + esc(it.scope) + '</span>' +
+        '</div>' +
+        '<div class="audit-title">' + esc(it.title) + '</div>' +
+        '<div class="audit-desc">' + esc(it.desc) + '</div>' +
+        '<button class="audit-jump" type="button" data-jump-state="' + it.bestState + '" data-jump-id="' + it.id + '">切至对应状态查看</button>' +
+      '</div>';
+    }).join('');
+    document.getElementById('auditSelectionHint').textContent = appState.selectedAudit
+      ? '已高亮 ' + appState.selectedAudit + '（可切换方案对比改造前后）'
+      : '点击任意项自动开启画布标注';
+  }
+
+  // ===== True 1920x1280 Stage Scaler =====
+  function updateStageScale() {
+    var outer = document.getElementById('stageOuter');
+    var vp = document.getElementById('stageViewport');
+    var win = document.getElementById('ggWindow');
+    var badge = document.getElementById('zoomBadge');
+    if (!outer || !vp || !win) return;
+
+    if (appState.zoomMode === 'native') {
+      vp.classList.add('is-native');
+      vp.style.height = '760px';
+      win.style.transform = 'none';
+      badge.textContent = '真实画布 1920×1280 · 100% 原始像素（可滚览）';
+      return;
+    }
+
+    vp.classList.remove('is-native');
+    var availW = Math.max(320, outer.clientWidth || 960);
+    var scale = Math.min(1, availW / 1920);
+    win.style.transform = 'scale(' + scale.toFixed(4) + ')';
+    vp.style.height = Math.round(1280 * scale) + 'px';
+    badge.textContent = '真实画布 1920×1280 · 等比缩放 ' + Math.round(scale * 100) + '%';
+  }
+
+  // ===== ConfirmDialog (DESIGN.md §06.2 Safe Keyboard Default) =====
+  function openConfirm(title, desc, confirmLabel, onConfirm, triggerEl) {
+    appState.confirmAction = onConfirm;
+    appState.confirmRestoreEl = triggerEl || document.activeElement;
+    document.getElementById('ggConfirmTitle').textContent = title;
+    document.getElementById('ggConfirmDesc').textContent = desc;
+    document.getElementById('ggConfirmAccept').textContent = confirmLabel;
+    document.getElementById('ggConfirmBackdrop').classList.add('is-open');
+    // Default focus ALWAYS on Cancel!
+    document.getElementById('ggConfirmCancel').focus();
+  }
+
+  function closeConfirm() {
+    document.getElementById('ggConfirmBackdrop').classList.remove('is-open');
+    appState.confirmAction = null;
+    if (appState.confirmRestoreEl && typeof appState.confirmRestoreEl.focus === 'function') {
+      appState.confirmRestoreEl.focus();
+    }
+    appState.confirmRestoreEl = null;
+  }
+
+  function renderAll() {
+    renderControlsAndMeta();
+    renderChrome();
+    renderPage();
+    updateStageScale();
+  }
+
+  // ===== Outer Control Bar Events =====
+  document.getElementById('viewGroup').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-view]');
+    if (!b) return;
+    appState.view = b.getAttribute('data-view');
+    if (appState.view === 'current') appState.notifOpen = false;
+    renderAll();
+  });
+
+  document.getElementById('themeGroup').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-theme]');
+    if (!b) return;
+    appState.theme = b.getAttribute('data-theme');
+    renderAll();
+  });
+
+  document.getElementById('zoomGroup').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-zoom]');
+    if (!b) return;
+    appState.zoomMode = b.getAttribute('data-zoom');
+    renderControlsAndMeta();
+    updateStageScale();
+  });
+
+  document.getElementById('dirModeGroup').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-dir-mode]');
+    if (!b) return;
+    appState.dirMode = b.getAttribute('data-dir-mode');
+    appState.dirModalOpen = false;
+    appState.data.dir.inputError = null;
+    appState.data.dir.editing = (appState.dirMode === 'inline' && appState.data.dir.invalid);
+    renderAll();
+  });
+
+  document.getElementById('bridgeScopeGroup').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-bridge-scope]');
+    if (!b) return;
+    appState.bridgeScope = b.getAttribute('data-bridge-scope');
+    renderAll();
+  });
+
+  document.getElementById('stateGroup').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-state]');
+    if (!b) return;
+    clearTicker();
+    appState.scene = b.getAttribute('data-state');
+    appState.subMode = appState.scene === 'error' ? 'elevation' : 'update';
+    appState.data = buildScenario(appState.scene, appState.subMode);
+    appState.planCTab = appState.scene === 'error' ? 'verify' : 'sessions';
+    startTickerIfActive();
+    renderAll();
+  });
+
+  document.getElementById('subStateButtons').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-sub]');
+    if (!b) return;
+    clearTicker();
+    appState.subMode = b.getAttribute('data-sub');
+    appState.data = buildScenario(appState.scene, appState.subMode);
+    startTickerIfActive();
+    renderAll();
+  });
+
+  document.getElementById('annoToggle').addEventListener('click', function () {
+    appState.annotationsOn = !appState.annotationsOn;
+    renderAll();
+  });
+
+  // ===== Window Chrome & Interactive Simulation Events =====
+  document.getElementById('btnSidebarToggle').addEventListener('click', function () {
+    appState.collapsed = !appState.collapsed;
+    renderChrome();
+  });
+  document.getElementById('btnThemeToggle').addEventListener('click', function () {
+    appState.theme = appState.theme === 'light' ? 'dark' : 'light';
+    renderAll();
+  });
+  document.getElementById('btnNotifToggle').addEventListener('click', function (e) {
+    e.stopPropagation();
+    appState.notifOpen = !appState.notifOpen;
+    renderChrome();
+  });
+  document.getElementById('ggConfirmCancel').addEventListener('click', closeConfirm);
+  document.getElementById('ggConfirmAccept').addEventListener('click', function () {
+    var fn = appState.confirmAction;
+    closeConfirm();
+    if (fn) fn();
+  });
+  document.getElementById('ggDirModalClose').addEventListener('click', function () {
+    appState.dirModalOpen = false;
+    renderChrome();
+  });
+
+  // Keyboard modal trap & Esc handling
+  document.addEventListener('keydown', function (e) {
+    var confirmOpen = document.getElementById('ggConfirmBackdrop').classList.contains('is-open');
+    if (confirmOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeConfirm(); return; }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        var cBtn = document.getElementById('ggConfirmCancel');
+        var aBtn = document.getElementById('ggConfirmAccept');
+        if (document.activeElement === cBtn) aBtn.focus(); else cBtn.focus();
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (appState.dirModalOpen) { appState.dirModalOpen = false; renderChrome(); return; }
+      if (appState.notifOpen) {
+        appState.notifOpen = false;
+        renderChrome();
+        document.getElementById('btnNotifToggle').focus();
+      }
+    }
+  });
+
+  document.addEventListener('click', function (e) {
+    if (appState.notifOpen) {
+      var pop = document.getElementById('ggNotifPopover');
+      var trig = document.getElementById('btnNotifToggle');
+      if (!pop.contains(e.target) && !trig.contains(e.target)) {
+        appState.notifOpen = false;
+        renderChrome();
+      }
+    }
+  });
+
+  document.getElementById('ggWindow').addEventListener('input', function (e) {
+    if (e.target && e.target.id === 'manualDirInput') {
+      appState.data.dir.manualInput = e.target.value;
+    }
+  });
+
+  document.getElementById('ggWindow').addEventListener('click', function (e) {
+    var anno = e.target.closest('[data-anno]');
+    if (anno) {
+      e.stopPropagation();
+      appState.selectedAudit = anno.getAttribute('data-anno');
+      renderAll();
+      return;
+    }
+
+    var readN = e.target.closest('[data-read-notif]');
+    if (readN) {
+      var nid = Number(readN.getAttribute('data-read-notif'));
+      appState.data.notifications.forEach(function (n) { if (n.id === nid) n.unread = false; });
+      renderChrome();
+      return;
+    }
+
+    var pbTab = e.target.closest('[data-planb-tab]');
+    if (pbTab) {
+      appState.planBTab = pbTab.getAttribute('data-planb-tab');
+      renderPage();
+      return;
+    }
+
+    var pcTab = e.target.closest('[data-planc-tab]');
+    if (pcTab) {
+      appState.planCTab = pcTab.getAttribute('data-planc-tab');
+      renderPage();
+      return;
+    }
+
+    var ptFilter = e.target.closest('[data-pt-filter]');
+    if (ptFilter) {
+      appState.playtimeFilter = ptFilter.getAttribute('data-pt-filter');
+      renderPage();
+      return;
+    }
+
+    var issFilter = e.target.closest('[data-issue-filter]');
+    if (issFilter) {
+      appState.issueFilter = issFilter.getAttribute('data-issue-filter');
+      renderPage();
+      return;
+    }
+
+    var nav = e.target.closest('[data-nav]');
+    if (nav) {
+      var k = nav.getAttribute('data-nav');
+      if (k !== 'game') showToast('预览模拟：将导航至其他工作台页面（顶栏通知中心跨页保持可见）');
+      return;
+    }
+
+    var act = e.target.closest('[data-act]');
+    if (!act) return;
+    var kind = act.getAttribute('data-act');
+    var d = appState.data;
+
+    if (kind === 'mark-all-read') {
+      d.notifications.forEach(function (n) { n.unread = false; });
+      renderChrome();
+      return;
+    }
+    if (kind === 'clear-notifs') {
+      d.notifications = [];
+      renderChrome();
+      return;
+    }
+    if (kind === 'open-dir-recovery') {
+      d.dir.inputError = null;
+      if (appState.dirMode === 'modal') {
+        appState.dirModalOpen = true;
+      } else {
+        d.dir.editing = true;
+      }
+      renderAll();
+      return;
+    }
+    if (kind === 'toggle-dir-edit') {
+      d.dir.editing = !d.dir.editing;
+      if (!d.dir.editing) d.dir.inputError = null;
+      renderPage();
+      return;
+    }
+    if (kind === 'open-dir-modal') {
+      d.dir.inputError = null;
+      appState.dirModalOpen = true;
+      renderChrome();
+      return;
+    }
+    if (kind === 'close-dir-modal') {
+      d.dir.inputError = null;
+      appState.dirModalOpen = false;
+      renderChrome();
+      return;
+    }
+    if (kind === 'open-dir') {
+      showToast('已在资源管理器中打开：' + d.dir.path);
+      return;
+    }
+    if (kind === 'copy-path') {
+      showToast('已复制目录路径：' + d.dir.path);
+      return;
+    }
+    if (kind === 'rediscover') {
+      d.dir.directories = [
+        { path: 'D:\\Games\\Genshin Impact\\Genshin Impact Game', version: '7.3.0', current: d.dir.path === 'D:\\Games\\Genshin Impact\\Genshin Impact Game' },
+        { path: 'E:\\Mihoyo\\Genshin Impact Game', version: '7.2.0', current: d.dir.path === 'E:\\Mihoyo\\Genshin Impact Game' }
+      ];
+      if (!d.dir.candidate) d.dir.candidate = d.dir.directories[0].path;
+      if (d.dir.invalid && appState.dirMode === 'inline' && !d.dir.editing) {
+        d.dir.editing = true;
+      }
+      showToast('已重新探测到 2 个官方游戏目录');
+      renderAll();
+      return;
+    }
+    if (kind === 'select-candidate') {
+      d.dir.candidate = act.getAttribute('data-path');
+      renderChrome();
+      renderPage();
+      return;
+    }
+    if (kind === 'confirm-candidate') {
+      if (!d.dir.candidate) return;
+      var chosen = d.dir.candidate;
+      var matched = d.dir.directories.find(function (x) { return x.path === chosen; });
+      d.dir.ready = true;
+      d.dir.invalid = false;
+      d.dir.path = chosen;
+      d.dir.version = matched ? matched.version : '7.3.0';
+      d.dir.diskDrive = chosen.slice(0, 2);
+      d.dir.diskFree = chosen.indexOf('E:') === 0 ? '412.0 GB' : '186.4 GB';
+      d.dir.diskUsedPct = chosen.indexOf('E:') === 0 ? 38 : 62;
+      d.dir.editing = false;
+      d.dir.notice = null;
+      d.dir.inputError = null;
+      d.dir.directories.forEach(function (x) { x.current = x.path === chosen; });
+      appState.dirModalOpen = false;
+      if (d.update.phase === 'idle') {
+        d.update.phase = 'complete';
+        d.update.phaseLabel = '已是最新';
+        d.update.versionLine = '当前版本 ' + d.dir.version + ' · 与官方一致';
+      }
+      if (d.verify.phase === 'needsElevation' || d.verify.phase === 'failed') {
+        d.verify.phase = 'idle';
+        d.verify.phaseLabel = '尚未校验';
+        d.verify.notice = null;
+        d.verify.report = null;
+      }
+      pushNotif('ok', '默认游戏目录已更新', chosen);
+      showToast('已保存默认游戏目录');
+      renderAll();
+      return;
+    }
+    if (kind === 'pick-folder') {
+      var picked = 'D:\\Games\\Genshin Impact\\Genshin Impact Game';
+      d.dir.ready = true;
+      d.dir.invalid = false;
+      d.dir.path = picked;
+      d.dir.version = '7.3.0';
+      d.dir.diskDrive = 'D:';
+      d.dir.diskFree = '186.4 GB';
+      d.dir.diskUsedPct = 62;
+      d.dir.editing = false;
+      d.dir.notice = null;
+      d.dir.inputError = null;
+      appState.dirModalOpen = false;
+      d.update.phase = 'complete';
+      d.update.phaseLabel = '已是最新';
+      d.update.versionLine = '当前版本 7.3.0 · 与官方一致';
+      pushNotif('ok', '已定位游戏目录', picked);
+      showToast('已通过目录选择器保存游戏目录');
+      renderAll();
+      return;
+    }
+    if (kind === 'use-manual-dir') {
+      var val = (d.dir.manualInput || '').trim();
+      if (!val || val.toLowerCase().indexOf('not-a-game') >= 0 || val.length < 4) {
+        d.dir.inputError = '无法选择目录：该路径下未找到 YuanShen.exe。';
+        renderChrome();
+        renderPage();
+        return;
+      }
+      d.dir.ready = true;
+      d.dir.invalid = false;
+      d.dir.path = val;
+      d.dir.version = '7.3.0';
+      d.dir.diskDrive = val.slice(0, 2);
+      d.dir.diskFree = '186.4 GB';
+      d.dir.diskUsedPct = 62;
+      d.dir.editing = false;
+      d.dir.notice = null;
+      d.dir.inputError = null;
+      appState.dirModalOpen = false;
+      pushNotif('ok', '已手动保存游戏目录', val);
+      showToast('默认游戏目录已保存');
+      renderAll();
+      return;
+    }
+    if (kind === 'pick-install') {
+      d.fresh.destination = 'D:\\Games\\Genshin Impact Game';
+      showToast('已选择安装位置：D:\\Games\\Genshin Impact Game');
+      renderPage();
+      return;
+    }
+    if (kind === 'start-fresh') {
+      d.activeTask = {
+        kind: 'fresh',
+        title: '全新下载国服官服 · 7.3.0',
+        paused: false,
+        stepIndex: 1,
+        steps: ['校验空间', '下载客户端', '写入校验', '设为默认目录'],
+        ratio: 0.14,
+        written: '11.8 GB',
+        total: '84.2 GB',
+        speed: '32.6 MB/s · 预计约 36 分钟',
+        progressLabel: '已写入 14%（11.8 GB / 84.2 GB）'
+      };
+      d.fresh.phase = 'downloading';
+      d.fresh.phaseLabel = '下载中 14%';
+      startTickerIfActive();
+      pushNotif('accent', '已开始下载国服官服', '目标位置：' + (d.fresh.destination || 'D:\\Games\\Genshin Impact Game'));
+      renderAll();
+      return;
+    }
+    if (kind === 'start-update') {
+      d.activeTask = {
+        kind: 'update',
+        title: '增量更新 · 7.3.0 → 7.4.0',
+        paused: false,
+        stepIndex: 1,
+        steps: ['检查清单', '下载增量包', '应用更新', '校验完成'],
+        ratio: 0.22,
+        written: '1.67 GB',
+        total: '7.60 GB',
+        speed: '26.8 MB/s · 剩余约 3 分 40 秒',
+        progressLabel: '已下载 22%（1.67 GB / 7.60 GB）'
+      };
+      d.update.phase = 'downloading';
+      d.update.phaseLabel = '下载中 22%';
+      d.update.notice = null;
+      startTickerIfActive();
+      pushNotif('accent', '发现新版本 7.4.0，已开始增量更新', '增量包约 7.60 GB。');
+      renderAll();
+      return;
+    }
+    if (kind === 'start-verify') {
+      d.activeTask = {
+        kind: 'verify',
+        title: '校验游戏文件完整性',
+        paused: false,
+        stepIndex: 1,
+        steps: ['读取清单', '扫描文件', '修复异常', '重新校验'],
+        ratio: 0.18,
+        written: '376 个文件',
+        total: '2,088 个文件',
+        speed: '只读扫描中 · 不影响游戏文件',
+        progressLabel: '已校验 18%（376 / 2,088 个文件）'
+      };
+      d.verify.phase = 'scanning';
+      d.verify.phaseLabel = '校验中 18%';
+      d.verify.notice = null;
+      startTickerIfActive();
+      renderAll();
+      return;
+    }
+    if (kind === 'start-preload' || kind === 'check-preload') {
+      d.activeTask = {
+        kind: 'preload',
+        title: '预下载更新 · 7.4.0',
+        paused: false,
+        stepIndex: 1,
+        steps: ['检查预下载', '下载至暂存区', '校验暂存', '待发布安装'],
+        ratio: 0.16,
+        written: '1.38 GB',
+        total: '8.62 GB',
+        speed: '25.0 MB/s · 写入暂存区，不改动当前版本',
+        progressLabel: '已下载 16%（1.38 GB / 8.62 GB）'
+      };
+      d.preload.phase = 'downloading';
+      d.preload.phaseLabel = '预下载中 16%';
+      d.preload.canClear = true;
+      startTickerIfActive();
+      renderAll();
+      return;
+    }
+    if (kind === 'pause-task') {
+      if (d.activeTask) {
+        d.activeTask.paused = true;
+        clearTicker();
+        showToast('已暂停当前任务，断点已保留');
+        renderAll();
+      }
+      return;
+    }
+    if (kind === 'resume-task') {
+      if (d.activeTask) {
+        d.activeTask.paused = false;
+        startTickerIfActive();
+        showToast('已继续执行任务');
+        renderAll();
+      }
+      return;
+    }
+    if (kind === 'cancel-task') {
+      if (!d.activeTask) return;
+      var tTitle = d.activeTask.title;
+      openConfirm(
+        '确认取消当前任务？',
+        '将中止「' + tTitle + '」，不会修改已安装的游戏本体文件；未完成的下载暂存将被清理或等待重新校验。',
+        '取消任务',
+        function () {
+          clearTicker();
+          d.activeTask = null;
+          d.update.phase = 'idle'; d.update.phaseLabel = '已取消'; d.update.progressLabel = '';
+          d.verify.phase = 'idle'; d.verify.phaseLabel = '已取消'; d.verify.progressLabel = '';
+          if (d.preload.phase === 'downloading') { d.preload.phase = 'available'; d.preload.phaseLabel = '可预下载'; d.preload.progressLabel = ''; }
+          pushNotif('warning', '任务已取消', '已中止「' + tTitle + '」，游戏文件未受影响。');
+          showToast('已取消任务');
+          renderAll();
+        },
+        act
+      );
+      return;
+    }
+    if (kind === 'cancel-task-direct') {
+      clearTicker();
+      d.activeTask = null;
+      d.verify.phase = 'idle';
+      d.verify.phaseLabel = '已取消';
+      d.verify.progressLabel = '';
+      showToast('已直接取消校验（现状无二次确认）');
+      renderAll();
+      return;
+    }
+    if (kind === 'clear-preload') {
+      openConfirm(
+        '清理预下载暂存？',
+        '会删除已下载或暂停中的预下载资源，之后需要重新检查并下载；不会删除已安装的游戏文件。',
+        '清理预下载',
+        function () {
+          d.preload.phase = 'available';
+          d.preload.phaseLabel = '可预下载';
+          d.preload.canClear = false;
+          d.preload.notice = null;
+          d.preload.versionLine = '7.3.0 → 7.4.0（约 8.62 GB）';
+          pushNotif('ok', '已清理预下载暂存', '已释放暂存目录空间，游戏本体未受影响。');
+          showToast('已清理预下载暂存');
+          renderAll();
+        },
+        act
+      );
+      return;
+    }
+    if (kind === 'clear-playtime') {
+      openConfirm(
+        '确认清空全部游玩记录？',
+        '将永久删除本机保存的所有游玩时长、每日统计与会话明细；若当前正在游戏中，本次计时将从当前时刻重新累计。此操作不影响各游戏 UID 的数据或米游社授权。',
+        '清空',
+        function () {
+          d.playtime = buildPlaytime(true, false);
+          pushNotif('warning', '已清空全部游玩记录', '各游戏 UID 数据与米游社授权已保留。');
+          showToast('已清空本机游玩记录');
+          renderAll();
+        },
+        act
+      );
+      return;
+    }
+    if (kind === 'elevate-restart') {
+      d.verify.phase = 'complete';
+      d.verify.phaseLabel = '校验通过';
+      d.verify.notice = { tone: 'ok', text: '已修复 4 个问题文件，重新校验全部通过' };
+      d.verify.legacyNotice = null;
+      d.verify.report = { total: 2088, clean: true, issues: [] };
+      pushNotif('ok', '管理员权限修复完成', '已修复 4 个问题文件，重新校验全部通过。');
+      showToast('模拟提权重启并修复完成（4 个问题文件已恢复）');
+      renderAll();
+      return;
+    }
+    if (kind === 'cancel-elevation') {
+      d.verify.phase = 'idle';
+      d.verify.phaseLabel = '已取消提权';
+      d.verify.notice = null;
+      d.verify.legacyNotice = null;
+      pushNotif('neutral', '已取消等待管理员权限', '游戏文件未作任何修改。');
+      showToast('已取消管理员权限等待');
+      renderAll();
+      return;
+    }
+    if (kind === 'toggle-running') {
+      d.playtime = buildPlaytime(false, !d.playtime.running);
+      showToast(d.playtime.running ? '已切换为「游戏中」实时计时态' : '已切换为「未运行」态');
+      renderPage();
+      return;
+    }
+    if (kind === 'toggle-cur-details') {
+      appState.currentDetailsOpen = !appState.currentDetailsOpen;
+      renderPage();
+      return;
+    }
+    if (kind === 'toggle-fresh') {
+      appState.freshDisclosureOpen = !appState.freshDisclosureOpen;
+      renderPage();
+      return;
+    }
+    if (kind === 'toggle-issues') {
+      appState.issuesOpen = !appState.issuesOpen;
+      renderPage();
+      return;
+    }
+  });
+
+  // Bottom Audit Panel Bidirectional Highlight
+  document.getElementById('auditPanel').addEventListener('click', function (e) {
+    var jump = e.target.closest('[data-jump-state]');
+    if (jump) {
+      e.stopPropagation();
+      clearTicker();
+      appState.scene = jump.getAttribute('data-jump-state');
+      appState.subMode = appState.scene === 'error' ? 'elevation' : 'update';
+      appState.data = buildScenario(appState.scene, appState.subMode);
+      appState.selectedAudit = jump.getAttribute('data-jump-id');
+      appState.annotationsOn = true;
+      startTickerIfActive();
+      if (appState.selectedAudit === 'G-08' && appState.view !== 'current') appState.notifOpen = true;
+      renderAll();
+      return;
+    }
+    var card = e.target.closest('[data-select-audit]');
+    if (card) {
+      var id = card.getAttribute('data-select-audit');
+      appState.selectedAudit = appState.selectedAudit === id ? null : id;
+      if (appState.selectedAudit) appState.annotationsOn = true;
+      if (appState.selectedAudit === 'G-08' && appState.view !== 'current') appState.notifOpen = true;
+      renderAll();
+    }
+  });
+
+  // Observe Stage Width for True 1920x1280 Proportional Scaling
+  if (typeof ResizeObserver !== 'undefined') {
+    var ro = new ResizeObserver(function () { updateStageScale(); });
+    ro.observe(document.getElementById('stageOuter'));
+  }
+  window.addEventListener('resize', updateStageScale);
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

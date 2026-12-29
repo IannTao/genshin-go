@@ -1,0 +1,3446 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 基础共享原语视觉升级对照预览（路线 B · ELY NSH Shadcn）</title>
+<style>
+/* ===== 外层预览宿主（绝不覆盖 :root Orca 主题变量，无左右留白/无外框/无视口高） ===== */
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  background: var(--background, #f6f4ef);
+  color: var(--foreground, #1e232e);
+  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  background: var(--card, #ffffff);
+  border-bottom: 1px solid var(--border, #dcd7cd);
+}
+
+.preview-bar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.preview-bar-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground, #616875);
+  margin-right: 2px;
+}
+
+.preview-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--muted, #eceae4);
+  border: 1px solid var(--border, #dcd7cd);
+}
+
+.preview-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground, #5a6070);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.preview-btn:hover {
+  color: var(--foreground, #1e232e);
+  background: var(--accent, #e4e1d8);
+}
+.preview-btn.active {
+  background: var(--background, #ffffff);
+  color: var(--foreground, #1e232e);
+  border-color: var(--border, #d1cbc0);
+}
+.preview-scale-readout {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, #616875);
+  padding: 0 6px;
+}
+
+#stageOuter {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--muted, #e8e5de);
+}
+
+#stageViewport {
+  position: relative;
+  width: 1920px;
+  height: 1280px;
+  overflow: hidden;
+}
+
+/* ===== Genshin-Go 严格隔离的 1920x1280 桌面工作台双主题令牌 ===== */
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color: var(--gg-ink);
+  background: var(--gg-paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-window[data-gg-theme="light"] {
+  --gg-paper: #efe9de;
+  --gg-surface: #e5ded0;
+  --gg-card: #fbf8f3;
+  --gg-dialog-surface: #fbf8f3;
+  --gg-control: #ddd5c5;
+  --gg-table-header: #ece5d8;
+  --gg-nav-hover: #dcd3c3;
+  --gg-border: #c6bca9;
+  --gg-backdrop: rgba(37, 42, 54, 0.45);
+  --gg-ink: #252a36;
+  --gg-body-ink: #404756;
+  --gg-muted-ink: #505766;
+  --gg-disabled-ink: #888c96;
+  --gg-tooltip-bg: #252a36;
+  --gg-tooltip-ink: #fbf8f3;
+  --gg-primary-bg: #252a36;
+  --gg-primary-ink: #fbf8f3;
+  --gg-primary-hover: #363d4d;
+  --gg-primary-press: #454d61;
+  --gg-accent: #845e22;
+  --gg-nav-active-bg: #ece2cd;
+  --gg-nav-active-ink: #674715;
+  --gg-danger-bg: #faeceb;
+  --gg-danger-border: #d8a2a0;
+  --gg-danger-ink: #b83c36;
+  --gg-danger-solid-bg: #b83c36;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover: #a8322d;
+  --gg-danger-press: #922b27;
+  --gg-warning-bg: #fef7ec;
+  --gg-warning-border: #e9c992;
+  --gg-warning-badge-bg: #f5e2bf;
+  --gg-warning-badge-ink: #865715;
+  --gg-warning-ink: #6e4811;
+  --gg-btn-hover: #f4efe5;
+  --gg-btn-press: #eae2d4;
+  --gg-control-hover: #d3cab8;
+  --gg-card-hover: #f6f2ea;
+  --gg-switch-off-track: #847e72;
+  --gg-switch-on-track: #845e22;
+  --gg-switch-off-thumb: #fbf8f3;
+  --gg-switch-on-thumb: #fbf8f3;
+  --gg-progress-track: #d5ccb9;
+  --gg-subtle-badge-bg: #e6dfd1;
+  --gg-subtle-cell-bg: #f4efe5;
+  --gg-subtle-cell-border: #ccc2af;
+  --gg-positive-bg-old: #dcfce7;
+  --gg-positive-ink: #166534;
+  --gg-positive-icon: #1d7a46;
+  --gg-negative-bg-old: #fee2e2;
+  --gg-negative-ink: #b91c1c;
+  --gg-info-bg: #eaf2ff;
+  --gg-info-border: #bfd4f2;
+  --gg-info-ink: #1d4e89;
+  --gg-focus-ring: #845e22;
+  --gg-focus-halo: rgba(132, 94, 34, 0.24);
+  --gg-danger-halo: rgba(184, 60, 54, 0.22);
+  --gg-xs-shadow: 0 1px 2px rgba(37, 42, 54, 0.08);
+  --gg-popup-shadow: 0 4px 12px rgba(37, 42, 54, 0.10);
+  --gg-seg-thumb-bg: #fbf8f3;
+  --gg-seg-thumb-border: #ccc2af;
+  --gg-danger-icon-bg: rgba(184, 60, 54, 0.11);
+}
+
+.gg-window[data-gg-theme="dark"] {
+  --gg-paper: #101720;
+  --gg-surface: #151f29;
+  --gg-card: #17232d;
+  --gg-dialog-surface: #1b2733;
+  --gg-control: #1b2733;
+  --gg-table-header: #1b2733;
+  --gg-nav-hover: #1a2530;
+  --gg-border: #304452;
+  --gg-backdrop: rgba(0, 0, 0, 0.48);
+  --gg-ink: #e6f0f5;
+  --gg-body-ink: #b9c8d2;
+  --gg-muted-ink: #a6b8c6;
+  --gg-disabled-ink: #6f8494;
+  --gg-tooltip-bg: #ebebeb;
+  --gg-tooltip-ink: #171717;
+  --gg-primary-bg: #e8eef0;
+  --gg-primary-ink: #101720;
+  --gg-primary-hover: #f4f8fa;
+  --gg-primary-press: #dfe8eb;
+  --gg-accent: #83dfc3;
+  --gg-nav-active-bg: #1b332e;
+  --gg-nav-active-ink: #83dfc3;
+  --gg-danger-bg: #3d2225;
+  --gg-danger-border: #70454a;
+  --gg-danger-ink: #f29b95;
+  --gg-danger-solid-bg: #a3453f;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover: #8f3a35;
+  --gg-danger-press: #7a2f2b;
+  --gg-warning-bg: #2a2216;
+  --gg-warning-border: #5c4626;
+  --gg-warning-badge-bg: #3d301c;
+  --gg-warning-badge-ink: #f1c580;
+  --gg-warning-ink: #e8cfa3;
+  --gg-btn-hover: #1d2a36;
+  --gg-btn-press: #22313e;
+  --gg-control-hover: #22313e;
+  --gg-card-hover: #1c2a35;
+  --gg-switch-off-track: #5c7182;
+  --gg-switch-on-track: #83dfc3;
+  --gg-switch-off-thumb: #e6f0f5;
+  --gg-switch-on-thumb: #142821;
+  --gg-progress-track: #2a3a48;
+  --gg-subtle-badge-bg: #243440;
+  --gg-subtle-cell-bg: #1f2b35;
+  --gg-subtle-cell-border: #344652;
+  --gg-positive-bg-old: #1f4031;
+  --gg-positive-ink: #86efac;
+  --gg-positive-icon: #83dfc3;
+  --gg-negative-bg-old: #4a2626;
+  --gg-negative-ink: #fca5a5;
+  --gg-info-bg: #1b3342;
+  --gg-info-border: #2c4e66;
+  --gg-info-ink: #94c6f5;
+  --gg-focus-ring: #83dfc3;
+  --gg-focus-halo: rgba(131, 223, 195, 0.25);
+  --gg-danger-halo: rgba(242, 155, 149, 0.26);
+  --gg-xs-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --gg-popup-shadow: 0 6px 16px rgba(0, 0, 0, 0.34);
+  --gg-seg-thumb-bg: #243440;
+  --gg-seg-thumb-border: #3b5263;
+  --gg-danger-icon-bg: rgba(242, 155, 149, 0.14);
+}
+
+/* ===== 模拟 Genshin-Go 顶栏 + 侧栏 + 主滚动区 ===== */
+.gg-topbar {
+  height: 48px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 12px;
+}
+
+.gg-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--gg-ink);
+}
+
+.gg-topbar-spacer { flex: 1; min-width: 0; }
+
+.gg-topbar-tag {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gg-muted-ink);
+  background: var(--gg-subtle-badge-bg);
+  border: 1px solid var(--gg-border);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+
+.gg-win-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+  padding-left: 10px;
+  border-left: 1px solid var(--gg-border);
+}
+
+.gg-win-ctrl {
+  width: 32px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gg-muted-ink);
+  border-radius: 4px;
+}
+
+.gg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+}
+
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-right: 1px solid var(--gg-border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gg-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gg-nav-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--gg-muted-ink);
+  padding: 8px 12px 4px;
+}
+
+.gg-nav-item {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+.gg-nav-item:hover { background: var(--gg-nav-hover); }
+.gg-nav-item.active {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+.gg-nav-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.gg-nav-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--gg-muted-ink);
+  background: var(--gg-subtle-badge-bg);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.gg-nav-item.active .gg-nav-badge {
+  background: var(--gg-card);
+  color: var(--gg-nav-active-ink);
+}
+
+.gg-anchor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0;
+}
+.gg-anchor-btn {
+  width: 100%;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gg-body-ink);
+  font-family: inherit;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-anchor-btn:hover { background: var(--gg-nav-hover); color: var(--gg-ink); }
+.gg-anchor-code {
+  font-weight: 600;
+  color: var(--gg-accent);
+  width: 30px;
+  flex-shrink: 0;
+}
+
+.gg-sidebar-bottom {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--gg-border);
+}
+
+.gg-account-card {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-account-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gg-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  border: 1px solid var(--gg-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.gg-account-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+}
+
+/* ===== 主内容区（CONTENT_WIDE_MAX_WIDTH = 1600px 居中限宽） ===== */
+.gg-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--gg-paper);
+  padding: 24px 28px 40px;
+}
+
+.gg-page-shell {
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.gg-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.gg-page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  color: var(--gg-ink);
+  line-height: 1.25;
+}
+.gg-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-filter-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gg-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-spec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ===== 原语对照卡（Card 外壳，内部用 SubtleCell / Hairline，零卡套卡） ===== */
+.spec-card {
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.spec-card.hidden { display: none; }
+
+.spec-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.spec-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.spec-id {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gg-nav-active-ink);
+  background: var(--gg-nav-active-bg);
+  border: 1px solid var(--gg-border);
+  border-radius: 4px;
+  padding: 1px 7px;
+}
+.spec-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gg-ink);
+}
+.spec-meta {
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+}
+.spec-controls-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-hairline {
+  width: 100%;
+  height: 1px;
+  background: var(--gg-border);
+  flex-shrink: 0;
+}
+
+.spec-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.gg-window[data-view-mode="current"] .spec-grid,
+.gg-window[data-view-mode="upgraded"] .spec-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gg-window[data-view-mode="current"] .spec-pane[data-pane="upgraded"] { display: none; }
+.gg-window[data-view-mode="upgraded"] .spec-pane[data-pane="current"] { display: none; }
+
+.spec-pane {
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.spec-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.spec-pane-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gg-muted-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.spec-pane[data-pane="upgraded"] .spec-pane-tag {
+  color: var(--gg-nav-active-ink);
+}
+.spec-pane-note {
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+}
+
+.demo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.demo-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.demo-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gg-muted-ink);
+  min-width: 72px;
+}
+
+/* ===== 通用 SVG 图标尺寸 ===== */
+.gg-ico { display: inline-block; flex-shrink: 0; vertical-align: middle; }
+.gg-ico-14 { width: 14px; height: 14px; }
+.gg-ico-16 { width: 16px; height: 16px; }
+.gg-ico-20 { width: 20px; height: 20px; }
+
+/* ===== P-02 按钮族：现行 vs 路线 B 升级 ===== */
+.btn-cur, .btn-upg {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 120ms ease;
+}
+.btn-cur.sm, .btn-upg.sm {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  gap: 6px;
+}
+.btn-cur:focus-visible, .btn-upg:focus-visible {
+  outline: 2px solid var(--gg-focus-ring);
+  outline-offset: 1px;
+}
+.btn-cur:active:not(:disabled), .btn-upg:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn-cur:disabled, .btn-upg:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 现行按钮 */
+.btn-cur.primary { background: var(--gg-primary-bg); border-color: var(--gg-primary-bg); color: var(--gg-primary-ink); }
+.btn-cur.primary:hover:not(:disabled) { background: var(--gg-primary-hover); }
+.btn-cur.secondary { background: var(--gg-card); border-color: var(--gg-border); color: var(--gg-ink); }
+.btn-cur.secondary:hover:not(:disabled) { background: var(--gg-btn-hover); }
+.btn-cur.ghost { background: transparent; border-color: transparent; color: var(--gg-ink); }
+.btn-cur.ghost:hover:not(:disabled) { background: var(--gg-nav-hover); }
+.btn-cur.danger { background: var(--gg-danger-solid-bg); border-color: var(--gg-danger-solid-bg); color: var(--gg-danger-solid-ink); }
+.btn-cur.danger:hover:not(:disabled) { background: var(--gg-danger-hover); }
+.btn-cur.danger-quiet { background: transparent; border-color: transparent; color: var(--gg-danger-ink); }
+.btn-cur.danger-quiet:hover:not(:disabled) { background: var(--gg-danger-bg); }
+
+/* 升级按钮（路线 B：区分 Primary / Secondary 柔填 / Outline 描边 / Ghost / Danger / Loading） */
+.btn-upg.primary { background: var(--gg-primary-bg); border-color: transparent; color: var(--gg-primary-ink); }
+.btn-upg.primary:hover:not(:disabled) { background: var(--gg-primary-hover); }
+.btn-upg.secondary { background: var(--gg-control); border-color: transparent; color: var(--gg-ink); }
+.btn-upg.secondary:hover:not(:disabled) { background: var(--gg-control-hover); }
+.btn-upg.outline { background: var(--gg-card); border-color: var(--gg-border); color: var(--gg-ink); }
+.btn-upg.outline:hover:not(:disabled) { background: var(--gg-btn-hover); border-color: var(--gg-muted-ink); }
+.btn-upg.ghost { background: transparent; border-color: transparent; color: var(--gg-ink); }
+.btn-upg.ghost:hover:not(:disabled) { background: var(--gg-nav-hover); }
+.btn-upg.danger { background: var(--gg-danger-solid-bg); border-color: transparent; color: var(--gg-danger-solid-ink); }
+.btn-upg.danger:hover:not(:disabled) { background: var(--gg-danger-hover); }
+.btn-upg.danger-quiet { background: transparent; border-color: transparent; color: var(--gg-danger-ink); }
+.btn-upg.danger-quiet:hover:not(:disabled) { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); }
+
+.gg-window[data-btn-depth="xs"] .btn-upg.outline,
+.gg-window[data-btn-depth="xs"] .btn-upg.primary,
+.gg-window[data-btn-depth="xs"] .ico-btn-upg.outline {
+  box-shadow: var(--gg-xs-shadow);
+}
+
+.gg-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  display: inline-block;
+  animation: gg-spin 700ms linear infinite;
+}
+@keyframes gg-spin {
+  to { transform: rotate(360deg); }
+}
+
+.ico-btn-cur, .ico-btn-upg {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gg-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+.ico-btn-cur:hover, .ico-btn-upg:hover { background: var(--gg-nav-hover); }
+.ico-btn-cur:active, .ico-btn-upg:active { transform: scale(0.95); }
+.ico-btn-cur:focus-visible, .ico-btn-upg:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.ico-btn-upg.outline {
+  background: var(--gg-card);
+  border-color: var(--gg-border);
+}
+.ico-btn-upg.outline:hover { background: var(--gg-btn-hover); border-color: var(--gg-muted-ink); }
+.ico-btn-upg.sm { width: 32px; height: 32px; }
+
+.quiet-link {
+  border: 0;
+  background: transparent;
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  min-height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.quiet-link:hover { background: var(--gg-btn-hover); }
+.quiet-link.upg { color: var(--gg-ink); }
+.quiet-link.upg:hover { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); }
+
+/* ===== P-01 步骤指示器（#0118 StepIndicator · 扫码三步流程） ===== */
+.qr-shell {
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.step-indicator {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  position: relative;
+}
+.step-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+.step-line-track {
+  position: absolute;
+  top: 13px;
+  left: calc(-50% + 22px);
+  width: calc(100% - 44px);
+  height: 2px;
+  border-radius: 999px;
+  background: var(--gg-border);
+  overflow: hidden;
+  pointer-events: none;
+}
+.step-line-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--gg-accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 240ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.step-col.reached .step-line-fill {
+  transform: scaleX(1);
+}
+.step-ring {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1.5px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-muted-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  cursor: pointer;
+  padding: 0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+.step-ring:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 2px; }
+.step-col.current .step-ring {
+  border-color: var(--gg-accent);
+  color: var(--gg-ink);
+  box-shadow: 0 0 0 3px var(--gg-focus-halo);
+}
+.step-col.done .step-ring {
+  border-color: var(--gg-accent);
+  background: var(--gg-accent);
+  color: var(--gg-primary-ink);
+}
+.gg-window[data-gg-theme="dark"] .step-col.done .step-ring {
+  color: #101720;
+}
+.step-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--gg-accent);
+  transform: scale(0);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.step-col.current .step-dot {
+  transform: scale(1);
+}
+.step-check {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: scale(0.5);
+  opacity: 0;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+}
+.step-col.done .step-check {
+  transform: scale(1);
+  opacity: 1;
+}
+.step-num {
+  transition: opacity 120ms ease;
+}
+.step-col.done .step-num {
+  opacity: 0;
+}
+.step-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gg-muted-ink);
+  text-align: center;
+  white-space: nowrap;
+}
+.step-col.current .step-name,
+.step-col.done .step-name {
+  color: var(--gg-ink);
+}
+.step-indicator[data-step-variant="numbered"] .step-name {
+  display: none;
+}
+
+.qr-stage-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--gg-subtle-cell-bg);
+}
+.qr-matrix {
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #252a36;
+}
+
+/* ===== P-03 开关、复选框、分段滑块 ===== */
+.sw-track {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--gg-switch-off-track);
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.sw-track:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 2px; }
+.sw-track.cur-reg { width: 48px; height: 24px; padding: 3px; }
+.sw-track.cur-cmp { width: 36px; height: 20px; padding: 1px; }
+.sw-track.upg-reg { width: 40px; height: 22px; padding: 2px; border-color: var(--gg-border); }
+.sw-track.upg-cmp { width: 34px; height: 18px; padding: 1px; border-color: var(--gg-border); }
+.sw-track.on { background: var(--gg-switch-on-track); border-color: var(--gg-switch-on-track); }
+.sw-track:disabled { opacity: 0.55; cursor: not-allowed; }
+.sw-thumb {
+  border-radius: 999px;
+  background: var(--gg-switch-off-thumb);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+}
+.sw-track.cur-reg .sw-thumb { width: 16px; height: 16px; }
+.sw-track.cur-reg.on .sw-thumb { transform: translateX(24px); background: var(--gg-switch-on-thumb); }
+.sw-track.cur-cmp .sw-thumb { width: 16px; height: 16px; }
+.sw-track.cur-cmp.on .sw-thumb { transform: translateX(16px); background: var(--gg-switch-on-thumb); }
+.sw-track.upg-reg .sw-thumb { width: 16px; height: 16px; box-shadow: var(--gg-xs-shadow); }
+.sw-track.upg-reg.on .sw-thumb { transform: translateX(18px); background: var(--gg-switch-on-thumb); }
+.sw-track.upg-cmp .sw-thumb { width: 14px; height: 14px; box-shadow: var(--gg-xs-shadow); }
+.sw-track.upg-cmp.on .sw-thumb { transform: translateX(16px); background: var(--gg-switch-on-thumb); }
+
+/* 复选框 */
+.chk-cur-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.chk-cur-btn:hover { background: var(--gg-nav-active-bg); }
+
+.chk-upg-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--gg-ink);
+  user-select: none;
+}
+.chk-upg-label.disabled { opacity: 0.5; cursor: not-allowed; }
+.chk-upg-box {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-primary-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+.chk-upg-box:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 2px; }
+.chk-upg-box[data-state="checked"],
+.chk-upg-box[data-state="mixed"] {
+  background: var(--gg-primary-bg);
+  border-color: var(--gg-primary-bg);
+  color: var(--gg-primary-ink);
+}
+.chk-upg-box.error {
+  border-color: var(--gg-danger-ink);
+  box-shadow: 0 0 0 2px var(--gg-danger-halo);
+}
+.chk-upg-box svg {
+  transform: scale(0.5);
+  opacity: 0;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
+}
+.chk-upg-box[data-state="checked"] svg,
+.chk-upg-box[data-state="mixed"] svg {
+  transform: scale(1);
+  opacity: 1;
+}
+
+/* 分段控件 */
+.seg-cur {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-control);
+}
+.seg-cur-btn {
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--gg-body-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.seg-cur-btn:hover { background: var(--gg-control-hover); }
+.seg-cur-btn.active {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+
+.seg-upg {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-control);
+}
+.seg-upg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  border-radius: 4px;
+  background: var(--gg-seg-thumb-bg);
+  border: 1px solid var(--gg-seg-thumb-border);
+  box-shadow: var(--gg-xs-shadow);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), width 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.seg-upg-btn {
+  position: relative;
+  z-index: 1;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms ease;
+}
+.seg-upg-btn:hover { color: var(--gg-ink); }
+.seg-upg-btn.active { color: var(--gg-ink); font-weight: 500; }
+
+/* ===== P-04 状态徽标与标签（克制正向色） ===== */
+.badge-cur {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.badge-cur.positive { background: var(--gg-positive-bg-old); color: var(--gg-positive-ink); }
+.badge-cur.accent { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); }
+.badge-cur.neutral { background: var(--gg-subtle-badge-bg); color: var(--gg-muted-ink); }
+.badge-cur.warning { background: var(--gg-warning-badge-bg); border-color: var(--gg-warning-border); color: var(--gg-warning-badge-ink); }
+.badge-cur.danger { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); color: var(--gg-danger-ink); }
+
+.badge-upg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.badge-upg.positive .badge-ico { color: var(--gg-positive-icon); }
+.badge-upg.unchecked {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--gg-border);
+  color: var(--gg-muted-ink);
+}
+.badge-upg.unchecked .badge-ico { color: var(--gg-muted-ink); }
+.badge-upg.warning {
+  background: var(--gg-warning-bg);
+  border-color: var(--gg-warning-border);
+  color: var(--gg-warning-ink);
+}
+.badge-upg.warning .badge-ico { color: var(--gg-warning-badge-ink); }
+.badge-upg.danger {
+  background: var(--gg-danger-bg);
+  border-color: var(--gg-danger-border);
+  color: var(--gg-danger-ink);
+}
+.badge-upg.neutral {
+  background: var(--gg-subtle-badge-bg);
+  border-color: transparent;
+  color: var(--gg-body-ink);
+}
+
+/* ===== P-05 输入框与下拉选择器 ===== */
+.form-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.form-spine {
+  width: 96px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--gg-muted-ink);
+}
+
+.input-cur {
+  width: 240px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 14px;
+}
+.input-cur.dense { height: 26px; padding: 0 8px; font-size: 13px; width: 180px; }
+.input-cur:focus { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+.input-upg-wrap {
+  width: 260px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.input-upg-wrap.dense { height: 28px; width: 196px; padding: 0 8px; }
+.input-upg-wrap:focus-within {
+  border-color: var(--gg-focus-ring);
+  box-shadow: 0 0 0 2px var(--gg-focus-halo);
+}
+.input-upg-wrap.invalid {
+  border-color: var(--gg-danger-ink);
+  box-shadow: 0 0 0 2px var(--gg-danger-halo);
+}
+.input-upg-wrap.disabled { opacity: 0.5; }
+.input-upg-el {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.input-upg-wrap.dense .input-upg-el { font-size: 13px; }
+.input-upg-el::placeholder, .input-cur::placeholder { color: var(--gg-muted-ink); }
+.field-err {
+  font-size: 12px;
+  color: var(--gg-danger-ink);
+  margin-left: 108px;
+}
+
+/* Select + Dropdown Popover */
+.select-wrap {
+  position: relative;
+  display: inline-block;
+}
+.select-trigger {
+  min-width: 176px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+.select-trigger.dense {
+  min-width: 136px;
+  height: 28px;
+  font-size: 13px;
+  font-weight: 400;
+  background: var(--gg-subtle-cell-bg);
+  border-color: var(--gg-subtle-cell-border);
+}
+.select-trigger:hover { background: var(--gg-btn-hover); }
+.select-trigger.upg:hover { border-color: var(--gg-muted-ink); }
+.select-trigger[aria-expanded="true"].upg {
+  border-color: var(--gg-focus-ring);
+  box-shadow: 0 0 0 2px var(--gg-focus-halo);
+}
+.select-trigger .chev { transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1); color: var(--gg-muted-ink); }
+.select-trigger[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+.select-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  width: 210px;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-dialog-surface);
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+.select-menu.upg {
+  box-shadow: var(--gg-popup-shadow);
+}
+.select-menu.open {
+  display: flex;
+  animation: gg-pop-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes gg-pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.select-group-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--gg-muted-ink);
+  padding: 4px 8px 2px;
+}
+.select-opt {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.select-opt:hover { background: var(--gg-control-hover); }
+.select-opt.selected {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+
+/* ===== P-06 进度条 ===== */
+.prog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.prog-label { font-size: 13px; font-weight: 500; color: var(--gg-ink); }
+.prog-pct { font-size: 12px; font-weight: 500; color: var(--gg-muted-ink); font-variant-numeric: tabular-nums; }
+.prog-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--gg-progress-track);
+  overflow: hidden;
+}
+.prog-track.thin { height: 4px; }
+.prog-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gg-accent);
+  transform-origin: left center;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+}
+.prog-fill.cur { transition: none; }
+.prog-fill.warn { background: var(--gg-warning-badge-ink); }
+.prog-fill.danger { background: var(--gg-danger-ink); }
+.prog-fill.done { background: var(--gg-positive-icon); }
+
+.prog-segments {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 3px;
+  width: 100%;
+}
+.prog-seg-cell {
+  height: 6px;
+  border-radius: 2px;
+  background: var(--gg-progress-track);
+  transition: background-color 140ms ease;
+}
+.prog-seg-cell.lit { background: var(--gg-accent); }
+.prog-seg-cell.lit.warn { background: var(--gg-warning-badge-ink); }
+
+.gg-range {
+  width: 140px;
+  accent-color: var(--gg-accent);
+  cursor: pointer;
+}
+
+/* ===== P-07 对话框示意 + 真实弹窗 ===== */
+.dialog-mini {
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dialog-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dialog-danger-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--gg-danger-icon-bg);
+  color: var(--gg-danger-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gg-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--gg-backdrop);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 120;
+  padding: 24px;
+}
+.gg-modal-backdrop.open {
+  display: flex;
+  animation: gg-fade-in 160ms ease-out;
+}
+@keyframes gg-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.gg-modal-panel {
+  width: 480px;
+  max-width: 100%;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: var(--gg-popup-shadow);
+  animation: gg-modal-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes gg-modal-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+.gg-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--gg-border);
+}
+
+/* ===== P-08 Popover 通知中心 + Toast + AlertBanner ===== */
+.popover-anchor {
+  position: relative;
+  display: inline-block;
+}
+.notif-badge-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--gg-accent);
+  border: 1.5px solid var(--gg-surface);
+}
+.notif-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 360px;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  box-shadow: var(--gg-popup-shadow);
+  z-index: 90;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+.notif-popover.align-left { right: auto; left: 0; }
+.notif-popover.open {
+  display: flex;
+  animation: gg-pop-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.notif-head {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.notif-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.notif-item {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.notif-item:last-child { border-bottom: 0; }
+.notif-item:hover { background: var(--gg-nav-hover); }
+.notif-item.unread { background: var(--gg-subtle-cell-bg); }
+
+.alert-cur, .alert-upg {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  font-size: 13px;
+}
+.alert-cur.info { background: var(--gg-info-bg); border-color: var(--gg-info-border); color: var(--gg-info-ink); }
+.alert-cur.warning { background: var(--gg-warning-bg); border-color: var(--gg-warning-border); color: var(--gg-warning-ink); }
+.alert-cur.danger { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); color: var(--gg-danger-ink); }
+.alert-cur.accent { background: var(--gg-nav-active-bg); border-color: var(--gg-border); color: var(--gg-nav-active-ink); }
+
+.alert-upg {
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--gg-card);
+}
+.alert-upg.warning { background: var(--gg-warning-bg); border-color: var(--gg-warning-border); }
+.alert-upg.danger { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); }
+.alert-upg.positive { background: var(--gg-card); border-color: var(--gg-border); }
+.alert-upg-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.alert-upg-title { font-size: 13px; font-weight: 600; color: var(--gg-ink); }
+.alert-upg-msg { font-size: 13px; color: var(--gg-body-ink); }
+.alert-upg.danger .alert-upg-title, .alert-upg.danger .alert-upg-msg { color: var(--gg-danger-ink); }
+.alert-upg.warning .alert-upg-title, .alert-upg.warning .alert-upg-msg { color: var(--gg-warning-ink); }
+
+.toast-stack {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  width: 348px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 110;
+  pointer-events: none;
+}
+.toast-item {
+  pointer-events: auto;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  box-shadow: var(--gg-popup-shadow);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  animation: gg-toast-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.toast-item.danger { border-color: var(--gg-danger-border); }
+.toast-item.warning { border-color: var(--gg-warning-border); }
+@keyframes gg-toast-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ===== P-09 页签与折叠面板 ===== */
+.tabs-line {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.tabs-line-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  border-bottom: 1px solid var(--gg-border);
+}
+.tab-line-btn {
+  border: 0;
+  background: transparent;
+  padding: 8px 12px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  cursor: pointer;
+  border-radius: 6px 6px 0 0;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--gg-muted-ink);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.tab-line-btn:hover { background: var(--gg-control); color: var(--gg-ink); }
+.tab-line-btn.active { color: var(--gg-ink); font-weight: 500; }
+.tab-line-ind {
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transform: scaleX(0);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 120ms ease;
+}
+.tab-line-btn.active .tab-line-ind {
+  background: var(--gg-accent);
+  transform: scaleX(1);
+}
+
+.tabs-pill-track {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-control);
+}
+.tabs-pill-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.tabs-pill-btn:hover { color: var(--gg-ink); }
+.tabs-pill-btn.active {
+  background: var(--gg-seg-thumb-bg);
+  border-color: var(--gg-seg-thumb-border);
+  color: var(--gg-ink);
+  font-weight: 500;
+  box-shadow: var(--gg-xs-shadow);
+}
+
+.tab-panel-box {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  font-size: 13px;
+  color: var(--gg-body-ink);
+}
+
+.disc-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.disc-btn-cur {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-surface);
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.disc-btn-upg {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.disc-btn-upg:hover { background: var(--gg-btn-hover); border-color: var(--gg-muted-ink); }
+.disc-chev {
+  color: var(--gg-muted-ink);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.disc-btn-upg[aria-expanded="true"] .disc-chev { transform: rotate(90deg); }
+.disc-content {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.disc-content.open { display: flex; }
+
+/* ===== P-10 表格与平面指标格 ===== */
+.dt-frame {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  overflow: hidden;
+}
+.dt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.dt-table th {
+  height: 36px;
+  padding: 0 12px;
+  background: var(--gg-table-header);
+  border-bottom: 1px solid var(--gg-border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gg-muted-ink);
+  text-align: left;
+  white-space: nowrap;
+}
+.dt-table th.num, .dt-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.dt-sort-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 4px;
+}
+.dt-sort-btn:hover { background: var(--gg-control-hover); color: var(--gg-ink); }
+.dt-table td {
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--gg-border);
+  color: var(--gg-ink);
+}
+.dt-table tr:last-child td { border-bottom: 0; }
+.dt-table tbody tr { cursor: pointer; transition: background-color 100ms ease; }
+.dt-table tbody tr:hover { background: var(--gg-nav-hover); }
+.dt-table tbody tr.selected { background: var(--gg-nav-active-bg); }
+.dt-table tbody tr.selected td { color: var(--gg-nav-active-ink); font-weight: 500; }
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.metric-cell-bad {
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.metric-cell-flat {
+  background: var(--gg-card);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.metric-cell-flat:hover { background: var(--gg-nav-hover); }
+.metric-k { font-size: 12px; color: var(--gg-muted-ink); }
+.metric-v { font-size: 16px; font-weight: 600; color: var(--gg-ink); font-variant-numeric: tabular-nums; }
+
+.filter-chip {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-muted-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.filter-chip:hover { background: var(--gg-control-hover); color: var(--gg-ink); }
+.filter-chip.active {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+</style>
+</head>
+<body>
+
+<!-- 外层 Orca 预览控制条 -->
+<div class="preview-bar" role="toolbar" aria-label="预览控制">
+  <div class="preview-bar-group">
+    <span class="preview-bar-label">视图</span>
+    <div class="preview-seg" role="group" aria-label="对比视图">
+      <button type="button" class="preview-btn" data-view="current">现行组件样式</button>
+      <button type="button" class="preview-btn" data-view="upgraded">升级后样式（路线 B）</button>
+      <button type="button" class="preview-btn active" data-view="compare">左右并排对比</button>
+    </div>
+  </div>
+  <div class="preview-bar-group">
+    <span class="preview-bar-label">主题</span>
+    <div class="preview-seg" role="group" aria-label="双主题切换">
+      <button type="button" class="preview-btn active" data-theme="light">浅色（沙米琥珀金）</button>
+      <button type="button" class="preview-btn" data-theme="dark">深色（冷石板终端绿）</button>
+    </div>
+  </div>
+  <div class="preview-bar-group">
+    <span class="preview-bar-label">视口（1920×1280）</span>
+    <div class="preview-seg" role="group" aria-label="视口缩放模式">
+      <button type="button" class="preview-btn active" data-zoom="fit">适配宽度</button>
+      <button type="button" class="preview-btn" data-zoom="actual">100% 原始像素</button>
+    </div>
+    <span id="scaleReadout" class="preview-scale-readout">100%</span>
+  </div>
+</div>
+
+<!-- 1920x1280 真桌面画布容器 -->
+<div id="stageOuter">
+  <div id="stageViewport">
+    <div id="ggWindow" class="gg-window" data-gg-theme="light" data-view-mode="compare" data-btn-depth="flat">
+
+      <!-- 模拟 Genshin-Go 顶栏 (48px) -->
+      <header class="gg-topbar">
+        <button type="button" class="ico-btn-upg" aria-label="侧栏切换" title="侧栏切换">
+          <svg class="gg-ico gg-ico-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
+        </button>
+        <div class="gg-brand">
+          <svg class="gg-ico gg-ico-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          <span>Genshin-Go</span>
+        </div>
+        <span class="gg-topbar-tag">原语升级对照 · 路线 B（6px 圆角 · 零重依赖）</span>
+        <div class="gg-topbar-spacer"></div>
+
+        <!-- 顶栏通知中心 Popover 触发器 -->
+        <div class="popover-anchor">
+          <button type="button" id="topbarNotifBtn" class="ico-btn-upg" aria-label="通知中心" aria-expanded="false" title="通知中心">
+            <svg class="gg-ico gg-ico-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span id="topbarNotifDot" class="notif-badge-dot"></span>
+          </button>
+          <div id="topbarNotifPop" class="notif-popover" role="dialog" aria-label="通知中心">
+            <div class="notif-head">
+              <strong style="font-size:13px;color:var(--gg-ink)">通知中心</strong>
+              <button type="button" class="btn-upg ghost sm" data-action="mark-all-read">全部已读</button>
+            </div>
+            <div class="notif-list" id="topbarNotifList"></div>
+          </div>
+        </div>
+
+        <!-- 顶栏主题切换按钮（与外层控制条双向联动） -->
+        <button type="button" id="topbarThemeBtn" class="ico-btn-upg" aria-label="切换深色模式" title="切换深色模式">
+          <svg id="topbarThemeIcon" class="gg-ico gg-ico-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.98 13.32A9 9 0 0 1 10.68 3.02 9 9 0 1 0 20.98 13.32Z"/></svg>
+        </button>
+
+        <div class="gg-win-controls" aria-hidden="true">
+          <span class="gg-win-ctrl"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/></svg></span>
+          <span class="gg-win-ctrl"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="1"/></svg></span>
+          <span class="gg-win-ctrl"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
+        </div>
+      </header>
+
+      <div class="gg-body">
+        <!-- 模拟左侧导航栏 (212px) -->
+        <aside class="gg-sidebar" aria-label="原语分类导航">
+          <div class="gg-sidebar-scroll">
+            <div class="gg-nav-section-title">分类筛选</div>
+            <button type="button" class="gg-nav-item active" data-cat="all">
+              <span class="gg-nav-item-left">
+                <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                <span>全部原语</span>
+              </span>
+              <span class="gg-nav-badge">10</span>
+            </button>
+            <button type="button" class="gg-nav-item" data-cat="step-feedback">
+              <span class="gg-nav-item-left">
+                <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                <span>步骤与反馈</span>
+              </span>
+              <span class="gg-nav-badge">3</span>
+            </button>
+            <button type="button" class="gg-nav-item" data-cat="button-form">
+              <span class="gg-nav-item-left">
+                <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <span>按钮与表单</span>
+              </span>
+              <span class="gg-nav-badge">3</span>
+            </button>
+            <button type="button" class="gg-nav-item" data-cat="overlay-dialog">
+              <span class="gg-nav-item-left">
+                <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>浮层与弹窗</span>
+              </span>
+              <span class="gg-nav-badge">2</span>
+            </button>
+            <button type="button" class="gg-nav-item" data-cat="data-nav">
+              <span class="gg-nav-item-left">
+                <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3z"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+                <span>数据与导航</span>
+              </span>
+              <span class="gg-nav-badge">2</span>
+            </button>
+
+            <div class="gg-nav-section-title" style="margin-top:8px;">快速定位</div>
+            <div class="gg-anchor-list">
+              <button type="button" class="gg-anchor-btn" data-jump="p01"><span class="gg-anchor-code">P-01</span><span>步骤指示器</span></button>
+              <button type="button" class="gg-anchor-btn" data-jump="p02"><span class="gg-anchor-code">P-02</span><span>按钮族</span></button>
+              <button type="button" class="gg-anchor-btn" data-jump="p03"><span class="gg-anchor-code">P-03</span><span>开关与选择</span></button>
+              <button type="button" class="gg-anchor-btn" data-jump="p04"><span class="gg-anchor-code">P-04</span><span>状态徽标</span></button>
+              <button type="button" class="gg-anchor-btn" data-jump="p05"><span class="gg-anchor-code">P-05</span><span>输入与下拉</span></button>
+              <button type="button" class="gg-anchor-btn" data-jump="p06"><span class="gg-anchor-code">P-06</span><span>进度条</span></button>
+              <button type="button" class="gg-anchor-btn" data-jump="p07"><span class="gg-anchor-code">P-07</span><span>对话框与确认窗</span></button>
+              <button type="button" class="gg-anchor-btn" data-jump="p08"><span class="gg-anchor-code">P-08</span><span>浮层与提示</span></button>
+              <button type="button" class="gg-anchor-btn" data-jump="p09"><span class="gg-anchor-code">P-09</span><span>页签与折叠</span></button>
+              <button type="button" class="gg-anchor-btn" data-jump="p10"><span class="gg-anchor-code">P-10</span><span>表格与指标格</span></button>
+            </div>
+          </div>
+
+          <div class="gg-sidebar-bottom">
+            <div class="gg-account-card">
+              <div class="gg-account-top">
+                <span class="gg-avatar">旅</span>
+                <div style="flex:1;min-width:0;">
+                  <div style="font-size:13px;font-weight:500;color:var(--gg-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">空 · 天空岛</div>
+                </div>
+                <svg class="gg-ico gg-ico-14" style="color:var(--gg-muted-ink)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+              </div>
+              <div class="gg-account-meta">
+                <svg class="gg-ico gg-ico-14" style="color:var(--gg-positive-icon)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                <span style="color:var(--gg-ink);font-weight:500;">已授权</span>
+                <span>·</span>
+                <span>UID 100012345</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- 主工作区滚动区域 -->
+        <main id="ggMain" class="gg-main">
+          <div class="gg-page-shell">
+
+            <!-- 唯一页头 -->
+            <div class="gg-page-header">
+              <h1 class="gg-page-title">基础共享原语对照</h1>
+              <div class="gg-page-actions">
+                <button type="button" class="btn-upg outline sm" id="openContentDialogTop">体验内容弹窗</button>
+                <button type="button" class="btn-upg danger sm" id="openConfirmDialogTop">体验高危确认窗</button>
+                <button type="button" class="btn-upg primary sm" id="fireDemoToastTop">触发操作回执</button>
+              </div>
+            </div>
+
+            <!-- 分类筛选条 -->
+            <div class="gg-filter-toolbar">
+              <div class="gg-chip-row" role="group" aria-label="原语分组筛选">
+                <button type="button" class="filter-chip active" data-cat="all">全部（10）</button>
+                <button type="button" class="filter-chip" data-cat="step-feedback">步骤与反馈（P-01 / P-04 / P-06）</button>
+                <button type="button" class="filter-chip" data-cat="button-form">按钮与表单（P-02 / P-03 / P-05）</button>
+                <button type="button" class="filter-chip" data-cat="overlay-dialog">浮层与弹窗（P-07 / P-08）</button>
+                <button type="button" class="filter-chip" data-cat="data-nav">数据与导航（P-09 / P-10）</button>
+              </div>
+              <span class="spec-meta">6px 圆角 · 4px 网格 · 克制正向色 · NSH 0.10.1 原生可落地</span>
+            </div>
+
+            <div class="gg-spec-list">
+
+              <!-- ==================== P-01 步骤指示器 ==================== -->
+              <section id="p01" class="spec-card" data-category="step-feedback">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-01</span>
+                    <h2 class="spec-title">步骤指示器（新增 · 对标 #0118 StepIndicator）</h2>
+                    <span class="spec-meta">扫码授权三步流程 · 账号管理</span>
+                  </div>
+                  <div class="spec-controls-inline">
+                    <div class="seg-cur" role="group" aria-label="步骤指示器外观">
+                      <button type="button" class="seg-cur-btn active" data-step-var="stops">Stops 环形点</button>
+                      <button type="button" class="seg-cur-btn" data-step-var="numbered">Numbered 环内数字</button>
+                    </div>
+                    <button type="button" class="btn-upg outline sm" id="stepPrevBtn">上一步</button>
+                    <button type="button" class="btn-upg primary sm" id="stepNextBtn">下一步</button>
+                    <button type="button" class="btn-upg ghost sm" id="stepResetBtn">重置</button>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <!-- 现行 -->
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">无步骤组件，靠纯文本 + 静态进度条堆叠</span>
+                    </div>
+                    <div class="qr-shell">
+                      <div style="display:flex;align-items:center;justify-content:space-between;">
+                        <strong style="font-size:15px;">米游社扫码授权</strong>
+                        <span class="spec-meta" id="curStepText">步骤 1 / 3</span>
+                      </div>
+                      <div class="prog-track">
+                        <div class="prog-fill cur" id="curStepBar" style="transform:scaleX(0.33);"></div>
+                      </div>
+                      <div class="alert-cur info" style="padding:8px 10px;">
+                        <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                        <span id="curStepStatus">等待使用米游社扫描二维码</span>
+                      </div>
+                    </div>
+                  </div>
+                  <!-- 升级 -->
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · #0118 StepIndicator</span>
+                      <span class="spec-pane-note">连接线 scaleX 平滑填充 + 完成态勾选弹入</span>
+                    </div>
+                    <div class="qr-shell">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <strong style="font-size:15px;">米游社扫码授权</strong>
+                        <span id="upgStepChip" class="badge-upg">
+                          <span class="badge-ico" id="upgStepChipIco"></span>
+                          <span id="upgStepChipText">第 1 / 3 步</span>
+                        </span>
+                      </div>
+                      <div id="stepIndicator" class="step-indicator" data-step-variant="stops" role="list" aria-label="扫码步骤">
+                        <div class="step-col current" data-step-idx="0" role="listitem">
+                          <button type="button" class="step-ring" data-step-jump="0" aria-label="步骤 1 生成二维码">
+                            <span class="step-dot"></span>
+                            <span class="step-num" style="display:none;">1</span>
+                            <span class="step-check"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                          </button>
+                          <span class="step-name">生成二维码</span>
+                        </div>
+                        <div class="step-col" data-step-idx="1" role="listitem">
+                          <div class="step-line-track"><div class="step-line-fill"></div></div>
+                          <button type="button" class="step-ring" data-step-jump="1" aria-label="步骤 2 手机确认授权">
+                            <span class="step-dot"></span>
+                            <span class="step-num" style="display:none;">2</span>
+                            <span class="step-check"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                          </button>
+                          <span class="step-name">手机确认授权</span>
+                        </div>
+                        <div class="step-col" data-step-idx="2" role="listitem">
+                          <div class="step-line-track"><div class="step-line-fill"></div></div>
+                          <button type="button" class="step-ring" data-step-jump="2" aria-label="步骤 3 校验游戏 UID">
+                            <span class="step-dot"></span>
+                            <span class="step-num" style="display:none;">3</span>
+                            <span class="step-check"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                          </button>
+                          <span class="step-name">校验游戏 UID</span>
+                        </div>
+                      </div>
+                      <div class="qr-stage-box">
+                        <div class="qr-matrix" aria-hidden="true">
+                          <svg width="56" height="56" viewBox="0 0 28 28" fill="currentColor">
+                            <rect x="2" y="2" width="7" height="7" rx="1"/><rect x="4" y="4" width="3" height="3" fill="#fff"/>
+                            <rect x="19" y="2" width="7" height="7" rx="1"/><rect x="21" y="4" width="3" height="3" fill="#fff"/>
+                            <rect x="2" y="19" width="7" height="7" rx="1"/><rect x="4" y="21" width="3" height="3" fill="#fff"/>
+                            <rect x="12" y="3" width="2" height="4"/><rect x="15" y="5" width="2" height="4"/>
+                            <rect x="11" y="11" width="6" height="6" rx="1"/><rect x="13" y="13" width="2" height="2" fill="#fff"/>
+                            <rect x="3" y="12" width="4" height="2"/><rect x="20" y="12" width="6" height="2"/>
+                            <rect x="12" y="20" width="3" height="6"/><rect x="18" y="19" width="4" height="3"/><rect x="23" y="22" width="3" height="4"/>
+                          </svg>
+                        </div>
+                        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">
+                          <div id="upgStepStageTitle" style="font-size:14px;font-weight:600;color:var(--gg-ink);">等待扫码</div>
+                          <div id="upgStepStageDetail" style="font-size:13px;color:var(--gg-muted-ink);">二维码有效期 180 秒</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ==================== P-02 按钮族 ==================== -->
+              <section id="p02" class="spec-card" data-category="button-form">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-02</span>
+                    <h2 class="spec-title">按钮族（Button / IconButton / QuietLink）</h2>
+                    <span class="spec-meta">全工作台 10 页高频复用</span>
+                  </div>
+                  <div class="spec-controls-inline">
+                    <span class="spec-meta">取舍 3 预览：</span>
+                    <div class="seg-cur" role="group" aria-label="按钮底影取舍">
+                      <button type="button" class="seg-cur-btn active" data-depth="flat">纯平无影</button>
+                      <button type="button" class="seg-cur-btn" data-depth="xs">极淡 1px 底影</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">Secondary 与 Outline 混为一档，缺标准 Loading 态</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="demo-row">
+                        <button type="button" class="btn-cur primary">启动游戏</button>
+                        <button type="button" class="btn-cur secondary">检查更新</button>
+                        <button type="button" class="btn-cur ghost">刷新</button>
+                        <button type="button" class="btn-cur danger">移除账号</button>
+                        <button type="button" class="btn-cur danger-quiet">清空</button>
+                      </div>
+                      <div class="demo-row">
+                        <button type="button" class="btn-cur primary" disabled>已禁用</button>
+                        <button type="button" class="btn-cur secondary" disabled>同步中…</button>
+                        <button type="button" class="ico-btn-cur" aria-label="设置" title="设置">
+                          <svg class="gg-ico gg-ico-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+                        </button>
+                        <button type="button" class="quiet-link">查看详情<svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg></button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · 6 变体 + Loading 态</span>
+                      <span class="spec-pane-note">拆分柔填 Secondary 与描边 Outline，统一 16px 内嵌图标</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="demo-row">
+                        <button type="button" class="btn-upg primary">
+                          <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+                          <span>启动游戏</span>
+                        </button>
+                        <button type="button" class="btn-upg secondary">次要柔填</button>
+                        <button type="button" class="btn-upg outline">轮廓描边</button>
+                        <button type="button" class="btn-upg ghost">幽灵按钮</button>
+                        <button type="button" class="btn-upg danger">移除账号</button>
+                        <button type="button" class="btn-upg danger-quiet">清空</button>
+                      </div>
+                      <div class="demo-row">
+                        <button type="button" class="btn-upg primary" disabled>已禁用</button>
+                        <button type="button" class="btn-upg outline" id="loadingDemoBtn">
+                          <span id="loadingDemoSpin" class="gg-spinner" style="display:none;"></span>
+                          <span id="loadingDemoLabel">同步祈愿记录</span>
+                        </button>
+                        <button type="button" class="ico-btn-upg outline" aria-label="刷新数据" title="刷新数据">
+                          <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                        </button>
+                        <button type="button" class="ico-btn-upg sm" aria-label="关闭" title="关闭">
+                          <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                        </button>
+                        <button type="button" class="quiet-link upg">前往资料库<svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ==================== P-03 开关与选择控件 ==================== -->
+              <section id="p03" class="spec-card" data-category="button-form">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-03</span>
+                    <h2 class="spec-title">开关与选择控件（ToggleSwitch / Checkbox / SegmentedControl）</h2>
+                    <span class="spec-meta">设置、成就管理、祈愿、游戏管理</span>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">宽长开关 48×24、页面手写 SVG 复选框、无滑块分段</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="demo-row">
+                        <span class="demo-label">开关</span>
+                        <button type="button" class="sw-track cur-reg on" data-toggle-sw aria-checked="true" role="switch" aria-label="自动签到"><span class="sw-thumb"></span></button>
+                        <button type="button" class="sw-track cur-cmp" data-toggle-sw aria-checked="false" role="switch" aria-label="紧凑开关"><span class="sw-thumb"></span></button>
+                        <button type="button" class="sw-track cur-reg" disabled aria-checked="false" role="switch" aria-label="禁用开关"><span class="sw-thumb"></span></button>
+                      </div>
+                      <div class="demo-row">
+                        <span class="demo-label">复选框</span>
+                        <button type="button" class="chk-cur-btn" data-cur-chk="checked">
+                          <svg class="gg-ico gg-ico-16" style="color:var(--gg-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/></svg>
+                          <span>已完成成就</span>
+                        </button>
+                        <button type="button" class="chk-cur-btn" data-cur-chk="unchecked">
+                          <svg class="gg-ico gg-ico-16" style="color:var(--gg-muted-ink)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/></svg>
+                          <span>未完成</span>
+                        </button>
+                      </div>
+                      <div class="demo-row">
+                        <span class="demo-label">分段控件</span>
+                        <div class="seg-cur" data-seg-cur>
+                          <button type="button" class="seg-cur-btn active">跟随系统</button>
+                          <button type="button" class="seg-cur-btn">浅色</button>
+                          <button type="button" class="seg-cur-btn">深色</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · 统一复选框原语 + 滑块轨道</span>
+                      <span class="spec-pane-note">40×22 紧凑比例、4px 圆角实心复选、抬升滑块分段</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="demo-row">
+                        <span class="demo-label">开关</span>
+                        <button type="button" class="sw-track upg-reg on" data-toggle-sw aria-checked="true" role="switch" aria-label="自动签到"><span class="sw-thumb"></span></button>
+                        <button type="button" class="sw-track upg-cmp" data-toggle-sw aria-checked="false" role="switch" aria-label="紧凑开关"><span class="sw-thumb"></span></button>
+                        <button type="button" class="sw-track upg-reg" disabled aria-checked="false" role="switch" aria-label="禁用开关"><span class="sw-thumb"></span></button>
+                      </div>
+                      <div class="demo-row">
+                        <span class="demo-label">复选框</span>
+                        <label class="chk-upg-label">
+                          <button type="button" class="chk-upg-box" data-upg-chk data-state="checked" role="checkbox" aria-checked="true" aria-label="已完成成就">
+                            <svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                          </button>
+                          <span>已完成</span>
+                        </label>
+                        <label class="chk-upg-label">
+                          <button type="button" class="chk-upg-box" data-upg-chk data-state="mixed" role="checkbox" aria-checked="mixed" aria-label="部分选中">
+                            <svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14"/></svg>
+                          </button>
+                          <span>部分选中</span>
+                        </label>
+                        <label class="chk-upg-label">
+                          <button type="button" class="chk-upg-box" data-upg-chk data-state="unchecked" role="checkbox" aria-checked="false" aria-label="自动游戏签到">
+                            <svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                          </button>
+                          <span>未选</span>
+                        </label>
+                        <label class="chk-upg-label disabled">
+                          <button type="button" class="chk-upg-box" data-state="unchecked" disabled role="checkbox" aria-checked="false" aria-label="禁用项"></button>
+                          <span>禁用</span>
+                        </label>
+                      </div>
+                      <div class="demo-row">
+                        <span class="demo-label">分段滑块</span>
+                        <div class="seg-upg" id="segUpgDemo" role="radiogroup" aria-label="主题模式">
+                          <div class="seg-upg-thumb" id="segUpgThumb"></div>
+                          <button type="button" class="seg-upg-btn active" data-seg-idx="0">跟随系统</button>
+                          <button type="button" class="seg-upg-btn" data-seg-idx="1">浅色</button>
+                          <button type="button" class="seg-upg-btn" data-seg-idx="2">深色</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ==================== P-04 状态徽标与标签 ==================== -->
+              <section id="p04" class="spec-card" data-category="step-feedback">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-04</span>
+                    <h2 class="spec-title">状态徽标与标签（Badge / StatusChip）</h2>
+                    <span class="spec-meta">贯彻克制正向色原则：中性底 + 实线边 + 仅绿色图标</span>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">正向态铺大面积亮绿底（#dcfce7），未检查态无边界区分</span>
+                    </div>
+                    <div class="demo-row">
+                      <span class="badge-cur positive">已授权</span>
+                      <span class="badge-cur positive">校验通过</span>
+                      <span class="badge-cur neutral">未检查</span>
+                      <span class="badge-cur warning">即将过期</span>
+                      <span class="badge-cur danger">校验失败</span>
+                      <span class="badge-cur accent">国服</span>
+                    </div>
+                  </div>
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · 克制状态芯片</span>
+                      <span class="spec-pane-note">已完成仅绿图标、未检查虚线边、告警/危险保留语义</span>
+                    </div>
+                    <div class="demo-row">
+                      <span class="badge-upg positive">
+                        <span class="badge-ico"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg></span>
+                        <span>已授权</span>
+                      </span>
+                      <span class="badge-upg positive">
+                        <span class="badge-ico"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></span>
+                        <span>校验通过</span>
+                      </span>
+                      <span class="badge-upg unchecked">
+                        <span class="badge-ico"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/></svg></span>
+                        <span>未检查</span>
+                      </span>
+                      <span class="badge-upg warning">
+                        <span class="badge-ico"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+                        <span>即将过期</span>
+                      </span>
+                      <span class="badge-upg danger">
+                        <span class="badge-ico"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg></span>
+                        <span>校验失败</span>
+                      </span>
+                      <span class="badge-upg neutral">天空岛 · 5.4</span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ==================== P-05 输入框与下拉选择器 ==================== -->
+              <section id="p05" class="spec-card" data-category="button-form">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-05</span>
+                    <h2 class="spec-title">输入框与下拉选择器（TextField / Select / Dropdown Popover）</h2>
+                    <span class="spec-meta">保留 96px LABEL_SPINE 与语义限宽</span>
+                  </div>
+                  <div class="spec-controls-inline">
+                    <button type="button" class="btn-upg outline sm" id="toggleFieldErrorBtn">切换校验错误态</button>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">单层边框输入、下拉菜单无选中勾选标识与分组标题</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="form-row">
+                        <span class="form-spine">游戏 UID</span>
+                        <input type="text" class="input-cur" value="100012345" placeholder="9–10 位数字 UID" aria-label="现行游戏 UID">
+                      </div>
+                      <div class="form-row">
+                        <span class="form-spine">祈愿卡池</span>
+                        <div class="select-wrap" data-select>
+                          <button type="button" class="select-trigger" aria-expanded="false">
+                            <span data-select-val>角色活动祈愿</span>
+                            <svg class="gg-ico gg-ico-16 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                          </button>
+                          <div class="select-menu" role="listbox">
+                            <button type="button" class="select-opt selected" data-opt="角色活动祈愿">角色活动祈愿</button>
+                            <button type="button" class="select-opt" data-opt="武器活动祈愿">武器活动祈愿</button>
+                            <button type="button" class="select-opt" data-opt="常驻祈愿">常驻祈愿</button>
+                            <button type="button" class="select-opt" data-opt="集录祈愿">集录祈愿</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · 聚焦软环 + 分组勾选项</span>
+                      <span class="spec-pane-note">支持前缀图标/清空/错误态，下拉弹层带选中对勾与分组</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="form-row">
+                        <span class="form-spine">游戏 UID</span>
+                        <div class="input-upg-wrap" id="upgUidField">
+                          <svg class="gg-ico gg-ico-16" style="color:var(--gg-muted-ink)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                          <input type="text" class="input-upg-el" id="upgUidInput" value="100012345" placeholder="9–10 位数字 UID" aria-label="升级游戏 UID">
+                          <button type="button" class="ico-btn-upg" id="upgUidClear" style="width:22px;height:22px;" aria-label="清空输入" title="清空">
+                            <svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                      <div id="upgUidError" class="field-err" style="display:none;">请输入 9–10 位数字 UID</div>
+                      <div class="form-row">
+                        <span class="form-spine">祈愿卡池</span>
+                        <div class="select-wrap" data-select="upg">
+                          <button type="button" class="select-trigger upg" aria-expanded="false">
+                            <span data-select-val>角色活动祈愿</span>
+                            <svg class="gg-ico gg-ico-16 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                          </button>
+                          <div class="select-menu upg" role="listbox">
+                            <div class="select-group-head">限定卡池</div>
+                            <button type="button" class="select-opt selected" data-opt="角色活动祈愿">
+                              <span>角色活动祈愿</span>
+                              <svg class="gg-ico gg-ico-14 opt-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>
+                            </button>
+                            <button type="button" class="select-opt" data-opt="武器活动祈愿">
+                              <span>武器活动祈愿</span>
+                              <svg class="gg-ico gg-ico-14 opt-chk" style="opacity:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>
+                            </button>
+                            <div class="gg-hairline" style="margin:2px 0;"></div>
+                            <div class="select-group-head">常规与集录</div>
+                            <button type="button" class="select-opt" data-opt="常驻祈愿">
+                              <span>常驻祈愿</span>
+                              <svg class="gg-ico gg-ico-14 opt-chk" style="opacity:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>
+                            </button>
+                            <button type="button" class="select-opt" data-opt="集录祈愿">
+                              <span>集录祈愿</span>
+                              <svg class="gg-ico gg-ico-14 opt-chk" style="opacity:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>
+                            </button>
+                          </div>
+                        </div>
+                        <div class="select-wrap" data-select="upg">
+                          <button type="button" class="select-trigger upg dense" aria-expanded="false">
+                            <span data-select-val>60 FPS</span>
+                            <svg class="gg-ico gg-ico-14 chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                          </button>
+                          <div class="select-menu upg" style="width:140px;" role="listbox">
+                            <button type="button" class="select-opt selected" data-opt="60 FPS"><span>60 FPS</span><svg class="gg-ico gg-ico-14 opt-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></button>
+                            <button type="button" class="select-opt" data-opt="120 FPS"><span>120 FPS</span><svg class="gg-ico gg-ico-14 opt-chk" style="opacity:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></button>
+                            <button type="button" class="select-opt" data-opt="144 FPS"><span>144 FPS</span><svg class="gg-ico gg-ico-14 opt-chk" style="opacity:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ==================== P-06 进度条 ==================== -->
+              <section id="p06" class="spec-card" data-category="step-feedback">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-06</span>
+                    <h2 class="spec-title">进度条（ProgressBar）</h2>
+                    <span class="spec-meta">下载校验、成就合辑、祈愿水位、养成材料</span>
+                  </div>
+                  <div class="spec-controls-inline">
+                    <span class="spec-meta">进度调节：</span>
+                    <input type="range" id="progSlider" class="gg-range" min="0" max="100" value="68" aria-label="调节进度百分比">
+                    <button type="button" class="btn-upg outline sm" data-prog-preset="25">25%</button>
+                    <button type="button" class="btn-upg outline sm" data-prog-preset="68">68%</button>
+                    <button type="button" class="btn-upg outline sm" data-prog-preset="88">88% 告警</button>
+                    <button type="button" class="btn-upg outline sm" data-prog-preset="100">100%</button>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">仅 8px 裸条、无内置读数行、无分段与 4px 紧凑档</span>
+                    </div>
+                    <div class="demo-col" style="gap:14px;">
+                      <div>
+                        <div class="spec-meta" style="margin-bottom:6px;">游戏校验进度</div>
+                        <div class="prog-track"><div class="prog-fill cur" id="curProg1" style="transform:scaleX(0.68);"></div></div>
+                      </div>
+                      <div>
+                        <div class="spec-meta" style="margin-bottom:6px;">角色活动祈愿已垫</div>
+                        <div class="prog-track"><div class="prog-fill cur warn" id="curProg2" style="transform:scaleX(0.84);"></div></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · 确定平滑 / 饱和告警 / 紧凑 / 分段</span>
+                      <span class="spec-pane-note">GPU scaleX 平滑填充 + 等宽百分比读数 + 4px 紧凑与分段外观</span>
+                    </div>
+                    <div class="demo-col" style="gap:12px;">
+                      <div>
+                        <div class="prog-head">
+                          <span class="prog-label">游戏资源校验</span>
+                          <span class="prog-pct" id="upgProgPct1">68%</span>
+                        </div>
+                        <div class="prog-track"><div class="prog-fill" id="upgProg1" style="transform:scaleX(0.68);"></div></div>
+                      </div>
+                      <div>
+                        <div class="prog-head">
+                          <span class="prog-label">角色活动祈愿已垫（高水位告警）</span>
+                          <span class="prog-pct" id="upgProgPct2">76 / 90 抽</span>
+                        </div>
+                        <div class="prog-track thin"><div class="prog-fill warn" id="upgProg2" style="transform:scaleX(0.84);"></div></div>
+                      </div>
+                      <div>
+                        <div class="prog-head">
+                          <span class="prog-label">成就合辑进度（分段条）</span>
+                          <span class="prog-pct" id="upgProgPct3">8 / 12 项</span>
+                        </div>
+                        <div class="prog-segments" id="upgProgSegs"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ==================== P-07 对话框与高危确认窗 ==================== -->
+              <section id="p07" class="spec-card" data-category="overlay-dialog">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-07</span>
+                    <h2 class="spec-title">对话框与高危确认窗（ContentDialog / ConfirmDialog）</h2>
+                    <span class="spec-meta">焦点陷阱 · 默认取消 · Esc 安全退出</span>
+                  </div>
+                  <div class="spec-controls-inline">
+                    <button type="button" class="btn-upg outline sm" id="openContentDialogBtn">打开内容弹窗</button>
+                    <button type="button" class="btn-upg danger sm" id="openConfirmDialogBtn">打开高危确认窗</button>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">右上角用整块「关闭」次按钮占宽；高危窗无警示图标与底栏分隔</span>
+                    </div>
+                    <div class="dialog-mini">
+                      <div class="dialog-mini-head">
+                        <strong style="font-size:16px;">移除米哈游账号 28491032？</strong>
+                      </div>
+                      <div style="font-size:13px;color:var(--gg-body-ink);">移除后，该账号的自动签到将暂停。各游戏 UID 数据空间和本地已拥有角色记录会保留。</div>
+                      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+                        <button type="button" class="btn-cur secondary sm">取消</button>
+                        <button type="button" class="btn-cur danger sm">移除米哈游账号</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · 清晰头尾层级与警示锚点</span>
+                      <span class="spec-pane-note">32px 幽灵关闭钮 + 高危圆标 + 1px 底栏发丝分隔</span>
+                    </div>
+                    <div class="dialog-mini">
+                      <div style="display:flex;align-items:flex-start;gap:12px;">
+                        <span class="dialog-danger-icon">
+                          <svg class="gg-ico gg-ico-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                        </span>
+                        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">
+                          <strong style="font-size:16px;color:var(--gg-ink);">移除米哈游账号 28491032？</strong>
+                          <div style="font-size:13px;color:var(--gg-body-ink);">移除后自动签到将暂停，需重新授权。各游戏 UID 数据空间与已拥有角色记录会保留。</div>
+                        </div>
+                        <button type="button" class="ico-btn-upg sm" aria-label="关闭" title="关闭">
+                          <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                        </button>
+                      </div>
+                      <div class="gg-hairline"></div>
+                      <div style="display:flex;justify-content:flex-end;gap:8px;">
+                        <button type="button" class="btn-upg outline sm" style="outline:2px solid var(--gg-focus-ring);outline-offset:1px;">取消（默认焦点）</button>
+                        <button type="button" class="btn-upg danger sm">移除米哈游账号</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ==================== P-08 浮层与提示系统 ==================== -->
+              <section id="p08" class="spec-card" data-category="overlay-dialog">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-08</span>
+                    <h2 class="spec-title">浮层与提示系统（Popover 通知中心 / Toast / AlertBanner）</h2>
+                    <span class="spec-meta">顶栏通知弹层、非阻塞回执栈、页内语义横幅</span>
+                  </div>
+                  <div class="spec-controls-inline">
+                    <button type="button" class="btn-upg outline sm" data-toast-type="positive">成功 Toast</button>
+                    <button type="button" class="btn-upg outline sm" data-toast-type="warning">警告 Toast</button>
+                    <button type="button" class="btn-upg outline sm" data-toast-type="danger">错误 Toast</button>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">通知堆叠在页面顶部挤压布局，缺独立 Popover 与 Toast 栈</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="alert-cur accent">
+                        <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                        <span>已导入 142 条祈愿记录（UID 100012345）</span>
+                      </div>
+                      <div class="alert-cur warning">
+                        <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+                        <span>游戏内代理未连接，圣遗物预设当前只读</span>
+                      </div>
+                      <div class="alert-cur danger">
+                        <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+                        <span>游戏资料包校验失败，请重新下载</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · Popover 通知中心 + 对齐操作横幅</span>
+                      <span class="spec-pane-note">首行 32px 与右侧按钮/关闭钮对齐，正向横幅守克制中性底</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="demo-row">
+                        <div class="popover-anchor">
+                          <button type="button" id="inlineNotifBtn" class="btn-upg outline sm" aria-expanded="false">
+                            <svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                            <span>展开通知中心 Popover</span>
+                            <span class="badge-upg neutral" id="inlineNotifCount" style="height:18px;padding:0 6px;font-size:11px;">2</span>
+                          </button>
+                          <div id="inlineNotifPop" class="notif-popover align-left" role="dialog" aria-label="通知中心示例">
+                            <div class="notif-head">
+                              <strong style="font-size:13px;color:var(--gg-ink)">通知中心</strong>
+                              <button type="button" class="btn-upg ghost sm" data-action="mark-all-read">全部已读</button>
+                            </div>
+                            <div class="notif-list" id="inlineNotifList"></div>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="alert-upg positive">
+                        <svg class="gg-ico gg-ico-16" style="color:var(--gg-positive-icon)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                        <div class="alert-upg-body">
+                          <span class="alert-upg-title">祈愿同步完成</span>
+                          <span class="alert-upg-msg">新增 142 条记录 · UID 100012345</span>
+                        </div>
+                        <button type="button" class="btn-upg outline sm">查看明细</button>
+                      </div>
+                      <div class="alert-upg warning">
+                        <svg class="gg-ico gg-ico-16" style="color:var(--gg-warning-badge-ink)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                        <div class="alert-upg-body">
+                          <span class="alert-upg-title">游戏内代理离线</span>
+                          <span class="alert-upg-msg">当前只读，启动游戏并启用插件注入后可穿戴预设</span>
+                        </div>
+                        <button type="button" class="btn-upg outline sm">重试</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ==================== P-09 页签与折叠面板 ==================== -->
+              <section id="p09" class="spec-card" data-category="data-nav">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-09</span>
+                    <h2 class="spec-title">页签与折叠面板（Tabs / DisclosureSection）</h2>
+                    <span class="spec-meta">已拥有角色、祈愿分析、资料库、系统设置</span>
+                  </div>
+                  <div class="spec-controls-inline">
+                    <span class="spec-meta">取舍 2 预览：</span>
+                    <div class="seg-cur" role="group" aria-label="Tabs 风格对比">
+                      <button type="button" class="seg-cur-btn active" data-tab-style="track">轨道滑块（ELY 默认）</button>
+                      <button type="button" class="seg-cur-btn" data-tab-style="line">下划线指示条</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">静态下划线页签 + 偏灰 `SURFACE` 折叠条</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="tabs-line" data-tabs-group="cur">
+                        <div class="tabs-line-bar" role="tablist">
+                          <button type="button" class="tab-line-btn active" role="tab" data-tab-k="roster"><span>已拥有角色</span><span class="tab-line-ind"></span></button>
+                          <button type="button" class="tab-line-btn" role="tab" data-tab-k="planner"><span>养成计划</span><span class="tab-line-ind"></span></button>
+                          <button type="button" class="tab-line-btn" role="tab" data-tab-k="preset"><span>圣遗物预设</span><span class="tab-line-ind"></span></button>
+                        </div>
+                        <div class="tab-panel-box" data-tab-out>已拥有角色：64 名（90 级 28 名）</div>
+                      </div>
+                      <div class="disc-wrap">
+                        <button type="button" class="disc-btn-cur" data-disc aria-expanded="false">
+                          <svg class="gg-ico gg-ico-16" style="color:var(--gg-muted-ink)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                          <span>近 7 日游玩时间</span>
+                          <span class="spec-meta">14 小时 25 分</span>
+                        </button>
+                        <div class="disc-content">
+                          <div>2026-12-26 · 2 小时 18 分</div>
+                          <div>2026-12-25 · 1 小时 42 分</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · 双风格页签 + 旋转箭头折叠区</span>
+                      <span class="spec-pane-note">右上可切轨道滑块 / 精致下划线；折叠头改用 `CARD` 面 + 右对齐计数</span>
+                    </div>
+                    <div class="demo-col">
+                      <div id="upgTabsTrackWrap" data-tabs-group="upg-track">
+                        <div class="tabs-pill-track" role="tablist">
+                          <button type="button" class="tabs-pill-btn active" role="tab" data-tab-k="roster">已拥有角色</button>
+                          <button type="button" class="tabs-pill-btn" role="tab" data-tab-k="planner">养成计划</button>
+                          <button type="button" class="tabs-pill-btn" role="tab" data-tab-k="preset">圣遗物预设</button>
+                        </div>
+                        <div class="tab-panel-box" data-tab-out>已拥有角色：64 名（90 级 28 名）</div>
+                      </div>
+                      <div id="upgTabsLineWrap" class="tabs-line" style="display:none;" data-tabs-group="upg-line">
+                        <div class="tabs-line-bar" role="tablist">
+                          <button type="button" class="tab-line-btn active" role="tab" data-tab-k="roster"><span>已拥有角色</span><span class="tab-line-ind"></span></button>
+                          <button type="button" class="tab-line-btn" role="tab" data-tab-k="planner"><span>养成计划</span><span class="tab-line-ind"></span></button>
+                          <button type="button" class="tab-line-btn" role="tab" data-tab-k="preset"><span>圣遗物预设</span><span class="tab-line-ind"></span></button>
+                        </div>
+                        <div class="tab-panel-box" data-tab-out>已拥有角色：64 名（90 级 28 名）</div>
+                      </div>
+                      <div class="disc-wrap">
+                        <button type="button" class="disc-btn-upg" data-disc aria-expanded="true">
+                          <span style="display:inline-flex;align-items:center;gap:8px;">
+                            <svg class="gg-ico gg-ico-16 disc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                            <span>近 7 日游玩时间</span>
+                          </span>
+                          <span class="badge-upg neutral">14 小时 25 分</span>
+                        </button>
+                        <div class="disc-content open">
+                          <div style="display:flex;justify-content:space-between;"><span>2026-12-26</span><span style="color:var(--gg-muted-ink);">2 小时 18 分</span></div>
+                          <div class="gg-hairline"></div>
+                          <div style="display:flex;justify-content:space-between;"><span>2026-12-25</span><span style="color:var(--gg-muted-ink);">1 小时 42 分</span></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ==================== P-10 表格与平面指标格 ==================== -->
+              <section id="p10" class="spec-card" data-category="data-nav">
+                <div class="spec-card-head">
+                  <div class="spec-card-title-row">
+                    <span class="spec-id">P-10</span>
+                    <h2 class="spec-title">表格与平面指标格（DataTable / Card / SubtleCell）</h2>
+                    <span class="spec-meta">祈愿记录、背包、成就 · 严禁卡套卡</span>
+                  </div>
+                </div>
+                <div class="gg-hairline"></div>
+                <div class="spec-grid">
+                  <div class="spec-pane" data-pane="current">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">现行样式</span>
+                      <span class="spec-pane-note">缺少统一 DataTable 原语，指标格偶见多余套框</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="metric-grid">
+                        <div class="metric-cell-bad"><span class="metric-k">五星角色</span><span class="metric-v">18</span></div>
+                        <div class="metric-cell-bad"><span class="metric-k">平均出金</span><span class="metric-v">59.4 抽</span></div>
+                        <div class="metric-cell-bad"><span class="metric-k">不歪率</span><span class="metric-v">66.7%</span></div>
+                      </div>
+                      <div class="dt-frame" style="border-radius:0;">
+                        <table class="dt-table">
+                          <thead>
+                            <tr><th>名称</th><th>星级</th><th class="num">当次水位</th><th class="num">获取时间</th></tr>
+                          </thead>
+                          <tbody>
+                            <tr><td>芙宁娜</td><td>5 星</td><td class="num">74</td><td class="num">2026-12-18 20:14</td></tr>
+                            <tr><td>那维莱特</td><td>5 星</td><td class="num">31</td><td class="num">2026-11-29 19:02</td></tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="spec-pane" data-pane="upgraded">
+                    <div class="spec-pane-head">
+                      <span class="spec-pane-tag">路线 B 升级 · 统一 DataTable + 无框平面指标格</span>
+                      <span class="spec-pane-note">6px 裁切表框 + 可排序表头 + 整行选中表面（无左侧竖条）</span>
+                    </div>
+                    <div class="demo-col">
+                      <div class="metric-grid">
+                        <div class="metric-cell-flat"><span class="metric-k">五星角色</span><span class="metric-v">18</span></div>
+                        <div class="metric-cell-flat"><span class="metric-k">平均出金</span><span class="metric-v">59.4 抽</span></div>
+                        <div class="metric-cell-flat"><span class="metric-k">不歪率</span><span class="metric-v">66.7%</span></div>
+                      </div>
+                      <div class="dt-frame">
+                        <table class="dt-table" id="upgDataTable">
+                          <thead>
+                            <tr>
+                              <th>名称</th>
+                              <th>状态</th>
+                              <th class="num">
+                                <button type="button" class="dt-sort-btn" id="sortPityBtn">
+                                  <span>当次水位</span>
+                                  <svg class="gg-ico gg-ico-14" id="sortPityIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
+                                </button>
+                              </th>
+                              <th class="num">获取时间</th>
+                            </tr>
+                          </thead>
+                          <tbody id="upgTableBody"></tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <!-- ===== 真实交互弹窗：ContentDialog ===== -->
+      <div id="contentModalBackdrop" class="gg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="contentModalTitle">
+        <div class="gg-modal-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <h2 id="contentModalTitle" style="margin:0;font-size:16px;font-weight:600;color:var(--gg-ink);">导入背包快照文件</h2>
+            <button type="button" class="ico-btn-upg sm" data-close-modal="contentModalBackdrop" aria-label="关闭弹窗" title="关闭">
+              <svg class="gg-ico gg-ico-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+          <div class="form-row">
+            <span class="form-spine">目标 UID</span>
+            <div class="input-upg-wrap" style="flex:1;width:auto;">
+              <input type="text" class="input-upg-el" value="100012345" aria-label="目标游戏 UID">
+            </div>
+          </div>
+          <div class="form-row">
+            <span class="form-spine">快照文件</span>
+            <div class="input-upg-wrap" style="flex:1;width:auto;">
+              <input type="text" class="input-upg-el" value="D:\GenshinBackup\inventory-20261226.json" aria-label="背包快照文件路径">
+            </div>
+          </div>
+          <div class="gg-modal-footer">
+            <button type="button" class="btn-upg outline" id="contentModalCancel" data-close-modal="contentModalBackdrop">取消</button>
+            <button type="button" class="btn-upg primary" id="contentModalSubmit">开始导入</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== 真实交互弹窗：ConfirmDialog（高危确认，默认焦点在取消） ===== -->
+      <div id="confirmModalBackdrop" class="gg-modal-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+        <div class="gg-modal-panel" style="width:440px;">
+          <div style="display:flex;align-items:flex-start;gap:12px;">
+            <span class="dialog-danger-icon">
+              <svg class="gg-ico gg-ico-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            </span>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+              <h2 id="confirmModalTitle" style="margin:0;font-size:16px;font-weight:600;color:var(--gg-ink);">移除 UID 100012345 的数据空间？</h2>
+              <div style="font-size:13px;color:var(--gg-body-ink);">将永久删除该 UID 在本机保存的已拥有角色、祈愿记录、背包快照、成就与圣遗物预设，且无法恢复。其他 UID 与米游社授权会保留。</div>
+            </div>
+          </div>
+          <div class="gg-modal-footer">
+            <button type="button" class="btn-upg outline" id="confirmModalCancel" data-close-modal="confirmModalBackdrop">取消</button>
+            <button type="button" class="btn-upg danger" id="confirmModalOk">移除 UID 数据空间</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== Toast 非阻塞提示栈 ===== -->
+      <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const STAGE_W = 1920;
+  const STAGE_H = 1280;
+  const stageOuter = document.getElementById("stageOuter");
+  const stageViewport = document.getElementById("stageViewport");
+  const ggWindow = document.getElementById("ggWindow");
+  const scaleReadout = document.getElementById("scaleReadout");
+
+  let zoomMode = "fit";
+
+  function applyScale() {
+    const avail = Math.max(320, stageOuter.clientWidth);
+    const scale = zoomMode === "actual" ? 1 : Math.min(1, avail / STAGE_W);
+    ggWindow.style.transform = "scale(" + scale.toFixed(4) + ")";
+    stageViewport.style.width = Math.round(STAGE_W * scale) + "px";
+    stageViewport.style.height = Math.round(STAGE_H * scale) + "px";
+    scaleReadout.textContent = Math.round(scale * 100) + "%";
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(applyScale).observe(stageOuter);
+  }
+  window.addEventListener("resize", applyScale);
+  applyScale();
+
+  document.querySelectorAll("[data-zoom]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      zoomMode = btn.getAttribute("data-zoom");
+      document.querySelectorAll("[data-zoom]").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      applyScale();
+    });
+  });
+
+  // 视图切换：现行 / 升级 / 左右并排对比
+  document.querySelectorAll("[data-view]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const mode = btn.getAttribute("data-view");
+      ggWindow.setAttribute("data-view-mode", mode);
+      document.querySelectorAll("[data-view]").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      requestAnimationFrame(updateSegThumb);
+    });
+  });
+
+  // 双主题切换（与模拟顶栏右上角按钮双向联动）
+  const topbarThemeBtn = document.getElementById("topbarThemeBtn");
+  const topbarThemeIcon = document.getElementById("topbarThemeIcon");
+  const SUN_SVG = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>';
+  const MOON_SVG = '<path d="M20.98 13.32A9 9 0 0 1 10.68 3.02 9 9 0 1 0 20.98 13.32Z"/>';
+
+  function setTheme(theme) {
+    ggWindow.setAttribute("data-gg-theme", theme);
+    document.querySelectorAll("[data-theme]").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-theme") === theme);
+    });
+    const isDark = theme === "dark";
+    topbarThemeIcon.innerHTML = isDark ? SUN_SVG : MOON_SVG;
+    topbarThemeBtn.setAttribute("aria-label", isDark ? "切换浅色模式" : "切换深色模式");
+    topbarThemeBtn.setAttribute("title", isDark ? "切换浅色模式" : "切换深色模式");
+  }
+
+  document.querySelectorAll("[data-theme]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setTheme(btn.getAttribute("data-theme"));
+    });
+  });
+  topbarThemeBtn.addEventListener("click", function () {
+    setTheme(ggWindow.getAttribute("data-gg-theme") === "dark" ? "light" : "dark");
+  });
+
+  // 分类导航筛选（侧栏 + 顶部筛选芯片双向同步）
+  function setCategory(cat) {
+    document.querySelectorAll("[data-cat]").forEach(function (el) {
+      el.classList.toggle("active", el.getAttribute("data-cat") === cat);
+    });
+    document.querySelectorAll(".spec-card").forEach(function (card) {
+      const show = cat === "all" || card.getAttribute("data-category") === cat;
+      card.classList.toggle("hidden", !show);
+    });
+    requestAnimationFrame(updateSegThumb);
+  }
+  document.querySelectorAll("[data-cat]").forEach(function (el) {
+    el.addEventListener("click", function () {
+      setCategory(el.getAttribute("data-cat"));
+    });
+  });
+
+  // 侧栏快速定位
+  document.querySelectorAll("[data-jump]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setCategory("all");
+      const target = document.getElementById(btn.getAttribute("data-jump"));
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+
+  // ===== P-01 StepIndicator 扫码三步演示 =====
+  const stepIndicator = document.getElementById("stepIndicator");
+  const curStepText = document.getElementById("curStepText");
+  const curStepBar = document.getElementById("curStepBar");
+  const curStepStatus = document.getElementById("curStepStatus");
+  const upgStepChip = document.getElementById("upgStepChip");
+  const upgStepChipIco = document.getElementById("upgStepChipIco");
+  const upgStepChipText = document.getElementById("upgStepChipText");
+  const upgStepStageTitle = document.getElementById("upgStepStageTitle");
+  const upgStepStageDetail = document.getElementById("upgStepStageDetail");
+
+  const STEP_META = [
+    { cur: "步骤 1 / 3", ratio: 0.33, msg: "等待使用米游社扫描二维码", title: "等待扫码", detail: "二维码有效期 180 秒", chip: "第 1 / 3 步" },
+    { cur: "步骤 2 / 3", ratio: 0.66, msg: "已扫描，等待手机端确认授权", title: "手机已扫码", detail: "请在米游社客户端确认本次授权", chip: "第 2 / 3 步" },
+    { cur: "步骤 3 / 3", ratio: 0.90, msg: "正在校验已绑定的游戏 UID", title: "校验游戏 UID", detail: "正在核对角色区服与 UID 100012345", chip: "第 3 / 3 步" },
+    { cur: "已完成 3 / 3", ratio: 1.00, msg: "米游社授权已保存", title: "授权已完成", detail: "已验证米哈游账号 28491032 · UID 100012345", chip: "授权已完成" }
+  ];
+
+  let stepIdx = 0;
+  let stepVariant = "stops";
+
+  function renderStep() {
+    const info = STEP_META[stepIdx];
+    curStepText.textContent = info.cur;
+    curStepBar.style.transform = "scaleX(" + info.ratio + ")";
+    curStepStatus.textContent = info.msg;
+    upgStepStageTitle.textContent = info.title;
+    upgStepStageDetail.textContent = info.detail;
+    upgStepChipText.textContent = info.chip;
+
+    if (stepIdx >= 3) {
+      upgStepChip.className = "badge-upg positive";
+      upgStepChipIco.innerHTML = '<svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>';
+    } else {
+      upgStepChip.className = "badge-upg neutral";
+      upgStepChipIco.innerHTML = "";
+    }
+
+    stepIndicator.setAttribute("data-step-variant", stepVariant);
+    stepIndicator.querySelectorAll(".step-col").forEach(function (col, i) {
+      const done = i < stepIdx;
+      const current = i === stepIdx;
+      const reached = i <= stepIdx;
+      col.classList.toggle("done", done);
+      col.classList.toggle("current", current);
+      col.classList.toggle("reached", reached);
+      const dot = col.querySelector(".step-dot");
+      const num = col.querySelector(".step-num");
+      if (stepVariant === "numbered") {
+        dot.style.display = "none";
+        num.style.display = "inline";
+      } else {
+        dot.style.display = "block";
+        num.style.display = "none";
+      }
+    });
+  }
+
+  document.getElementById("stepPrevBtn").addEventListener("click", function () {
+    stepIdx = Math.max(0, stepIdx - 1);
+    renderStep();
+  });
+  document.getElementById("stepNextBtn").addEventListener("click", function () {
+    stepIdx = Math.min(3, stepIdx + 1);
+    renderStep();
+  });
+  document.getElementById("stepResetBtn").addEventListener("click", function () {
+    stepIdx = 0;
+    renderStep();
+  });
+  document.querySelectorAll("[data-step-jump]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      stepIdx = Number(btn.getAttribute("data-step-jump"));
+      renderStep();
+    });
+  });
+  document.querySelectorAll("[data-step-var]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      stepVariant = btn.getAttribute("data-step-var");
+      document.querySelectorAll("[data-step-var]").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      renderStep();
+    });
+  });
+  renderStep();
+
+  // ===== P-02 按钮底影取舍 + Loading 态演示 =====
+  document.querySelectorAll("[data-depth]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ggWindow.setAttribute("data-btn-depth", btn.getAttribute("data-depth"));
+      document.querySelectorAll("[data-depth]").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+    });
+  });
+
+  const loadingDemoBtn = document.getElementById("loadingDemoBtn");
+  const loadingDemoSpin = document.getElementById("loadingDemoSpin");
+  const loadingDemoLabel = document.getElementById("loadingDemoLabel");
+  let loadingTimer = null;
+  loadingDemoBtn.addEventListener("click", function () {
+    if (loadingDemoBtn.disabled) return;
+    loadingDemoBtn.disabled = true;
+    loadingDemoSpin.style.display = "inline-block";
+    loadingDemoLabel.textContent = "同步中…";
+    clearTimeout(loadingTimer);
+    loadingTimer = setTimeout(function () {
+      loadingDemoBtn.disabled = false;
+      loadingDemoSpin.style.display = "none";
+      loadingDemoLabel.textContent = "同步祈愿记录";
+      pushToast("positive", "祈愿记录已同步", "新增 12 条记录 · UID 100012345");
+    }, 1300);
+  });
+
+  // ===== P-03 开关、复选框、分段滑块 =====
+  document.querySelectorAll("[data-toggle-sw]").forEach(function (sw) {
+    sw.addEventListener("click", function () {
+      if (sw.disabled) return;
+      const on = sw.classList.toggle("on");
+      sw.setAttribute("aria-checked", on ? "true" : "false");
+    });
+  });
+
+  const CHK_ICON_ON = '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>';
+  const CHK_ICON_OFF = '<rect width="18" height="18" x="3" y="3" rx="2"/>';
+  document.querySelectorAll("[data-cur-chk]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const next = btn.getAttribute("data-cur-chk") !== "checked";
+      btn.setAttribute("data-cur-chk", next ? "checked" : "unchecked");
+      const svg = btn.querySelector("svg");
+      svg.innerHTML = next ? CHK_ICON_ON : CHK_ICON_OFF;
+      svg.style.color = next ? "var(--gg-accent)" : "var(--gg-muted-ink)";
+    });
+  });
+
+  const UPG_CHK_SVG = '<path d="M20 6 9 17l-5-5"/>';
+  document.querySelectorAll("[data-upg-chk]").forEach(function (box) {
+    box.addEventListener("click", function () {
+      const cur = box.getAttribute("data-state");
+      const next = cur === "checked" ? "unchecked" : "checked";
+      box.setAttribute("data-state", next);
+      box.setAttribute("aria-checked", next === "checked" ? "true" : "false");
+      const svg = box.querySelector("svg");
+      if (svg) svg.innerHTML = UPG_CHK_SVG;
+    });
+  });
+
+  document.querySelectorAll("[data-seg-cur]").forEach(function (group) {
+    group.querySelectorAll(".seg-cur-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        group.querySelectorAll(".seg-cur-btn").forEach(function (b) {
+          b.classList.toggle("active", b === btn);
+        });
+      });
+    });
+  });
+
+  const segUpgDemo = document.getElementById("segUpgDemo");
+  const segUpgThumb = document.getElementById("segUpgThumb");
+  let segUpgIdx = 0;
+
+  function updateSegThumb() {
+    const btns = segUpgDemo.querySelectorAll(".seg-upg-btn");
+    const active = btns[segUpgIdx];
+    if (!active || active.offsetWidth === 0) return;
+    segUpgThumb.style.width = active.offsetWidth + "px";
+    segUpgThumb.style.transform = "translateX(" + (active.offsetLeft - 2) + "px)";
+  }
+  segUpgDemo.querySelectorAll(".seg-upg-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      segUpgIdx = Number(btn.getAttribute("data-seg-idx"));
+      segUpgDemo.querySelectorAll(".seg-upg-btn").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      updateSegThumb();
+    });
+  });
+  requestAnimationFrame(updateSegThumb);
+
+  // ===== P-05 输入框错误态 + 清空 + 下拉选择器 =====
+  const upgUidField = document.getElementById("upgUidField");
+  const upgUidInput = document.getElementById("upgUidInput");
+  const upgUidError = document.getElementById("upgUidError");
+  let fieldInvalid = false;
+
+  document.getElementById("toggleFieldErrorBtn").addEventListener("click", function () {
+    fieldInvalid = !fieldInvalid;
+    upgUidField.classList.toggle("invalid", fieldInvalid);
+    upgUidError.style.display = fieldInvalid ? "block" : "none";
+  });
+  document.getElementById("upgUidClear").addEventListener("click", function () {
+    upgUidInput.value = "";
+    upgUidInput.focus();
+  });
+
+  function closeAllSelects(except) {
+    document.querySelectorAll("[data-select]").forEach(function (wrap) {
+      if (wrap === except) return;
+      wrap.querySelector(".select-trigger").setAttribute("aria-expanded", "false");
+      wrap.querySelector(".select-menu").classList.remove("open");
+    });
+  }
+
+  document.querySelectorAll("[data-select]").forEach(function (wrap) {
+    const trigger = wrap.querySelector(".select-trigger");
+    const menu = wrap.querySelector(".select-menu");
+    const valEl = wrap.querySelector("[data-select-val]");
+    trigger.addEventListener("click", function (e) {
+      e.stopPropagation();
+      const willOpen = !menu.classList.contains("open");
+      closeAllSelects(wrap);
+      menu.classList.toggle("open", willOpen);
+      trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+    menu.querySelectorAll(".select-opt").forEach(function (opt) {
+      opt.addEventListener("click", function () {
+        const val = opt.getAttribute("data-opt");
+        valEl.textContent = val;
+        menu.querySelectorAll(".select-opt").forEach(function (o) {
+          const sel = o === opt;
+          o.classList.toggle("selected", sel);
+          const chk = o.querySelector(".opt-chk");
+          if (chk) chk.style.opacity = sel ? "1" : "0";
+        });
+        menu.classList.remove("open");
+        trigger.setAttribute("aria-expanded", "false");
+      });
+    });
+  });
+
+  // ===== P-06 进度条动态调节 =====
+  const progSlider = document.getElementById("progSlider");
+  const curProg1 = document.getElementById("curProg1");
+  const curProg2 = document.getElementById("curProg2");
+  const upgProg1 = document.getElementById("upgProg1");
+  const upgProg2 = document.getElementById("upgProg2");
+  const upgProgPct1 = document.getElementById("upgProgPct1");
+  const upgProgPct2 = document.getElementById("upgProgPct2");
+  const upgProgPct3 = document.getElementById("upgProgPct3");
+  const upgProgSegs = document.getElementById("upgProgSegs");
+
+  for (let i = 0; i < 12; i += 1) {
+    const cell = document.createElement("div");
+    cell.className = "prog-seg-cell";
+    upgProgSegs.appendChild(cell);
+  }
+
+  function renderProgress(val) {
+    const v = Math.max(0, Math.min(100, Number(val)));
+    progSlider.value = String(v);
+    const ratio = v / 100;
+    const pityCount = Math.round(ratio * 90);
+    const segLit = Math.round(ratio * 12);
+
+    curProg1.style.transform = "scaleX(" + ratio.toFixed(3) + ")";
+    curProg2.style.transform = "scaleX(" + ratio.toFixed(3) + ")";
+    upgProg1.style.transform = "scaleX(" + ratio.toFixed(3) + ")";
+    upgProg2.style.transform = "scaleX(" + ratio.toFixed(3) + ")";
+
+    upgProg1.className = "prog-fill" + (v === 100 ? " done" : v >= 85 ? " warn" : "");
+    upgProg2.className = "prog-fill" + (pityCount >= 74 ? " danger" : pityCount >= 60 ? " warn" : "");
+
+    upgProgPct1.textContent = v + "%";
+    upgProgPct2.textContent = pityCount + " / 90 抽";
+    upgProgPct3.textContent = segLit + " / 12 项";
+
+    upgProgSegs.querySelectorAll(".prog-seg-cell").forEach(function (cell, idx) {
+      cell.classList.toggle("lit", idx < segLit);
+      cell.classList.toggle("warn", v >= 85 && idx < segLit);
+    });
+  }
+
+  progSlider.addEventListener("input", function () {
+    renderProgress(progSlider.value);
+  });
+  document.querySelectorAll("[data-prog-preset]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      renderProgress(btn.getAttribute("data-prog-preset"));
+    });
+  });
+  renderProgress(68);
+
+  // ===== P-07 真实模态弹窗（ContentDialog / ConfirmDialog） =====
+  const contentModal = document.getElementById("contentModalBackdrop");
+  const confirmModal = document.getElementById("confirmModalBackdrop");
+  let lastTrigger = null;
+
+  function openModal(modal, focusId, trigger) {
+    lastTrigger = trigger || null;
+    modal.classList.add("open");
+    const target = document.getElementById(focusId);
+    if (target) target.focus();
+  }
+  function closeModal(modal) {
+    modal.classList.remove("open");
+    if (lastTrigger) {
+      lastTrigger.focus();
+      lastTrigger = null;
+    }
+  }
+
+  [document.getElementById("openContentDialogTop"), document.getElementById("openContentDialogBtn")].forEach(function (btn) {
+    btn.addEventListener("click", function () { openModal(contentModal, "contentModalCancel", btn); });
+  });
+  [document.getElementById("openConfirmDialogTop"), document.getElementById("openConfirmDialogBtn")].forEach(function (btn) {
+    btn.addEventListener("click", function () { openModal(confirmModal, "confirmModalCancel", btn); });
+  });
+
+  document.querySelectorAll("[data-close-modal]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const m = document.getElementById(btn.getAttribute("data-close-modal"));
+      if (m) closeModal(m);
+    });
+  });
+  document.getElementById("contentModalSubmit").addEventListener("click", function () {
+    closeModal(contentModal);
+    pushToast("positive", "背包快照已导入", "UID 100012345 · 共写入 318 件圣遗物");
+  });
+  document.getElementById("confirmModalOk").addEventListener("click", function () {
+    closeModal(confirmModal);
+    pushToast("warning", "已移除 UID 数据空间", "UID 100012345 本地记录已清理，米游社授权保留");
+  });
+
+  // ===== P-08 通知中心 Popover + Toast 栈 =====
+  const notifItems = [
+    { id: 1, tone: "positive", title: "社区签到已完成", msg: "米哈游账号 28491032 · 今日 +30 米游币", time: "2 分钟前", unread: true },
+    { id: 2, tone: "warning", title: "游戏资料包有新版本", msg: "5.4.1 可更新，当前本地为 5.4.0", time: "18 分钟前", unread: true },
+    { id: 3, tone: "positive", title: "内置抓包同步完成", msg: "UID 100012345 · 64 名角色已更新", time: "昨天 21:08", unread: false }
+  ];
+
+  function renderNotifs() {
+    const unreadCount = notifItems.filter(function (n) { return n.unread; }).length;
+    document.getElementById("topbarNotifDot").style.display = unreadCount > 0 ? "block" : "none";
+    document.getElementById("inlineNotifCount").textContent = String(unreadCount);
+
+    const html = notifItems.map(function (n) {
+      const ico = n.tone === "warning"
+        ? '<svg class="gg-ico gg-ico-16" style="color:var(--gg-warning-badge-ink);margin-top:2px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>'
+        : '<svg class="gg-ico gg-ico-16" style="color:var(--gg-positive-icon);margin-top:2px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
+      return '<div class="notif-item' + (n.unread ? " unread" : "") + '" data-notif-id="' + n.id + '">' +
+        ico +
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;"><strong style="font-size:13px;color:var(--gg-ink);">' + n.title + '</strong><span style="font-size:11px;color:var(--gg-muted-ink);">' + n.time + '</span></div>' +
+        '<div style="font-size:12px;color:var(--gg-body-ink);">' + n.msg + '</div>' +
+        '</div></div>';
+    }).join("");
+
+    document.getElementById("topbarNotifList").innerHTML = html;
+    document.getElementById("inlineNotifList").innerHTML = html;
+
+    document.querySelectorAll("[data-notif-id]").forEach(function (row) {
+      row.addEventListener("click", function () {
+        const id = Number(row.getAttribute("data-notif-id"));
+        const target = notifItems.find(function (x) { return x.id === id; });
+        if (target) target.unread = false;
+        renderNotifs();
+      });
+    });
+  }
+
+  document.querySelectorAll('[data-action="mark-all-read"]').forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      notifItems.forEach(function (n) { n.unread = false; });
+      renderNotifs();
+    });
+  });
+
+  function bindPopover(btnId, popId) {
+    const btn = document.getElementById(btnId);
+    const pop = document.getElementById(popId);
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      const willOpen = !pop.classList.contains("open");
+      document.querySelectorAll(".notif-popover").forEach(function (p) { p.classList.remove("open"); });
+      pop.classList.toggle("open", willOpen);
+      btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+    pop.addEventListener("click", function (e) { e.stopPropagation(); });
+  }
+  bindPopover("topbarNotifBtn", "topbarNotifPop");
+  bindPopover("inlineNotifBtn", "inlineNotifPop");
+  renderNotifs();
+
+  const toastStack = document.getElementById("toastStack");
+  function pushToast(tone, title, msg) {
+    const el = document.createElement("div");
+    el.className = "toast-item " + tone;
+    const icoColor = tone === "danger" ? "var(--gg-danger-ink)" : tone === "warning" ? "var(--gg-warning-badge-ink)" : "var(--gg-positive-icon)";
+    const icoPath = tone === "danger"
+      ? '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>'
+      : tone === "warning"
+        ? '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'
+        : '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>';
+    el.innerHTML =
+      '<svg class="gg-ico gg-ico-16" style="color:' + icoColor + ';margin-top:2px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + icoPath + '</svg>' +
+      '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">' +
+      '<strong style="font-size:13px;color:var(--gg-ink);">' + title + '</strong>' +
+      '<span style="font-size:12px;color:var(--gg-body-ink);">' + msg + '</span>' +
+      '</div>' +
+      '<button type="button" class="ico-btn-upg" style="width:24px;height:24px;" aria-label="关闭提示"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>';
+    el.querySelector("button").addEventListener("click", function () { el.remove(); });
+    toastStack.appendChild(el);
+    while (toastStack.children.length > 3) {
+      toastStack.firstElementChild.remove();
+    }
+    if (tone !== "danger") {
+      setTimeout(function () { if (el.parentNode) el.remove(); }, 4200);
+    }
+  }
+
+  document.getElementById("fireDemoToastTop").addEventListener("click", function () {
+    pushToast("positive", "自动签到已完成", "社区签到与游戏签到均已核验");
+  });
+  document.querySelectorAll("[data-toast-type]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const t = btn.getAttribute("data-toast-type");
+      if (t === "positive") pushToast("positive", "预设穿戴完成", "芙宁娜 · 5 件圣遗物全部匹配");
+      else if (t === "warning") pushToast("warning", "授权即将过期", "米哈游账号 28491032 请重新扫码续期");
+      else pushToast("danger", "游戏目录校验失败", "缺少核心资源文件，请重试校验（不自动消失）");
+    });
+  });
+
+  // ===== P-09 页签 + 折叠面板 =====
+  const TAB_COPY = {
+    roster: "已拥有角色：64 名（90 级 28 名 · 满好感 41 名）",
+    planner: "养成计划：当前追踪 3 名角色，待刷天赋书 24 本",
+    preset: "圣遗物预设：已保存 12 套预设，11 套绑定完整"
+  };
+
+  document.querySelectorAll("[data-tabs-group]").forEach(function (wrap) {
+    const out = wrap.querySelector("[data-tab-out]");
+    wrap.querySelectorAll("[data-tab-k]").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        const k = tab.getAttribute("data-tab-k");
+        wrap.querySelectorAll("[data-tab-k]").forEach(function (t) {
+          t.classList.toggle("active", t === tab);
+        });
+        out.textContent = TAB_COPY[k];
+      });
+    });
+  });
+
+  document.querySelectorAll("[data-tab-style]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const st = btn.getAttribute("data-tab-style");
+      document.querySelectorAll("[data-tab-style]").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      document.getElementById("upgTabsTrackWrap").style.display = st === "track" ? "block" : "none";
+      document.getElementById("upgTabsLineWrap").style.display = st === "line" ? "flex" : "none";
+    });
+  });
+
+  document.querySelectorAll("[data-disc]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const content = btn.nextElementSibling;
+      const open = content.classList.toggle("open");
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  });
+
+  // ===== P-10 DataTable 排序 + 选中表面（无左侧竖条） =====
+  const tableRows = [
+    { id: 1, name: "芙宁娜", status: "up", pity: 74, time: "2026-12-18 20:14" },
+    { id: 2, name: "那维莱特", status: "up", pity: 31, time: "2026-11-29 19:02" },
+    { id: 3, name: "刻晴", status: "off", pity: 78, time: "2026-11-04 14:46" }
+  ];
+  let selectedRowId = 1;
+  let sortAsc = false;
+
+  function renderTable() {
+    const sorted = tableRows.slice().sort(function (a, b) {
+      return sortAsc ? a.pity - b.pity : b.pity - a.pity;
+    });
+    const tbody = document.getElementById("upgTableBody");
+    tbody.innerHTML = sorted.map(function (r) {
+      const chip = r.status === "up"
+        ? '<span class="badge-upg positive" style="height:22px;"><span class="badge-ico"><svg class="gg-ico gg-ico-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></span><span>限定 UP</span></span>'
+        : '<span class="badge-upg warning" style="height:22px;"><span>常驻歪出</span></span>';
+      return '<tr class="' + (r.id === selectedRowId ? "selected" : "") + '" data-row-id="' + r.id + '">' +
+        '<td>' + r.name + '</td>' +
+        '<td>' + chip + '</td>' +
+        '<td class="num">' + r.pity + ' 抽</td>' +
+        '<td class="num">' + r.time + '</td>' +
+        '</tr>';
+    }).join("");
+    tbody.querySelectorAll("tr").forEach(function (tr) {
+      tr.addEventListener("click", function () {
+        selectedRowId = Number(tr.getAttribute("data-row-id"));
+        renderTable();
+      });
+    });
+  }
+
+  document.getElementById("sortPityBtn").addEventListener("click", function () {
+    sortAsc = !sortAsc;
+    document.getElementById("sortPityIcon").innerHTML = sortAsc
+      ? '<path d="m18 15-6-6-6 6"/>'
+      : '<path d="m6 9 6 6 6-6"/>';
+    renderTable();
+  });
+  renderTable();
+
+  // 全局空白点击与 Escape 收口
+  document.addEventListener("click", function () {
+    closeAllSelects(null);
+    document.querySelectorAll(".notif-popover").forEach(function (p) { p.classList.remove("open"); });
+    document.getElementById("topbarNotifBtn").setAttribute("aria-expanded", "false");
+    document.getElementById("inlineNotifBtn").setAttribute("aria-expanded", "false");
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      closeAllSelects(null);
+      document.querySelectorAll(".notif-popover").forEach(function (p) { p.classList.remove("open"); });
+      if (confirmModal.classList.contains("open")) closeModal(confirmModal);
+      if (contentModal.classList.contains("open")) closeModal(contentModal);
+    }
+  });
+})();
+</script>
+</body>
+</html>

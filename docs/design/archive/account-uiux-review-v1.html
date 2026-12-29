@@ -1,0 +1,3828 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 第 2 站 — 账号管理（Account）UI/UX 诊断与 1920×1280 高保真对比预览</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans, "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif);
+  background: var(--background, #ffffff);
+  color: var(--foreground, #171717);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font-family: inherit; }
+
+/* ===== Outer Orca Review Controls (uses Orca vars with fallbacks; never overrides :root) ===== */
+.review-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.control-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--card, #ffffff);
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: var(--radius, 8px);
+}
+
+.control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ctrl-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground, #666666);
+  white-space: nowrap;
+}
+
+.seg-group {
+  display: inline-flex;
+  align-items: center;
+  background: var(--muted, #f4f4f5);
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+.seg-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground, #52525b);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.seg-btn:hover {
+  background: var(--accent, #e4e4e7);
+  color: var(--accent-foreground, #18181b);
+}
+
+.seg-btn.is-active {
+  background: var(--card, #ffffff);
+  color: var(--foreground, #171717);
+  border-color: var(--border, #d4d4d8);
+}
+
+.seg-btn.is-rec.is-active {
+  border-color: #845e22;
+  color: #674715;
+}
+
+.scope-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d4d4d8);
+  background: var(--card, #ffffff);
+  color: var(--foreground, #171717);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.scope-toggle:hover {
+  background: var(--accent, #f4f4f5);
+  color: var(--accent-foreground, #171717);
+}
+
+.scope-toggle.is-on {
+  background: #ece2cd;
+  border-color: #845e22;
+  color: #674715;
+}
+
+.scope-toggle .chk {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--muted-foreground, #999999);
+}
+
+.scope-toggle.is-on .chk {
+  background: #845e22;
+}
+
+.plan-brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  background: var(--muted, #f6f6f7);
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: var(--radius, 8px);
+  font-size: 12px;
+}
+
+.plan-brief-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.plan-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--card, #ffffff);
+  border: 1px solid var(--border, #d4d4d8);
+  color: var(--foreground, #171717);
+  white-space: nowrap;
+}
+
+.plan-tag.rec {
+  background: #ece2cd;
+  border-color: #b7965c;
+  color: #674715;
+}
+
+.plan-meta {
+  color: var(--muted-foreground, #666666);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ===== True 1920x1280 Desktop Stage Wrapper ===== */
+.stage-outer {
+  position: relative;
+  border: 1px solid var(--border, #d4d4d8);
+  border-radius: var(--radius, 8px);
+  overflow: hidden;
+  background: var(--muted, #f4f4f5);
+}
+
+.stage-viewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+
+.stage-viewport.is-native {
+  overflow: auto;
+  height: 760px;
+}
+
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  color: var(--gg-ink);
+  background: var(--gg-paper);
+  position: relative;
+  user-select: none;
+}
+
+.stage-viewport:not(.is-native) .gg-window {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.stage-viewport.is-native .gg-window {
+  position: relative;
+  transform: none;
+}
+
+/* ===== Genshin-Go Isolated Dual-Theme Semantic Tokens (exact ui/design/tokens.ts) ===== */
+.gg-window[data-gg-theme="light"] {
+  --gg-paper: #efe9de;
+  --gg-surface: #e5ded0;
+  --gg-card: #fbf8f3;
+  --gg-dialog-surface: #fbf8f3;
+  --gg-control: #ddd5c5;
+  --gg-table-header: #ece5d8;
+  --gg-nav-hover-bg: #dcd3c3;
+  --gg-border: #c6bca9;
+  --gg-dialog-backdrop: rgba(37, 42, 54, 0.45);
+  --gg-ink: #252a36;
+  --gg-body-ink: #404756;
+  --gg-muted-ink: #505766;
+  --gg-disabled-ink: #888c96;
+  --gg-tooltip-bg: #252a36;
+  --gg-tooltip-ink: #fbf8f3;
+  --gg-primary-bg: #252a36;
+  --gg-primary-ink: #fbf8f3;
+  --gg-primary-hover-bg: #363d4d;
+  --gg-primary-press-bg: #454d61;
+  --gg-accent: #845e22;
+  --gg-nav-active-bg: #ece2cd;
+  --gg-nav-active-ink: #674715;
+  --gg-danger-bg: #faeceb;
+  --gg-danger-border: #d8a2a0;
+  --gg-danger-ink: #b83c36;
+  --gg-danger-solid-bg: #b83c36;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover-bg: #a8322d;
+  --gg-danger-press-bg: #922b27;
+  --gg-warning-bg: #fef7ec;
+  --gg-warning-border: #e9c992;
+  --gg-warning-badge-bg: #f5e2bf;
+  --gg-warning-badge-ink: #865715;
+  --gg-warning-ink: #6e4811;
+  --gg-button-hover-bg: #f4efe5;
+  --gg-button-press-bg: #eae2d4;
+  --gg-control-hover-bg: #d3cab8;
+  --gg-card-hover-bg: #f6f2ea;
+  --gg-switch-off-track: #847e72;
+  --gg-switch-on-track: #845e22;
+  --gg-switch-off-thumb: #fbf8f3;
+  --gg-switch-on-thumb: #fbf8f3;
+  --gg-progress-track: #d5ccb9;
+  --gg-subtle-badge-bg: #e6dfd1;
+  --gg-subtle-cell-bg: #f4efe5;
+  --gg-subtle-cell-border: #ccc2af;
+  --gg-positive-badge-bg: #dcfce7;
+  --gg-positive-badge-ink: #166534;
+  --gg-negative-badge-bg: #fee2e2;
+  --gg-negative-badge-ink: #b91c1c;
+  --gg-info-badge-bg: #eaf2ff;
+  --gg-info-border: #bfd4f2;
+  --gg-info-badge-ink: #1d4e89;
+  --gg-focus-ring: #845e22;
+  --gg-anno-bg: #845e22;
+  --gg-anno-ink: #fbf8f3;
+  --gg-anno-ring: rgba(132, 94, 34, 0.24);
+}
+
+.gg-window[data-gg-theme="dark"] {
+  --gg-paper: #101720;
+  --gg-surface: #151f29;
+  --gg-card: #17232d;
+  --gg-dialog-surface: #1b2733;
+  --gg-control: #1b2733;
+  --gg-table-header: #1b2733;
+  --gg-nav-hover-bg: #1a2530;
+  --gg-border: #304452;
+  --gg-dialog-backdrop: rgba(0, 0, 0, 0.45);
+  --gg-ink: #e6f0f5;
+  --gg-body-ink: #b9c8d2;
+  --gg-muted-ink: #a6b8c6;
+  --gg-disabled-ink: #6f8494;
+  --gg-tooltip-bg: #ebebeb;
+  --gg-tooltip-ink: #171717;
+  --gg-primary-bg: #e8eef0;
+  --gg-primary-ink: #101720;
+  --gg-primary-hover-bg: #f4f8fa;
+  --gg-primary-press-bg: #dfe8eb;
+  --gg-accent: #83dfc3;
+  --gg-nav-active-bg: #1b332e;
+  --gg-nav-active-ink: #83dfc3;
+  --gg-danger-bg: #3d2225;
+  --gg-danger-border: #70454a;
+  --gg-danger-ink: #f29b95;
+  --gg-danger-solid-bg: #a3453f;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover-bg: #8f3a35;
+  --gg-danger-press-bg: #7a2f2b;
+  --gg-warning-bg: #2a2216;
+  --gg-warning-border: #5c4626;
+  --gg-warning-badge-bg: #3d301c;
+  --gg-warning-badge-ink: #f1c580;
+  --gg-warning-ink: #e8cfa3;
+  --gg-button-hover-bg: #1d2a36;
+  --gg-button-press-bg: #22313e;
+  --gg-control-hover-bg: #22313e;
+  --gg-card-hover-bg: #1c2a35;
+  --gg-switch-off-track: #5c7182;
+  --gg-switch-on-track: #83dfc3;
+  --gg-switch-off-thumb: #e6f0f5;
+  --gg-switch-on-thumb: #142821;
+  --gg-progress-track: #2a3a48;
+  --gg-subtle-badge-bg: #243440;
+  --gg-subtle-cell-bg: #1f2b35;
+  --gg-subtle-cell-border: #344652;
+  --gg-positive-badge-bg: #1f4031;
+  --gg-positive-badge-ink: #86efac;
+  --gg-negative-badge-bg: #4a2626;
+  --gg-negative-badge-ink: #fca5a5;
+  --gg-info-badge-bg: #1b3342;
+  --gg-info-border: #2c4e66;
+  --gg-info-badge-ink: #94c6f5;
+  --gg-focus-ring: #83dfc3;
+  --gg-anno-bg: #83dfc3;
+  --gg-anno-ink: #101720;
+  --gg-anno-ring: rgba(131, 223, 195, 0.25);
+}
+
+/* ===== TopBar (48px, consistent with Station 1 Home C v2 + AppShell.tsx) ===== */
+.gg-topbar {
+  height: 48px;
+  min-height: 48px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: center;
+  padding: 0 0 0 12px;
+  gap: 12px;
+  position: relative;
+  z-index: 30;
+}
+
+.gg-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--gg-ink);
+}
+
+.gg-spacer { flex: 1; min-width: 0; }
+
+.gg-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+  position: relative;
+}
+
+.gg-icon-btn {
+  appearance: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gg-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  position: relative;
+  transition: background-color 120ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-icon-btn:hover { background: var(--gg-nav-hover-bg); }
+.gg-icon-btn:active { background: var(--gg-button-press-bg); transform: scale(0.95); }
+.gg-icon-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-icon-btn.is-open { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); }
+.gg-icon-btn.is-compact { width: 28px; height: 28px; }
+
+.gg-bell-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--gg-accent);
+  color: var(--gg-primary-ink);
+  border: 1px solid var(--gg-surface);
+  pointer-events: none;
+}
+.gg-window[data-gg-theme="dark"] .gg-bell-badge { color: #101720; }
+.gg-bell-badge.is-danger {
+  background: var(--gg-danger-solid-bg);
+  color: var(--gg-danger-solid-ink);
+}
+.gg-bell-badge.is-warning {
+  background: var(--gg-warning-badge-ink);
+  color: #ffffff;
+}
+.gg-window[data-gg-theme="dark"] .gg-bell-badge.is-warning { color: #101720; }
+
+.gg-win-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  border-left: 1px solid var(--gg-border);
+  margin-left: 4px;
+}
+
+.gg-win-btn {
+  width: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gg-muted-ink);
+  font-size: 11px;
+  border: none;
+  background: transparent;
+}
+
+/* ===== Notification Center Popover (384px, flat 1px border, <=6px radius) ===== */
+.gg-notif-popover {
+  position: absolute;
+  top: 46px;
+  right: 146px;
+  width: 384px;
+  max-width: calc(100% - 24px);
+  max-height: 520px;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform-origin: top right;
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+  pointer-events: none;
+  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1), transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-notif-popover.is-open {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+  transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1), transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gg-notif-popover, .gg-notif-popover.is-open { transition: none; transform: none; }
+}
+
+.gg-notif-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--gg-border);
+  background: var(--gg-surface);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gg-notif-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--gg-ink); }
+.gg-notif-head-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.gg-text-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.gg-text-btn:hover:not(:disabled) { background: var(--gg-nav-hover-bg); color: var(--gg-ink); }
+.gg-text-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.gg-text-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+.gg-notif-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.gg-notif-item {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  background: var(--gg-card);
+  transition: background-color 120ms ease;
+}
+.gg-notif-item:last-child { border-bottom: none; }
+.gg-notif-item:hover { background: var(--gg-card-hover-bg); }
+.gg-notif-item.is-unread { background: var(--gg-subtle-cell-bg); }
+.gg-notif-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gg-notif-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gg-notif-item-title { font-size: 13px; font-weight: 500; color: var(--gg-ink); }
+.gg-notif-item-time { font-size: 11px; color: var(--gg-muted-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gg-notif-item-msg { font-size: 12px; color: var(--gg-body-ink); line-height: 1.45; word-break: break-word; }
+.gg-notif-empty { padding: 36px 16px; text-align: center; color: var(--gg-muted-ink); font-size: 13px; }
+
+/* ===== Sidebar & Main Workspace ===== */
+.gg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-right: 1px solid var(--gg-border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: width 200ms cubic-bezier(0.77, 0, 0.175, 1);
+}
+.gg-sidebar.is-collapsed { width: 72px; }
+
+.gg-nav-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gg-nav-item {
+  appearance: none;
+  width: 100%;
+  height: 40px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 400;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  flex-shrink: 0;
+}
+.gg-sidebar.is-collapsed .gg-nav-item { justify-content: center; padding: 0 4px; }
+.gg-nav-item .gg-nav-icon { color: var(--gg-muted-ink); display: inline-flex; flex-shrink: 0; }
+.gg-nav-item:hover { background: var(--gg-nav-hover-bg); }
+.gg-nav-item:active { background: var(--gg-button-press-bg); }
+.gg-nav-item:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-nav-item.is-active { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); font-weight: 500; }
+.gg-nav-item.is-active .gg-nav-icon { color: var(--gg-nav-active-ink); }
+.gg-sidebar.is-collapsed .gg-nav-label { display: none; }
+
+.gg-sidebar-bottom { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+.gg-hairline { height: 1px; width: 100%; background: var(--gg-border); flex-shrink: 0; }
+
+.gg-account-card {
+  appearance: none;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--gg-ink);
+  transition: background-color 120ms ease;
+}
+.gg-account-card:hover { background: var(--gg-nav-hover-bg); }
+.gg-account-card.is-active {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  border-color: var(--gg-border);
+}
+.gg-account-card.is-active:hover { background: var(--gg-nav-active-bg); }
+.gg-account-card:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+.gg-sidebar.is-collapsed .gg-account-card {
+  height: 40px;
+  padding: 4px;
+  align-items: center;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+}
+.gg-sidebar.is-collapsed .gg-account-card.is-active {
+  background: var(--gg-nav-active-bg);
+}
+.gg-sidebar.is-collapsed .gg-acc-expanded { display: none; }
+.gg-sidebar:not(.is-collapsed) .gg-acc-collapsed { display: none; }
+
+.gg-acc-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gg-acc-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gg-acc-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+}
+.gg-account-card.is-active .gg-acc-sub { color: var(--gg-nav-active-ink); }
+.gg-acc-sub-status { font-weight: 500; color: var(--gg-ink); flex-shrink: 0; }
+.gg-account-card.is-active .gg-acc-sub-status { color: var(--gg-nav-active-ink); }
+.gg-acc-sub-uid {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-avatar {
+  border-radius: 999px;
+  background: var(--gg-control);
+  border: 1px solid var(--gg-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gg-muted-ink);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.gg-avatar.is-bound {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+}
+
+/* ===== Main Content Scroll & Page Shell ===== */
+.gg-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--gg-paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.gg-page-shell {
+  width: 100%;
+  max-width: 1600px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gg-page-shell.is-standard { max-width: 1440px; }
+
+/* ===== Design System Primitives (DESIGN.md exact) ===== */
+.gg-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+}
+
+.gg-page-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.gg-page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--gg-ink);
+}
+
+.gg-page-meta {
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gg-card {
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+  min-width: 0;
+}
+
+.gg-card-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gg-card-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gg-card-heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  line-height: 1.35;
+}
+
+.gg-meta {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-body-text {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--gg-body-ink);
+  line-height: 1.45;
+}
+
+.gg-control-text {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--gg-ink);
+}
+
+.gg-tabular { font-variant-numeric: tabular-nums; }
+
+/* Buttons (36px, <=6px radius, 500 weight, scale 0.97 press) */
+.gg-btn {
+  appearance: none;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-btn:hover:not(:disabled) { background: var(--gg-button-hover-bg); }
+.gg-btn:active:not(:disabled) { background: var(--gg-button-press-bg); transform: scale(0.97); }
+.gg-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.gg-btn.is-sm { height: 32px; padding: 0 12px; font-size: 13px; }
+
+.gg-btn.is-primary {
+  background: var(--gg-primary-bg);
+  color: var(--gg-primary-ink);
+  border-color: var(--gg-primary-bg);
+}
+.gg-btn.is-primary:hover:not(:disabled) { background: var(--gg-primary-hover-bg); border-color: var(--gg-primary-hover-bg); }
+.gg-btn.is-primary:active:not(:disabled) { background: var(--gg-primary-press-bg); }
+
+.gg-btn.is-danger {
+  background: var(--gg-danger-solid-bg);
+  color: var(--gg-danger-solid-ink);
+  border-color: var(--gg-danger-solid-bg);
+}
+.gg-btn.is-danger:hover:not(:disabled) { background: var(--gg-danger-hover-bg); border-color: var(--gg-danger-hover-bg); }
+.gg-btn.is-danger:active:not(:disabled) { background: var(--gg-danger-press-bg); }
+
+.gg-btn.is-danger-quiet {
+  background: transparent;
+  color: var(--gg-danger-ink);
+  border-color: var(--gg-danger-border);
+}
+.gg-btn.is-danger-quiet:hover:not(:disabled) { background: var(--gg-danger-bg); }
+
+.gg-btn.is-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--gg-body-ink);
+  padding: 0 10px;
+}
+.gg-btn.is-ghost:hover:not(:disabled) { background: var(--gg-nav-hover-bg); color: var(--gg-ink); }
+
+.gg-selectable {
+  appearance: none;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 13px;
+  font-weight: 400;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease;
+}
+.gg-selectable:hover { background: var(--gg-nav-hover-bg); }
+.gg-selectable.is-selected {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+
+/* Badges & Status Dots */
+.gg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-control);
+  color: var(--gg-muted-ink);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.gg-badge.is-accent {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  border-color: var(--gg-border);
+}
+.gg-badge.is-positive {
+  background: var(--gg-positive-badge-bg);
+  color: var(--gg-positive-badge-ink);
+  border-color: var(--gg-border);
+}
+.gg-badge.is-warning {
+  background: var(--gg-warning-badge-bg);
+  color: var(--gg-warning-badge-ink);
+  border-color: var(--gg-warning-border);
+}
+.gg-badge.is-danger {
+  background: var(--gg-danger-bg);
+  color: var(--gg-danger-ink);
+  border-color: var(--gg-danger-border);
+}
+.gg-badge.is-subtle {
+  background: var(--gg-subtle-badge-bg);
+  color: var(--gg-muted-ink);
+  border-color: var(--gg-border);
+}
+
+.gg-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+  background: var(--gg-muted-ink);
+}
+.gg-dot.is-md { width: 8px; height: 8px; }
+.gg-dot.is-accent, .gg-dot.is-positive { background: var(--gg-positive-badge-ink); }
+.gg-dot.is-warning { background: var(--gg-warning-badge-ink); }
+.gg-dot.is-danger { background: var(--gg-danger-ink); }
+
+/* Alert / Notice Banner */
+.gg-alert {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-info-border);
+  background: var(--gg-info-badge-bg);
+  color: var(--gg-info-badge-ink);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gg-alert.is-accent {
+  background: var(--gg-nav-active-bg);
+  border-color: var(--gg-border);
+  color: var(--gg-nav-active-ink);
+}
+.gg-alert.is-warning {
+  background: var(--gg-warning-bg);
+  border-color: var(--gg-warning-border);
+  color: var(--gg-warning-ink);
+}
+.gg-alert.is-danger {
+  background: var(--gg-danger-bg);
+  border-color: var(--gg-danger-border);
+  color: var(--gg-danger-ink);
+}
+.gg-alert-msg { flex: 1; min-width: 0; line-height: 1.45; }
+
+/* PropertyRow (96px LABEL_SPINE) */
+.gg-prop-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+.gg-prop-label {
+  width: 96px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--gg-muted-ink);
+}
+.gg-prop-val {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--gg-ink);
+}
+
+/* TextInput & FormRow */
+.gg-form-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gg-form-label {
+  width: 96px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--gg-ink);
+}
+.gg-input {
+  height: 36px;
+  width: 220px;
+  max-width: 100%;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.gg-input::placeholder { color: var(--gg-disabled-ink); }
+.gg-input:focus { border-color: var(--gg-focus-ring); outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+/* ToggleSwitch (48x24 / compact 36x20) */
+.gg-switch {
+  appearance: none;
+  width: 44px;
+  height: 22px;
+  border-radius: 999px;
+  border: none;
+  padding: 3px;
+  background: var(--gg-switch-off-track);
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease;
+}
+.gg-switch.is-on { background: var(--gg-switch-on-track); justify-content: flex-end; }
+.gg-switch:disabled { opacity: 0.55; cursor: not-allowed; }
+.gg-switch:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--gg-switch-off-thumb);
+  display: block;
+}
+.gg-switch.is-on .gg-switch-thumb { background: var(--gg-switch-on-thumb); }
+
+/* DisclosureSection */
+.gg-disclosure { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; }
+.gg-disclosure-btn {
+  appearance: none;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-surface);
+  color: var(--gg-ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+.gg-disclosure-btn:hover { background: var(--gg-button-hover-bg); }
+.gg-disclosure-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-disclosure-title { font-size: 13px; font-weight: 500; color: var(--gg-ink); }
+.gg-disclosure-summary { font-size: 12px; color: var(--gg-muted-ink); font-variant-numeric: tabular-nums; margin-left: auto; }
+
+/* PageTabs (Plan C) */
+.gg-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--gg-border);
+}
+.gg-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-size: 14px;
+  font-weight: 400;
+  padding: 10px 14px;
+  cursor: pointer;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gg-tab:hover { color: var(--gg-ink); background: var(--gg-nav-hover-bg); border-radius: 6px 6px 0 0; }
+.gg-tab.is-active { color: var(--gg-ink); font-weight: 500; }
+.gg-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gg-accent);
+}
+
+/* ===== Account Specific Layouts ===== */
+/* Plan A: 2-Column Workbench (Main Left + Right Rail) */
+.gg-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 432px;
+  gap: 16px;
+  align-items: start;
+}
+.gg-col-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Current Stats Row (6-col inline loose) */
+.gg-cur-stats-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  align-items: center;
+}
+.gg-cur-stat-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Improved Stats Grid (6-col subtle-cell flat sub-groups, NO nested card borders) */
+.gg-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.gg-stat-grid.is-3col { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.gg-subcell {
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.gg-subcell-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+}
+.gg-subcell-val {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.gg-subcell-delta {
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clickable Metric Tile */
+.gg-metric-tile {
+  appearance: none;
+  border: none;
+  text-align: left;
+  width: 100%;
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: inherit;
+  transition: background-color 120ms ease;
+}
+.gg-metric-tile:hover { background: var(--gg-nav-hover-bg); }
+.gg-metric-tile:active { background: var(--gg-button-press-bg); }
+.gg-metric-tile:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-metric-tile.is-static { cursor: default; }
+.gg-metric-tile.is-static:hover { background: var(--gg-subtle-cell-bg); }
+
+/* Current naked DataOverview */
+.gg-cur-metric-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  min-width: 0;
+}
+.gg-cur-metric-btn:hover { background: var(--gg-nav-hover-bg); }
+
+/* Sign-in 2 columns */
+.gg-signin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+/* 7-Day Visual Strip (Interactive day selector, no color-only cues) */
+.gg-day-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.gg-day-pill {
+  appearance: none;
+  border: 1px solid var(--gg-subtle-cell-border);
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 6px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  color: var(--gg-ink);
+  transition: background-color 120ms ease;
+}
+.gg-day-pill:hover { background: var(--gg-nav-hover-bg); }
+.gg-day-pill.is-selected {
+  background: var(--gg-nav-active-bg);
+  border-color: var(--gg-accent);
+  color: var(--gg-nav-active-ink);
+}
+.gg-day-pill-date { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gg-day-pill-state { font-size: 11px; color: var(--gg-muted-ink); }
+.gg-day-pill.is-done .gg-day-pill-state { color: var(--gg-positive-badge-ink); font-weight: 500; }
+.gg-day-pill.is-fail .gg-day-pill-state { color: var(--gg-danger-ink); font-weight: 500; }
+.gg-day-pill.is-warn .gg-day-pill-state { color: var(--gg-warning-badge-ink); font-weight: 500; }
+.gg-day-pill.is-selected .gg-day-pill-state { color: var(--gg-nav-active-ink); }
+
+.gg-day-detail {
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Structured Calendar Table */
+.gg-table {
+  width: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--gg-border);
+  display: flex;
+  flex-direction: column;
+}
+.gg-tr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--gg-border);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.gg-tr.is-head {
+  border-top: none;
+  background: var(--gg-table-header);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gg-muted-ink);
+}
+.gg-tr.is-selected { background: var(--gg-nav-active-bg); }
+.gg-td-date { width: 136px; flex-shrink: 0; display: flex; align-items: center; gap: 6px; }
+.gg-td-status { width: 84px; flex-shrink: 0; }
+.gg-td-reward { flex: 1; min-width: 0; }
+.gg-td-month { width: 88px; flex-shrink: 0; text-align: right; color: var(--gg-muted-ink); }
+
+/* Structured UID Space Row (Plan A / B / C) */
+.gg-space-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gg-space-row {
+  border-radius: 6px;
+  background: var(--gg-subtle-cell-bg);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  transition: background-color 120ms ease;
+}
+.gg-space-row.is-active {
+  background: var(--gg-nav-active-bg);
+}
+.gg-space-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gg-space-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gg-space-uid {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  font-variant-numeric: tabular-nums;
+}
+.gg-space-row.is-active .gg-space-uid { color: var(--gg-nav-active-ink); }
+.gg-space-sub {
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+.gg-space-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Split Hero + Auth Top Card (Plan B) */
+.gg-hero-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px 360px;
+  gap: 16px;
+  align-items: stretch;
+}
+.gg-v-hairline { width: 1px; background: var(--gg-border); }
+
+/* Compact Identity Strip (Plan C) */
+.gg-identity-strip {
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 12px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  position: relative;
+}
+
+/* Empty State Dual-Path Card */
+.gg-empty-center {
+  width: 100%;
+  max-width: 760px;
+  margin: 24px auto;
+}
+.gg-empty-paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* ===== Modals (ConfirmDialog + ContentDialog: QR Scan & UID Manager) ===== */
+.gg-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--gg-dialog-backdrop);
+  z-index: 60;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.gg-modal-backdrop.is-open { display: flex; }
+
+.gg-modal-card {
+  width: 440px;
+  max-width: 100%;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--gg-ink);
+}
+.gg-modal-card.is-wide { width: 580px; }
+
+.gg-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.gg-modal-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--gg-ink); }
+.gg-modal-desc { margin: 0; font-size: 13px; color: var(--gg-body-ink); line-height: 1.5; }
+.gg-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* QR Stage Box */
+.gg-qr-stage {
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.gg-qr-frame {
+  width: 216px;
+  height: 216px;
+  padding: 12px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid var(--gg-border);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gg-qr-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: rgba(37, 42, 54, 0.84);
+  color: #fbf8f3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.gg-steps {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.gg-step {
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+  text-align: center;
+}
+.gg-step.is-active {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+  border-color: var(--gg-accent);
+  font-weight: 500;
+}
+.gg-step.is-done {
+  background: var(--gg-positive-badge-bg);
+  color: var(--gg-positive-badge-ink);
+}
+
+/* Toast */
+.gg-toast {
+  position: absolute;
+  bottom: 20px;
+  right: 24px;
+  z-index: 70;
+  background: var(--gg-tooltip-bg);
+  color: var(--gg-tooltip-ink);
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.gg-toast.is-show { opacity: 1; transform: translateY(0); }
+
+/* ===== Annotation Badges (A-01 .. A-08) ===== */
+.gg-anno-badge {
+  position: absolute;
+  top: -10px;
+  right: 12px;
+  z-index: 25;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 2px solid var(--gg-paper);
+  background: var(--gg-anno-bg);
+  color: var(--gg-anno-ink);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.gg-anno-badge:hover { transform: scale(1.06); }
+.gg-anno-target.is-anno-selected {
+  outline: 2px solid var(--gg-anno-bg);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--gg-anno-ring);
+}
+
+/* ===== Bottom Audit Panel (Orca tokens) ===== */
+.audit-panel {
+  background: var(--card, #ffffff);
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: var(--radius, 8px);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.audit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.audit-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground, #171717);
+}
+
+.audit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 10px;
+}
+
+.audit-item {
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--background, #fafafa);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.audit-item:hover { border-color: #845e22; }
+.audit-item.is-selected {
+  border-color: #845e22;
+  background: var(--accent, #f4f1ea);
+}
+
+.audit-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.audit-id {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #845e22;
+  color: #fbf8f3;
+  font-variant-numeric: tabular-nums;
+}
+.audit-item-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground, #171717);
+}
+.audit-cap {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border, #d4d4d8);
+  color: var(--muted-foreground, #666666);
+  background: var(--card, #ffffff);
+}
+.audit-cap.is-bridge { border-color: #b7965c; color: #845e22; }
+
+.audit-line {
+  font-size: 12px;
+  color: var(--foreground, #27272a);
+  line-height: 1.45;
+}
+.audit-line strong { font-weight: 600; }
+.audit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.audit-jump {
+  appearance: none;
+  border: 1px solid var(--border, #d4d4d8);
+  background: var(--card, #ffffff);
+  color: var(--foreground, #171717);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.audit-jump:hover { background: var(--accent, #e4e4e7); }
+</style>
+</head>
+<body>
+<div class="review-root">
+  <!-- ===== Outer Control Bar ===== -->
+  <div class="control-bar">
+    <div class="control-row">
+      <div class="ctrl-group">
+        <span class="ctrl-label">布局方案</span>
+        <div class="seg-group" id="planGroup">
+          <button type="button" class="seg-btn" data-plan="current">现状（改造前）</button>
+          <button type="button" class="seg-btn is-rec is-active" data-plan="planA">方案 A · 双栏档案台（推荐）</button>
+          <button type="button" class="seg-btn" data-plan="planB">方案 B · 单栏 + 弹窗空间</button>
+          <button type="button" class="seg-btn" data-plan="planC">方案 C · 顶条 + 双页签</button>
+        </div>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-label">主题</span>
+        <div class="seg-group" id="themeGroup">
+          <button type="button" class="seg-btn is-active" data-theme="light">浅色 · 沙米琥珀金</button>
+          <button type="button" class="seg-btn" data-theme="dark">深色 · 冷石板终端绿</button>
+        </div>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-label">视口（1920×1280）</span>
+        <div class="seg-group" id="zoomGroup">
+          <button type="button" class="seg-btn is-active" data-zoom="fit">适配宽度</button>
+          <button type="button" class="seg-btn" data-zoom="native">100% 原始像素</button>
+        </div>
+      </div>
+    </div>
+    <div class="control-row">
+      <div class="ctrl-group">
+        <span class="ctrl-label">业务状态</span>
+        <div class="seg-group" id="sceneGroup">
+          <button type="button" class="seg-btn is-active" data-scene="normal">已绑定多 UID 正常</button>
+          <button type="button" class="seg-btn" data-scene="scanning">扫码登录与绑定中</button>
+          <button type="button" class="seg-btn" data-scene="empty">未登录首次空态</button>
+          <button type="button" class="seg-btn" data-scene="expired">授权过期 / 签到异常</button>
+        </div>
+      </div>
+      <div class="ctrl-group">
+        <button type="button" class="scope-toggle is-on" id="annoToggle">
+          <span class="chk"></span>
+          <span>逐条审核标注（A-01 ~ A-08）</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Brief Summary Strip ===== -->
+  <div class="plan-brief">
+    <div class="plan-brief-main" id="planBriefMain"></div>
+    <div class="plan-meta" id="scaleReadout">真实画布 1920×1280 · 等比缩放 100%</div>
+  </div>
+
+  <!-- ===== True 1920x1280 Interactive Stage ===== -->
+  <div class="stage-outer" id="stageOuter">
+    <div class="stage-viewport" id="stageViewport">
+      <div class="gg-window" id="ggWindow" data-gg-theme="light">
+        <!-- TopBar (48px, mirrors Station 1 finalized Home C v2 + AppShell.tsx) -->
+        <header class="gg-topbar">
+          <button type="button" class="gg-icon-btn" id="btnSidebarToggle" title="收起侧栏" aria-label="收起侧栏"></button>
+          <div class="gg-brand">
+            <span id="brandIcon"></span>
+            <span>Genshin-Go</span>
+          </div>
+          <div class="gg-spacer"></div>
+          <div class="gg-topbar-right">
+            <button type="button" class="gg-icon-btn" id="btnNotifToggle" title="通知中心" aria-label="通知中心"></button>
+            <button type="button" class="gg-icon-btn" id="btnThemeToggle" title="切换深色模式" aria-label="切换深色模式"></button>
+          </div>
+          <div class="gg-win-controls" aria-hidden="true">
+            <span class="gg-win-btn">—</span>
+            <span class="gg-win-btn">□</span>
+            <span class="gg-win-btn">✕</span>
+          </div>
+        </header>
+
+        <!-- TopBar Notification Center Popover (384px) -->
+        <section class="gg-notif-popover" id="ggNotifPopover" role="dialog" aria-label="通知中心"></section>
+
+        <!-- Shell Body: Sidebar + Account Content -->
+        <div class="gg-body">
+          <aside class="gg-sidebar" id="ggSidebar" aria-label="主导航">
+            <div class="gg-nav-scroll" id="ggNavScroll"></div>
+            <div class="gg-sidebar-bottom">
+              <div class="gg-hairline"></div>
+              <button type="button" class="gg-account-card is-active" id="ggAccountCard" aria-current="page"></button>
+              <button type="button" class="gg-nav-item" id="ggSettingsNav" data-nav="settings"></button>
+            </div>
+          </aside>
+
+          <main class="gg-content" id="ggContent" aria-label="主内容">
+            <div class="gg-page-shell" id="ggPageShell"></div>
+          </main>
+        </div>
+
+        <!-- Modal: QR Scan ContentDialog (Plans A / B / C) -->
+        <div class="gg-modal-backdrop" id="qrModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+          <div class="gg-modal-card" id="qrModalCard"></div>
+        </div>
+
+        <!-- Modal: UID Space Manager ContentDialog (Plan B) -->
+        <div class="gg-modal-backdrop" id="uidModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="uidModalTitle">
+          <div class="gg-modal-card is-wide" id="uidModalCard"></div>
+        </div>
+
+        <!-- Modal: High-Risk ConfirmDialog (Default focus Cancel, Esc closes) -->
+        <div class="gg-modal-backdrop" id="confirmModalBackdrop" role="alertdialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+          <div class="gg-modal-card" id="confirmModalCard"></div>
+        </div>
+
+        <!-- Non-blocking Feedback Toast -->
+        <div class="gg-toast" id="ggToast" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Bottom Audit Checklist (Bidirectional with Canvas A-01..A-08) ===== -->
+  <section class="audit-panel" id="auditPanel"></section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ===== Lucide Stroke-Width=2 Inline SVG Icons (pure inline markup) =====
+  function svg(paths, size) {
+    var s = size || 20;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
+  }
+
+  var ICONS = {
+    compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+    panelClose: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+    panelOpen: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    moon: '<path d="M20.98 13.32A9 9 0 0 1 10.68 3.02 9 9 0 1 0 20.98 13.32Z"/>',
+    home: '<path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-8a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v8"/>',
+    gamepad: '<line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/>',
+    pkg: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/>',
+    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+    database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+    puzzle: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    chevronRight: '<path d="m9 18 6-6-6-6"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+    calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+    heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+    layers: '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>',
+    star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    alertTri: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    dismiss: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    qr: '<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>',
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>'
+  };
+
+  var NAV_ITEMS = [
+    { key: 'home', label: '首页', icon: 'home' },
+    { key: 'game', label: '游戏管理', icon: 'gamepad' },
+    { key: 'profile', label: '已拥有角色', icon: 'users' },
+    { key: 'wishes', label: '祈愿分析', icon: 'sparkles' },
+    { key: 'inventory', label: '背包仓库', icon: 'pkg' },
+    { key: 'achievements', label: '成就管理', icon: 'trophy' },
+    { key: 'encyclopedia', label: '游戏资料库', icon: 'database' },
+    { key: 'plugins', label: '插件管理', icon: 'puzzle' }
+  ];
+
+  // ===== Deterministic Pseudo-QR SVG Generator (pure inline SVG, zero external URLs) =====
+  function renderQrSvg(seed) {
+    var n = 21;
+    var rects = [];
+    function finder(ox, oy) {
+      rects.push('<rect x="' + ox + '" y="' + oy + '" width="7" height="7" fill="#171717"/>');
+      rects.push('<rect x="' + (ox + 1) + '" y="' + (oy + 1) + '" width="5" height="5" fill="#ffffff"/>');
+      rects.push('<rect x="' + (ox + 2) + '" y="' + (oy + 2) + '" width="3" height="3" fill="#171717"/>');
+    }
+    finder(0, 0);
+    finder(14, 0);
+    finder(0, 14);
+    var hash = seed * 2654435761;
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        var inFinder = (x < 8 && y < 8) || (x > 12 && y < 8) || (x < 8 && y > 12);
+        if (inFinder) continue;
+        hash = (hash * 1664525 + 1013904223) >>> 0;
+        if ((hash & 7) < 4) {
+          rects.push('<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="#171717"/>');
+        }
+      }
+    }
+    return '<svg width="192" height="192" viewBox="0 0 21 21" shape-rendering="crispEdges" aria-label="米游社授权二维码">' + rects.join('') + '</svg>';
+  }
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function maskUid(uid) {
+    if (!uid || uid.length <= 4) return uid || '—';
+    return uid.slice(0, 2) + '*****' + uid.slice(-2);
+  }
+
+  // ===== Audit Checklist Metadata (A-01 .. A-08) =====
+  var AUDIT_ITEMS = [
+    {
+      id: 'A-01',
+      name: '页头操作栏与主 CTA 权重',
+      cap: '纯前端布局 + 1 项时间戳桥接',
+      bridge: true,
+      jump: 'expired',
+      problem: '页头「切换 UID · 123450541」与下方身份卡、侧栏重复打印同一 UID，且点击后抽屉在页面中部 400px 之外展开；过期态页面同时出现 3 个「重新扫码续期」按钮。',
+      fix: '页头精简为标题 + 同步时间戳 + 唯一动态主动作；方案 A 将多 UID 空间提升至右栏常驻、方案 B 改为聚焦弹窗；授权过期时主 CTA 单点收口到页头/顶部警告条。',
+      tradeoff: '正常态下「刷新米游社资料」是否保持为唯一主按钮，或降级为次按钮让画面更冷静。'
+    },
+    {
+      id: 'A-02',
+      name: '身份档案、6 项战绩与授权凭据解耦',
+      cap: '纯前端布局 + updated_at 透出',
+      bridge: true,
+      jump: 'normal',
+      problem: '三类语义硬塞在一张 1544px 通栏卡中；战绩 6 项用 14px 常规体与标签挤在同一行扫读性弱；按钮重复拼接「：200000001」且缺同步时间。',
+      fix: '战绩升级为双层键值平面格（12px 标签 + 16px/600 等宽值）；按钮动词化去重；补充「上次同步时间」；将「检查授权」与高危「移除账号」清晰分层。',
+      tradeoff: '授权凭据与身份档案合卡分栏（方案 B）还是拆成独立右栏卡片（方案 A）。'
+    },
+    {
+      id: 'A-03',
+      name: '本地数据概览容器与元信息规范',
+      cap: '纯前端布局（复用现有快照）',
+      bridge: false,
+      jump: 'normal',
+      problem: '数据概览裸铺在画布底上与上下卡片断层；来源旁 Info 图标 tooltip 仅复述「米游社资料与本机记录」；「查看已拥有角色」混入 delta 槽位。',
+      fix: '收入标准 Card 容器 + 内部 6 格 SUBTLE_CELL_BG 平面单元（零卡套卡）；删除复述型 Info tooltip；第二行仅显示真实增量或快照状态。',
+      tradeoff: '摩拉是否保持只读或同样导向背包仓库。'
+    },
+    {
+      id: 'A-04',
+      name: '扫码登录与授权续期模态化',
+      cap: '纯前端交互升级（复用 ScanSnapshot）',
+      bridge: false,
+      jump: 'scanning',
+      problem: '二维码无容器裸插在页面中部，触发时整页向下撑裂 350px，深色主题纯白块突兀；5 个扫码阶段仅用单行文字提示。',
+      fix: '升级为标准 ContentDialog 模态扫码窗（440px、安全静区白底 + 3 步状态进度条 + 过期遮罩一键刷新 + Esc 取消），续期时标题醒目具名目标账号。',
+      tradeoff: '无明显争议，明显优于内联撑裂。'
+    },
+    {
+      id: 'A-05',
+      name: '多 UID 数据空间常驻/弹窗管理与防误触',
+      cap: '纯前端为主（附带昵称需小幅桥接）',
+      bridge: true,
+      jump: 'normal',
+      problem: '空间面板默认隐藏；多个 UID 与「移除」按钮横排混挤极易误触；高危「移除空间」裸露，较轻「删除历史记录」反而藏在二级「资料管理」里；新建按钮独自另起一行。',
+      fix: '改为一 UID 一行的结构化列表（选中面 + 绑定标签 + 右侧动作区）；新建输入框与按钮同行 36px 对齐；高危「清空历史」与「移除空间」统一受控并经 ConfirmDialog 二次确认。',
+      tradeoff: '右栏常驻空间列表（方案 A）vs 页头触发管理弹窗（方案 B）vs 独立页签（方案 C）。'
+    },
+    {
+      id: 'A-06',
+      name: '社区与游戏双签到镜像对齐及 7 日日历',
+      cap: '纯前端布局 + 游戏记录结构化桥接',
+      bridge: true,
+      jump: 'normal',
+      problem: '社区卡缺状态徽标且标题复述「社区签到：」、日历放在卡外且标题写「本月」实为近 7 日；游戏卡多出重复 UID 与注释句，历史仅为「·」拼接纯文本。',
+      fix: '双卡顶部/指标/开关/折叠记录严格镜像；删去注释句与重复时区行；内置交互式 7 日状态格（点击即看当日奖励），展开后两卡统一使用对齐数据表格。',
+      tradeoff: '7 日状态格是否常驻露出，明细表默认折叠（推荐）或直接展开。'
+    },
+    {
+      id: 'A-07',
+      name: '空态、仅本地态与过期降级态治理',
+      cap: '纯前端条件渲染',
+      bridge: false,
+      jump: 'empty',
+      problem: '首次空态下页头「切换 UID」与空态「打开 UID 管理」重复；仅本地 UID 时 6 项战绩全为「—」占屏；过期态 3 处重复出现续期按钮。',
+      fix: '空态收口为双路径居中引导卡（扫码绑定 vs 一步建本地空间）并隐藏空页头切换按钮；仅本地态自动隐藏空战绩行；过期态顶部单点告警 + 唯一主按钮。',
+      tradeoff: '仅本地 UID 时是否完全隐藏米游社战绩区（推荐隐藏）。'
+    },
+    {
+      id: 'A-08',
+      name: '跨页去重与顶栏通知中心衔接',
+      cap: '纯前端展示裁剪',
+      bridge: false,
+      jump: 'normal',
+      problem: '侧栏账号卡与首页已常驻呈现当前 UID 与签到摘要，账号页仍在 5 处重复打印同一 UID，且异步操作回执散落于 4 个页面横幅槽位。',
+      fix: '正文仅身份区展示一次完整 UID（配脱敏开关），已绑定同 UID 时授权区用短徽标替代重复打印；异步完成/续期回执同步写入顶栏通知中心，正文保持干净。',
+      tradeoff: '保持与第 1 站首页方案 C · v2 顶栏通知中心完全一致。'
+    }
+  ];
+
+  // ===== Plan Metadata =====
+  var PLAN_META = {
+    current: {
+      tag: '现状（改造前）',
+      rec: false,
+      desc: '还原当前 ui/account/AccountPage.tsx：全员 1600px 单栏堆叠，数据概览无卡片承托，UID 抽屉隐藏在中部，扫码裸插页面，双签到结构不对称。'
+    },
+    planA: {
+      tag: '方案 A · 推荐主推',
+      rec: true,
+      desc: '1600px 双栏档案台：左栏专注当前 UID 战绩、本地数据与镜像双签到（含 7 日格）；右栏 432px 常驻多 UID 空间列表与米游社授权卡；扫码走 ContentDialog。'
+    },
+    planB: {
+      tag: '方案 B · 单栏聚焦',
+      rec: false,
+      desc: '1440px 单栏呼吸流：顶部身份与授权左右分治，页头「管理 UID 空间」唤起独立工作区管理弹窗，主视图高度聚焦当前活跃角色与双签到。'
+    },
+    planC: {
+      tag: '方案 C · 双页签分治',
+      rec: false,
+      desc: '1440px 顶部紧凑身份横条 + 双页签（概览与签到 / UID 空间与授权），将低频高危维护操作彻底隔离出日常高频浏览视野。'
+    }
+  };
+
+  // ===== Realistic Seeded Business State Builder =====
+  function buildSceneData(scene) {
+    var baseNotifs = [
+      { id: 101, tone: 'accent', title: '今日双签到已完成', time: '09:12', msg: '社区签到已领取 30 米游币；游戏签到已领取原石 × 20（本月 15 天）。', unread: false },
+      { id: 102, tone: 'neutral', title: '米游社战绩缓存已更新', time: '09:12', msg: '已同步 UID 123450541（望月旅人 · 天空岛）最新战绩概况。', unread: false }
+    ];
+
+    var uidProfiles = {
+      '123450541': {
+        uid: '123450541',
+        nickname: '望月旅人',
+        region: '天空岛',
+        bound: true,
+        updatedAt: '2026-12-26 09:12',
+        stats: { rank: '60', days: '986', ach: '1,380', friend: '26', abyss: '12-3', theater: '第 10 幕' },
+        sourceText: '米游社资料 + 本地记录',
+        snapshots: 2,
+        metrics: [
+          { id: 'mora', title: '摩拉', val: '700万', delta: '+42万 较上一份', target: null },
+          { id: 'wishes', title: '祈愿记录', val: '1,248', delta: '已保存', target: 'wishes' },
+          { id: 'chars', title: '已拥有角色', val: '70', delta: '米游社与本地同步', target: 'profile' },
+          { id: 'weapons', title: '武器', val: '184', delta: '+2 较上一份', target: 'inventory' },
+          { id: 'artifacts', title: '圣遗物', val: '1,426', delta: '+18 较上一份', target: 'inventory' },
+          { id: 'lowArt', title: '4 星 / 3 星圣遗物', val: '164 / 38', delta: '+4 / -2 较上一份', target: 'inventory' }
+        ]
+      },
+      '100000002': {
+        uid: '100000002',
+        nickname: '本地游戏空间',
+        region: null,
+        bound: false,
+        updatedAt: null,
+        stats: { rank: '—', days: '—', ach: '412', friend: '—', abyss: '—', theater: '—' },
+        sourceText: '本地记录',
+        snapshots: 1,
+        metrics: [
+          { id: 'mora', title: '摩拉', val: '128.4万', delta: '需 2 份快照', target: null },
+          { id: 'wishes', title: '祈愿记录', val: '326', delta: '已保存', target: 'wishes' },
+          { id: 'chars', title: '已拥有角色', val: '28', delta: '本地捕获', target: 'profile' },
+          { id: 'weapons', title: '武器', val: '62', delta: '需 2 份快照', target: 'inventory' },
+          { id: 'artifacts', title: '圣遗物', val: '418', delta: '需 2 份快照', target: 'inventory' },
+          { id: 'lowArt', title: '4 星 / 3 星圣遗物', val: '52 / 14', delta: '需 2 份快照', target: 'inventory' }
+        ]
+      }
+    };
+
+    var commDaysNormal = [
+      { date: '2026-12-26', short: '26日', today: true, status: '已领取', tone: 'done', reward: '30 米游币' },
+      { date: '2026-12-25', short: '25日', today: false, status: '已领取', tone: 'done', reward: '30 米游币' },
+      { date: '2026-12-24', short: '24日', today: false, status: '已领取', tone: 'done', reward: '30 米游币' },
+      { date: '2026-12-23', short: '23日', today: false, status: '未检查', tone: 'neutral', reward: '未知' },
+      { date: '2026-12-22', short: '22日', today: false, status: '已领取', tone: 'done', reward: '30 米游币' },
+      { date: '2026-12-21', short: '21日', today: false, status: '已领取', tone: 'done', reward: '30 米游币' },
+      { date: '2026-12-20', short: '20日', today: false, status: '已领取', tone: 'done', reward: '30 米游币' }
+    ];
+
+    var gameDaysNormal = [
+      { date: '2026-12-26', short: '26日', today: true, status: '已签到', tone: 'done', reward: '原石 × 20', month: '本月 15 天' },
+      { date: '2026-12-25', short: '25日', today: false, status: '已签到', tone: 'done', reward: '摩拉 × 8,000', month: '本月 14 天' },
+      { date: '2026-12-24', short: '24日', today: false, status: '已签到', tone: 'done', reward: '精锻用魔矿 × 4', month: '本月 13 天' },
+      { date: '2026-12-23', short: '23日', today: false, status: '未检查', tone: 'neutral', reward: '—', month: '—' },
+      { date: '2026-12-22', short: '22日', today: false, status: '已签到', tone: 'done', reward: '大英雄的经验 × 3', month: '本月 12 天' },
+      { date: '2026-12-21', short: '21日', today: false, status: '已签到', tone: 'done', reward: '原石 × 20', month: '本月 11 天' },
+      { date: '2026-12-20', short: '20日', today: false, status: '已签到', tone: 'done', reward: '冒险家的经验 × 5', month: '本月 10 天' }
+    ];
+
+    if (scene === 'empty') {
+      return {
+        auth: null,
+        activeUid: null,
+        uids: [],
+        uidProfiles: {},
+        spacesOpenCurrent: false,
+        authManaging: false,
+        historyManaging: false,
+        refreshing: false,
+        scan: { kind: 'idle', seed: 1, targetAccountId: null, message: null },
+        spacesMessage: null,
+        authMessage: null,
+        community: null,
+        game: null,
+        notifications: [
+          { id: 201, tone: 'neutral', title: '尚未配置账号', time: '刚刚', msg: '扫码添加米哈游账号或创建本地 UID 数据空间即可开始记录。', unread: true }
+        ]
+      };
+    }
+
+    if (scene === 'scanning') {
+      return {
+        auth: null,
+        activeUid: '100000002',
+        uids: ['100000002'],
+        uidProfiles: { '100000002': uidProfiles['100000002'] },
+        spacesOpenCurrent: false,
+        authManaging: false,
+        historyManaging: false,
+        refreshing: false,
+        scan: { kind: 'ready', seed: 7, targetAccountId: null, message: '等待扫描：请使用米游社扫码' },
+        spacesMessage: null,
+        authMessage: null,
+        community: null,
+        game: null,
+        notifications: [
+          { id: 301, tone: 'neutral', title: '等待米游社扫码授权', time: '刚刚', msg: '二维码已生成，请在手机端米游社扫描并确认。', unread: true }
+        ]
+      };
+    }
+
+    if (scene === 'expired') {
+      var commDaysExp = commDaysNormal.slice();
+      commDaysExp[0] = { date: '2026-12-26', short: '26日', today: true, status: '失败', tone: 'fail', reward: '未领取' };
+      var gameDaysExp = gameDaysNormal.slice();
+      gameDaysExp[0] = { date: '2026-12-26', short: '26日', today: true, status: '授权不可用', tone: 'warn', reward: '—', month: '本月 14 天' };
+      return {
+        auth: { accountId: '200000001', verifiedUid: '123450541', needsRenewal: true, checking: false },
+        activeUid: '123450541',
+        uids: ['123450541', '100000002'],
+        uidProfiles: uidProfiles,
+        spacesOpenCurrent: false,
+        authManaging: false,
+        historyManaging: false,
+        refreshing: false,
+        scan: { kind: 'idle', seed: 3, targetAccountId: null, message: null },
+        spacesMessage: null,
+        authMessage: null,
+        community: {
+          statusLabel: '失败，签到授权不可用',
+          statusShort: '授权失效',
+          tone: 'danger',
+          rewardLabel: '未领取',
+          needsRenewal: true,
+          retryLabel: null,
+          days: commDaysExp,
+          selectedDay: 0,
+          tableOpen: false
+        },
+        game: {
+          statusLabel: '授权不可用',
+          tone: 'warning',
+          monthValue: '本月已签 14 天',
+          rewardValue: '待签到后确认',
+          autoOn: false,
+          autoEnabled: false,
+          autoLabel: '已暂停',
+          actionLabel: null,
+          needsRenewal: true,
+          hint: '米游社授权已失效，请重新扫码续期。',
+          days: gameDaysExp,
+          selectedDay: 0,
+          tableOpen: false
+        },
+        notifications: [
+          { id: 401, tone: 'danger', title: '米游社授权已失效', time: '09:15', msg: '账号 200000001 自动签到与资料刷新已暂停，请重新扫码续期。', unread: true },
+          { id: 402, tone: 'warning', title: '今日社区与游戏签到未完成', time: '09:15', msg: '因授权失效跳过今日自动签到，续期后将自动补检今日状态。', unread: true }
+        ]
+      };
+    }
+
+    // Default: normal bound multi-UID
+    return {
+      auth: { accountId: '200000001', verifiedUid: '123450541', needsRenewal: false, checking: false },
+      activeUid: '123450541',
+      uids: ['123450541', '100000002'],
+      uidProfiles: uidProfiles,
+      spacesOpenCurrent: false,
+      authManaging: false,
+      historyManaging: false,
+      refreshing: false,
+      scan: { kind: 'idle', seed: 1, targetAccountId: null, message: null },
+      spacesMessage: null,
+      authMessage: null,
+      community: {
+        statusLabel: '已签到',
+        statusShort: '已领取',
+        tone: 'positive',
+        rewardLabel: '已领取 · 30 米游币',
+        needsRenewal: false,
+        retryLabel: null,
+        days: commDaysNormal,
+        selectedDay: 0,
+        tableOpen: false
+      },
+      game: {
+        statusLabel: '今日已签到',
+        tone: 'accent',
+        monthValue: '本月已签 15 天',
+        rewardValue: '原石 × 20',
+        autoOn: true,
+        autoEnabled: true,
+        autoLabel: '已开启',
+        actionLabel: null,
+        needsRenewal: false,
+        hint: null,
+        days: gameDaysNormal,
+        selectedDay: 0,
+        tableOpen: false
+      },
+      notifications: baseNotifs
+    };
+  }
+
+  // ===== Global Preview App State =====
+  var state = {
+    plan: 'planA',
+    theme: 'light',
+    zoom: 'fit',
+    scene: 'normal',
+    annotationsOn: true,
+    selectedAudit: 'A-01',
+    collapsed: false,
+    notifOpen: false,
+    uidMasked: false,
+    planCTab: 'overview',
+    uidModalOpen: false,
+    uidDraft: '',
+    confirmModal: null,
+    data: buildSceneData('normal')
+  };
+
+  var toastTimer = null;
+  var nextNotifId = 900;
+
+  function showToast(msg) {
+    var el = document.getElementById('ggToast');
+    el.textContent = msg;
+    el.classList.add('is-show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove('is-show');
+    }, 2400);
+  }
+
+  function pushNotif(tone, title, msg) {
+    state.data.notifications.unshift({
+      id: ++nextNotifId,
+      tone: tone,
+      title: title,
+      time: '刚刚',
+      msg: msg,
+      unread: true
+    });
+  }
+
+  function currentProfile() {
+    var d = state.data;
+    if (!d.activeUid) return null;
+    return d.uidProfiles[d.activeUid] || {
+      uid: d.activeUid,
+      nickname: '本地游戏空间',
+      region: null,
+      bound: !!(d.auth && d.auth.verifiedUid === d.activeUid),
+      updatedAt: null,
+      stats: { rank: '—', days: '—', ach: '—', friend: '—', abyss: '—', theater: '—' },
+      sourceText: '本地记录',
+      snapshots: 0,
+      metrics: [
+        { id: 'mora', title: '摩拉', val: '—', delta: '暂无快照', target: null },
+        { id: 'wishes', title: '祈愿记录', val: '0', delta: '导入 UIGF 记录', target: 'wishes' },
+        { id: 'chars', title: '已拥有角色', val: '—', delta: '暂无同步', target: 'profile' },
+        { id: 'weapons', title: '武器', val: '—', delta: '暂无快照', target: 'inventory' },
+        { id: 'artifacts', title: '圣遗物', val: '—', delta: '暂无快照', target: 'inventory' },
+        { id: 'lowArt', title: '4 星 / 3 星圣遗物', val: '—', delta: '暂无快照', target: 'inventory' }
+      ]
+    };
+  }
+
+  function annoBadge(id) {
+    if (!state.annotationsOn) return '';
+    return '<button type="button" class="gg-anno-badge" data-anno="' + id + '" title="点击定位审核项 ' + id + '">' + id + '</button>';
+  }
+
+  function annoClass(id) {
+    return (state.annotationsOn && state.selectedAudit === id) ? ' gg-anno-target is-anno-selected' : ' gg-anno-target';
+  }
+
+  // ===== Viewport Scaling (True 1920x1280 Desktop Canvas) =====
+  function updateStageScale() {
+    var outer = document.getElementById('stageOuter');
+    var vp = document.getElementById('stageViewport');
+    var win = document.getElementById('ggWindow');
+    var readout = document.getElementById('scaleReadout');
+    if (!outer || !vp || !win) return;
+    if (state.zoom === 'native') {
+      vp.classList.add('is-native');
+      vp.style.height = '760px';
+      win.style.transform = 'none';
+      readout.textContent = '真实画布 1920×1280 · 100% 原始像素（支持横纵滚览）';
+      return;
+    }
+    vp.classList.remove('is-native');
+    var availW = outer.clientWidth || 960;
+    var scale = Math.min(1, availW / 1920);
+    win.style.transform = 'scale(' + scale.toFixed(4) + ')';
+    vp.style.height = Math.round(1280 * scale) + 'px';
+    readout.textContent = '真实画布 1920×1280 · 等比缩放 ' + Math.round(scale * 100) + '%';
+  }
+
+  // ===== Render Chrome (TopBar, Notification Center, Sidebar) =====
+  function renderChrome() {
+    var win = document.getElementById('ggWindow');
+    win.setAttribute('data-gg-theme', state.theme);
+
+    document.getElementById('brandIcon').innerHTML = svg(ICONS.compass, 20);
+    var btnSb = document.getElementById('btnSidebarToggle');
+    btnSb.innerHTML = svg(state.collapsed ? ICONS.panelOpen : ICONS.panelClose, 20);
+    btnSb.title = state.collapsed ? '展开侧栏' : '收起侧栏';
+    btnSb.setAttribute('aria-label', btnSb.title);
+
+    var btnTh = document.getElementById('btnThemeToggle');
+    btnTh.innerHTML = svg(state.theme === 'dark' ? ICONS.sun : ICONS.moon, 20);
+    btnTh.title = state.theme === 'dark' ? '切换浅色模式' : '切换深色模式';
+    btnTh.setAttribute('aria-label', btnTh.title);
+
+    // Notification Bell Button
+    var notifs = state.data.notifications;
+    var unread = notifs.filter(function (n) { return n.unread; }).length;
+    var hasDanger = notifs.some(function (n) { return n.unread && n.tone === 'danger'; });
+    var hasWarn = notifs.some(function (n) { return n.unread && n.tone === 'warning'; });
+    var btnNotif = document.getElementById('btnNotifToggle');
+    btnNotif.className = 'gg-icon-btn' + (state.notifOpen ? ' is-open' : '');
+    var badgeHtml = '';
+    if (unread > 0) {
+      badgeHtml = '<span class="gg-bell-badge' + (hasDanger ? ' is-danger' : hasWarn ? ' is-warning' : '') + '">' + unread + '</span>';
+    }
+    btnNotif.innerHTML = svg(ICONS.bell, 20) + badgeHtml;
+
+    // Notification Popover
+    var pop = document.getElementById('ggNotifPopover');
+    pop.className = 'gg-notif-popover' + (state.notifOpen ? ' is-open' : '');
+    var listHtml = '';
+    if (notifs.length === 0) {
+      listHtml = '<div class="gg-notif-empty">暂无通知记录</div>';
+    } else {
+      listHtml = notifs.map(function (n) {
+        return '<div class="gg-notif-item' + (n.unread ? ' is-unread' : '') + '" data-read-notif="' + n.id + '">' +
+          '<span class="gg-dot is-md is-' + n.tone + '" style="margin-top:5px;"></span>' +
+          '<div class="gg-notif-item-body">' +
+            '<div class="gg-notif-item-top">' +
+              '<span class="gg-notif-item-title">' + esc(n.title) + '</span>' +
+              '<span class="gg-notif-item-time">' + esc(n.time) + '</span>' +
+            '</div>' +
+            '<div class="gg-notif-item-msg">' + esc(n.msg) + '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+    pop.innerHTML =
+      '<div class="gg-notif-head">' +
+        '<h3 class="gg-notif-title">通知中心</h3>' +
+        (unread > 0 ? '<span class="gg-badge is-subtle">' + unread + ' 条未读</span>' : '') +
+        '<div class="gg-notif-head-actions">' +
+          '<button type="button" class="gg-text-btn" data-act="mark-all-read"' + (unread === 0 ? ' disabled' : '') + '>全部已读</button>' +
+          '<button type="button" class="gg-text-btn" data-act="clear-notifs"' + (notifs.length === 0 ? ' disabled' : '') + '>清空</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="gg-notif-list">' + listHtml + '</div>';
+
+    // Sidebar
+    var sb = document.getElementById('ggSidebar');
+    sb.className = 'gg-sidebar' + (state.collapsed ? ' is-collapsed' : '');
+    document.getElementById('ggNavScroll').innerHTML = NAV_ITEMS.map(function (item) {
+      return '<button type="button" class="gg-nav-item" data-nav="' + item.key + '" title="' + item.label + '">' +
+        '<span class="gg-nav-icon">' + svg(ICONS[item.icon], 20) + '</span>' +
+        '<span class="gg-nav-label">' + item.label + '</span>' +
+      '</button>';
+    }).join('');
+
+    var settingsNav = document.getElementById('ggSettingsNav');
+    settingsNav.innerHTML =
+      '<span class="gg-nav-icon">' + svg(ICONS.settings, 20) + '</span>' +
+      '<span class="gg-nav-label">系统设置</span>';
+
+    // Sidebar Bottom Account Card (Active!)
+    var d = state.data;
+    var prof = currentProfile();
+    var accName = prof ? prof.nickname : '未登录账号';
+    var accUid = d.activeUid ? ('UID ' + d.activeUid) : (d.auth ? '未选择 UID' : '添加账号');
+    var accTone = 'neutral';
+    var accStatus = '未授权';
+    if (d.auth) {
+      if (d.auth.needsRenewal) {
+        accTone = 'danger';
+        accStatus = '授权失效';
+      } else if (d.community && d.community.tone === 'positive' && d.game && d.game.tone === 'accent') {
+        accTone = 'positive';
+        accStatus = '已签到';
+      } else if ((d.community && d.community.tone === 'positive') || (d.game && d.game.tone === 'accent')) {
+        accTone = 'warning';
+        accStatus = '部分签到';
+      } else {
+        accTone = 'accent';
+        accStatus = '已授权';
+      }
+    }
+
+    var accCard = document.getElementById('ggAccountCard');
+    accCard.title = accUid;
+    accCard.innerHTML =
+      '<div class="gg-acc-collapsed">' +
+        '<span class="gg-avatar' + (d.auth ? ' is-bound' : '') + '" style="width:32px;height:32px;">' + svg(ICONS.user, 16) + '</span>' +
+      '</div>' +
+      '<div class="gg-acc-expanded" style="display:flex;flex-direction:column;gap:4px;min-width:0;">' +
+        '<div class="gg-acc-top">' +
+          '<span class="gg-avatar' + (d.auth ? ' is-bound' : '') + '" style="width:28px;height:28px;">' + svg(ICONS.user, 16) + '</span>' +
+          '<span class="gg-acc-name">' + esc(accName) + '</span>' +
+          svg(ICONS.chevronRight, 16) +
+        '</div>' +
+        '<div class="gg-acc-sub">' +
+          '<span class="gg-dot is-' + accTone + '"></span>' +
+          '<span class="gg-acc-sub-status">' + esc(accStatus) + '</span>' +
+          '<span>·</span>' +
+          '<span class="gg-acc-sub-uid">' + esc(accUid) + '</span>' +
+        '</div>' +
+      '</div>';
+  }
+
+  // ===== Shared Building Blocks for Plans =====
+  function renderStatGrid(prof, colsClass) {
+    var s = prof.stats;
+    var items = [
+      { icon: 'compass', label: '冒险等阶', val: s.rank },
+      { icon: 'calendar', label: '活跃天数', val: s.days },
+      { icon: 'trophy', label: '成就总数', val: s.ach },
+      { icon: 'heart', label: '好感满级角色', val: s.friend },
+      { icon: 'layers', label: '深境螺旋', val: s.abyss },
+      { icon: 'star', label: '幻想真境剧诗', val: s.theater }
+    ];
+    return '<div class="gg-stat-grid' + (colsClass ? ' ' + colsClass : '') + '">' +
+      items.map(function (it) {
+        return '<div class="gg-subcell">' +
+          '<div class="gg-subcell-head">' + svg(ICONS[it.icon], 14) + '<span>' + it.label + '</span></div>' +
+          '<div class="gg-subcell-val">' + esc(it.val) + '</div>' +
+        '</div>';
+      }).join('') +
+    '</div>';
+  }
+
+  function renderDataOverviewCard(prof, colsClass) {
+    return '<section class="gg-card' + annoClass('A-03') + '">' +
+      annoBadge('A-03') +
+      '<div class="gg-card-heading-row">' +
+        '<h2 class="gg-card-heading">数据概览</h2>' +
+        '<span class="gg-meta">来源：' + esc(prof.sourceText) + ' · 已存 ' + prof.snapshots + ' 份快照</span>' +
+      '</div>' +
+      '<div class="gg-stat-grid' + (colsClass ? ' ' + colsClass : '') + '">' +
+        prof.metrics.map(function (m) {
+          var cls = 'gg-metric-tile' + (m.target ? '' : ' is-static');
+          var navAttr = m.target ? (' data-nav="' + m.target + '"') : '';
+          return '<button type="button" class="' + cls + '"' + navAttr + '>' +
+            '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;">' +
+              '<span class="gg-meta">' + esc(m.title) + '</span>' +
+              '<span class="gg-subcell-val">' + esc(m.val) + '</span>' +
+              '<span class="gg-subcell-delta">' + esc(m.delta) + '</span>' +
+            '</div>' +
+            (m.target ? '<span style="color:var(--gg-muted-ink);display:inline-flex;">' + svg(ICONS.chevronRight, 16) + '</span>' : '') +
+          '</button>';
+        }).join('') +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderSignInMirrorCards() {
+    var d = state.data;
+    if (!d.auth || !d.community || !d.game) return '';
+
+    var c = d.community;
+    var g = d.game;
+    var cDay = c.days[c.selectedDay] || c.days[0];
+    var gDay = g.days[g.selectedDay] || g.days[0];
+    var cDoneCount = c.days.filter(function (x) { return x.tone === 'done'; }).length;
+
+    // Community Card
+    var commHtml = '<section class="gg-card' + annoClass('A-06') + '">' +
+      annoBadge('A-06') +
+      '<div class="gg-card-heading-row">' +
+        '<div class="gg-card-title-group">' +
+          '<h2 class="gg-card-heading">社区签到</h2>' +
+          '<span class="gg-meta">米游社社区 · 米游币</span>' +
+        '</div>' +
+        '<span class="gg-badge is-' + c.tone + '">' + esc(c.statusShort) + '</span>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;">' +
+        '<div class="gg-prop-row"><span class="gg-prop-label">今日奖励</span><span class="gg-prop-val gg-tabular">' + esc(c.rewardLabel) + '</span></div>' +
+        '<div class="gg-prop-row"><span class="gg-prop-label">近 7 日已签</span><span class="gg-prop-val gg-tabular">' + cDoneCount + ' / 7 天</span></div>' +
+      '</div>' +
+      (c.needsRenewal
+        ? '<div class="gg-meta" style="color:var(--gg-warning-ink);">米游社授权已失效，续期后自动恢复。</div>'
+        : (c.retryLabel
+            ? '<div><button type="button" class="gg-btn is-sm" data-act="retry-community">' + esc(c.retryLabel) + '</button></div>'
+            : '')) +
+      '<div class="gg-hairline"></div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        '<div class="gg-card-heading-row">' +
+          '<span class="gg-meta" style="font-weight:500;color:var(--gg-ink);">近 7 日状态</span>' +
+          '<span class="gg-meta">北京时间 UTC+08:00</span>' +
+        '</div>' +
+        '<div class="gg-day-strip">' +
+          c.days.map(function (day, idx) {
+            return '<button type="button" class="gg-day-pill is-' + day.tone + (idx === c.selectedDay ? ' is-selected' : '') + '" data-select-comm-day="' + idx + '">' +
+              '<span class="gg-day-pill-date">' + (day.today ? '今日' : day.short) + '</span>' +
+              '<span class="gg-day-pill-state">' + esc(day.status) + '</span>' +
+            '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="gg-day-detail">' +
+          '<span>' + esc(cDay.date) + (cDay.today ? '（今日）' : '') + ' · ' + esc(cDay.status) + '</span>' +
+          '<span style="font-weight:500;color:var(--gg-ink);">' + esc(cDay.reward) + '</span>' +
+        '</div>' +
+        '<div class="gg-disclosure">' +
+          '<button type="button" class="gg-disclosure-btn" data-act="toggle-comm-table">' +
+            svg(c.tableOpen ? ICONS.chevronDown : ICONS.chevronRight, 16) +
+            '<span class="gg-disclosure-title">近 7 日签到明细</span>' +
+            '<span class="gg-disclosure-summary">' + (c.tableOpen ? '收起' : '展开 7 条记录') + '</span>' +
+          '</button>' +
+          (c.tableOpen ? (
+            '<div class="gg-table">' +
+              '<div class="gg-tr is-head"><span class="gg-td-date">北京日期</span><span class="gg-td-status">签到状态</span><span class="gg-td-reward">当日奖励</span></div>' +
+              c.days.map(function (day, idx) {
+                return '<div class="gg-tr' + (idx === c.selectedDay ? ' is-selected' : '') + '">' +
+                  '<span class="gg-td-date">' + esc(day.date) + (day.today ? '<span class="gg-badge is-subtle">今日</span>' : '') + '</span>' +
+                  '<span class="gg-td-status">' + esc(day.status) + '</span>' +
+                  '<span class="gg-td-reward">' + esc(day.reward) + '</span>' +
+                '</div>';
+              }).join('') +
+            '</div>'
+          ) : '') +
+        '</div>' +
+      '</div>' +
+    '</section>';
+
+    // Game Sign-In Card (Exact mirrored geometry)
+    var gameHtml = '<section class="gg-card">' +
+      '<div class="gg-card-heading-row">' +
+        '<div class="gg-card-title-group">' +
+          '<h2 class="gg-card-heading">游戏签到</h2>' +
+          '<span class="gg-meta">原神 · 天空岛（国服官服）</span>' +
+        '</div>' +
+        '<span class="gg-badge is-' + g.tone + '">' + esc(g.statusLabel) + '</span>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;">' +
+        '<div class="gg-prop-row"><span class="gg-prop-label">今日奖励</span><span class="gg-prop-val gg-tabular">' + esc(g.rewardValue) + '</span></div>' +
+        '<div class="gg-prop-row"><span class="gg-prop-label">本月累计</span><span class="gg-prop-val gg-tabular">' + esc(g.monthValue) + '</span></div>' +
+        '<div class="gg-prop-row" style="align-items:center;">' +
+          '<span class="gg-prop-label">自动游戏签到</span>' +
+          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '<button type="button" class="gg-switch' + (g.autoOn ? ' is-on' : '') + '" data-act="toggle-game-auto"' + (!g.autoEnabled ? ' disabled' : '') + ' role="switch" aria-checked="' + (g.autoOn ? 'true' : 'false') + '" aria-label="自动游戏签到"><span class="gg-switch-thumb"></span></button>' +
+            '<span class="gg-meta">' + esc(g.autoLabel) + '</span>' +
+            (g.actionLabel ? '<button type="button" class="gg-btn is-sm" data-act="manual-game-signin">' + esc(g.actionLabel) + '</button>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      (g.needsRenewal ? '<div class="gg-meta" style="color:var(--gg-warning-ink);">米游社授权已失效，续期后自动恢复。</div>' : '') +
+      '<div class="gg-hairline"></div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        '<div class="gg-card-heading-row">' +
+          '<span class="gg-meta" style="font-weight:500;color:var(--gg-ink);">近 7 日状态</span>' +
+          '<span class="gg-meta">北京时间 UTC+08:00</span>' +
+        '</div>' +
+        '<div class="gg-day-strip">' +
+          g.days.map(function (day, idx) {
+            return '<button type="button" class="gg-day-pill is-' + day.tone + (idx === g.selectedDay ? ' is-selected' : '') + '" data-select-game-day="' + idx + '">' +
+              '<span class="gg-day-pill-date">' + (day.today ? '今日' : day.short) + '</span>' +
+              '<span class="gg-day-pill-state">' + esc(day.status) + '</span>' +
+            '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="gg-day-detail">' +
+          '<span>' + esc(gDay.date) + (gDay.today ? '（今日）' : '') + ' · ' + esc(gDay.status) + '</span>' +
+          '<span style="font-weight:500;color:var(--gg-ink);">' + esc(gDay.reward) + (gDay.month !== '—' ? (' · ' + esc(gDay.month)) : '') + '</span>' +
+        '</div>' +
+        '<div class="gg-disclosure">' +
+          '<button type="button" class="gg-disclosure-btn" data-act="toggle-game-table">' +
+            svg(g.tableOpen ? ICONS.chevronDown : ICONS.chevronRight, 16) +
+            '<span class="gg-disclosure-title">近 7 日签到明细</span>' +
+            '<span class="gg-disclosure-summary">' + (g.tableOpen ? '收起' : '展开 7 条记录') + '</span>' +
+          '</button>' +
+          (g.tableOpen ? (
+            '<div class="gg-table">' +
+              '<div class="gg-tr is-head"><span class="gg-td-date">北京日期</span><span class="gg-td-status">签到状态</span><span class="gg-td-reward">当日奖励</span><span class="gg-td-month">本月累计</span></div>' +
+              g.days.map(function (day, idx) {
+                return '<div class="gg-tr' + (idx === g.selectedDay ? ' is-selected' : '') + '">' +
+                  '<span class="gg-td-date">' + esc(day.date) + (day.today ? '<span class="gg-badge is-subtle">今日</span>' : '') + '</span>' +
+                  '<span class="gg-td-status">' + esc(day.status) + '</span>' +
+                  '<span class="gg-td-reward">' + esc(day.reward) + '</span>' +
+                  '<span class="gg-td-month">' + esc(day.month) + '</span>' +
+                '</div>';
+              }).join('') +
+            '</div>'
+          ) : '') +
+        '</div>' +
+      '</div>' +
+    '</section>';
+
+    return '<div class="gg-signin-grid">' + commHtml + gameHtml + '</div>';
+  }
+
+  function renderAuthCardBody(compact) {
+    var d = state.data;
+    if (!d.auth) {
+      return '<div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start;">' +
+        '<div class="gg-card-heading-row" style="width:100%;">' +
+          '<h2 class="gg-card-heading">米游社授权</h2>' +
+          '<span class="gg-badge is-subtle">未授权</span>' +
+        '</div>' +
+        '<div class="gg-body-text">尚未保存米哈游账号，关联后可同步战绩与每日自动签到。</div>' +
+        '<button type="button" class="gg-btn is-primary" data-act="start-scan">' + svg(ICONS.qr, 16) + '<span>扫码添加米哈游账号</span></button>' +
+      '</div>';
+    }
+    var a = d.auth;
+    var sameUid = d.activeUid === a.verifiedUid;
+    return '<div style="display:flex;flex-direction:column;gap:10px;">' +
+      '<div class="gg-card-heading-row">' +
+        '<div class="gg-card-title-group">' +
+          '<h2 class="gg-card-heading">米游社授权</h2>' +
+          '<span class="gg-meta">账号 ' + esc(a.accountId) + '</span>' +
+        '</div>' +
+        '<span class="gg-badge is-' + (a.needsRenewal ? 'warning' : 'accent') + '">' + (a.needsRenewal ? '需续期' : '有效') + '</span>' +
+      '</div>' +
+      '<div class="gg-prop-row">' +
+        '<span class="gg-prop-label">绑定角色</span>' +
+        '<span class="gg-prop-val gg-tabular">' + (sameUid ? '已绑定当前 UID' : ('UID ' + esc(a.verifiedUid))) + '</span>' +
+      '</div>' +
+      (d.authMessage ? '<div class="gg-alert is-' + d.authMessage.tone + '"><span class="gg-alert-msg">' + esc(d.authMessage.text) + '</span></div>' : '') +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">' +
+        (a.needsRenewal
+          ? '<button type="button" class="gg-btn is-sm" data-act="start-scan">重新扫码续期</button>'
+          : '<button type="button" class="gg-btn is-sm" data-act="check-auth"' + (a.checking ? ' disabled' : '') + '>' + (a.checking ? '检查中…' : '检查授权') + '</button>') +
+        '<button type="button" class="gg-btn is-sm is-ghost" data-act="toggle-auth-manage">' +
+          '<span>更多管理</span>' + svg(d.authManaging ? ICONS.chevronDown : ICONS.chevronRight, 14) +
+        '</button>' +
+      '</div>' +
+      (d.authManaging ? (
+        '<div style="background:var(--gg-subtle-cell-bg);border-radius:6px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">' +
+          (!a.needsRenewal ? '<button type="button" class="gg-btn is-sm" data-act="start-scan">重新扫码</button>' : '') +
+          '<button type="button" class="gg-btn is-sm is-danger-quiet" data-act="confirm-remove-auth">移除米哈游账号</button>' +
+        '</div>'
+      ) : '') +
+    '</div>';
+  }
+
+  function renderSpacesCardContent(inModal) {
+    var d = state.data;
+    var rowsHtml = '';
+    if (d.uids.length === 0) {
+      rowsHtml = '<div class="gg-body-text" style="padding:8px 0;">暂无本地 UID 数据空间。</div>';
+    } else {
+      rowsHtml = '<div class="gg-space-list">' + d.uids.map(function (uid) {
+        var prof = d.uidProfiles[uid] || { nickname: '本地游戏空间', region: null, snapshots: 0 };
+        var isActive = d.activeUid === uid;
+        var isBound = !!(d.auth && d.auth.verifiedUid === uid);
+        return '<div class="gg-space-row' + (isActive ? ' is-active' : '') + '">' +
+          '<div class="gg-space-main">' +
+            '<div class="gg-space-top">' +
+              '<span class="gg-space-uid">UID ' + esc(uid) + '</span>' +
+              (isActive ? '<span class="gg-badge is-accent">当前</span>' : '') +
+              (isBound ? '<span class="gg-badge is-positive">已绑定米游社</span>' : '') +
+            '</div>' +
+            '<div class="gg-space-sub">' + esc(prof.nickname) + (prof.region ? (' · ' + esc(prof.region)) : '') + ' · ' + (prof.snapshots || 0) + ' 份快照</div>' +
+          '</div>' +
+          '<div class="gg-space-actions">' +
+            (!isActive ? '<button type="button" class="gg-btn is-sm" data-select-uid="' + esc(uid) + '">切换</button>' : '') +
+            '<button type="button" class="gg-btn is-sm is-ghost" data-confirm-clear-history="' + esc(uid) + '" title="清空该 UID 的本地历史记录但保留空间">清历史</button>' +
+            '<button type="button" class="gg-btn is-sm is-danger-quiet" data-confirm-remove-space="' + esc(uid) + '" title="永久移除该 UID 数据空间">移除</button>' +
+          '</div>' +
+        '</div>';
+      }).join('') + '</div>';
+    }
+
+    return (inModal ? '' : '<div class="gg-card-heading-row"><h2 class="gg-card-heading">游戏 UID 数据空间</h2><span class="gg-badge is-subtle">' + d.uids.length + ' 个空间</span></div>') +
+      rowsHtml +
+      '<div class="gg-hairline"></div>' +
+      '<div class="gg-form-row">' +
+        '<label class="gg-form-label" for="uidCreateInput" style="width:auto;min-width:68px;">新建 UID</label>' +
+        '<input id="uidCreateInput" class="gg-input" style="flex:1;min-width:150px;width:auto;" placeholder="9–10 位数字 UID" value="' + esc(state.uidDraft) + '" data-uid-input="1" />' +
+        '<button type="button" class="gg-btn" data-act="create-uid">创建空间</button>' +
+      '</div>' +
+      (d.spacesMessage ? '<div class="gg-alert is-' + d.spacesMessage.tone + '"><span class="gg-alert-msg">' + esc(d.spacesMessage.text) + '</span></div>' : '');
+  }
+
+  function renderExpiredAlertIfAny() {
+    var d = state.data;
+    if (!d.auth || !d.auth.needsRenewal) return '';
+    return '<div class="gg-alert is-warning' + annoClass('A-07') + '" style="position:relative;">' +
+      annoBadge('A-07') +
+      svg(ICONS.alertTri, 18) +
+      '<span class="gg-alert-msg">米游社授权已失效（账号 ' + esc(d.auth.accountId) + '），自动签到与战绩资料刷新已暂停。</span>' +
+      '<button type="button" class="gg-btn is-primary is-sm" data-act="start-scan">重新扫码续期</button>' +
+    '</div>';
+  }
+
+  function renderImprovedEmptyState() {
+    var d = state.data;
+    return '<div class="gg-empty-center">' +
+      '<section class="gg-card' + annoClass('A-07') + '" style="padding:24px;gap:16px;">' +
+        annoBadge('A-07') +
+        '<div style="display:flex;align-items:center;gap:12px;">' +
+          '<span class="gg-avatar" style="width:44px;height:44px;">' + svg(ICONS.user, 22) + '</span>' +
+          '<div>' +
+            '<h2 class="gg-card-heading">尚未配置米哈游账号或游戏 UID</h2>' +
+            '<div class="gg-meta">选择扫码绑定完整功能，或直接创建本地 UID 空间。</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="gg-empty-paths">' +
+          '<div class="gg-subcell" style="padding:16px;gap:10px;justify-content:space-between;">' +
+            '<div style="display:flex;flex-direction:column;gap:4px;">' +
+              '<span style="font-size:14px;font-weight:600;color:var(--gg-ink);">扫码添加米哈游账号</span>' +
+              '<span class="gg-meta">自动验证游戏 UID，开启战绩概览与每日双签到。</span>' +
+            '</div>' +
+            '<div><button type="button" class="gg-btn is-primary" data-act="start-scan">' + svg(ICONS.qr, 16) + '<span>扫码添加米哈游账号</span></button></div>' +
+          '</div>' +
+          '<div class="gg-subcell" style="padding:16px;gap:10px;justify-content:space-between;">' +
+            '<div style="display:flex;flex-direction:column;gap:4px;">' +
+              '<span style="font-size:14px;font-weight:600;color:var(--gg-ink);">仅创建本地 UID 空间</span>' +
+              '<span class="gg-meta">无需登录米游社，直接记录本地祈愿、背包与成就。</span>' +
+            '</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<input class="gg-input" style="width:168px;" placeholder="9–10 位数字 UID" value="' + esc(state.uidDraft) + '" data-uid-input="1" />' +
+              '<button type="button" class="gg-btn" data-act="create-uid">创建空间</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        (d.spacesMessage ? '<div class="gg-alert is-' + d.spacesMessage.tone + '"><span class="gg-alert-msg">' + esc(d.spacesMessage.text) + '</span></div>' : '') +
+      '</section>' +
+    '</div>';
+  }
+
+  // ===== Render CURRENT (Faithful Baseline of ui/account/AccountPage.tsx) =====
+  function renderCurrentPage() {
+    var d = state.data;
+    var prof = currentProfile();
+    var isEmpty = !d.activeUid && !d.auth;
+
+    var headerPrimary = '';
+    if (d.auth) {
+      if (d.auth.needsRenewal) {
+        headerPrimary = '<button type="button" class="gg-btn is-primary" data-act="start-scan">重新扫码续期</button>';
+      } else {
+        headerPrimary = '<button type="button" class="gg-btn is-primary" data-act="refresh-profile"' + (d.refreshing ? ' disabled' : '') + '>' + (d.refreshing ? '正在刷新资料…' : '刷新米游社资料') + '</button>';
+      }
+    } else if (d.activeUid && d.scan.kind === 'idle') {
+      headerPrimary = '<button type="button" class="gg-btn is-primary" data-act="start-scan">扫码添加米哈游账号</button>';
+    }
+
+    var html = '<div class="gg-page-header' + annoClass('A-01') + '">' +
+      annoBadge('A-01') +
+      '<h1 class="gg-page-title">账号管理</h1>' +
+      '<div class="gg-header-actions">' +
+        '<button type="button" class="gg-btn" data-act="toggle-spaces-current">' + (d.activeUid ? ('切换 UID · ' + esc(d.activeUid)) : '切换 UID') + '</button>' +
+        headerPrimary +
+      '</div>' +
+    '</div>';
+
+    if (isEmpty) {
+      html += '<section class="gg-card' + annoClass('A-07') + '">' +
+        annoBadge('A-07') +
+        '<h2 class="gg-card-heading">尚未保存米哈游账号</h2>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          (d.scan.kind === 'idle' ? '<button type="button" class="gg-btn is-primary" data-act="start-scan">扫码添加米哈游账号</button>' : '') +
+          '<button type="button" class="gg-btn" data-act="open-spaces-current">打开 UID 管理</button>' +
+        '</div>' +
+      '</section>';
+    } else if (prof) {
+      var uidDisplay = state.uidMasked ? maskUid(prof.uid) : prof.uid;
+      var relation = d.auth ? (prof.bound ? '已关联米哈游账号' : '未绑定米哈游账号') : '本地游戏数据';
+      html += '<section class="gg-card' + annoClass('A-02') + '">' +
+        annoBadge('A-02') +
+        '<div style="display:flex;align-items:center;gap:12px;">' +
+          '<span class="gg-avatar' + (prof.bound ? ' is-bound' : '') + '" style="width:56px;height:56px;">' + svg(ICONS.user, 26) + '</span>' +
+          '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span style="font-size:16px;font-weight:600;color:var(--gg-ink);">' + esc(prof.nickname) + '</span>' +
+              (prof.region ? '<span class="gg-badge">' + esc(prof.region) + '</span>' : '') +
+            '</div>' +
+            '<span class="gg-meta">' + relation + '</span>' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span class="gg-tabular" style="font-size:14px;font-weight:600;color:var(--gg-ink);">UID ' + esc(uidDisplay) + '</span>' +
+              '<button type="button" class="gg-icon-btn is-compact" data-act="toggle-mask" title="' + (state.uidMasked ? '显示完整 UID' : '隐藏完整 UID') + '">' + svg(state.uidMasked ? ICONS.eyeOff : ICONS.eye, 16) + '</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="gg-hairline"></div>' +
+        '<div class="gg-cur-stats-row">' +
+          [
+            ['compass', '冒险等阶', prof.stats.rank],
+            ['calendar', '活跃天数', prof.stats.days],
+            ['trophy', '成就总数', prof.stats.ach],
+            ['heart', '好感满级角色', prof.stats.friend],
+            ['layers', '深境螺旋', prof.stats.abyss],
+            ['star', '幻想真境剧诗', prof.stats.theater]
+          ].map(function (st) {
+            return '<div class="gg-cur-stat-cell">' +
+              '<span style="color:var(--gg-muted-ink);display:inline-flex;">' + svg(ICONS[st[0]], 16) + '</span>' +
+              '<span class="gg-meta">' + st[1] + '</span>' +
+              '<span class="gg-control-text gg-tabular">' + esc(st[2]) + '</span>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+        '<div class="gg-hairline"></div>' +
+        (d.auth ? (
+          '<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start;">' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<span class="gg-tabular" style="font-size:16px;font-weight:600;">米哈游账号：' + esc(d.auth.accountId) + '</span>' +
+              '<span class="gg-badge is-' + (d.auth.needsRenewal ? 'warning' : 'accent') + '">' + (d.auth.needsRenewal ? '需续期' : '有效') + '</span>' +
+            '</div>' +
+            '<span class="gg-body-text gg-tabular" style="color:var(--gg-ink);">已验证游戏 UID：' + esc(d.auth.verifiedUid) + '</span>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              (!d.auth.needsRenewal ? '<button type="button" class="gg-btn" data-act="start-scan">重新扫码：' + esc(d.auth.accountId) + '</button>' : '') +
+              '<button type="button" class="gg-btn" data-act="toggle-auth-manage">管理授权</button>' +
+            '</div>' +
+            (d.authManaging ? (
+              '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                '<button type="button" class="gg-btn" data-act="check-auth">检查授权：' + esc(d.auth.accountId) + '</button>' +
+                '<button type="button" class="gg-btn is-danger-quiet" data-act="confirm-remove-auth">移除账号：' + esc(d.auth.accountId) + '</button>' +
+              '</div>'
+            ) : '') +
+            (d.authMessage ? '<div class="gg-alert is-' + d.authMessage.tone + '"><span class="gg-alert-msg">' + esc(d.authMessage.text) + '</span></div>' : '') +
+          '</div>'
+        ) : (
+          '<div style="display:flex;flex-direction:column;gap:6px;">' +
+            '<h2 class="gg-card-heading">米游社授权</h2>' +
+            '<span class="gg-control-text">尚未保存米哈游账号</span>' +
+            '<span class="gg-meta">请扫码添加米哈游账号。</span>' +
+          '</div>'
+        )) +
+      '</section>';
+
+      // Current Naked DataOverview (No Card wrapper!)
+      html += '<section style="display:flex;flex-direction:column;gap:8px;position:relative;' + (state.annotationsOn && state.selectedAudit === 'A-03' ? 'outline:2px solid var(--gg-anno-bg);border-radius:6px;padding:4px;' : '') + '">' +
+        annoBadge('A-03') +
+        '<div class="gg-card-heading-row">' +
+          '<h2 class="gg-card-heading">数据概览</h2>' +
+          '<div style="display:flex;align-items:center;gap:4px;">' +
+            '<span class="gg-meta">来源：' + esc(prof.sourceText) + ' · 已存 ' + prof.snapshots + ' 份快照</span>' +
+            '<button type="button" class="gg-icon-btn is-compact" title="米游社资料与本机记录">' + svg(ICONS.info, 16) + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;">' +
+          prof.metrics.map(function (m) {
+            return '<button type="button" class="gg-cur-metric-btn"' + (m.target ? (' data-nav="' + m.target + '"') : '') + '>' +
+              '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">' +
+                '<span class="gg-meta">' + esc(m.title) + '</span>' +
+                '<div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">' +
+                  '<span class="gg-tabular" style="font-size:16px;font-weight:600;color:var(--gg-ink);">' + esc(m.val) + '</span>' +
+                  '<span class="gg-meta">' + esc(m.id === 'chars' ? '查看已拥有角色' : m.delta) + '</span>' +
+                '</div>' +
+              '</div>' +
+              (m.target ? svg(ICONS.chevronRight, 16) : '') +
+            '</button>';
+          }).join('') +
+        '</div>' +
+      '</section>';
+    }
+
+    // Current Inline QR Feedback Section (pushes layout down!)
+    if (d.scan.kind !== 'idle') {
+      html += '<section style="display:flex;flex-direction:column;gap:10px;align-items:flex-start;position:relative;padding:8px 0;' + (state.annotationsOn && state.selectedAudit === 'A-04' ? 'outline:2px solid var(--gg-anno-bg);border-radius:6px;padding:12px;' : '') + '">' +
+        annoBadge('A-04') +
+        (d.scan.targetAccountId ? '<span class="gg-control-text gg-tabular">正在续期米哈游账号：' + esc(d.scan.targetAccountId) + '</span>' : '') +
+        (d.scan.message ? '<div class="gg-alert"><span class="gg-alert-msg">' + esc(d.scan.message) + '</span></div>' : '') +
+        (d.scan.kind === 'ready' || d.scan.kind === 'scanned'
+          ? '<div style="width:240px;height:240px;padding:16px;border-radius:6px;background:#ffffff;border:1px solid var(--gg-border);display:flex;align-items:center;justify-content:center;">' + renderQrSvg(d.scan.seed) + '</div>'
+          : '') +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          '<button type="button" class="gg-btn" data-act="sim-qr-success">模拟扫码确认</button>' +
+          '<button type="button" class="gg-btn" data-act="refresh-qr">刷新二维码</button>' +
+          '<button type="button" class="gg-btn" data-act="cancel-scan">取消扫码</button>' +
+        '</div>' +
+      '</section>';
+    }
+
+    // Current Hidden-by-default SpacesPanel (in middle of page!)
+    if (d.spacesOpenCurrent) {
+      html += '<section class="gg-card' + annoClass('A-05') + '">' +
+        annoBadge('A-05') +
+        '<h2 class="gg-card-heading">游戏 UID 数据空间</h2>' +
+        '<div class="gg-control-text gg-tabular">' + (d.activeUid ? ('当前游戏 UID：' + esc(d.activeUid)) : '尚未选择游戏 UID') + '</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">' +
+          d.uids.map(function (uid) {
+            var active = uid === d.activeUid;
+            var bound = d.auth && d.auth.verifiedUid === uid;
+            return '<div style="display:flex;align-items:center;gap:4px;">' +
+              '<button type="button" class="gg-selectable' + (active ? ' is-selected' : '') + '" data-select-uid="' + esc(uid) + '">' + (active ? ('UID ' + esc(uid) + '（当前）') : ('切换至 UID：' + esc(uid))) + '</button>' +
+              (bound ? '<span class="gg-badge is-accent">已绑定</span>' : '') +
+              '<button type="button" class="gg-btn is-danger-quiet" data-confirm-remove-space="' + esc(uid) + '">移除</button>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+        '<div class="gg-form-row"><span class="gg-form-label">游戏 UID</span><input class="gg-input" placeholder="9–10 位数字 UID" value="' + esc(state.uidDraft) + '" data-uid-input="1" /></div>' +
+        '<div><button type="button" class="gg-btn" data-act="create-uid">创建 UID 数据空间</button></div>' +
+        (d.activeUid ? (
+          '<div style="display:flex;gap:8px;align-items:center;">' +
+            '<button type="button" class="gg-btn" data-act="toggle-hist-manage">资料管理</button>' +
+            (d.historyManaging ? '<button type="button" class="gg-btn" data-confirm-clear-history="' + esc(d.activeUid) + '">删除历史记录</button>' : '') +
+          '</div>'
+        ) : '') +
+        (d.spacesMessage ? '<div class="gg-alert is-' + d.spacesMessage.tone + '"><span class="gg-alert-msg">' + esc(d.spacesMessage.text) + '</span></div>' : '') +
+      '</section>';
+    }
+
+    // Current Asymmetric Sign-in Columns
+    if (d.auth && d.community && d.game) {
+      var c = d.community;
+      var g = d.game;
+      html += '<div class="gg-signin-grid">' +
+        '<div style="display:flex;flex-direction:column;gap:8px;min-width:0;position:relative;">' +
+          '<section class="gg-card' + annoClass('A-06') + '">' +
+            annoBadge('A-06') +
+            '<div class="gg-card-title-group"><h2 class="gg-card-heading">社区签到</h2><span class="gg-meta">米游社社区 · 米游币奖励</span></div>' +
+            '<div class="gg-control-text gg-tabular">社区签到：' + esc(c.statusLabel) + '</div>' +
+            '<div class="gg-prop-row"><span class="gg-prop-label">今日奖励</span><span class="gg-prop-val gg-tabular">' + esc(c.rewardLabel) + '</span></div>' +
+            '<div class="gg-prop-row"><span class="gg-prop-label">时区</span><span class="gg-prop-val">北京时间（UTC+08:00）</span></div>' +
+            (c.needsRenewal ? '<div style="display:flex;align-items:center;gap:8px;"><span class="gg-meta">请重新扫码续期。</span><button type="button" class="gg-btn" data-act="start-scan">重新扫码续期</button></div>' : '') +
+          '</section>' +
+          '<div class="gg-disclosure">' +
+            '<button type="button" class="gg-disclosure-btn" data-act="toggle-comm-table">' +
+              svg(c.tableOpen ? ICONS.chevronDown : ICONS.chevronRight, 16) +
+              '<span class="gg-disclosure-title">本月签到日历与奖励</span>' +
+              '<span class="gg-disclosure-summary">近七个北京日期 · UTC+08:00</span>' +
+            '</button>' +
+            (c.tableOpen ? (
+              '<div class="gg-table">' +
+                '<div class="gg-tr is-head"><span class="gg-td-date">北京日期</span><span class="gg-td-status">签到状态</span><span class="gg-td-reward">当日奖励</span></div>' +
+                c.days.map(function (day) {
+                  return '<div class="gg-tr"><span class="gg-td-date">' + esc(day.date) + (day.today ? '<span class="gg-badge is-subtle">今日</span>' : '') + '</span><span class="gg-td-status">' + esc(day.status) + '</span><span class="gg-td-reward">' + esc(day.reward) + '</span></div>';
+                }).join('') +
+              '</div>'
+            ) : '') +
+          '</div>' +
+        '</div>' +
+        '<section class="gg-card">' +
+          '<div class="gg-card-heading-row">' +
+            '<div class="gg-card-title-group"><h2 class="gg-card-heading">游戏签到</h2><span class="gg-meta">原神 · 天空岛（国服官服）</span></div>' +
+            '<span class="gg-badge is-' + g.tone + '">' + esc(g.statusLabel) + '</span>' +
+          '</div>' +
+          '<div class="gg-prop-row"><span class="gg-prop-label">游戏角色</span><span class="gg-prop-val gg-tabular">UID ' + esc(d.auth.verifiedUid) + '</span></div>' +
+          '<div class="gg-prop-row"><span class="gg-prop-label">本月累计</span><span class="gg-prop-val gg-tabular">' + esc(g.monthValue) + '</span></div>' +
+          '<div class="gg-prop-row"><span class="gg-prop-label">今日奖励</span><span class="gg-prop-val">' + esc(g.rewardValue) + '</span></div>' +
+          '<div style="display:flex;align-items:center;gap:8px;">' +
+            '<span class="gg-control-text">自动游戏签到</span>' +
+            '<button type="button" class="gg-switch' + (g.autoOn ? ' is-on' : '') + '" data-act="toggle-game-auto"' + (!g.autoEnabled ? ' disabled' : '') + '><span class="gg-switch-thumb"></span></button>' +
+            '<span class="gg-meta">' + esc(g.autoLabel) + '</span>' +
+          '</div>' +
+          (g.needsRenewal ? '<div><button type="button" class="gg-btn" data-act="start-scan">重新扫码续期</button></div>' : '') +
+          (g.hint ? '<span class="gg-meta">' + esc(g.hint) + '</span>' : '') +
+          '<span class="gg-meta">保留近 7 个北京日期记录，漏签无法补领。</span>' +
+          '<div class="gg-disclosure">' +
+            '<button type="button" class="gg-disclosure-btn" data-act="toggle-game-table">' +
+              svg(g.tableOpen ? ICONS.chevronDown : ICONS.chevronRight, 16) +
+              '<span class="gg-disclosure-title">近 7 日签到记录</span>' +
+              '<span class="gg-disclosure-summary">北京时间 UTC+08:00</span>' +
+            '</button>' +
+            (g.tableOpen ? (
+              '<div style="display:flex;flex-direction:column;gap:4px;padding:4px 8px;">' +
+                g.days.map(function (day) {
+                  return '<span class="gg-meta">' + esc(day.date + (day.today ? '（今日）' : '') + ' · ' + day.status + ' · ' + day.reward + ' · ' + day.month) + '</span>';
+                }).join('') +
+              '</div>'
+            ) : '') +
+          '</div>' +
+        '</section>' +
+      '</div>';
+    }
+
+    return html;
+  }
+
+  // ===== Render PLAN A (Recommended: 1600px Two-Column Identity Workbench) =====
+  function renderPlanA() {
+    var d = state.data;
+    var prof = currentProfile();
+    var isEmpty = !d.activeUid && !d.auth;
+
+    var headerBtn = '';
+    if (!isEmpty) {
+      if (d.auth && d.auth.needsRenewal) {
+        headerBtn = '<button type="button" class="gg-btn is-primary" data-act="start-scan">' + svg(ICONS.qr, 16) + '<span>重新扫码续期</span></button>';
+      } else if (d.auth) {
+        headerBtn = '<button type="button" class="gg-btn" data-act="refresh-profile"' + (d.refreshing ? ' disabled' : '') + '>' + svg(ICONS.refresh, 16) + '<span>' + (d.refreshing ? '正在刷新资料…' : '刷新米游社资料') + '</span></button>';
+      } else {
+        headerBtn = '<button type="button" class="gg-btn is-primary" data-act="start-scan">' + svg(ICONS.qr, 16) + '<span>扫码添加米哈游账号</span></button>';
+      }
+    }
+
+    var html = '<div class="gg-page-header' + annoClass('A-01') + '">' +
+      annoBadge('A-01') +
+      '<div class="gg-page-title-wrap">' +
+        '<h1 class="gg-page-title">账号管理</h1>' +
+        (prof && prof.updatedAt ? '<span class="gg-page-meta">米游社战绩同步于 ' + esc(prof.updatedAt) + '</span>' : '') +
+      '</div>' +
+      '<div class="gg-header-actions">' + headerBtn + '</div>' +
+    '</div>';
+
+    if (isEmpty) {
+      return html + renderImprovedEmptyState();
+    }
+
+    html += renderExpiredAlertIfAny();
+
+    var uidDisplay = state.uidMasked ? maskUid(prof.uid) : prof.uid;
+    var showChronicleStats = !!(d.auth && prof.bound);
+
+    // Left Column: Active Identity + Stats, Local Data Overview, Mirror Sign-in Cards
+    var leftHtml = '<div class="gg-col-stack">' +
+      '<section class="gg-card' + annoClass('A-02') + '">' +
+        annoBadge('A-02') +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">' +
+          '<div style="display:flex;align-items:center;gap:14px;min-width:0;">' +
+            '<span class="gg-avatar' + (prof.bound ? ' is-bound' : '') + '" style="width:52px;height:52px;">' + svg(ICONS.user, 24) + '</span>' +
+            '<div style="display:flex;flex-direction:column;gap:4px;min-width:0;">' +
+              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                '<span style="font-size:20px;font-weight:600;color:var(--gg-ink);line-height:1.25;">' + esc(prof.nickname) + '</span>' +
+                (prof.region ? '<span class="gg-badge">' + esc(prof.region) + '</span>' : '') +
+                '<span class="gg-badge is-' + (prof.bound ? 'accent' : 'subtle') + '">' + (prof.bound ? '已关联米哈游账号' : '本地数据空间') + '</span>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                '<span class="gg-tabular" style="font-size:14px;font-weight:600;color:var(--gg-body-ink);">UID ' + esc(uidDisplay) + '</span>' +
+                '<button type="button" class="gg-icon-btn is-compact" data-act="toggle-mask" title="' + (state.uidMasked ? '显示完整 UID' : '隐藏完整 UID') + '">' + svg(state.uidMasked ? ICONS.eyeOff : ICONS.eye, 16) + '</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<span class="gg-meta' + annoClass('A-08') + '" style="position:relative;padding:2px 6px;">' + annoBadge('A-08') + (prof.bound ? '战绩与本地数据已聚合' : '仅本地存储 · 未绑定米游社') + '</span>' +
+        '</div>' +
+        (showChronicleStats
+          ? ('<div class="gg-hairline"></div>' + renderStatGrid(prof, ''))
+          : '<div class="gg-meta">当前 UID 未关联米哈游账号，仅展示本地数据概览。</div>') +
+      '</section>' +
+      renderDataOverviewCard(prof, '') +
+      renderSignInMirrorCards() +
+    '</div>';
+
+    // Right Rail: Permanent Multi-UID Spaces + MiYouShe Authorization Card
+    var rightHtml = '<div class="gg-col-stack">' +
+      '<section class="gg-card' + annoClass('A-05') + '">' +
+        annoBadge('A-05') +
+        renderSpacesCardContent(false) +
+      '</section>' +
+      '<section class="gg-card">' +
+        renderAuthCardBody(true) +
+      '</section>' +
+    '</div>';
+
+    return html + '<div class="gg-two-col">' + leftHtml + rightHtml + '</div>';
+  }
+
+  // ===== Render PLAN B (1440px Single-Column Flow + Modal UID Space Manager) =====
+  function renderPlanB() {
+    var d = state.data;
+    var prof = currentProfile();
+    var isEmpty = !d.activeUid && !d.auth;
+
+    var headerActions = '';
+    if (!isEmpty) {
+      headerActions =
+        '<button type="button" class="gg-btn" data-act="open-uid-modal">' +
+          svg(ICONS.users, 16) +
+          '<span>管理 UID 空间（' + d.uids.length + '）</span>' +
+        '</button>' +
+        (d.auth && d.auth.needsRenewal
+          ? '<button type="button" class="gg-btn is-primary" data-act="start-scan">重新扫码续期</button>'
+          : d.auth
+            ? '<button type="button" class="gg-btn" data-act="refresh-profile"' + (d.refreshing ? ' disabled' : '') + '>' + svg(ICONS.refresh, 16) + '<span>' + (d.refreshing ? '正在刷新…' : '刷新米游社资料') + '</span></button>'
+            : '<button type="button" class="gg-btn is-primary" data-act="start-scan">扫码添加米哈游账号</button>');
+    }
+
+    var html = '<div class="gg-page-header' + annoClass('A-01') + '">' +
+      annoBadge('A-01') +
+      '<div class="gg-page-title-wrap">' +
+        '<h1 class="gg-page-title">账号管理</h1>' +
+        (prof && prof.updatedAt ? '<span class="gg-page-meta">米游社战绩同步于 ' + esc(prof.updatedAt) + '</span>' : '') +
+      '</div>' +
+      '<div class="gg-header-actions">' + headerActions + '</div>' +
+    '</div>';
+
+    if (isEmpty) return html + renderImprovedEmptyState();
+    html += renderExpiredAlertIfAny();
+
+    var uidDisplay = state.uidMasked ? maskUid(prof.uid) : prof.uid;
+    var showChronicleStats = !!(d.auth && prof.bound);
+
+    // Unified Split Top Card: Left Identity + Stats, Right Authorization
+    html += '<section class="gg-card' + annoClass('A-02') + '">' +
+      annoBadge('A-02') +
+      '<div class="gg-hero-split">' +
+        '<div style="display:flex;flex-direction:column;gap:12px;min-width:0;">' +
+          '<div style="display:flex;align-items:center;gap:14px;min-width:0;">' +
+            '<span class="gg-avatar' + (prof.bound ? ' is-bound' : '') + '" style="width:52px;height:52px;">' + svg(ICONS.user, 24) + '</span>' +
+            '<div style="display:flex;flex-direction:column;gap:4px;min-width:0;">' +
+              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                '<span style="font-size:20px;font-weight:600;color:var(--gg-ink);">' + esc(prof.nickname) + '</span>' +
+                (prof.region ? '<span class="gg-badge">' + esc(prof.region) + '</span>' : '') +
+                '<span class="gg-badge is-' + (prof.bound ? 'accent' : 'subtle') + '">' + (prof.bound ? '已关联米哈游账号' : '本地数据空间') + '</span>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                '<span class="gg-tabular" style="font-size:14px;font-weight:600;color:var(--gg-body-ink);">UID ' + esc(uidDisplay) + '</span>' +
+                '<button type="button" class="gg-icon-btn is-compact" data-act="toggle-mask" title="' + (state.uidMasked ? '显示完整 UID' : '隐藏完整 UID') + '">' + svg(state.uidMasked ? ICONS.eyeOff : ICONS.eye, 16) + '</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          (showChronicleStats ? renderStatGrid(prof, '') : '<div class="gg-meta">当前 UID 未绑定米哈游账号，已跳过战绩概览。</div>') +
+        '</div>' +
+        '<div class="gg-v-hairline"></div>' +
+        '<div style="min-width:0;">' + renderAuthCardBody(true) + '</div>' +
+      '</div>' +
+    '</section>';
+
+    html += renderDataOverviewCard(prof, '');
+    html += renderSignInMirrorCards();
+
+    return html;
+  }
+
+  // ===== Render PLAN C (1440px Compact Identity Strip + Dual PageTabs) =====
+  function renderPlanC() {
+    var d = state.data;
+    var prof = currentProfile();
+    var isEmpty = !d.activeUid && !d.auth;
+
+    var headerBtn = '';
+    if (!isEmpty) {
+      headerBtn = d.auth && d.auth.needsRenewal
+        ? '<button type="button" class="gg-btn is-primary" data-act="start-scan">重新扫码续期</button>'
+        : d.auth
+          ? '<button type="button" class="gg-btn" data-act="refresh-profile"' + (d.refreshing ? ' disabled' : '') + '>' + svg(ICONS.refresh, 16) + '<span>' + (d.refreshing ? '正在刷新…' : '刷新米游社资料') + '</span></button>'
+          : '<button type="button" class="gg-btn is-primary" data-act="start-scan">扫码添加米哈游账号</button>';
+    }
+
+    var html = '<div class="gg-page-header' + annoClass('A-01') + '">' +
+      annoBadge('A-01') +
+      '<div class="gg-page-title-wrap">' +
+        '<h1 class="gg-page-title">账号管理</h1>' +
+        (prof && prof.updatedAt ? '<span class="gg-page-meta">同步于 ' + esc(prof.updatedAt) + '</span>' : '') +
+      '</div>' +
+      '<div class="gg-header-actions">' + headerBtn + '</div>' +
+    '</div>';
+
+    if (isEmpty) return html + renderImprovedEmptyState();
+    html += renderExpiredAlertIfAny();
+
+    var uidDisplay = state.uidMasked ? maskUid(prof.uid) : prof.uid;
+    var showChronicleStats = !!(d.auth && prof.bound);
+
+    // Compact Identity Strip
+    html += '<section class="gg-identity-strip' + annoClass('A-02') + '">' +
+      annoBadge('A-02') +
+      '<span class="gg-avatar' + (prof.bound ? ' is-bound' : '') + '" style="width:40px;height:40px;">' + svg(ICONS.user, 20) + '</span>' +
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '<span style="font-size:16px;font-weight:600;color:var(--gg-ink);">' + esc(prof.nickname) + '</span>' +
+        (prof.region ? '<span class="gg-badge">' + esc(prof.region) + '</span>' : '') +
+        '<span class="gg-tabular" style="font-size:14px;font-weight:500;color:var(--gg-body-ink);">UID ' + esc(uidDisplay) + '</span>' +
+        '<button type="button" class="gg-icon-btn is-compact" data-act="toggle-mask" title="' + (state.uidMasked ? '显示完整 UID' : '隐藏完整 UID') + '">' + svg(state.uidMasked ? ICONS.eyeOff : ICONS.eye, 16) + '</button>' +
+      '</div>' +
+      '<div class="gg-spacer"></div>' +
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        (d.auth
+          ? '<span class="gg-meta">米哈游账号 ' + esc(d.auth.accountId) + '</span><span class="gg-badge is-' + (d.auth.needsRenewal ? 'warning' : 'accent') + '">' + (d.auth.needsRenewal ? '需续期' : '授权有效') + '</span>'
+          : '<span class="gg-badge is-subtle">未绑定米游社</span>') +
+      '</div>' +
+    '</section>';
+
+    // PageTabs
+    html += '<div class="gg-tabs" role="tablist">' +
+      '<button type="button" class="gg-tab' + (state.planCTab === 'overview' ? ' is-active' : '') + '" role="tab" aria-selected="' + (state.planCTab === 'overview') + '" data-plan-c-tab="overview">概览与每日签到</button>' +
+      '<button type="button" class="gg-tab' + (state.planCTab === 'spaces' ? ' is-active' : '') + '" role="tab" aria-selected="' + (state.planCTab === 'spaces') + '" data-plan-c-tab="spaces">UID 空间与授权管理 <span class="gg-badge is-subtle">' + d.uids.length + '</span></button>' +
+    '</div>';
+
+    if (state.planCTab === 'overview') {
+      if (showChronicleStats) {
+        html += '<section class="gg-card">' +
+          '<div class="gg-card-heading-row"><h2 class="gg-card-heading">米游社战绩概况</h2><span class="gg-meta">天空岛 · 冒险档案</span></div>' +
+          renderStatGrid(prof, '') +
+        '</section>';
+      }
+      html += renderDataOverviewCard(prof, '');
+      html += renderSignInMirrorCards();
+    } else {
+      html += '<div class="gg-two-col">' +
+        '<section class="gg-card' + annoClass('A-05') + '">' + annoBadge('A-05') + renderSpacesCardContent(false) + '</section>' +
+        '<section class="gg-card">' + renderAuthCardBody(false) + '</section>' +
+      '</div>';
+    }
+
+    return html;
+  }
+
+  // ===== Render Modals (QR Scan ContentDialog, Plan B UID Manager, ConfirmDialog) =====
+  function renderModals() {
+    var d = state.data;
+
+    // 1. QR Scan ContentDialog (Plans A / B / C only; Current uses inline FeedbackSection)
+    var qrBd = document.getElementById('qrModalBackdrop');
+    var qrCard = document.getElementById('qrModalCard');
+    var showQrModal = state.plan !== 'current' && d.scan.kind !== 'idle';
+    qrBd.className = 'gg-modal-backdrop' + (showQrModal ? ' is-open' : '');
+    if (showQrModal) {
+      var step1 = d.scan.kind === 'ready' ? 'is-active' : 'is-done';
+      var step2 = d.scan.kind === 'scanned' ? 'is-active' : (d.scan.kind === 'verifying' ? 'is-done' : '');
+      var step3 = d.scan.kind === 'verifying' ? 'is-active' : '';
+      var isRetry = d.scan.kind === 'retry';
+      qrCard.innerHTML =
+        '<div class="gg-modal-head">' +
+          '<h3 class="gg-modal-title" id="qrModalTitle">' + (d.scan.targetAccountId ? ('续期米哈游账号 ' + esc(d.scan.targetAccountId)) : '扫码添加米哈游账号') + '</h3>' +
+          '<button type="button" class="gg-icon-btn is-compact" data-act="cancel-scan" aria-label="关闭扫码弹窗">' + svg(ICONS.dismiss, 18) + '</button>' +
+        '</div>' +
+        '<div class="gg-qr-stage">' +
+          '<div class="gg-steps">' +
+            '<div class="gg-step ' + step1 + '">1. 扫码</div>' +
+            '<div class="gg-step ' + step2 + '">2. 手机确认</div>' +
+            '<div class="gg-step ' + step3 + '">3. 验证 UID</div>' +
+          '</div>' +
+          '<div class="gg-qr-frame">' +
+            renderQrSvg(d.scan.seed) +
+            (isRetry ? (
+              '<div class="gg-qr-overlay">' +
+                '<span>二维码已过期</span>' +
+                '<button type="button" class="gg-btn is-primary is-sm" data-act="refresh-qr">刷新二维码</button>' +
+              '</div>'
+            ) : '') +
+          '</div>' +
+          '<div class="gg-body-text" style="text-align:center;">' + esc(d.scan.message || '请使用米游社 App 扫描上方二维码') + '</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;">' +
+            '<button type="button" class="gg-btn is-sm" data-act="sim-qr-scanned">模拟已扫描</button>' +
+            '<button type="button" class="gg-btn is-sm" data-act="sim-qr-expired">模拟过期</button>' +
+            '<button type="button" class="gg-btn is-sm is-primary" data-act="sim-qr-success">模拟扫码成功</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="gg-modal-footer">' +
+          '<button type="button" class="gg-btn" data-act="refresh-qr">刷新二维码</button>' +
+          '<button type="button" class="gg-btn" data-act="cancel-scan">取消扫码</button>' +
+        '</div>';
+    }
+
+    // 2. Plan B UID Manager Modal
+    var uidBd = document.getElementById('uidModalBackdrop');
+    var uidCard = document.getElementById('uidModalCard');
+    var showUidModal = state.plan === 'planB' && state.uidModalOpen;
+    uidBd.className = 'gg-modal-backdrop' + (showUidModal ? ' is-open' : '');
+    if (showUidModal) {
+      uidCard.innerHTML =
+        '<div class="gg-modal-head">' +
+          '<h3 class="gg-modal-title" id="uidModalTitle">管理游戏 UID 数据空间</h3>' +
+          '<button type="button" class="gg-icon-btn is-compact" data-act="close-uid-modal" aria-label="关闭窗口">' + svg(ICONS.dismiss, 18) + '</button>' +
+        '</div>' +
+        renderSpacesCardContent(true) +
+        '<div class="gg-modal-footer">' +
+          '<button type="button" class="gg-btn" data-act="close-uid-modal">完成</button>' +
+        '</div>';
+    }
+
+    // 3. High-Risk ConfirmDialog (Default focus on Cancel!)
+    var cBd = document.getElementById('confirmModalBackdrop');
+    var cCard = document.getElementById('confirmModalCard');
+    var cm = state.confirmModal;
+    cBd.className = 'gg-modal-backdrop' + (cm ? ' is-open' : '');
+    if (cm) {
+      cCard.innerHTML =
+        '<h3 class="gg-modal-title" id="confirmModalTitle">' + esc(cm.title) + '</h3>' +
+        '<p class="gg-modal-desc">' + esc(cm.description) + '</p>' +
+        '<div class="gg-modal-footer">' +
+          '<button type="button" class="gg-btn" id="confirmCancelBtn" data-act="confirm-cancel">取消</button>' +
+          '<button type="button" class="gg-btn is-danger" data-act="confirm-accept">' + esc(cm.confirmLabel) + '</button>' +
+        '</div>';
+      setTimeout(function () {
+        var cancelBtn = document.getElementById('confirmCancelBtn');
+        if (cancelBtn) cancelBtn.focus();
+      }, 0);
+    }
+  }
+
+  // ===== Render Main Page & Toolbar & Audit Panel =====
+  function renderPage() {
+    var shell = document.getElementById('ggPageShell');
+    shell.className = 'gg-page-shell' + ((state.plan === 'planB' || state.plan === 'planC') ? ' is-standard' : '');
+    if (state.plan === 'current') {
+      shell.innerHTML = renderCurrentPage();
+    } else if (state.plan === 'planA') {
+      shell.innerHTML = renderPlanA();
+    } else if (state.plan === 'planB') {
+      shell.innerHTML = renderPlanB();
+    } else {
+      shell.innerHTML = renderPlanC();
+    }
+    renderModals();
+  }
+
+  function renderOuterControls() {
+    document.querySelectorAll('#planGroup [data-plan]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-plan') === state.plan);
+    });
+    document.querySelectorAll('#themeGroup [data-theme]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-theme') === state.theme);
+    });
+    document.querySelectorAll('#zoomGroup [data-zoom]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-zoom') === state.zoom);
+    });
+    document.querySelectorAll('#sceneGroup [data-scene]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-scene') === state.scene);
+    });
+    document.getElementById('annoToggle').classList.toggle('is-on', state.annotationsOn);
+
+    var meta = PLAN_META[state.plan];
+    document.getElementById('planBriefMain').innerHTML =
+      '<span class="plan-tag' + (meta.rec ? ' rec' : '') + '">' + esc(meta.tag) + '</span>' +
+      '<span>' + esc(meta.desc) + '</span>';
+  }
+
+  function renderAuditPanel() {
+    var panel = document.getElementById('auditPanel');
+    panel.innerHTML =
+      '<div class="audit-head">' +
+        '<h2 class="audit-title">账号管理逐条 UI/UX 诊断与优化清单（A-01 ~ A-08 · 点击条目与画布双向高亮）</h2>' +
+        '<span class="ctrl-label">浅色：沙米琥珀金正式令牌 · 深色：现行冷石板终端绿</span>' +
+      '</div>' +
+      '<div class="audit-grid">' +
+        AUDIT_ITEMS.map(function (it) {
+          var sel = state.selectedAudit === it.id;
+          return '<article class="audit-item' + (sel ? ' is-selected' : '') + '" data-select-audit="' + it.id + '">' +
+            '<div class="audit-item-top">' +
+              '<span class="audit-id">' + it.id + '</span>' +
+              '<span class="audit-item-name">' + esc(it.name) + '</span>' +
+              '<span class="audit-cap' + (it.bridge ? ' is-bridge' : '') + '">' + esc(it.cap) + '</span>' +
+            '</div>' +
+            '<div class="audit-line"><strong>现状问题：</strong>' + esc(it.problem) + '</div>' +
+            '<div class="audit-line"><strong>优化改动：</strong>' + esc(it.fix) + '</div>' +
+            '<div class="audit-line"><strong>取舍点：</strong>' + esc(it.tradeoff) + '</div>' +
+            '<div class="audit-actions">' +
+              '<button type="button" class="audit-jump" data-jump-scene="' + it.jump + '">切到对应业务态演示</button>' +
+              '<button type="button" class="audit-jump" data-jump-plan="current">对照现状</button>' +
+              '<button type="button" class="audit-jump" data-jump-plan="planA">看方案 A</button>' +
+            '</div>' +
+          '</article>';
+        }).join('') +
+      '</div>';
+  }
+
+  function renderAll() {
+    renderOuterControls();
+    renderChrome();
+    renderPage();
+    renderAuditPanel();
+    updateStageScale();
+  }
+
+  // ===== Business Actions =====
+  function handleCreateUid() {
+    var raw = (state.uidDraft || '').trim();
+    if (!/^\d{9,10}$/.test(raw)) {
+      state.data.spacesMessage = { tone: 'danger', text: '请输入 9 或 10 位有效游戏 UID' };
+      renderPage();
+      return;
+    }
+    var d = state.data;
+    if (d.uids.indexOf(raw) === -1) {
+      d.uids.push(raw);
+      d.uidProfiles[raw] = {
+        uid: raw,
+        nickname: '本地游戏空间',
+        region: null,
+        bound: !!(d.auth && d.auth.verifiedUid === raw),
+        updatedAt: null,
+        stats: { rank: '—', days: '—', ach: '—', friend: '—', abyss: '—', theater: '—' },
+        sourceText: '本地记录',
+        snapshots: 0,
+        metrics: [
+          { id: 'mora', title: '摩拉', val: '—', delta: '暂无快照', target: null },
+          { id: 'wishes', title: '祈愿记录', val: '0', delta: '导入 UIGF 记录', target: 'wishes' },
+          { id: 'chars', title: '已拥有角色', val: '—', delta: '暂无同步', target: 'profile' },
+          { id: 'weapons', title: '武器', val: '—', delta: '暂无快照', target: 'inventory' },
+          { id: 'artifacts', title: '圣遗物', val: '—', delta: '暂无快照', target: 'inventory' },
+          { id: 'lowArt', title: '4 星 / 3 星圣遗物', val: '—', delta: '暂无快照', target: 'inventory' }
+        ]
+      };
+    }
+    d.activeUid = raw;
+    state.uidDraft = '';
+    d.spacesMessage = { tone: 'accent', text: '已打开 UID ' + raw + ' 的数据空间' };
+    pushNotif('accent', '已创建并切换 UID 空间', '当前活跃游戏 UID 已切换至 ' + raw + '。');
+    renderAll();
+    showToast('已打开 UID ' + raw + ' 的数据空间');
+  }
+
+  function handleConfirmAccept() {
+    var cm = state.confirmModal;
+    if (!cm) return;
+    var d = state.data;
+    state.confirmModal = null;
+    if (cm.kind === 'remove-auth') {
+      var oldId = d.auth ? d.auth.accountId : '';
+      d.auth = null;
+      d.authManaging = false;
+      d.community = null;
+      d.game = null;
+      Object.keys(d.uidProfiles).forEach(function (k) { d.uidProfiles[k].bound = false; });
+      d.authMessage = { tone: 'accent', text: '已移除米游社授权，游戏记录已保留。' };
+      pushNotif('accent', '已移除米哈游账号授权', '账号 ' + oldId + ' 授权已移除，本地 UID 历史记录已保留。');
+      showToast('已移除米游社授权');
+    } else if (cm.kind === 'clear-history') {
+      var p = d.uidProfiles[cm.uid];
+      if (p) {
+        p.snapshots = 0;
+        p.metrics.forEach(function (m) { m.val = m.id === 'wishes' ? '0' : '—'; m.delta = '暂无快照'; });
+      }
+      d.historyManaging = false;
+      d.spacesMessage = { tone: 'accent', text: '已清除 UID ' + cm.uid + ' 的本机历史记录' };
+      pushNotif('accent', '已清除历史记录', 'UID ' + cm.uid + ' 本机记录已清空，数据空间已保留。');
+      showToast('已清除 UID ' + cm.uid + ' 的历史记录');
+    } else if (cm.kind === 'remove-space') {
+      d.uids = d.uids.filter(function (u) { return u !== cm.uid; });
+      delete d.uidProfiles[cm.uid];
+      if (d.activeUid === cm.uid) {
+        d.activeUid = d.uids.length > 0 ? d.uids[0] : null;
+      }
+      d.spacesMessage = { tone: 'accent', text: '已移除 UID ' + cm.uid + ' 的数据空间' };
+      pushNotif('warning', '已移除 UID 数据空间', 'UID ' + cm.uid + ' 数据空间已删除，其他 UID 与授权不受影响。');
+      showToast('已移除 UID ' + cm.uid + ' 数据空间');
+    }
+    renderAll();
+  }
+
+  function handleSimQrSuccess() {
+    var fresh = buildSceneData('normal');
+    var wasRenewal = !!(state.data.auth);
+    state.data = fresh;
+    state.scene = 'normal';
+    pushNotif('accent', wasRenewal ? '米游社授权已续期' : '米游社授权已保存', '已验证游戏 UID 123450541（望月旅人 · 天空岛），自动签到已恢复。');
+    renderAll();
+    showToast(wasRenewal ? '米游社授权已续期' : '米游社授权已保存');
+  }
+
+  // ===== Event Wiring =====
+  document.getElementById('planGroup').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-plan]');
+    if (!btn) return;
+    state.plan = btn.getAttribute('data-plan');
+    state.uidModalOpen = false;
+    renderAll();
+  });
+
+  document.getElementById('themeGroup').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-theme]');
+    if (!btn) return;
+    state.theme = btn.getAttribute('data-theme');
+    renderAll();
+  });
+
+  document.getElementById('zoomGroup').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-zoom]');
+    if (!btn) return;
+    state.zoom = btn.getAttribute('data-zoom');
+    renderOuterControls();
+    updateStageScale();
+  });
+
+  document.getElementById('sceneGroup').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-scene]');
+    if (!btn) return;
+    state.scene = btn.getAttribute('data-scene');
+    state.data = buildSceneData(state.scene);
+    state.uidModalOpen = false;
+    state.confirmModal = null;
+    state.planCTab = 'overview';
+    renderAll();
+  });
+
+  document.getElementById('annoToggle').addEventListener('click', function () {
+    state.annotationsOn = !state.annotationsOn;
+    renderAll();
+  });
+
+  document.getElementById('btnSidebarToggle').addEventListener('click', function () {
+    state.collapsed = !state.collapsed;
+    renderChrome();
+  });
+
+  document.getElementById('btnThemeToggle').addEventListener('click', function () {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    renderAll();
+  });
+
+  document.getElementById('btnNotifToggle').addEventListener('click', function (e) {
+    e.stopPropagation();
+    state.notifOpen = !state.notifOpen;
+    renderChrome();
+  });
+
+  // Track UID input live
+  document.getElementById('ggWindow').addEventListener('input', function (e) {
+    if (e.target && e.target.hasAttribute('data-uid-input')) {
+      state.uidDraft = e.target.value;
+    }
+  });
+
+  // Delegated clicks inside simulated 1920x1280 window
+  document.getElementById('ggWindow').addEventListener('click', function (e) {
+    var anno = e.target.closest('[data-anno]');
+    if (anno) {
+      e.stopPropagation();
+      state.selectedAudit = anno.getAttribute('data-anno');
+      renderAll();
+      var item = document.querySelector('[data-select-audit="' + state.selectedAudit + '"]');
+      if (item) item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
+
+    var readN = e.target.closest('[data-read-notif]');
+    if (readN) {
+      var nid = Number(readN.getAttribute('data-read-notif'));
+      state.data.notifications.forEach(function (n) { if (n.id === nid) n.unread = false; });
+      renderChrome();
+      return;
+    }
+
+    var cTab = e.target.closest('[data-plan-c-tab]');
+    if (cTab) {
+      state.planCTab = cTab.getAttribute('data-plan-c-tab');
+      renderPage();
+      return;
+    }
+
+    var selUid = e.target.closest('[data-select-uid]');
+    if (selUid) {
+      var u = selUid.getAttribute('data-select-uid');
+      state.data.activeUid = u;
+      state.data.spacesMessage = null;
+      renderAll();
+      showToast('已切换至 UID ' + u);
+      return;
+    }
+
+    var cDay = e.target.closest('[data-select-comm-day]');
+    if (cDay && state.data.community) {
+      state.data.community.selectedDay = Number(cDay.getAttribute('data-select-comm-day'));
+      renderPage();
+      return;
+    }
+
+    var gDay = e.target.closest('[data-select-game-day]');
+    if (gDay && state.data.game) {
+      state.data.game.selectedDay = Number(gDay.getAttribute('data-select-game-day'));
+      renderPage();
+      return;
+    }
+
+    var clearH = e.target.closest('[data-confirm-clear-history]');
+    if (clearH) {
+      var uidH = clearH.getAttribute('data-confirm-clear-history');
+      state.confirmModal = {
+        kind: 'clear-history',
+        uid: uidH,
+        title: '删除 UID ' + uidH + ' 的历史记录？',
+        description: '将清除 UID ' + uidH + ' 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。',
+        confirmLabel: '删除历史记录'
+      };
+      renderModals();
+      return;
+    }
+
+    var remS = e.target.closest('[data-confirm-remove-space]');
+    if (remS) {
+      var uidR = remS.getAttribute('data-confirm-remove-space');
+      var extra = uidR === state.data.activeUid ? '当前游戏 UID 将切换到剩余 UID 或清空选择。' : '';
+      state.confirmModal = {
+        kind: 'remove-space',
+        uid: uidR,
+        title: '移除 UID ' + uidR + ' 的数据空间？',
+        description: '将永久删除 UID ' + uidR + ' 的数据空间及其中在本机保存的已拥有角色、祈愿记录、背包快照、成就、养成计划与圣遗物预设，且无法恢复。其他 UID 的数据空间和米游社授权会保留。' + extra,
+        confirmLabel: '移除 UID 数据空间'
+      };
+      renderModals();
+      return;
+    }
+
+    var act = e.target.closest('[data-act]');
+    if (act) {
+      var k = act.getAttribute('data-act');
+      var d = state.data;
+      if (k === 'mark-all-read') {
+        d.notifications.forEach(function (n) { n.unread = false; });
+        renderChrome();
+        return;
+      }
+      if (k === 'clear-notifs') {
+        d.notifications = [];
+        renderChrome();
+        return;
+      }
+      if (k === 'toggle-mask') {
+        state.uidMasked = !state.uidMasked;
+        renderPage();
+        return;
+      }
+      if (k === 'toggle-spaces-current') {
+        d.spacesOpenCurrent = !d.spacesOpenCurrent;
+        renderPage();
+        return;
+      }
+      if (k === 'open-spaces-current') {
+        d.spacesOpenCurrent = true;
+        renderPage();
+        return;
+      }
+      if (k === 'open-uid-modal') {
+        state.uidModalOpen = true;
+        renderModals();
+        return;
+      }
+      if (k === 'close-uid-modal') {
+        state.uidModalOpen = false;
+        renderModals();
+        return;
+      }
+      if (k === 'create-uid') {
+        handleCreateUid();
+        return;
+      }
+      if (k === 'toggle-auth-manage') {
+        d.authManaging = !d.authManaging;
+        renderPage();
+        return;
+      }
+      if (k === 'toggle-hist-manage') {
+        d.historyManaging = !d.historyManaging;
+        renderPage();
+        return;
+      }
+      if (k === 'check-auth' && d.auth) {
+        d.auth.checking = true;
+        renderPage();
+        setTimeout(function () {
+          if (!state.data.auth) return;
+          state.data.auth.checking = false;
+          state.data.authMessage = { tone: 'accent', text: '账号 ' + state.data.auth.accountId + ' 米游社授权有效' };
+          pushNotif('accent', '米游社授权检查通过', '账号 ' + state.data.auth.accountId + ' 当前授权状态有效。');
+          renderAll();
+          showToast('账号 ' + state.data.auth.accountId + ' 米游社授权有效');
+        }, 450);
+        return;
+      }
+      if (k === 'confirm-remove-auth' && d.auth) {
+        state.confirmModal = {
+          kind: 'remove-auth',
+          title: '移除米哈游账号 ' + d.auth.accountId + '？',
+          description: '移除后，米哈游账号 ' + d.auth.accountId + ' 的自动签到将暂停，需重新授权。各游戏 UID 数据空间和本地已拥有角色记录会保留。',
+          confirmLabel: '移除米哈游账号'
+        };
+        renderModals();
+        return;
+      }
+      if (k === 'confirm-cancel') {
+        state.confirmModal = null;
+        renderModals();
+        showToast('已取消操作');
+        return;
+      }
+      if (k === 'confirm-accept') {
+        handleConfirmAccept();
+        return;
+      }
+      if (k === 'refresh-profile') {
+        d.refreshing = true;
+        renderPage();
+        setTimeout(function () {
+          state.data.refreshing = false;
+          var p = currentProfile();
+          if (p) p.updatedAt = '2026-12-26 12:30';
+          pushNotif('accent', '已刷新米游社账号资料', '已更新 UID ' + (p ? p.uid : '') + ' 最新战绩缓存。');
+          renderAll();
+          showToast('已刷新米游社账号资料');
+        }, 500);
+        return;
+      }
+      if (k === 'start-scan') {
+        d.scan = {
+          kind: 'ready',
+          seed: d.scan.seed + 1,
+          targetAccountId: d.auth ? d.auth.accountId : null,
+          message: '等待扫描：请使用米游社扫码'
+        };
+        renderPage();
+        return;
+      }
+      if (k === 'refresh-qr') {
+        d.scan.kind = 'ready';
+        d.scan.seed = (d.scan.seed || 1) + 3;
+        d.scan.message = '等待扫描：请使用米游社扫码';
+        renderPage();
+        showToast('已刷新授权二维码');
+        return;
+      }
+      if (k === 'sim-qr-scanned') {
+        d.scan.kind = 'scanned';
+        d.scan.message = '等待确认：请在米游社确认授权';
+        renderPage();
+        return;
+      }
+      if (k === 'sim-qr-expired') {
+        d.scan.kind = 'retry';
+        d.scan.message = '二维码已过期，请刷新二维码';
+        renderPage();
+        return;
+      }
+      if (k === 'sim-qr-success') {
+        handleSimQrSuccess();
+        return;
+      }
+      if (k === 'cancel-scan') {
+        d.scan.kind = 'idle';
+        d.scan.message = null;
+        renderPage();
+        showToast('已取消扫码');
+        return;
+      }
+      if (k === 'toggle-comm-table' && d.community) {
+        d.community.tableOpen = !d.community.tableOpen;
+        renderPage();
+        return;
+      }
+      if (k === 'toggle-game-table' && d.game) {
+        d.game.tableOpen = !d.game.tableOpen;
+        renderPage();
+        return;
+      }
+      if (k === 'toggle-game-auto' && d.game && d.game.autoEnabled) {
+        d.game.autoOn = !d.game.autoOn;
+        d.game.autoLabel = d.game.autoOn ? '已开启' : '已关闭';
+        if (!d.game.autoOn) {
+          d.game.statusLabel = '自动签到已关闭';
+          d.game.tone = 'neutral';
+          d.game.actionLabel = '立即游戏签到';
+        } else {
+          d.game.statusLabel = '今日已签到';
+          d.game.tone = 'accent';
+          d.game.actionLabel = null;
+        }
+        renderPage();
+        showToast('自动游戏签到' + d.game.autoLabel);
+        return;
+      }
+      if (k === 'manual-game-signin' && d.game) {
+        d.game.statusLabel = '今日已签到';
+        d.game.tone = 'accent';
+        d.game.rewardValue = '原石 × 20';
+        d.game.actionLabel = null;
+        d.game.days[0].status = '已签到';
+        d.game.days[0].tone = 'done';
+        d.game.days[0].reward = '原石 × 20';
+        pushNotif('accent', '游戏签到已完成', 'UID ' + d.auth.verifiedUid + ' 今日奖励：原石 × 20。');
+        renderAll();
+        showToast('已完成今日游戏签到（原石 × 20）');
+        return;
+      }
+      if (k === 'retry-community' && d.community) {
+        d.community.statusLabel = '成功';
+        d.community.statusShort = '已领取';
+        d.community.tone = 'positive';
+        d.community.rewardLabel = '已领取 · 30 米游币';
+        d.community.retryLabel = null;
+        d.community.days[0].status = '已领取';
+        d.community.days[0].tone = 'done';
+        d.community.days[0].reward = '30 米游币';
+        pushNotif('accent', '社区签到已完成', '今日已领取 30 米游币。');
+        renderAll();
+        showToast('社区签到成功（30 米游币）');
+        return;
+      }
+    }
+
+    var nav = e.target.closest('[data-nav]');
+    if (nav) {
+      var target = nav.getAttribute('data-nav');
+      var map = {
+        home: '首页', game: '游戏管理', profile: '已拥有角色', wishes: '祈愿分析',
+        inventory: '背包仓库', achievements: '成就管理', encyclopedia: '游戏资料库',
+        plugins: '插件管理', settings: '系统设置'
+      };
+      showToast('预览模拟：将导航至「' + (map[target] || target) + '」页面');
+    }
+  });
+
+  // Bottom Audit Panel Interactions
+  document.getElementById('auditPanel').addEventListener('click', function (e) {
+    var js = e.target.closest('[data-jump-scene]');
+    if (js) {
+      e.stopPropagation();
+      state.scene = js.getAttribute('data-jump-scene');
+      state.data = buildSceneData(state.scene);
+      state.uidModalOpen = false;
+      state.confirmModal = null;
+      if (state.plan === 'current' && state.selectedAudit === 'A-05') {
+        state.data.spacesOpenCurrent = true;
+      }
+      renderAll();
+      return;
+    }
+    var jp = e.target.closest('[data-jump-plan]');
+    if (jp) {
+      e.stopPropagation();
+      state.plan = jp.getAttribute('data-jump-plan');
+      if (state.plan === 'current' && state.selectedAudit === 'A-05') {
+        state.data.spacesOpenCurrent = true;
+      }
+      renderAll();
+      return;
+    }
+    var item = e.target.closest('[data-select-audit]');
+    if (item) {
+      state.selectedAudit = item.getAttribute('data-select-audit');
+      if (!state.annotationsOn) state.annotationsOn = true;
+      if (state.plan === 'current' && state.selectedAudit === 'A-05') {
+        state.data.spacesOpenCurrent = true;
+      }
+      if (state.plan === 'planC' && state.selectedAudit === 'A-05') {
+        state.planCTab = 'spaces';
+      }
+      renderAll();
+    }
+  });
+
+  // Esc key closes ConfirmDialog -> QR Modal -> UID Modal -> Notification Popover
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (state.confirmModal) {
+      state.confirmModal = null;
+      renderModals();
+      showToast('已按 Esc 取消操作');
+      return;
+    }
+    if (state.plan !== 'current' && state.data.scan.kind !== 'idle') {
+      state.data.scan.kind = 'idle';
+      state.data.scan.message = null;
+      renderPage();
+      showToast('已取消扫码');
+      return;
+    }
+    if (state.uidModalOpen) {
+      state.uidModalOpen = false;
+      renderModals();
+      return;
+    }
+    if (state.notifOpen) {
+      state.notifOpen = false;
+      renderChrome();
+      document.getElementById('btnNotifToggle').focus();
+    }
+  });
+
+  // Click outside closes notification popover
+  document.addEventListener('click', function (e) {
+    if (!state.notifOpen) return;
+    var pop = document.getElementById('ggNotifPopover');
+    var trig = document.getElementById('btnNotifToggle');
+    if (!pop.contains(e.target) && !trig.contains(e.target)) {
+      state.notifOpen = false;
+      renderChrome();
+    }
+  });
+
+  // ResizeObserver + Window Resize for True 1920x1280 Responsive Scaling
+  if (typeof ResizeObserver !== 'undefined') {
+    var ro = new ResizeObserver(function () { updateStageScale(); });
+    ro.observe(document.getElementById('stageOuter'));
+  }
+  window.addEventListener('resize', updateStageScale);
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

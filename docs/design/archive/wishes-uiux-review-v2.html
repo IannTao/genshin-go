@@ -1,0 +1,3053 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 第 4 站 · 祈愿分析（Wishes）参考图骨架优化版 v2（真 1920×1280 高保真预览）</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  font-family: var(--font-sans, "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif);
+  background: var(--background, #f6f4ef);
+  color: var(--foreground, #1e232e);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font-family: inherit; }
+
+/* ===== Outer Review Harness (consumes Orca CSS vars with fallbacks; never overrides :root) ===== */
+.rv-shell {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.rv-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--card, #ffffff);
+  border-bottom: 1px solid var(--border, #dcd7cd);
+}
+
+.rv-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.rv-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rv-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground, #616875);
+  white-space: nowrap;
+}
+
+.rv-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--muted, #eceae4);
+  border: 1px solid var(--border, #dcd7cd);
+  flex-wrap: wrap;
+}
+
+.rv-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground, #555c6b);
+  font-size: 12px;
+  font-weight: 500;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.rv-btn:hover { background: var(--accent, #e4e1d8); color: var(--foreground, #1e232e); }
+.rv-btn.is-active {
+  background: var(--card, #ffffff);
+  color: var(--foreground, #1e232e);
+  border-color: var(--border, #cbc5b8);
+}
+.rv-btn.is-rec.is-active {
+  border-color: #845e22;
+  color: #674715;
+}
+
+.rv-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d1cbc0);
+  background: var(--card, #ffffff);
+  color: var(--foreground, #1e232e);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rv-toggle:hover { background: var(--muted, #f0eee8); }
+.rv-toggle.is-on { background: #ece2cd; border-color: #845e22; color: #674715; }
+.rv-toggle-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--muted-foreground, #8b919e); }
+.rv-toggle.is-on .rv-toggle-dot { background: #845e22; }
+
+.rv-scale-readout {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, #616875);
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+.rv-brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  background: var(--muted, #f3f1ec);
+  border-bottom: 1px solid var(--border, #dcd7cd);
+  font-size: 12px;
+}
+.rv-brief-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.rv-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border, #d1cbc0);
+  background: var(--card, #ffffff);
+  color: var(--foreground, #1e232e);
+  white-space: nowrap;
+}
+.rv-pill.is-rec { background: #ece2cd; border-color: #b7965c; color: #674715; }
+.rv-brief-text { color: var(--foreground, #2b313f); }
+.rv-brief-metrics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, #616875);
+  white-space: nowrap;
+}
+.rv-metric-ok { color: #166534; font-weight: 500; }
+
+/* ===== Bidirectional W-01..W-10 Audit Strip ===== */
+.rv-audit {
+  background: var(--card, #ffffff);
+  border-bottom: 1px solid var(--border, #dcd7cd);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rv-audit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rv-w-chip {
+  appearance: none;
+  border: 1px solid var(--border, #d1cbc0);
+  background: var(--background, #f8f7f4);
+  color: var(--foreground, #252a36);
+  border-radius: 6px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.rv-w-chip:hover { background: var(--muted, #eceae4); }
+.rv-w-chip.is-selected {
+  background: #ece2cd;
+  border-color: #845e22;
+  color: #674715;
+}
+.rv-w-id { font-weight: 600; }
+.rv-w-bound {
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--muted, #e6e3dc);
+  color: var(--muted-foreground, #5a6170);
+}
+.rv-w-chip.is-selected .rv-w-bound {
+  background: #fbf8f3;
+  color: #674715;
+}
+.rv-audit-detail {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #dcd7cd);
+  background: var(--muted, #f6f4ef);
+  font-size: 12px;
+}
+.rv-audit-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rv-audit-col-k { font-size: 11px; font-weight: 600; color: var(--muted-foreground, #616875); }
+.rv-audit-col-v { color: var(--foreground, #252a36); line-height: 1.45; }
+
+/* ===== True 1920x1280 Desktop Stage ===== */
+#stageOuter {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--muted, #e5e1d8);
+}
+
+#stageViewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+
+#stageViewport.is-native {
+  overflow: auto;
+  width: 100%;
+  height: 760px;
+}
+
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  color: var(--gg-ink);
+  background: var(--gg-paper);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+#stageViewport:not(.is-native) .gg-window {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+#stageViewport.is-native .gg-window {
+  position: relative;
+  transform: none;
+}
+
+/* ===== Exact ui/design/tokens.ts Dual-Theme Semantic Tokens (Zero shadow, Route B) ===== */
+.gg-window[data-gg-theme="light"] {
+  --gg-paper: #efe9de;
+  --gg-surface: #e5ded0;
+  --gg-card: #fbf8f3;
+  --gg-dialog-surface: #fbf8f3;
+  --gg-control: #ddd5c5;
+  --gg-table-header: #ece5d8;
+  --gg-nav-hover-bg: #dcd3c3;
+  --gg-border: #c6bca9;
+  --gg-border-hover: #a79b85;
+  --gg-dialog-backdrop: rgba(37, 42, 54, 0.45);
+  --gg-ink: #252a36;
+  --gg-body-ink: #404756;
+  --gg-muted-ink: #505766;
+  --gg-disabled-ink: #888c96;
+  --gg-tooltip-bg: #252a36;
+  --gg-tooltip-ink: #fbf8f3;
+  --gg-primary-bg: #252a36;
+  --gg-primary-ink: #fbf8f3;
+  --gg-primary-hover-bg: #363d4d;
+  --gg-primary-press-bg: #454d61;
+  --gg-accent: #845e22;
+  --gg-nav-active-bg: #ece2cd;
+  --gg-nav-active-ink: #674715;
+  --gg-danger-bg: #faeceb;
+  --gg-danger-border: #d8a2a0;
+  --gg-danger-ink: #b83c36;
+  --gg-danger-solid-bg: #b83c36;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover-bg: #a8322d;
+  --gg-danger-press-bg: #922b27;
+  --gg-warning-bg: #fef7ec;
+  --gg-warning-border: #e9c992;
+  --gg-warning-badge-bg: #f5e2bf;
+  --gg-warning-badge-ink: #865715;
+  --gg-warning-ink: #6e4811;
+  --gg-button-hover-bg: #f4efe5;
+  --gg-button-press-bg: #eae2d4;
+  --gg-control-hover-bg: #d3cab8;
+  --gg-card-hover-bg: #f6f2ea;
+  --gg-progress-track: #d5ccb9;
+  --gg-subtle-badge-bg: #e6dfd1;
+  --gg-subtle-cell-bg: #f4efe5;
+  --gg-subtle-cell-border: #ccc2af;
+  --gg-positive-badge-bg: #dcfce7;
+  --gg-positive-badge-ink: #166534;
+  --gg-positive-icon: #166534;
+  --gg-negative-badge-bg: #fee2e2;
+  --gg-negative-badge-ink: #b91c1c;
+  --gg-info-badge-bg: #eaf2ff;
+  --gg-info-border: #bfd4f2;
+  --gg-info-badge-ink: #1d4e89;
+  --gg-rarity-five-bg: #fef3c7;
+  --gg-rarity-five-ink: #b45309;
+  --gg-rarity-four-bg: #f3e8ff;
+  --gg-rarity-four-ink: #7c3aed;
+  --gg-rarity-three-bg: #e8eef5;
+  --gg-rarity-three-ink: #2563eb;
+  --gg-icon-5-bg: #fbe6b4;
+  --gg-icon-5-bd: #dfb864;
+  --gg-icon-5-ink: #7a4308;
+  --gg-icon-4-bg: #e9dcf7;
+  --gg-icon-4-bd: #c0a4dc;
+  --gg-icon-4-ink: #5a2a9e;
+  --gg-icon-3-bg: #d6e4f5;
+  --gg-icon-3-bd: #9fbcdd;
+  --gg-icon-3-ink: #194b85;
+  /* Reference-calibrated 3-tier luck & pity fills on #fbf8f3 ivory card (WCAG >= 4.5:1 vs #252a36) */
+  --gg-row-track: #f3ede2;
+  --gg-pity-track: #e9f3ec;
+  --gg-pity-fill: #c7e5d2;
+  --gg-meter-good: #cfe8d9;
+  --gg-meter-mid: #ccd8e8;
+  --gg-meter-high: #edd2d0;
+  --gg-seg-track: #e8e1d4;
+  --gg-seg-thumb: #fbf8f3;
+  --gg-focus-ring: #845e22;
+  --gg-anno-bg: #845e22;
+  --gg-anno-ink: #fbf8f3;
+  --gg-anno-outline: #845e22;
+  --gg-avg-ink: #166534;
+}
+
+.gg-window[data-gg-theme="dark"] {
+  --gg-paper: #101720;
+  --gg-surface: #151f29;
+  --gg-card: #17232d;
+  --gg-dialog-surface: #1b2733;
+  --gg-control: #1b2733;
+  --gg-table-header: #1b2733;
+  --gg-nav-hover-bg: #1a2530;
+  --gg-border: #304452;
+  --gg-border-hover: #476275;
+  --gg-dialog-backdrop: rgba(0, 0, 0, 0.48);
+  --gg-ink: #e6f0f5;
+  --gg-body-ink: #b9c8d2;
+  --gg-muted-ink: #a6b8c6;
+  --gg-disabled-ink: #6f8494;
+  --gg-tooltip-bg: #ebebeb;
+  --gg-tooltip-ink: #171717;
+  --gg-primary-bg: #e8eef0;
+  --gg-primary-ink: #101720;
+  --gg-primary-hover-bg: #f4f8fa;
+  --gg-primary-press-bg: #dfe8eb;
+  --gg-accent: #83dfc3;
+  --gg-nav-active-bg: #1b332e;
+  --gg-nav-active-ink: #83dfc3;
+  --gg-danger-bg: #3d2225;
+  --gg-danger-border: #70454a;
+  --gg-danger-ink: #f29b95;
+  --gg-danger-solid-bg: #a3453f;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover-bg: #8f3a35;
+  --gg-danger-press-bg: #7a2f2b;
+  --gg-warning-bg: #2a2216;
+  --gg-warning-border: #5c4626;
+  --gg-warning-badge-bg: #3d301c;
+  --gg-warning-badge-ink: #f1c580;
+  --gg-warning-ink: #e8cfa3;
+  --gg-button-hover-bg: #1d2a36;
+  --gg-button-press-bg: #22313e;
+  --gg-control-hover-bg: #22313e;
+  --gg-card-hover-bg: #1c2a35;
+  --gg-progress-track: #2a3a48;
+  --gg-subtle-badge-bg: #243440;
+  --gg-subtle-cell-bg: #1f2b35;
+  --gg-subtle-cell-border: #344652;
+  --gg-positive-badge-bg: #1f4031;
+  --gg-positive-badge-ink: #86efac;
+  --gg-positive-icon: #83dfc3;
+  --gg-negative-badge-bg: #4a2626;
+  --gg-negative-badge-ink: #fca5a5;
+  --gg-info-badge-bg: #1b3342;
+  --gg-info-border: #2c4e66;
+  --gg-info-badge-ink: #94c6f5;
+  --gg-rarity-five-bg: #4a3b16;
+  --gg-rarity-five-ink: #fbbf24;
+  --gg-rarity-four-bg: #362548;
+  --gg-rarity-four-ink: #c4b5fd;
+  --gg-rarity-three-bg: #203347;
+  --gg-rarity-three-ink: #7bb8fa;
+  --gg-icon-5-bg: #4a3a15;
+  --gg-icon-5-bd: #7c6328;
+  --gg-icon-5-ink: #fbd06b;
+  --gg-icon-4-bg: #382a52;
+  --gg-icon-4-bd: #614d80;
+  --gg-icon-4-ink: #d6c5ff;
+  --gg-icon-3-bg: #1e3a56;
+  --gg-icon-3-bd: #3c607f;
+  --gg-icon-3-ink: #a3caf5;
+  /* Reference-calibrated 3-tier luck & pity fills on #17232d slate card (WCAG >= 4.5:1 vs #e6f0f5) */
+  --gg-row-track: #1c2a36;
+  --gg-pity-track: #182c2a;
+  --gg-pity-fill: #214a3b;
+  --gg-meter-good: #1f4a37;
+  --gg-meter-mid: #27405c;
+  --gg-meter-high: #4f2c32;
+  --gg-seg-track: #121b24;
+  --gg-seg-thumb: #21303d;
+  --gg-focus-ring: #83dfc3;
+  --gg-anno-bg: #83dfc3;
+  --gg-anno-ink: #101720;
+  --gg-anno-outline: #83dfc3;
+  --gg-avg-ink: #83dfc3;
+}
+
+/* ===== TopBar (48px) ===== */
+.gg-topbar {
+  height: 48px;
+  min-height: 48px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: center;
+  padding: 0 0 0 12px;
+  gap: 12px;
+}
+.gg-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.gg-topbar-spacer { flex: 1; min-width: 0; }
+.gg-topbar-right { display: flex; align-items: center; gap: 4px; height: 100%; }
+.gg-icon-btn {
+  appearance: none;
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gg-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-icon-btn:hover { background: var(--gg-nav-hover-bg); }
+.gg-icon-btn:active { background: var(--gg-button-press-bg); transform: scale(0.95); }
+.gg-icon-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-icon-btn.is-active { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); }
+.gg-notif-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--gg-accent);
+  color: var(--gg-primary-ink);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.gg-window[data-gg-theme="dark"] .gg-notif-badge { color: #101720; }
+.gg-win-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  border-left: 1px solid var(--gg-border);
+  margin-left: 6px;
+}
+.gg-win-btn {
+  width: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gg-muted-ink);
+  background: transparent;
+  border: none;
+}
+
+/* ===== 384px Notification Center Popover ===== */
+.gg-notif-popover {
+  position: absolute;
+  top: 46px;
+  right: 148px;
+  width: 384px;
+  max-height: 520px;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform-origin: top right;
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+  pointer-events: none;
+  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1), transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-notif-popover.is-open {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+  transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1), transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-notif-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--gg-border);
+  background: var(--gg-surface);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gg-notif-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--gg-ink); }
+.gg-notif-head-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.gg-text-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.gg-text-btn:hover:not(:disabled) { background: var(--gg-nav-hover-bg); color: var(--gg-ink); }
+.gg-text-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.gg-notif-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.gg-notif-item {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  background: var(--gg-card);
+}
+.gg-notif-item:last-child { border-bottom: none; }
+.gg-notif-item:hover { background: var(--gg-card-hover-bg); }
+.gg-notif-item.is-unread { background: var(--gg-subtle-cell-bg); }
+.gg-notif-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gg-notif-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gg-notif-item-title { font-size: 13px; font-weight: 500; color: var(--gg-ink); }
+.gg-notif-item-time { font-size: 11px; color: var(--gg-muted-ink); white-space: nowrap; }
+.gg-notif-item-msg { font-size: 12px; color: var(--gg-body-ink); line-height: 1.45; word-break: break-word; }
+.gg-notif-empty { padding: 36px 16px; text-align: center; color: var(--gg-muted-ink); font-size: 13px; }
+
+/* ===== Sidebar (212px/72px) & Content Shell ===== */
+.gg-body { flex: 1; min-height: 0; display: flex; overflow: hidden; position: relative; }
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-right: 1px solid var(--gg-border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-sidebar-nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.gg-nav-item {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: none;
+  background: var(--gg-surface);
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-nav-item .gg-nav-ico { color: var(--gg-muted-ink); display: inline-flex; }
+.gg-nav-item:hover { background: var(--gg-nav-hover-bg); }
+.gg-nav-item.is-active { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); font-weight: 500; }
+.gg-nav-item.is-active .gg-nav-ico { color: var(--gg-nav-active-ink); }
+.gg-sidebar-bottom { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+.gg-hairline { width: 100%; height: 1px; background: var(--gg-border); flex-shrink: 0; }
+.gg-account-card {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-account-card:hover { background: var(--gg-nav-hover-bg); }
+.gg-account-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gg-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--gg-control);
+  border: 1px solid var(--gg-border);
+  color: var(--gg-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gg-account-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--gg-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gg-account-sub { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--gg-muted-ink); min-width: 0; }
+.gg-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; background: var(--gg-muted-ink); }
+.gg-dot.is-positive { background: var(--gg-positive-icon); }
+
+/* ===== Main Scroll Area (1600px wide centered shell) ===== */
+.gg-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--gg-paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.gg-page-shell {
+  width: 100%;
+  max-width: 1600px;
+  padding: 20px 28px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ===== Shared Route B Primitives ===== */
+.gg-page-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.gg-page-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.gg-page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--gg-ink);
+}
+.gg-action-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: relative; }
+
+.gg-btn {
+  appearance: none;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-btn:hover:not(:disabled) { background: var(--gg-button-hover-bg); border-color: var(--gg-border-hover); }
+.gg-btn:active:not(:disabled) { background: var(--gg-button-press-bg); transform: scale(0.97); }
+.gg-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.gg-btn.is-sm { height: 28px; padding: 0 10px; font-size: 13px; }
+.gg-btn.is-icon-only { width: 36px; padding: 0; }
+
+.gg-btn-primary {
+  background: var(--gg-primary-bg);
+  color: var(--gg-primary-ink);
+  border-color: var(--gg-primary-bg);
+}
+.gg-btn-primary:hover:not(:disabled) { background: var(--gg-primary-hover-bg); border-color: var(--gg-primary-hover-bg); }
+.gg-btn-primary:active:not(:disabled) { background: var(--gg-primary-press-bg); }
+
+.gg-btn-danger {
+  background: var(--gg-danger-solid-bg);
+  color: var(--gg-danger-solid-ink);
+  border-color: var(--gg-danger-solid-bg);
+}
+.gg-btn-danger:hover:not(:disabled) { background: var(--gg-danger-hover-bg); border-color: var(--gg-danger-hover-bg); }
+.gg-btn-danger:active:not(:disabled) { background: var(--gg-danger-press-bg); }
+
+.gg-card {
+  width: 100%;
+  min-width: 0;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gg-card.is-compact { padding: 12px 16px; gap: 8px; }
+.gg-card-heading { margin: 0; font-size: 16px; font-weight: 600; color: var(--gg-ink); }
+.gg-meta { font-size: 12px; color: var(--gg-muted-ink); }
+
+/* ===== Reference Skeleton: 4 Equal-Height Pool Cards ===== */
+.gg-pool-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+.gg-pool-card {
+  width: 100%;
+  min-width: 0;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 120ms ease;
+}
+.gg-pool-card:hover { border-color: var(--gg-border-hover); }
+.gg-pool-card.is-linked { border-color: var(--gg-accent); }
+
+.gg-pool-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gg-pool-head-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.gg-pool-title-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  cursor: pointer;
+  text-align: left;
+  border-radius: 4px;
+}
+.gg-pool-title-btn:hover { color: var(--gg-accent); }
+.gg-pool-title-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 2px; }
+.gg-pool-date {
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.gg-pool-total {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  line-height: 1.15;
+  flex-shrink: 0;
+}
+
+/* 4-row Always-Visible Stats Block (aligned baseline across all 4 cards) */
+.gg-pool-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gg-pool-stats.has-enhance { min-height: 108px; }
+.gg-pool-stats.no-enhance { min-height: 86px; }
+.gg-stat-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 19px;
+}
+.gg-stat-k { color: var(--gg-muted-ink); white-space: nowrap; }
+.gg-stat-v { font-weight: 500; text-align: right; white-space: nowrap; color: var(--gg-ink); }
+.gg-stat-v.is-avg { color: var(--gg-avg-ink); font-weight: 600; }
+.gg-stat-v.is-r5 { color: var(--gg-rarity-five-ink); font-weight: 600; }
+.gg-stat-v.is-r4 { color: var(--gg-rarity-four-ink); font-weight: 500; }
+.gg-stat-v.is-r3 { color: var(--gg-rarity-three-ink); font-weight: 500; }
+.gg-stat-enhance-row {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid var(--gg-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+/* Full-width Track Slider Segmented Toggle (5★ | 4★) */
+.gg-pool-seg {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-seg-track);
+}
+.gg-pool-seg-btn {
+  appearance: none;
+  height: 28px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.gg-pool-seg-btn:hover:not(.is-active) { color: var(--gg-ink); background: var(--gg-control-hover-bg); }
+.gg-pool-seg-btn.is-active {
+  background: var(--gg-seg-thumb);
+  border-color: var(--gg-border);
+  color: var(--gg-rarity-five-ink);
+  font-weight: 600;
+}
+.gg-pool-seg-btn.is-active.is-four { color: var(--gg-rarity-four-ink); }
+.gg-pool-seg-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+/* Pity Bar Row (Soft sage-green proportional fill + denominator + micro 4★ secondary hint) */
+.gg-pity-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-pity-bar {
+  position: relative;
+  width: 100%;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--gg-pity-track);
+  overflow: hidden;
+}
+.gg-pity-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--gg-pity-fill);
+  border-radius: 6px;
+}
+.gg-pity-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gg-pity-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.gg-pity-label { font-size: 13px; font-weight: 500; color: var(--gg-ink); }
+.gg-pity-sub4 {
+  font-size: 11px;
+  color: var(--gg-muted-ink);
+  padding: 0 6px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.gg-pity-val { font-size: 13px; font-weight: 600; color: var(--gg-ink); white-space: nowrap; }
+
+/* Fixed-height Scrollable Drop History List (guarantees strict equal height across all 4 cards) */
+.gg-drop-scroll {
+  height: 416px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 2px;
+}
+.gg-drop-scroll::-webkit-scrollbar { width: 5px; }
+.gg-drop-scroll::-webkit-scrollbar-thumb { background: var(--gg-border); border-radius: 999px; }
+.gg-drop-scroll::-webkit-scrollbar-track { background: transparent; }
+
+.gg-drop-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--gg-muted-ink);
+  font-size: 13px;
+}
+
+.gg-drop-bar {
+  position: relative;
+  width: 100%;
+  height: 31px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: var(--gg-row-track);
+  overflow: hidden;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: border-color 120ms ease;
+}
+.gg-drop-bar:hover { border-color: var(--gg-border-hover); }
+.gg-drop-bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 6px;
+}
+.gg-drop-bar-fill.is-good { background: var(--gg-meter-good); }
+.gg-drop-bar-fill.is-mid { background: var(--gg-meter-mid); }
+.gg-drop-bar-fill.is-high { background: var(--gg-meter-high); }
+
+.gg-drop-bar-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gg-drop-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--gg-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gg-drop-draws {
+  min-width: 24px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  flex-shrink: 0;
+}
+.gg-drop-arrow {
+  display: inline-flex;
+  color: var(--gg-muted-ink);
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 120ms ease, width 120ms ease;
+}
+.gg-drop-bar:hover .gg-drop-arrow { width: 14px; opacity: 1; color: var(--gg-ink); }
+
+/* Restrained Route B Badges & 24x24 SVG Emblems */
+.gg-rarity-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gg-rarity-icon.is-sm { width: 20px; height: 20px; border-radius: 4px; }
+.gg-rarity-icon.is-r5 { background: var(--gg-icon-5-bg); border-color: var(--gg-icon-5-bd); color: var(--gg-icon-5-ink); }
+.gg-rarity-icon.is-r4 { background: var(--gg-icon-4-bg); border-color: var(--gg-icon-4-bd); color: var(--gg-icon-4-ink); }
+.gg-rarity-icon.is-r3 { background: var(--gg-icon-3-bg); border-color: var(--gg-icon-3-bd); color: var(--gg-icon-3-ink); }
+
+.gg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 7px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.gg-badge.is-neutral { background: var(--gg-subtle-badge-bg); color: var(--gg-muted-ink); }
+.gg-badge.is-accent { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); }
+/* Route B restrained positive: neutral surface + 1px border + green icon ONLY */
+.gg-badge.is-positive-restrained {
+  background: var(--gg-card);
+  border-color: var(--gg-border);
+  color: var(--gg-ink);
+}
+.gg-badge.is-positive-restrained .gg-badge-ico { color: var(--gg-positive-icon); display: inline-flex; }
+/* Baseline legacy loud green badge (baseline comparison only) */
+.gg-badge.is-positive-old {
+  background: var(--gg-positive-badge-bg);
+  color: var(--gg-positive-badge-ink);
+}
+.gg-badge.is-off {
+  background: var(--gg-danger-bg);
+  border-color: var(--gg-danger-border);
+  color: var(--gg-danger-ink);
+}
+.gg-badge.is-r5 { background: var(--gg-rarity-five-bg); color: var(--gg-rarity-five-ink); }
+.gg-badge.is-r4 { background: var(--gg-rarity-four-bg); color: var(--gg-rarity-four-ink); }
+.gg-badge.is-r3 { background: var(--gg-rarity-three-bg); color: var(--gg-rarity-three-ink); }
+
+/* ===== Bottom Always-Visible Detail Card & Single-Row Toolbar ===== */
+.gg-detail-card {
+  width: 100%;
+  min-width: 0;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gg-detail-toolbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gg-detail-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  white-space: nowrap;
+  margin-right: 4px;
+}
+.gg-pill-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.gg-pill-btn {
+  appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.gg-pill-btn:hover:not(.is-selected) { background: var(--gg-nav-hover-bg); color: var(--gg-ink); }
+.gg-pill-btn.is-selected {
+  background: var(--gg-nav-active-bg);
+  border-color: var(--gg-border);
+  color: var(--gg-nav-active-ink);
+  font-weight: 500;
+}
+.gg-pill-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-toolbar-sep { width: 1px; height: 18px; background: var(--gg-border); flex-shrink: 0; }
+
+.gg-search-box {
+  margin-left: auto;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.gg-search-ico {
+  position: absolute;
+  left: 10px;
+  color: var(--gg-muted-ink);
+  display: inline-flex;
+  pointer-events: none;
+}
+.gg-input {
+  height: 32px;
+  padding: 0 10px 0 32px;
+  width: 248px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 13px;
+  outline: none;
+}
+.gg-input::placeholder { color: var(--gg-muted-ink); opacity: 0.78; }
+.gg-input:focus { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+/* Shared Route B DataTable */
+.gg-table-wrap {
+  width: 100%;
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--gg-card);
+}
+.gg-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.gg-table th {
+  height: 34px;
+  padding: 0 12px;
+  background: var(--gg-table-header);
+  border-bottom: 1px solid var(--gg-border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gg-muted-ink);
+  text-align: left;
+  white-space: nowrap;
+}
+.gg-table td {
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--gg-border);
+  font-size: 13px;
+  color: var(--gg-ink);
+  vertical-align: middle;
+}
+.gg-table tbody tr:last-child td { border-bottom: none; }
+.gg-table tbody tr { cursor: pointer; }
+.gg-table tbody tr:hover td { background: var(--gg-nav-hover-bg); }
+.gg-table tbody tr.is-selected td {
+  background: var(--gg-nav-active-bg);
+  color: var(--gg-nav-active-ink);
+}
+.gg-table .is-num { text-align: right; font-variant-numeric: tabular-nums; }
+.gg-cell-item { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gg-cell-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Pagination */
+.gg-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.gg-pager-btns { display: flex; align-items: center; gap: 4px; }
+.gg-page-num {
+  appearance: none;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.gg-page-num:hover:not(:disabled):not(.is-current) { background: var(--gg-button-hover-bg); }
+.gg-page-num.is-current { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); }
+.gg-page-num:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ===== Sync StepIndicator (#0118 Stops), ProgressBar & AlertBanner ===== */
+.gg-pbar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--gg-progress-track);
+  overflow: hidden;
+}
+.gg-pbar-fill { height: 100%; border-radius: 999px; background: var(--gg-accent); }
+
+.gg-steps { width: 100%; display: flex; flex-direction: row; align-items: flex-start; padding: 4px 0 2px; }
+.gg-step { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 6px; position: relative; min-width: 0; }
+.gg-step-track {
+  position: absolute;
+  top: 11px;
+  left: calc(-50% + 18px);
+  width: calc(100% - 36px);
+  height: 2px;
+  border-radius: 999px;
+  background: var(--gg-border);
+  overflow: hidden;
+}
+.gg-step-fill { display: block; width: 100%; height: 100%; background: var(--gg-primary-bg); transform-origin: left center; transform: scaleX(0); }
+.gg-step.is-active .gg-step-fill, .gg-step.is-done .gg-step-fill { transform: scaleX(1); }
+.gg-step-ring {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1.5px solid var(--gg-border);
+  background: var(--gg-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  z-index: 1;
+}
+.gg-step.is-active .gg-step-ring { border-color: var(--gg-primary-bg); }
+.gg-step.is-done .gg-step-ring { border-color: var(--gg-primary-bg); background: var(--gg-primary-bg); color: var(--gg-primary-ink); }
+.gg-step-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--gg-primary-bg); display: none; }
+.gg-step.is-active .gg-step-dot { display: block; }
+.gg-step-check { display: none; align-items: center; justify-content: center; }
+.gg-step.is-done .gg-step-check { display: inline-flex; }
+.gg-step-label { font-size: 12px; font-weight: 500; color: var(--gg-muted-ink); white-space: nowrap; }
+.gg-step.is-active .gg-step-label, .gg-step.is-done .gg-step-label { color: var(--gg-ink); }
+
+.gg-alert {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  font-size: 13px;
+}
+.gg-alert.is-danger { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); color: var(--gg-danger-ink); }
+.gg-alert-ico { flex-shrink: 0; display: inline-flex; }
+.gg-alert-body { flex: 1; min-width: 0; line-height: 1.45; }
+.gg-alert-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+/* ===== Empty State ===== */
+.gg-empty {
+  width: 100%;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+}
+
+/* ===== Popover Menus & Modals ===== */
+.gg-popover-menu {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  width: 248px;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-dialog-surface);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gg-popover-menu.is-left { left: 0; right: auto; width: 268px; }
+.gg-popover-head {
+  padding: 6px 8px;
+  font-size: 11px;
+  color: var(--gg-muted-ink);
+  border-bottom: 1px solid var(--gg-border);
+  margin-bottom: 2px;
+}
+.gg-menu-item {
+  appearance: none;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--gg-ink);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-menu-item:hover { background: var(--gg-control-hover-bg); }
+.gg-menu-item.is-selected { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); font-weight: 500; }
+.gg-menu-item.is-danger { color: var(--gg-danger-ink); }
+.gg-menu-item.is-danger:hover { background: var(--gg-danger-bg); }
+
+.gg-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--gg-dialog-backdrop);
+  z-index: 60;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.gg-modal-backdrop.is-open { display: flex; }
+.gg-modal-card {
+  width: 520px;
+  max-width: 100%;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--gg-ink);
+}
+.gg-modal-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--gg-ink); }
+.gg-modal-desc { margin: 0; font-size: 13px; color: var(--gg-body-ink); line-height: 1.5; }
+.gg-modal-footer { display: flex; justify-content: flex-end; gap: 8px; }
+.gg-import-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gg-import-stat-box {
+  background: var(--gg-subtle-cell-bg);
+  border: 1px solid var(--gg-subtle-cell-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ===== Baseline-only legacy styles (contrast comparison) ===== */
+.gg-disclosure-btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-surface);
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-disclosure-btn:hover { background: var(--gg-button-hover-bg); }
+.gg-quiet-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--gg-accent);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gg-base-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-control);
+  align-self: flex-start;
+}
+.gg-base-seg-item {
+  appearance: none;
+  border: none;
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--gg-body-ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+.gg-base-seg-item.is-active { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); font-weight: 500; }
+
+/* ===== Bidirectional W-01..W-10 Annotations ===== */
+.gg-window.is-anno-on [data-anno] { position: relative; }
+.gg-anno-pin {
+  display: none;
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 25;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--gg-card);
+  background: var(--gg-anno-bg);
+  color: var(--gg-anno-ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.gg-window.is-anno-on .gg-anno-pin { display: inline-flex; }
+.gg-window [data-anno].is-anno-focus { outline: 2px solid var(--gg-anno-outline); outline-offset: 2px; }
+.gg-anno-pin.is-active { background: var(--gg-primary-bg); color: var(--gg-primary-ink); }
+
+.gg-toast {
+  position: absolute;
+  bottom: 20px;
+  right: 24px;
+  z-index: 70;
+  background: var(--gg-tooltip-bg);
+  color: var(--gg-tooltip-ink);
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.gg-toast.is-show { opacity: 1; transform: translateY(0); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <!-- Review Control Bar -->
+  <div class="rv-bar">
+    <div class="rv-row">
+      <div class="rv-group">
+        <span class="rv-label">方案对照</span>
+        <div class="rv-seg" role="group" aria-label="方案切换" id="planSeg">
+          <button type="button" class="rv-btn" data-plan="baseline">现状（改造前）</button>
+          <button type="button" class="rv-btn is-rec is-active" data-plan="v2">参考图优化版 v2（推荐）</button>
+        </div>
+      </div>
+
+      <div class="rv-group" id="poolOrderGroup">
+        <span class="rv-label">卡池顺序</span>
+        <div class="rv-seg" role="group" aria-label="卡池顺序开关" id="orderSeg">
+          <button type="button" class="rv-btn is-rec is-active" data-order="priority">高频优先（推荐）</button>
+          <button type="button" class="rv-btn" data-order="reference">参考图原序（常驻在首）</button>
+        </div>
+      </div>
+
+      <div class="rv-group" id="enhanceGroup">
+        <span class="rv-label">底层数据增强</span>
+        <div class="rv-seg" role="group" aria-label="底层数据增强开关" id="enhanceSeg">
+          <button type="button" class="rv-btn is-rec is-active" data-enhance="on">含不歪率与卡池列（推荐）</button>
+          <button type="button" class="rv-btn" data-enhance="off">仅纯前端</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="rv-row">
+      <div class="rv-group">
+        <span class="rv-label">业务状态</span>
+        <div class="rv-seg" role="group" aria-label="业务状态切换" id="stateSeg">
+          <button type="button" class="rv-btn is-active" data-bstate="rich">多卡池丰富记录</button>
+          <button type="button" class="rv-btn" data-bstate="syncing">同步进行中</button>
+          <button type="button" class="rv-btn" data-bstate="empty">首次无记录空态</button>
+          <button type="button" class="rv-btn" data-bstate="error">过期 / 失败异常</button>
+        </div>
+      </div>
+
+      <div class="rv-group" id="subStateGroup" style="display:none;"></div>
+
+      <div class="rv-group">
+        <span class="rv-label">主题</span>
+        <div class="rv-seg" role="group" aria-label="浅色深色切换" id="themeSeg">
+          <button type="button" class="rv-btn is-active" data-theme="light">浅色（沙米）</button>
+          <button type="button" class="rv-btn" data-theme="dark">深色（冷石板）</button>
+        </div>
+      </div>
+
+      <div class="rv-group">
+        <span class="rv-label">画布</span>
+        <div class="rv-seg" role="group" aria-label="画布缩放模式" id="zoomSeg">
+          <button type="button" class="rv-btn is-active" data-zoom="fit">适配宽度</button>
+          <button type="button" class="rv-btn" data-zoom="native">100% 原始像素</button>
+        </div>
+        <span class="rv-scale-readout" id="scaleReadout">缩放 100% · 1920×1280</span>
+      </div>
+
+      <div class="rv-group">
+        <button type="button" class="rv-toggle" id="annoToggle">
+          <span class="rv-toggle-dot"></span>
+          <span>W-01~W-10 标注</span>
+        </button>
+        <button type="button" class="rv-toggle" id="openImportDemoBtn">导入 UIGF 弹窗</button>
+        <button type="button" class="rv-toggle" id="openClearDemoBtn">清空安全确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Plan Brief + Live Contract Readout -->
+  <div class="rv-brief" id="planBrief"></div>
+
+  <!-- Bidirectional W-01..W-10 Audit Strip (collapsible via annoToggle) -->
+  <div class="rv-audit" id="auditPanel" style="display:none;">
+    <div class="rv-audit-chips" id="auditChips"></div>
+    <div class="rv-audit-detail" id="auditDetail"></div>
+  </div>
+
+  <!-- True 1920x1280 Desktop Stage -->
+  <div id="stageOuter">
+    <div id="stageViewport">
+      <div class="gg-window" id="ggWindow" data-gg-theme="light">
+        <!-- TopBar 48px -->
+        <header class="gg-topbar" aria-label="应用顶栏">
+          <button type="button" class="gg-icon-btn" id="ggSidebarToggle" aria-label="收起侧栏" title="收起侧栏"></button>
+          <div class="gg-brand">
+            <span id="ggBrandIcon" style="display:inline-flex;"></span>
+            <span>Genshin-Go</span>
+          </div>
+          <div class="gg-topbar-spacer"></div>
+          <div class="gg-topbar-right">
+            <button type="button" class="gg-icon-btn" id="ggNotifToggle" aria-label="通知中心" title="通知中心"></button>
+            <button type="button" class="gg-icon-btn" id="ggThemeToggle" aria-label="切换深色模式" title="切换深色模式"></button>
+            <div class="gg-win-controls" aria-hidden="true">
+              <span class="gg-win-btn">—</span>
+              <span class="gg-win-btn">▢</span>
+              <span class="gg-win-btn">✕</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- 384px Notification Center Popover -->
+        <section class="gg-notif-popover" id="ggNotifPopover" role="dialog" aria-label="通知中心"></section>
+
+        <!-- Main Body -->
+        <div class="gg-body">
+          <aside class="gg-sidebar" id="ggSidebar" aria-label="主导航"></aside>
+          <main class="gg-main" id="ggMain" aria-label="主内容">
+            <div class="gg-page-shell" id="ggPageShell"></div>
+          </main>
+        </div>
+
+        <!-- Safe ConfirmDialog -->
+        <div class="gg-modal-backdrop" id="ggModalBackdrop" role="presentation"></div>
+
+        <!-- Toast -->
+        <div class="gg-toast" id="ggToast" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ===== Inline Lucide stroke-width="2" SVG Icons ===== */
+  var ICONS = {
+    compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+    panelClose: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+    panelOpen: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    moon: '<path d="M20.98 13.32A9 9 0 0 1 10.68 3.02 9 9 0 1 0 20.98 13.32Z"/>',
+    home: '<path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-8a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v8"/>',
+    gamepad: '<line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/>',
+    pkg: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/>',
+    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+    database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+    puzzle: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+    sword: '<path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/><path d="m19 21 2-2"/>',
+    refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+    more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+    chevRight: '<path d="m9 18 6-6-6-6"/>',
+    chevDown: '<path d="m6 9 6 6 6-6"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    alertCircle: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    arrowUpRight: '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>'
+  };
+
+  function svg(key, size) {
+    var s = size || 16;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[key] || "") + '</svg>';
+  }
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  /* ===== W-01..W-10 Optimization Items (anchored to Reference Skeleton v2) ===== */
+  var AUDITS = [
+    { id: "W-01", short: "页头动作与 UID 收口", boundary: "纯前端 + 小幅清空接口", problem: "现状页头仅放孤立标题，UID 与 4 按钮另起一行且「UIGF 规范」排首位；缺页内 UID 快切与清空祈愿记录入口。", solution: "将「同步祈愿记录（唯一主按钮）」「导入/导出 UIGF」「更多（规范+清空）」收口至 30px 页头右侧，标题旁嵌入 UID 快切与上次同步时间。", tradeoff: "页头收口与 UID 快切可纯前端复用；独立清空祈愿记录需后端补自动备份清空接口。" },
+    { id: "W-02", short: "四列等高卡与高频顺序", boundary: "纯前端", problem: "现状 4 卡高度参差、常驻池排最左第一列；新手池缺席总览导致与总数割裂。", solution: "忠实保留参考图 4 列等宽卡片，通过固定出货列表可视区 + 内部顺滑滚动实现 4 卡底部严格齐平；默认「角色→武器→集录→常驻」高频序（支持一键对比原序），新手池自然收口至下方明细筛选。", tradeoff: "纯前端即可完成，支持顶部开关实时比对两种卡池排序。" },
+    { id: "W-03", short: "4 行统计常驻 + 不歪率开关", boundary: "纯前端 + 可选统计补充", problem: "现状把统计折叠藏在卡底，且角色池 `55.92 / 82.24 (34)` 难读；缺小保底不歪率与当前大/小保底提示。", solution: "按参考图常驻展示 4 行彩色等宽统计并将角色池拆为易读 `55.9 / UP 82.2 (34)`；提供「底层数据增强」开关，开启时在角色池紧凑追加 `小保底不歪率 68.2% · 当前小保底`（绝不强猜捕获明光）。", tradeoff: "常驻 4 行统计与可读格式化为纯前端；小保底不歪率需统计引擎约 35 行状态机补充。" },
+    { id: "W-04", short: "轨道滑块与双水位兼顾", boundary: "纯前端", problem: "现状 `已垫` 块下方多行折行说明占高，且无法在 5★ 视图一眼看到 4★ 已垫水位。", solution: "保留参考图全宽 `5★ | 4★` 轨道滑块（路线 B 纯平零投影）与柔和绿比例 `已垫` 行；右侧明确显示 `37 / 90` 分母，并在 5★ 视图零增高轻标 `4★ 6/10`。", tradeoff: "纯前端基于现有双水位快照直接呈现。" },
+    { id: "W-05", short: "欧/中/非 3 档条与克制限定标", boundary: "纯前端（含文案同步）", problem: "现状每条出货行重复刷屏「资料」文字，且 `up!` 用刺眼大绿底和感叹号。", solution: "保留参考图 31px 圆角欧/中/非 3 档低饱和填色条（浅/深双主题对比度均 ≥ 4.5:1），`24×24` SVG 槽位零外链图片；升级为路线 B 克制「限定」徽标（中性底+1px 边+仅绿勾）与悬停右端轻箭头。", tradeoff: "布局与克制徽标为纯前端；若同步改后端 upLabel 需更新测试断言。" },
+    { id: "W-06", short: "常驻明细卡与单行工具栏", boundary: "纯前端 + 可选 3 行卡池列", problem: "现状明细被折叠在页底、筛选占 5 行、数值时间左对齐、无资料行重复写「暂无对应资料」。", solution: "忠实保留参考图常驻全宽「抽卡明细」卡片与优雅单行工具栏（含新手池计数与上/下卡池一键联动）；规范化路线 B DataTable（右对齐等宽水位与时间、navActive 选中无左竖条）；可选增强开启「所属卡池」列。", tradeoff: "常驻单行工具栏与表格规范化为纯前端；全池明细显示「所属卡池」列需桥接补 2 字段。" },
+    { id: "W-07", short: "同步步骤与失败原地修复", boundary: "纯前端 + 可选错误码", problem: "现状同步进度滞后且无阶段感；链接过期或 UID 错配时仅有纯文本红条。", solution: "同步中接入 #0118 3 步节点 + 8px 进度条 + 安全取消；失败态唯一 AlertBanner 内嵌一步修复动作（重新同步 / 一键切换 UID）。", tradeoff: "步骤条与单告警为纯前端；按错因挂载快捷按钮建议桥接返回结构化错误码。" },
+    { id: "W-08", short: "UIGF 归档与高危清空确认流", boundary: "纯前端 + 小幅清空接口", problem: "现状导入弹出整宽空白路径卡、导出菜单含多余取消项、缺少安全清空流。", solution: "导入改 3 格增量结构化确认窗，导出菜单精简为 2 项 + 版本元信息；「更多」内提供高危清空并走默认焦点在「取消」的安全确认弹窗。", tradeoff: "导入/导出弹窗升级为纯前端；清空当前账号祈愿记录需后端新增自动备份清空事务。" },
+    { id: "W-09", short: "空态收口与单主按钮/单告警合同", boundary: "纯前端", problem: "现状未选 UID 时页顶残留孤立「UIGF 规范」按钮，空态与正常态主按钮位置漂移。", solution: "空态隐藏页头冗余按钮，唯一实心主 CTA 居中聚焦于空态卡；所有方案与状态严格守住同屏主按钮 ≤ 1、告警条 ≤ 1。", tradeoff: "纯前端状态机即可收口。" },
+    { id: "W-10", short: "双主题校准与跨页通知中心", boundary: "纯前端（含壳层共享）", problem: "现状缺顶栏通知沉淀，关掉横幅后找不到导出与备份路径；搜索占位偏技术词。", solution: "精确消费 tokens.ts 沙米浅色与冷石板深色双主题（纯平零投影），搜索占位改为「搜索角色或武器名…」，顶栏延续 36×36 通知铃铛与 384px Popover。", tradeoff: "文案与双主题校准为纯前端；顶栏通知中心随跨页壳层统一落地。" }
+  ];
+
+  /* ===== Rich Realistic Multi-UID Dataset (mirroring Reference Image scale) ===== */
+  var ACCOUNTS = {
+    "123450541": {
+      uid: "123450541",
+      nickname: "望月旅人",
+      lastSync: "2026-11-05 19:08",
+      total: 4245,
+      pools: {
+        character: {
+          key: "character",
+          label: "角色活动祈愿",
+          shortLabel: "角色池",
+          limit: 90,
+          total: 2833,
+          dateRange: "2022/09/27 - 2026/11/05",
+          avgLabel: "55.9 / UP 82.2 (34)",
+          avgLegacy: "55.92 / 82.24 (34)",
+          winRate: "68.2%",
+          nextPityState: "当前小保底",
+          counts: { five: 50, four: 370, three: 2413 },
+          pity5: 37,
+          pity4: 6,
+          fiveRecords: [
+            { name: "芙宁娜", kind: "character", draws: 77, tier: "high", outcome: "up" },
+            { name: "希诺宁", kind: "character", draws: 22, tier: "good", outcome: "up" },
+            { name: "玛薇卡", kind: "character", draws: 27, tier: "good", outcome: "up" },
+            { name: "提纳里", kind: "character", draws: 81, tier: "high", outcome: "off" },
+            { name: "茜特菈莉", kind: "character", draws: 9, tier: "good", outcome: "up" },
+            { name: "瓦雷莎", kind: "character", draws: 13, tier: "good", outcome: "up" },
+            { name: "丝柯克", kind: "character", draws: 52, tier: "mid", outcome: "up" },
+            { name: "七七", kind: "character", draws: 6, tier: "good", outcome: "off" },
+            { name: "爱可菲", kind: "character", draws: 77, tier: "high", outcome: "up" },
+            { name: "刻晴", kind: "character", draws: 78, tier: "high", outcome: "off" },
+            { name: "娜维娅", kind: "character", draws: 80, tier: "high", outcome: "up" },
+            { name: "阿蕾奇诺", kind: "character", draws: 21, tier: "good", outcome: "up" },
+            { name: "迪希雅", kind: "character", draws: 75, tier: "high", outcome: "off" },
+            { name: "那维莱特", kind: "character", draws: 44, tier: "mid", outcome: "up" },
+            { name: "神里绫华", kind: "character", draws: 38, tier: "good", outcome: "up" }
+          ],
+          fourRecords: [
+            { name: "班尼特", kind: "character", draws: 9, tier: "high", outcome: null },
+            { name: "行秋", kind: "character", draws: 4, tier: "good", outcome: null },
+            { name: "西风剑", kind: "weapon", draws: 7, tier: "mid", outcome: null },
+            { name: "菲谢尔", kind: "character", draws: 10, tier: "high", outcome: null },
+            { name: "祭礼残章", kind: "weapon", draws: 3, tier: "good", outcome: null },
+            { name: "香菱", kind: "character", draws: 8, tier: "high", outcome: null },
+            { name: "夏沃蕾", kind: "character", draws: 5, tier: "mid", outcome: null },
+            { name: "欧洛伦", kind: "character", draws: 9, tier: "high", outcome: null },
+            { name: "诺艾尔", kind: "character", draws: 2, tier: "good", outcome: null },
+            { name: "嘉明", kind: "character", draws: 6, tier: "mid", outcome: null },
+            { name: "珐露珊", kind: "character", draws: 8, tier: "high", outcome: null },
+            { name: "久岐忍", kind: "character", draws: 4, tier: "good", outcome: null }
+          ]
+        },
+        weapon: {
+          key: "weapon",
+          label: "武器活动祈愿",
+          shortLabel: "武器池",
+          limit: 80,
+          total: 767,
+          dateRange: "2022/10/29 - 2026/09/23",
+          avgLabel: "54.71",
+          avgLegacy: "54.71",
+          winRate: null,
+          nextPityState: null,
+          counts: { five: 14, four: 113, three: 640 },
+          pity5: 1,
+          pity4: 3,
+          fiveRecords: [
+            { name: "静水流涌之辉", kind: "weapon", draws: 44, tier: "mid", outcome: null },
+            { name: "焚曜千阳", kind: "weapon", draws: 65, tier: "high", outcome: null },
+            { name: "祭星者之望", kind: "weapon", draws: 63, tier: "high", outcome: null },
+            { name: "雾切之回光", kind: "weapon", draws: 65, tier: "high", outcome: null },
+            { name: "四风原典", kind: "weapon", draws: 26, tier: "good", outcome: null },
+            { name: "赤沙之杖", kind: "weapon", draws: 67, tier: "high", outcome: null },
+            { name: "波乱月白经津", kind: "weapon", draws: 60, tier: "mid", outcome: null },
+            { name: "最初的大魔术", kind: "weapon", draws: 70, tier: "high", outcome: null },
+            { name: "若水", kind: "weapon", draws: 48, tier: "mid", outcome: null },
+            { name: "碧落之珑", kind: "weapon", draws: 45, tier: "mid", outcome: null },
+            { name: "薙草之稻光", kind: "weapon", draws: 67, tier: "high", outcome: null },
+            { name: "护摩之杖", kind: "weapon", draws: 12, tier: "good", outcome: null },
+            { name: "苍古自由之誓", kind: "weapon", draws: 69, tier: "high", outcome: null },
+            { name: "磐岩结绿", kind: "weapon", draws: 35, tier: "good", outcome: null }
+          ],
+          fourRecords: [
+            { name: "匣里灭辰", kind: "weapon", draws: 8, tier: "high", outcome: null },
+            { name: "西风长枪", kind: "weapon", draws: 4, tier: "good", outcome: null },
+            { name: "流浪乐章", kind: "weapon", draws: 9, tier: "high", outcome: null },
+            { name: "绝弦", kind: "weapon", draws: 5, tier: "mid", outcome: null },
+            { name: "祭礼剑", kind: "weapon", draws: 7, tier: "mid", outcome: null },
+            { name: "西风秘典", kind: "weapon", draws: 3, tier: "good", outcome: null }
+          ]
+        },
+        chronicled: {
+          key: "chronicled",
+          label: "集录祈愿",
+          shortLabel: "集录池",
+          limit: 90,
+          total: 0,
+          dateRange: "—",
+          avgLabel: "-",
+          avgLegacy: "-",
+          winRate: null,
+          nextPityState: null,
+          counts: { five: 0, four: 0, three: 0 },
+          pity5: 0,
+          pity4: 0,
+          fiveRecords: [],
+          fourRecords: []
+        },
+        standard: {
+          key: "standard",
+          label: "常驻祈愿",
+          shortLabel: "常驻池",
+          limit: 90,
+          total: 625,
+          dateRange: "2022/09/27 - 2026/11/05",
+          avgLabel: "64.67",
+          avgLegacy: "64.67",
+          winRate: null,
+          nextPityState: null,
+          counts: { five: 9, four: 81, three: 535 },
+          pity5: 43,
+          pity4: 8,
+          fiveRecords: [
+            { name: "天空之傲", kind: "weapon", draws: 78, tier: "high", outcome: null },
+            { name: "七七", kind: "character", draws: 76, tier: "high", outcome: null },
+            { name: "天空之刃", kind: "weapon", draws: 78, tier: "high", outcome: null },
+            { name: "梦见月瑞希", kind: "character", draws: 73, tier: "mid", outcome: null },
+            { name: "阿莫斯之弓", kind: "weapon", draws: 71, tier: "mid", outcome: null },
+            { name: "提纳里", kind: "character", draws: 2, tier: "good", outcome: null },
+            { name: "刻晴", kind: "character", draws: 76, tier: "high", outcome: null },
+            { name: "天空之脊", kind: "weapon", draws: 74, tier: "high", outcome: null },
+            { name: "天空之刃", kind: "weapon", draws: 54, tier: "mid", outcome: null }
+          ],
+          fourRecords: [
+            { name: "安柏", kind: "character", draws: 10, tier: "high", outcome: null },
+            { name: "凯亚", kind: "character", draws: 6, tier: "mid", outcome: null },
+            { name: "丽莎", kind: "character", draws: 8, tier: "high", outcome: null },
+            { name: "祭礼弓", kind: "weapon", draws: 4, tier: "good", outcome: null },
+            { name: "笛剑", kind: "weapon", draws: 9, tier: "high", outcome: null }
+          ]
+        },
+        beginner: {
+          key: "beginner",
+          label: "新手祈愿",
+          shortLabel: "新手池",
+          limit: null,
+          total: 20,
+          dateRange: "2022/09/27",
+          avgLabel: "-",
+          avgLegacy: "-",
+          winRate: null,
+          nextPityState: null,
+          counts: { five: 0, four: 3, three: 17 },
+          pity5: 0,
+          pity4: 2,
+          fiveRecords: [],
+          fourRecords: []
+        }
+      },
+      details: [
+        { id: "904245", name: "冷刃", pool: "character", poolLabel: "角色活动祈愿", kind: "weapon", kindLabel: "武器", rarity: 3, watermark: "—", time: "2026-11-05 19:07:28", hasLink: true },
+        { id: "904244", name: "班尼特", pool: "character", poolLabel: "角色活动祈愿", kind: "character", kindLabel: "角色", rarity: 4, watermark: "9/10", time: "2026-11-05 19:07:28", hasLink: true },
+        { id: "904243", name: "翡玉法球", pool: "character", poolLabel: "角色活动祈愿", kind: "weapon", kindLabel: "武器", rarity: 3, watermark: "—", time: "2026-11-05 19:07:28", hasLink: true },
+        { id: "904242", name: "芙宁娜", pool: "character", poolLabel: "角色活动祈愿", kind: "character", kindLabel: "角色", rarity: 5, watermark: "77/90", time: "2026-11-05 19:06:51", hasLink: true },
+        { id: "904241", name: "行秋", pool: "character", poolLabel: "角色活动祈愿", kind: "character", kindLabel: "角色", rarity: 4, watermark: "4/10", time: "2026-11-05 19:06:14", hasLink: true },
+        { id: "904240", name: "黎明神剑", pool: "character", poolLabel: "角色活动祈愿", kind: "weapon", kindLabel: "武器", rarity: 3, watermark: "—", time: "2026-11-05 19:06:14", hasLink: true },
+        { id: "904239", name: "希诺宁", pool: "character", poolLabel: "角色活动祈愿", kind: "character", kindLabel: "角色", rarity: 5, watermark: "22/90", time: "2026-10-18 21:14:05", hasLink: true },
+        { id: "904238", name: "提纳里", pool: "character", poolLabel: "角色活动祈愿", kind: "character", kindLabel: "角色", rarity: 5, watermark: "81/90", time: "2026-09-29 20:03:19", hasLink: true },
+        { id: "904237", name: "静水流涌之辉", pool: "weapon", poolLabel: "武器活动祈愿", kind: "weapon", kindLabel: "武器", rarity: 5, watermark: "44/80", time: "2026-09-23 22:18:40", hasLink: true },
+        { id: "904236", name: "匣里灭辰", pool: "weapon", poolLabel: "武器活动祈愿", kind: "weapon", kindLabel: "武器", rarity: 4, watermark: "8/10", time: "2026-09-23 22:18:39", hasLink: true },
+        { id: "904235", name: "焚曜千阳", pool: "weapon", poolLabel: "武器活动祈愿", kind: "weapon", kindLabel: "武器", rarity: 5, watermark: "65/80", time: "2026-08-12 19:42:11", hasLink: true },
+        { id: "904234", name: "天空之傲", pool: "standard", poolLabel: "常驻祈愿", kind: "weapon", kindLabel: "武器", rarity: 5, watermark: "78/90", time: "2026-11-01 10:22:09", hasLink: true },
+        { id: "904233", name: "安柏", pool: "standard", poolLabel: "常驻祈愿", kind: "character", kindLabel: "角色", rarity: 4, watermark: "10/10", time: "2026-10-28 09:11:04", hasLink: true },
+        { id: "904232", name: "梦见月瑞希", pool: "standard", poolLabel: "常驻祈愿", kind: "character", kindLabel: "角色", rarity: 5, watermark: "73/90", time: "2026-06-15 11:05:32", hasLink: true },
+        { id: "904231", name: "诺艾尔", pool: "beginner", poolLabel: "新手祈愿", kind: "character", kindLabel: "角色", rarity: 4, watermark: "≥10/10", time: "2022-09-27 10:02:11", hasLink: true },
+        { id: "904230", name: "芭芭拉", pool: "beginner", poolLabel: "新手祈愿", kind: "character", kindLabel: "角色", rarity: 4, watermark: "8/10", time: "2022-09-27 10:04:55", hasLink: true },
+        { id: "904229", name: "无名短剑", pool: "beginner", poolLabel: "新手祈愿", kind: "weapon", kindLabel: "武器", rarity: 3, watermark: "—", time: "2022-09-27 10:04:55", hasLink: false }
+      ]
+    },
+    "100000002": {
+      uid: "100000002",
+      nickname: "璃月小号",
+      lastSync: "2026-11-02 14:20",
+      total: 186,
+      pools: {
+        character: {
+          key: "character", label: "角色活动祈愿", shortLabel: "角色池", limit: 90, total: 112,
+          dateRange: "2026/02/10 - 2026/11/02", avgLabel: "48.0 / UP 48.0 (2)", avgLegacy: "48.00 / 48.00 (2)",
+          winRate: "100%", nextPityState: "当前小保底",
+          counts: { five: 2, four: 15, three: 95 }, pity5: 16, pity4: 4,
+          fiveRecords: [
+            { name: "胡桃", kind: "character", draws: 54, tier: "mid", outcome: "up" },
+            { name: "神里绫华", kind: "character", draws: 42, tier: "mid", outcome: "up" }
+          ],
+          fourRecords: [
+            { name: "香菱", kind: "character", draws: 8, tier: "high", outcome: null },
+            { name: "行秋", kind: "character", draws: 5, tier: "mid", outcome: null }
+          ]
+        },
+        weapon: {
+          key: "weapon", label: "武器活动祈愿", shortLabel: "武器池", limit: 80, total: 24,
+          dateRange: "2026/05/03 - 2026/09/10", avgLabel: "-", avgLegacy: "-",
+          winRate: null, nextPityState: null, counts: { five: 0, four: 3, three: 21 }, pity5: 24, pity4: 5,
+          fiveRecords: [], fourRecords: [{ name: "匣里灭辰", kind: "weapon", draws: 9, tier: "high", outcome: null }]
+        },
+        chronicled: {
+          key: "chronicled", label: "集录祈愿", shortLabel: "集录池", limit: 90, total: 0,
+          dateRange: "—", avgLabel: "-", avgLegacy: "-", winRate: null, nextPityState: null,
+          counts: { five: 0, four: 0, three: 0 }, pity5: 0, pity4: 0, fiveRecords: [], fourRecords: []
+        },
+        standard: {
+          key: "standard", label: "常驻祈愿", shortLabel: "常驻池", limit: 90, total: 50,
+          dateRange: "2026/02/10 - 2026/10/20", avgLabel: "-", avgLegacy: "-",
+          winRate: null, nextPityState: null, counts: { five: 0, four: 6, three: 44 }, pity5: 50, pity4: 2,
+          fiveRecords: [], fourRecords: [{ name: "丽莎", kind: "character", draws: 10, tier: "high", outcome: null }]
+        },
+        beginner: {
+          key: "beginner", label: "新手祈愿", shortLabel: "新手池", limit: null, total: 0,
+          dateRange: "—", avgLabel: "-", avgLegacy: "-", winRate: null, nextPityState: null,
+          counts: { five: 0, four: 0, three: 0 }, pity5: 0, pity4: 0, fiveRecords: [], fourRecords: []
+        }
+      },
+      details: [
+        { id: "800186", name: "香菱", pool: "character", poolLabel: "角色活动祈愿", kind: "character", kindLabel: "角色", rarity: 4, watermark: "8/10", time: "2026-11-02 14:19:10", hasLink: true },
+        { id: "800185", name: "胡桃", pool: "character", poolLabel: "角色活动祈愿", kind: "character", kindLabel: "角色", rarity: 5, watermark: "54/90", time: "2026-10-12 20:05:18", hasLink: true },
+        { id: "800184", name: "匣里灭辰", pool: "weapon", poolLabel: "武器活动祈愿", kind: "weapon", kindLabel: "武器", rarity: 4, watermark: "9/10", time: "2026-09-10 18:11:02", hasLink: true },
+        { id: "800183", name: "丽莎", pool: "standard", poolLabel: "常驻祈愿", kind: "character", kindLabel: "角色", rarity: 4, watermark: "10/10", time: "2026-10-20 15:01:02", hasLink: true }
+      ]
+    }
+  };
+
+  var POOL_ORDER_PRIORITY = ["character", "weapon", "chronicled", "standard"];
+  var POOL_ORDER_REFERENCE = ["standard", "character", "weapon", "chronicled"];
+  var DETAIL_POOL_KEYS_PRIORITY = ["character", "weapon", "chronicled", "standard", "beginner"];
+
+  var NAV_ITEMS = [
+    { key: "home", label: "首页", icon: "home" },
+    { key: "game", label: "游戏管理", icon: "gamepad" },
+    { key: "profile", label: "已拥有角色", icon: "users" },
+    { key: "wishes", label: "祈愿分析", icon: "sparkles" },
+    { key: "inventory", label: "背包仓库", icon: "pkg" },
+    { key: "achievements", label: "成就管理", icon: "trophy" },
+    { key: "encyclopedia", label: "游戏资料库", icon: "database" },
+    { key: "plugins", label: "插件管理", icon: "puzzle" }
+  ];
+
+  var ERROR_SCENARIOS = {
+    expired: {
+      label: "链接已过期",
+      message: "祈愿记录链接已过期，请在游戏内重新打开祈愿历史记录后重试。",
+      actionLabel: "重新同步",
+      actionType: "retry"
+    },
+    notOpened: {
+      label: "未打开祈愿历史",
+      message: "未在游戏内打开祈愿历史记录，请打开祈愿历史记录后重试。",
+      actionLabel: "重新同步",
+      actionType: "retry"
+    },
+    uidMismatch: {
+      label: "UID 不一致",
+      message: "游戏内祈愿记录属于 UID 100000002，当前已选 UID 123450541，请先切换后再同步。",
+      actionLabel: "切换至 UID 100000002",
+      actionType: "switch-uid",
+      targetUid: "100000002"
+    }
+  };
+
+  /* ===== State ===== */
+  var state = {
+    plan: "v2",              // "v2" | "baseline"
+    poolOrder: "priority",   // "priority" | "reference"
+    enhance: true,           // true (不歪率 + 卡池列) | false (纯前端)
+    bstate: "rich",          // "rich" | "syncing" | "empty" | "error"
+    emptyMode: "no-records", // "no-records" | "no-uid"
+    errorMode: "expired",    // "expired" | "notOpened" | "uidMismatch"
+    theme: "light",
+    zoom: "fit",
+    showAnno: false,
+    activeAnno: "W-02",
+    sidebarCollapsed: false,
+    uid: "123450541",
+    cardRarity: { character: "five", weapon: "five", chronicled: "five", standard: "five" },
+    baseStatsOpen: {},
+    baseDetailOpen: false,
+    detailPool: "character", // "all" | "character" | "weapon" | "chronicled" | "standard" | "beginner"
+    detailRarity: "all",     // "all" | "5" | "4" | "3"
+    detailQuery: "",
+    detailPage: 1,
+    selectedRowId: "904244",
+    exportOpen: false,
+    moreOpen: false,
+    uidMenuOpen: false,
+    notifOpen: false,
+    modal: null,             // null | "import" | "clear"
+    importGroupIdx: 0,
+    importTargetUid: "100000002",
+    lastTriggerId: null,
+    syncCancelling: false,
+    notifications: [
+      { id: 1, tone: "success", title: "祈愿记录同步完成", time: "19:08", msg: "UID 123450541 新增 10 条祈愿记录（角色活动祈愿 10）。", unread: true },
+      { id: 2, tone: "info", title: "UIGF 归档已导出", time: "昨日 22:10", msg: "已导出 UID 123450541（共 4245 条，UIGF v4.2）至本机导出目录。", unread: false }
+    ]
+  };
+
+  var toastTimer = null;
+  function showToast(msg) {
+    var el = document.getElementById("ggToast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("is-show");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove("is-show"); }, 2200);
+  }
+
+  function addNotification(tone, title, msg) {
+    state.notifications.unshift({ id: Date.now(), tone: tone, title: title, time: "刚刚", msg: msg, unread: true });
+  }
+
+  function currentAccount() {
+    return ACCOUNTS[state.uid] || ACCOUNTS["123450541"];
+  }
+
+  function pct(val, max) {
+    if (!max || val <= 0) return 0;
+    return Math.min(100, Math.round((val / max) * 1000) / 10);
+  }
+
+  function statPct(count, total) {
+    if (!total) return "0.00%";
+    return ((count / total) * 100).toFixed(2) + "%";
+  }
+
+  function annoPin(id) {
+    return '<button type="button" class="gg-anno-pin' + (state.activeAnno === id ? " is-active" : "") + '" data-pick-anno="' + id + '" title="查看优化点 ' + id + '">' + id + '</button>';
+  }
+
+  function rarityIconHtml(rarity, kind, small) {
+    var ico = kind === "character" ? "user" : "sword";
+    var cls = "gg-rarity-icon" + (small ? " is-sm" : "") + " is-r" + (rarity >= 5 ? "5" : rarity === 4 ? "4" : "3");
+    return '<span class="' + cls + '" aria-label="' + rarity + ' 星">' + svg(ico, small ? 12 : 14) + '</span>';
+  }
+
+  function outcomeBadgeHtml(outcome, isBaseline) {
+    if (!outcome) return "";
+    if (outcome === "up") {
+      if (isBaseline) return '<span class="gg-badge is-positive-old">up!</span>';
+      return '<span class="gg-badge is-positive-restrained"><span class="gg-badge-ico">' + svg("checkCircle", 11) + '</span><span>限定</span></span>';
+    }
+    return '<span class="gg-badge is-off">歪</span>';
+  }
+
+  /* ===== Chrome: TopBar + Notification Popover + Sidebar ===== */
+  function renderChrome() {
+    var win = document.getElementById("ggWindow");
+    win.setAttribute("data-gg-theme", state.theme);
+    win.classList.toggle("is-anno-on", state.showAnno);
+
+    document.getElementById("ggBrandIcon").innerHTML = svg("compass", 20);
+    var sbBtn = document.getElementById("ggSidebarToggle");
+    sbBtn.innerHTML = svg(state.sidebarCollapsed ? "panelOpen" : "panelClose", 20);
+    sbBtn.setAttribute("aria-label", state.sidebarCollapsed ? "展开侧栏" : "收起侧栏");
+
+    var thBtn = document.getElementById("ggThemeToggle");
+    thBtn.innerHTML = svg(state.theme === "dark" ? "sun" : "moon", 20);
+    thBtn.setAttribute("aria-label", state.theme === "dark" ? "切换浅色模式" : "切换深色模式");
+
+    var unread = state.notifications.filter(function (n) { return n.unread; }).length;
+    var nfBtn = document.getElementById("ggNotifToggle");
+    nfBtn.className = "gg-icon-btn" + (state.notifOpen ? " is-active" : "");
+    nfBtn.innerHTML = svg("bell", 20) + (unread > 0 ? '<span class="gg-notif-badge">' + unread + '</span>' : "");
+
+    var pop = document.getElementById("ggNotifPopover");
+    pop.className = "gg-notif-popover" + (state.notifOpen ? " is-open" : "");
+    var listHtml = state.notifications.length === 0
+      ? '<div class="gg-notif-empty">暂无通知记录</div>'
+      : state.notifications.map(function (n) {
+          var ico = n.tone === "danger" ? "alertCircle" : n.tone === "success" ? "checkCircle" : "info";
+          var icoColor = n.tone === "danger" ? "var(--gg-danger-ink)" : n.tone === "success" ? "var(--gg-positive-icon)" : "var(--gg-muted-ink)";
+          return (
+            '<div class="gg-notif-item' + (n.unread ? " is-unread" : "") + '" data-read-notif="' + n.id + '">' +
+              '<span style="color:' + icoColor + ';display:inline-flex;margin-top:2px;">' + svg(ico, 16) + '</span>' +
+              '<div class="gg-notif-item-body">' +
+                '<div class="gg-notif-item-top"><span class="gg-notif-item-title">' + esc(n.title) + '</span><span class="gg-notif-item-time">' + esc(n.time) + '</span></div>' +
+                '<div class="gg-notif-item-msg">' + esc(n.msg) + '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join("");
+    pop.innerHTML =
+      '<div class="gg-notif-head">' +
+        '<h3 class="gg-notif-title">通知中心</h3>' +
+        (unread > 0 ? '<span class="gg-badge is-neutral">' + unread + ' 未读</span>' : '') +
+        '<div class="gg-notif-head-actions">' +
+          '<button type="button" class="gg-text-btn" id="ggNotifReadAll"' + (unread === 0 ? " disabled" : "") + '>全部已读</button>' +
+          '<button type="button" class="gg-text-btn" id="ggNotifClear"' + (state.notifications.length === 0 ? " disabled" : "") + '>清空</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="gg-notif-list">' + listHtml + '</div>';
+
+    var sb = document.getElementById("ggSidebar");
+    sb.style.width = state.sidebarCollapsed ? "72px" : "212px";
+    var acc = currentAccount();
+    var isNoUid = state.bstate === "empty" && state.emptyMode === "no-uid";
+    var navHtml = NAV_ITEMS.map(function (item) {
+      var active = item.key === "wishes";
+      return (
+        '<button type="button" class="gg-nav-item' + (active ? " is-active" : "") + '" style="justify-content:' + (state.sidebarCollapsed ? "center" : "flex-start") + ';padding:' + (state.sidebarCollapsed ? "0 4px" : "0 12px") + ';" title="' + esc(item.label) + '">' +
+          '<span class="gg-nav-ico">' + svg(item.icon, 20) + '</span>' +
+          (state.sidebarCollapsed ? "" : '<span>' + esc(item.label) + '</span>') +
+        '</button>'
+      );
+    }).join("");
+    var accCard = state.sidebarCollapsed
+      ? '<button type="button" class="gg-nav-item" style="justify-content:center;padding:0 4px;" title="账号管理"><span class="gg-avatar">' + svg("user", 16) + '</span></button>'
+      : '<button type="button" class="gg-account-card" title="账号管理">' +
+          '<div class="gg-account-top">' +
+            '<span class="gg-avatar">' + svg("user", 15) + '</span>' +
+            '<span class="gg-account-name">' + (isNoUid ? "未选择游戏角色" : esc(acc.nickname)) + '</span>' +
+            '<span style="color:var(--gg-muted-ink);display:inline-flex;">' + svg("chevRight", 15) + '</span>' +
+          '</div>' +
+          '<div class="gg-account-sub">' +
+            '<span class="gg-dot ' + (isNoUid ? "" : "is-positive") + '"></span>' +
+            '<span style="font-weight:500;color:var(--gg-ink);">' + (isNoUid ? "未选 UID" : "已授权") + '</span>' +
+            '<span>·</span>' +
+            '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + (isNoUid ? "前往添加" : "UID " + esc(acc.uid)) + '</span>' +
+          '</div>' +
+        '</button>';
+    sb.innerHTML =
+      '<div class="gg-sidebar-nav">' + navHtml + '</div>' +
+      '<div class="gg-sidebar-bottom">' +
+        '<div class="gg-hairline"></div>' +
+        accCard +
+        '<button type="button" class="gg-nav-item" style="justify-content:' + (state.sidebarCollapsed ? "center" : "flex-start") + ';padding:' + (state.sidebarCollapsed ? "0 4px" : "0 12px") + ';" title="系统设置">' +
+          '<span class="gg-nav-ico">' + svg("settings", 20) + '</span>' +
+          (state.sidebarCollapsed ? "" : '<span>系统设置</span>') +
+        '</button>' +
+      '</div>';
+  }
+
+  /* ===== V2 Header, Sync Banner, Error Banner & Empty State ===== */
+  function renderV2Header(acc, hasRecords, isNoUid) {
+    var uidOptions = Object.keys(ACCOUNTS).map(function (u) {
+      var a = ACCOUNTS[u];
+      var sel = u === state.uid;
+      return '<button type="button" class="gg-menu-item' + (sel ? " is-selected" : "") + '" data-select-uid="' + u + '">' +
+        '<span>' + esc(a.nickname) + ' · UID ' + u + '</span>' +
+        '<span class="gg-meta">' + a.total + ' 抽</span>' +
+      '</button>';
+    }).join("");
+
+    var uidChip = isNoUid ? "" : (
+      '<div style="position:relative;">' +
+        '<button type="button" class="gg-btn is-sm" id="ggUidBtn" aria-expanded="' + state.uidMenuOpen + '">' +
+          '<span>UID ' + esc(acc.uid) + ' · ' + esc(acc.nickname) + '</span>' +
+          svg("chevDown", 14) +
+        '</button>' +
+        (state.uidMenuOpen
+          ? '<div class="gg-popover-menu is-left" role="menu" aria-label="切换游戏 UID">' +
+              '<div class="gg-popover-head">切换已保存的游戏角色</div>' +
+              uidOptions +
+              '<div class="gg-hairline" style="margin:2px 0;"></div>' +
+              '<button type="button" class="gg-menu-item" data-toast="前往账号管理维护 UID 数据空间"><span>管理全部 UID…</span>' + svg("chevRight", 14) + '</button>' +
+            '</div>'
+          : "") +
+      '</div>'
+    );
+
+    var syncDisabled = state.bstate === "syncing";
+    var actionsHtml = hasRecords ? (
+      '<div class="gg-action-row">' +
+        '<button type="button" class="gg-btn gg-btn-primary" id="ggSyncBtn" data-primary-cta="true"' + (syncDisabled ? " disabled" : "") + '>' +
+          svg("refresh", 15) + '<span>' + (syncDisabled ? "同步中…" : "同步祈愿记录") + '</span>' +
+        '</button>' +
+        '<button type="button" class="gg-btn" id="ggImportBtn">' +
+          svg("upload", 15) + '<span>导入 UIGF</span>' +
+        '</button>' +
+        '<div style="position:relative;">' +
+          '<button type="button" class="gg-btn" id="ggExportBtn" aria-expanded="' + state.exportOpen + '">' +
+            svg("download", 15) + '<span>导出 UIGF</span>' + svg("chevDown", 14) +
+          '</button>' +
+          (state.exportOpen
+            ? '<div class="gg-popover-menu" role="menu" aria-label="导出 UIGF">' +
+                '<div class="gg-popover-head">UIGF v4.2 · UID ' + esc(acc.uid) + ' · 共 ' + acc.total + ' 条</div>' +
+                '<button type="button" class="gg-menu-item" data-export-action="default"><span>导出到本机数据目录</span></button>' +
+                '<button type="button" class="gg-menu-item" data-export-action="picker"><span>另存为其他目录…</span></button>' +
+              '</div>'
+            : "") +
+        '</div>' +
+        '<div style="position:relative;">' +
+          '<button type="button" class="gg-btn is-icon-only" id="ggMoreBtn" aria-label="更多祈愿操作" title="更多祈愿操作" aria-expanded="' + state.moreOpen + '">' +
+            svg("more", 18) +
+          '</button>' +
+          (state.moreOpen
+            ? '<div class="gg-popover-menu" role="menu" aria-label="更多操作">' +
+                '<button type="button" class="gg-menu-item" data-toast="已在浏览器打开 UIGF 标准规范"><span>UIGF 规范</span>' + svg("arrowUpRight", 14) + '</button>' +
+                '<div class="gg-hairline" style="margin:2px 0;"></div>' +
+                '<button type="button" class="gg-menu-item is-danger" id="ggClearMenuBtn"><span>清空当前账号祈愿记录…</span>' + svg("trash", 14) + '</button>' +
+              '</div>'
+            : "") +
+        '</div>' +
+      '</div>'
+    ) : "";
+
+    return (
+      '<div class="gg-page-header" data-anno="W-01">' +
+        annoPin("W-01") +
+        '<div class="gg-page-title-wrap">' +
+          '<h1 class="gg-page-title">祈愿分析</h1>' +
+          uidChip +
+          (hasRecords ? '<span class="gg-meta">总计 ' + acc.total + ' 抽 · 上次同步 ' + esc(acc.lastSync) + '</span>' : '') +
+        '</div>' +
+        actionsHtml +
+      '</div>'
+    );
+  }
+
+  function renderSyncBannerV2() {
+    if (state.bstate !== "syncing") return "";
+    var steps = [
+      { label: "定位游戏缓存", status: "done" },
+      { label: "同步各池记录（2/5）", status: "active" },
+      { label: "去重校对入库", status: "pending" }
+    ];
+    var stepsHtml = steps.map(function (st, idx) {
+      var cls = "gg-step" + (st.status === "done" ? " is-done" : st.status === "active" ? " is-active" : "");
+      var track = idx > 0 ? '<span class="gg-step-track"><span class="gg-step-fill"></span></span>' : "";
+      return (
+        '<div class="' + cls + '">' +
+          track +
+          '<span class="gg-step-ring">' +
+            '<span class="gg-step-dot"></span>' +
+            '<span class="gg-step-check">' + svg("check", 13) + '</span>' +
+          '</span>' +
+          '<span class="gg-step-label">' + st.label + '</span>' +
+        '</div>'
+      );
+    }).join("");
+
+    return (
+      '<section class="gg-card is-compact" data-anno="W-07" aria-label="同步进度">' +
+        annoPin("W-07") +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+          '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+            '<span class="gg-dot is-positive"></span>' +
+            '<span style="font-size:14px;font-weight:600;color:var(--gg-ink);">正在同步武器活动祈愿（2 / 5）</span>' +
+            '<span class="gg-meta">已获取 38 条新记录</span>' +
+          '</div>' +
+          '<button type="button" class="gg-btn is-sm" id="ggCancelSyncBtn"' + (state.syncCancelling ? " disabled" : "") + '>' +
+            (state.syncCancelling ? "正在取消…" : "取消同步") +
+          '</button>' +
+        '</div>' +
+        '<div class="gg-steps">' + stepsHtml + '</div>' +
+        '<div class="gg-pbar" role="progressbar" aria-label="同步进度" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100">' +
+          '<div class="gg-pbar-fill" style="width:42%;"></div>' +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function renderErrorBannerV2() {
+    if (state.bstate !== "error") return "";
+    var err = ERROR_SCENARIOS[state.errorMode] || ERROR_SCENARIOS.expired;
+    return (
+      '<div class="gg-alert is-danger" role="alert" data-anno="W-07">' +
+        annoPin("W-07") +
+        '<span class="gg-alert-ico">' + svg("alertCircle", 18) + '</span>' +
+        '<div class="gg-alert-body">' + esc(err.message) + '</div>' +
+        '<div class="gg-alert-actions">' +
+          '<button type="button" class="gg-btn is-sm" data-err-action="' + err.actionType + '"' + (err.targetUid ? ' data-target-uid="' + err.targetUid + '"' : '') + '>' + esc(err.actionLabel) + '</button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderEmptyStateV2(acc) {
+    if (state.emptyMode === "no-uid") {
+      return (
+        '<section class="gg-empty" data-anno="W-09">' +
+          annoPin("W-09") +
+          '<span style="color:var(--gg-muted-ink);display:inline-flex;">' + svg("user", 24) + '</span>' +
+          '<h2 class="gg-card-heading">尚未选择游戏 UID</h2>' +
+          '<div class="gg-action-row">' +
+            '<button type="button" class="gg-btn gg-btn-primary" data-primary-cta="true" data-toast="前往账号管理选择或创建游戏 UID">前往账号管理</button>' +
+          '</div>' +
+        '</section>'
+      );
+    }
+    return (
+      '<section class="gg-empty" data-anno="W-09">' +
+        annoPin("W-09") +
+        '<span style="color:var(--gg-muted-ink);display:inline-flex;">' + svg("sparkles", 24) + '</span>' +
+        '<h2 class="gg-card-heading">UID ' + esc(acc.uid) + ' 暂无祈愿记录</h2>' +
+        '<div class="gg-action-row">' +
+          '<button type="button" class="gg-btn gg-btn-primary" id="ggEmptySyncBtn" data-primary-cta="true">' + svg("refresh", 15) + '<span>同步祈愿记录</span></button>' +
+          '<button type="button" class="gg-btn" id="ggEmptyImportBtn">' + svg("upload", 15) + '<span>导入 UIGF</span></button>' +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  /* ===== V2 Reference-Skeleton 4 Equal-Height Pool Cards ===== */
+  function renderV2PoolCards(acc) {
+    var order = state.poolOrder === "reference" ? POOL_ORDER_REFERENCE : POOL_ORDER_PRIORITY;
+    return (
+      '<section class="gg-pool-grid" id="ggV2PoolGrid" data-anno="W-02">' +
+        annoPin("W-02") +
+        order.map(function (k, idx) {
+          var pool = acc.pools[k];
+          var rKey = state.cardRarity[k] || "five";
+          var isFour = rKey === "four";
+          var limit = isFour ? 10 : (pool.limit || 90);
+          var pityVal = isFour ? pool.pity4 : pool.pity5;
+          var pityRatio = pct(pityVal, limit);
+          var records = isFour ? pool.fourRecords : pool.fiveRecords;
+          var starText = isFour ? "4★" : "5★";
+          var isLinked = state.detailPool === k;
+
+          // 4 always-visible stat rows (+ optional character enhancement row)
+          var enhanceRow = "";
+          if (state.enhance) {
+            if (k === "character" && pool.winRate) {
+              enhanceRow =
+                '<div class="gg-stat-enhance-row">' +
+                  '<span class="gg-stat-k">小保底不歪率</span>' +
+                  '<span style="display:inline-flex;align-items:center;gap:6px;">' +
+                    '<strong style="font-size:12px;color:var(--gg-ink);">' + esc(pool.winRate) + '</strong>' +
+                    '<span class="gg-badge is-accent">' + esc(pool.nextPityState) + '</span>' +
+                  '</span>' +
+                '</div>';
+            } else {
+              enhanceRow = '<div class="gg-stat-enhance-row" style="border-top-color:transparent;visibility:hidden;" aria-hidden="true"><span>占位</span><span>—</span></div>';
+            }
+          }
+
+          var statsHtml =
+            '<div class="gg-pool-stats ' + (state.enhance ? "has-enhance" : "no-enhance") + '"' + (k === "character" ? ' data-anno="W-03"' : '') + '>' +
+              (k === "character" ? annoPin("W-03") : "") +
+              '<div class="gg-stat-line"><span class="gg-stat-k">' + (k === "character" ? "5★ 平均 / UP" : "5★ 平均") + '</span><span class="gg-stat-v is-avg">' + esc(pool.avgLabel) + '</span></div>' +
+              '<div class="gg-stat-line"><span class="gg-stat-k">5★ 统计</span><span class="gg-stat-v is-r5">' + pool.counts.five + ' [' + statPct(pool.counts.five, pool.total) + ']</span></div>' +
+              '<div class="gg-stat-line"><span class="gg-stat-k">4★ 统计</span><span class="gg-stat-v is-r4">' + pool.counts.four + ' [' + statPct(pool.counts.four, pool.total) + ']</span></div>' +
+              '<div class="gg-stat-line"><span class="gg-stat-k">3★ 统计</span><span class="gg-stat-v is-r3">' + pool.counts.three + ' [' + statPct(pool.counts.three, pool.total) + ']</span></div>' +
+              enhanceRow +
+            '</div>';
+
+          var listHtml = records.length === 0
+            ? '<div class="gg-drop-empty"><span>暂无 ' + starText + ' 记录</span></div>'
+            : records.map(function (rec) {
+                var w = pct(rec.draws, limit);
+                return (
+                  '<div class="gg-drop-bar" data-toast="打开游戏资料库：' + esc(rec.name) + '" title="' + esc(rec.name + " · " + rec.draws + " 抽") + '">' +
+                    '<div class="gg-drop-bar-fill is-' + rec.tier + '" style="width:' + w + '%;"></div>' +
+                    '<div class="gg-drop-bar-inner">' +
+                      rarityIconHtml(isFour ? 4 : 5, rec.kind, false) +
+                      '<span class="gg-drop-name">' + esc(rec.name) + '</span>' +
+                      outcomeBadgeHtml(rec.outcome, false) +
+                      '<span class="gg-drop-draws">' + rec.draws + '</span>' +
+                      '<span class="gg-drop-arrow">' + svg("arrowUpRight", 13) + '</span>' +
+                    '</div>' +
+                  '</div>'
+                );
+              }).join("");
+
+          return (
+            '<article class="gg-pool-card' + (isLinked ? " is-linked" : "") + '" data-pool-card="' + k + '">' +
+              '<div class="gg-pool-head">' +
+                '<div class="gg-pool-head-left">' +
+                  '<button type="button" class="gg-pool-title-btn" data-link-detail="' + k + '" title="点击联动下方明细筛选该卡池">' +
+                    '<span>' + esc(pool.label) + '</span>' +
+                  '</button>' +
+                  '<span class="gg-pool-date">' + esc(pool.dateRange) + '</span>' +
+                '</div>' +
+                '<span class="gg-pool-total">' + pool.total + '</span>' +
+              '</div>' +
+              statsHtml +
+              '<div class="gg-pool-seg" role="radiogroup" aria-label="' + esc(pool.label) + '星级切换"' + (idx === 0 ? ' data-anno="W-04"' : '') + '>' +
+                (idx === 0 ? annoPin("W-04") : "") +
+                '<button type="button" class="gg-pool-seg-btn' + (!isFour ? " is-active" : "") + '" data-crarity-pool="' + k + '" data-crarity="five">5★</button>' +
+                '<button type="button" class="gg-pool-seg-btn is-four' + (isFour ? " is-active" : "") + '" data-crarity-pool="' + k + '" data-crarity="four">4★</button>' +
+              '</div>' +
+              '<div class="gg-pity-wrap">' +
+                '<div class="gg-pity-bar" role="progressbar" aria-label="' + esc(pool.label) + '已垫" aria-valuenow="' + pityVal + '" aria-valuemin="0" aria-valuemax="' + limit + '">' +
+                  '<div class="gg-pity-fill" style="width:' + pityRatio + '%;"></div>' +
+                  '<div class="gg-pity-inner">' +
+                    '<div class="gg-pity-left">' +
+                      '<span class="gg-pity-label">已垫</span>' +
+                      (!isFour && pool.total > 0 ? '<span class="gg-pity-sub4">4★ ' + pool.pity4 + '/10</span>' : '') +
+                    '</div>' +
+                    '<span class="gg-pity-val">' + pityVal + ' / ' + limit + '</span>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="gg-drop-scroll"' + (k === "character" ? ' data-anno="W-05"' : '') + '>' +
+                (k === "character" ? annoPin("W-05") : "") +
+                listHtml +
+              '</div>' +
+            '</article>'
+          );
+        }).join("") +
+      '</section>'
+    );
+  }
+
+  /* ===== V2 Always-Visible Bottom Detail Card with Single-Row Toolbar ===== */
+  function filterDetailRows(acc) {
+    var q = state.detailQuery.trim().toLowerCase();
+    return acc.details.filter(function (row) {
+      if (state.detailPool !== "all" && row.pool !== state.detailPool) return false;
+      if (state.detailRarity !== "all" && String(row.rarity) !== state.detailRarity) return false;
+      if (q && row.name.toLowerCase().indexOf(q) === -1 && row.poolLabel.toLowerCase().indexOf(q) === -1) return false;
+      return true;
+    });
+  }
+
+  function renderV2DetailCard(acc) {
+    var rows = filterDetailRows(acc);
+    var pageSize = 6;
+    var totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+    if (state.detailPage > totalPages) state.detailPage = totalPages;
+    var start = (state.detailPage - 1) * pageSize;
+    var pageRows = rows.slice(start, start + pageSize);
+    var showPoolCol = state.enhance;
+
+    var poolOrderForPills = state.poolOrder === "reference"
+      ? ["standard", "character", "weapon", "chronicled", "beginner"]
+      : DETAIL_POOL_KEYS_PRIORITY;
+
+    var poolPills =
+      '<button type="button" class="gg-pill-btn' + (state.detailPool === "all" ? " is-selected" : "") + '" data-dpool="all">全部 (' + acc.total + ')</button>' +
+      poolOrderForPills.map(function (k) {
+        var pl = acc.pools[k];
+        return '<button type="button" class="gg-pill-btn' + (state.detailPool === k ? " is-selected" : "") + '" data-dpool="' + k + '">' + esc(pl.shortLabel) + ' (' + pl.total + ')</button>';
+      }).join("");
+
+    var rarityPills =
+      '<button type="button" class="gg-pill-btn' + (state.detailRarity === "all" ? " is-selected" : "") + '" data-drarity="all">全部</button>' +
+      '<button type="button" class="gg-pill-btn' + (state.detailRarity === "5" ? " is-selected" : "") + '" data-drarity="5">5★</button>' +
+      '<button type="button" class="gg-pill-btn' + (state.detailRarity === "4" ? " is-selected" : "") + '" data-drarity="4">4★</button>' +
+      '<button type="button" class="gg-pill-btn' + (state.detailRarity === "3" ? " is-selected" : "") + '" data-drarity="3">3★</button>';
+
+    var tbody = pageRows.length === 0
+      ? '<tr><td colspan="' + (showPoolCol ? 6 : 5) + '" style="text-align:center;padding:26px;color:var(--gg-muted-ink);">当前筛选条件下没有匹配的祈愿记录</td></tr>'
+      : pageRows.map(function (r) {
+          var sel = state.selectedRowId === r.id;
+          return (
+            '<tr class="' + (sel ? "is-selected" : "") + '" data-select-row="' + r.id + '">' +
+              '<td><div class="gg-cell-item">' +
+                rarityIconHtml(r.rarity, r.kind, false) +
+                '<span class="gg-cell-name">' + esc(r.name) + '</span>' +
+                (r.hasLink ? '<span style="color:var(--gg-muted-ink);display:inline-flex;margin-left:auto;" title="打开资料">' + svg("arrowUpRight", 13) + '</span>' : '') +
+              '</div></td>' +
+              (showPoolCol ? '<td style="color:var(--gg-body-ink);">' + esc(r.poolLabel) + '</td>' : '') +
+              '<td style="color:var(--gg-muted-ink);">' + esc(r.kindLabel) + '</td>' +
+              '<td><span class="gg-badge is-r' + r.rarity + '">' + r.rarity + '★</span></td>' +
+              '<td class="is-num" style="font-weight:' + (r.rarity >= 4 ? "600" : "400") + ';">' + esc(r.watermark) + '</td>' +
+              '<td class="is-num" style="color:var(--gg-muted-ink);">' + esc(r.time) + '</td>' +
+            '</tr>'
+          );
+        }).join("");
+
+    var pageNums = "";
+    for (var i = 1; i <= totalPages; i++) {
+      pageNums += '<button type="button" class="gg-page-num' + (i === state.detailPage ? " is-current" : "") + '" data-dpage="' + i + '" aria-current="' + (i === state.detailPage ? "page" : "false") + '">' + i + '</button>';
+    }
+
+    return (
+      '<section class="gg-detail-card" id="ggV2DetailCard" data-anno="W-06">' +
+        annoPin("W-06") +
+        '<div class="gg-detail-toolbar">' +
+          '<h2 class="gg-detail-title">抽卡明细</h2>' +
+          '<div class="gg-pill-bar" role="group" aria-label="卡池筛选">' + poolPills + '</div>' +
+          '<span class="gg-toolbar-sep" aria-hidden="true"></span>' +
+          '<div class="gg-pill-bar" role="group" aria-label="星级筛选">' + rarityPills + '</div>' +
+          '<div class="gg-search-box" data-anno="W-10">' +
+            annoPin("W-10") +
+            '<span class="gg-search-ico">' + svg("search", 14) + '</span>' +
+            '<input id="ggDetailSearch" type="text" class="gg-input" aria-label="搜索角色或武器名" placeholder="搜索角色或武器名…" value="' + esc(state.detailQuery) + '">' +
+          '</div>' +
+        '</div>' +
+        '<div class="gg-table-wrap">' +
+          '<table class="gg-table" role="table" aria-label="抽卡明细">' +
+            '<thead><tr>' +
+              '<th style="width:' + (showPoolCol ? "28%" : "34%") + ';">物品</th>' +
+              (showPoolCol ? '<th style="width:16%;">所属卡池</th>' : '') +
+              '<th style="width:12%;">类型</th>' +
+              '<th style="width:12%;">星级</th>' +
+              '<th class="is-num" style="width:14%;">当次水位</th>' +
+              '<th class="is-num" style="width:' + (showPoolCol ? "18%" : "28%") + ';">祈愿时间</th>' +
+            '</tr></thead>' +
+            '<tbody>' + tbody + '</tbody>' +
+          '</table>' +
+        '</div>' +
+        '<div class="gg-pager">' +
+          '<span class="gg-meta">匹配 ' + rows.length + ' 条 · 第 ' + state.detailPage + ' / ' + totalPages + ' 页 · 时间 UTC+8</span>' +
+          '<div class="gg-pager-btns">' +
+            '<button type="button" class="gg-page-num" data-dpage="' + (state.detailPage - 1) + '"' + (state.detailPage <= 1 ? " disabled" : "") + '>上一页</button>' +
+            pageNums +
+            '<button type="button" class="gg-page-num" data-dpage="' + (state.detailPage + 1) + '"' + (state.detailPage >= totalPages ? " disabled" : "") + '>下一页</button>' +
+          '</div>' +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function renderV2(acc, hasRecords, isNoUid) {
+    var html = renderV2Header(acc, hasRecords, isNoUid);
+    html += renderSyncBannerV2();
+    html += renderErrorBannerV2();
+    if (!hasRecords) {
+      return html + renderEmptyStateV2(acc);
+    }
+    html += renderV2PoolCards(acc);
+    html += renderV2DetailCard(acc);
+    return html;
+  }
+
+  /* ===== Baseline (Faithful current WishesPage.tsx before optimization) ===== */
+  function renderBaseline(acc, hasRecords, isNoUid) {
+    var html = '<div class="gg-page-header"><h1 class="gg-page-title">祈愿分析</h1></div>';
+    var syncDisabled = state.bstate === "syncing";
+    html +=
+      '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;" data-anno="W-01">' +
+        annoPin("W-01") +
+        '<div style="display:flex;align-items:center;gap:8px;">' +
+          (isNoUid ? "" : '<span style="font-size:14px;">当前游戏 UID：' + esc(acc.uid) + '</span><button type="button" class="gg-btn" data-toast="跳离本页前往账号管理">切换 UID</button>') +
+        '</div>' +
+        '<div class="gg-action-row">' +
+          '<button type="button" class="gg-btn" data-toast="打开 UIGF 规范">UIGF 规范</button>' +
+          (hasRecords ? '<button type="button" class="gg-btn gg-btn-primary" id="ggSyncBtn" data-primary-cta="true"' + (syncDisabled ? " disabled" : "") + '>同步祈愿记录</button>' : '') +
+          (hasRecords
+            ? '<div style="position:relative;">' +
+                '<button type="button" class="gg-btn" id="ggExportBtn" aria-expanded="' + state.exportOpen + '">导出 UIGF</button>' +
+                (state.exportOpen
+                  ? '<div class="gg-popover-menu" role="menu">' +
+                      '<button type="button" class="gg-menu-item" data-export-action="default"><span>导出到本机数据目录</span></button>' +
+                      '<button type="button" class="gg-menu-item" data-export-action="picker"><span>选择其他目录…</span></button>' +
+                      '<button type="button" class="gg-menu-item" id="ggBaseExportCancel"><span>取消</span></button>' +
+                    '</div>'
+                  : "") +
+              '</div>'
+            : '') +
+          (hasRecords ? '<button type="button" class="gg-btn" id="ggImportBtn">导入 UIGF</button>' : '') +
+        '</div>' +
+      '</div>';
+
+    if (state.bstate === "syncing") {
+      html +=
+        '<div class="gg-card is-compact" data-anno="W-07">' +
+          annoPin("W-07") +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+            '<div style="flex:1;display:flex;flex-direction:column;gap:6px;">' +
+              '<span style="font-size:13px;">正在同步武器活动祈愿（2/5）· 已获取 38 条</span>' +
+              '<div class="gg-pbar"><div class="gg-pbar-fill" style="width:20%;"></div></div>' +
+            '</div>' +
+            '<button type="button" class="gg-btn" id="ggCancelSyncBtn">取消</button>' +
+          '</div>' +
+        '</div>';
+    }
+    if (state.bstate === "error") {
+      var err = ERROR_SCENARIOS[state.errorMode] || ERROR_SCENARIOS.expired;
+      html +=
+        '<div class="gg-alert is-danger" role="alert" data-anno="W-07">' +
+          annoPin("W-07") +
+          '<span class="gg-alert-ico">' + svg("alertCircle", 18) + '</span>' +
+          '<div class="gg-alert-body">' + esc(err.message) + '</div>' +
+        '</div>';
+    }
+    if (!hasRecords) {
+      return html + renderEmptyStateV2(acc);
+    }
+
+    html += '<div style="font-size:16px;font-weight:600;">祈愿统计 · 共 ' + acc.total + ' 抽</div>';
+    html +=
+      '<div class="gg-pool-grid" data-anno="W-02">' +
+        annoPin("W-02") +
+        POOL_ORDER_REFERENCE.map(function (k) {
+          var pool = acc.pools[k];
+          var rKey = state.cardRarity[k] || "five";
+          var isFour = rKey === "four";
+          var lim = isFour ? 10 : (pool.limit || 90);
+          var draws = isFour ? pool.pity4 : pool.pity5;
+          var recs = isFour ? pool.fourRecords : pool.fiveRecords;
+          var openStats = state.baseStatsOpen[k] === true;
+          return (
+            '<div class="gg-card">' +
+              '<div style="display:flex;flex-direction:column;gap:2px;"><h2 class="gg-card-heading">' + esc(pool.label) + '</h2><span class="gg-meta">' + pool.total + ' 抽</span></div>' +
+              '<div class="gg-base-seg">' +
+                '<button type="button" class="gg-base-seg-item' + (!isFour ? " is-active" : "") + '" data-crarity-pool="' + k + '" data-crarity="five">5 星</button>' +
+                '<button type="button" class="gg-base-seg-item' + (isFour ? " is-active" : "") + '" data-crarity-pool="' + k + '" data-crarity="four">4 星</button>' +
+              '</div>' +
+              '<div style="display:flex;flex-direction:column;gap:4px;">' +
+                '<div class="gg-pity-bar" style="height:28px;background:var(--gg-progress-track);"><div class="gg-drop-bar-fill is-good" style="width:' + pct(draws, lim) + '%;"></div><div class="gg-pity-inner"><span class="gg-pity-label">已垫</span><span class="gg-pity-val">' + draws + ' / ' + lim + '</span></div></div>' +
+                '<span class="gg-meta">' + (isFour ? ("距上次四星：" + draws + " / 10 抽") : ("距上次五星：" + draws + " / " + lim + " 抽 · 最多再抽 " + (lim - draws) + " 次")) + '</span>' +
+              '</div>' +
+              (recs.length === 0
+                ? '<div style="height:88px;display:flex;align-items:center;justify-content:center;color:var(--gg-muted-ink);font-size:13px;">暂无 ' + (isFour ? 4 : 5) + ' 星记录</div>'
+                : '<div style="display:flex;flex-direction:column;gap:4px;">' +
+                    recs.slice(0, 6).map(function (rec) {
+                      return '<div class="gg-drop-bar" style="height:32px;background:var(--gg-progress-track);"><div class="gg-drop-bar-fill is-' + rec.tier + '" style="width:' + pct(rec.draws, lim) + '%;"></div><div class="gg-drop-bar-inner">' +
+                        rarityIconHtml(isFour ? 4 : 5, rec.kind, true) +
+                        '<span class="gg-drop-name">' + esc(rec.name) + '</span>' +
+                        '<span class="gg-quiet-link">资料</span>' +
+                        outcomeBadgeHtml(rec.outcome, true) +
+                        '<span class="gg-drop-draws">' + rec.draws + '</span>' +
+                      '</div></div>';
+                    }).join("") +
+                  '</div>') +
+              '<div style="flex:1;"></div>' +
+              '<div>' +
+                '<button type="button" class="gg-disclosure-btn" data-base-stats="' + k + '" aria-expanded="' + openStats + '">' + svg(openStats ? "chevDown" : "chevRight", 15) + '<span>详细统计</span></button>' +
+                (openStats
+                  ? '<div style="padding-top:8px;display:flex;flex-direction:column;gap:4px;font-size:12px;">' +
+                      '<span class="gg-meta">起止日期：' + esc(pool.dateRange) + '</span>' +
+                      '<div class="gg-stat-line"><span class="gg-stat-k">' + (k === "character" ? "5 星 平均 / UP" : "5 星 平均") + '</span><span class="gg-stat-v">' + esc(pool.avgLegacy) + '</span></div>' +
+                      '<div class="gg-stat-line"><span class="gg-stat-k">5 星 统计</span><span class="gg-stat-v">' + pool.counts.five + ' [' + statPct(pool.counts.five, pool.total) + ']</span></div>' +
+                      '<div class="gg-stat-line"><span class="gg-stat-k">4 星 统计</span><span class="gg-stat-v">' + pool.counts.four + ' [' + statPct(pool.counts.four, pool.total) + ']</span></div>' +
+                    '</div>'
+                  : "") +
+              '</div>' +
+            '</div>'
+          );
+        }).join("") +
+      '</div>';
+
+    html +=
+      '<section class="gg-card" data-anno="W-06">' +
+        annoPin("W-06") +
+        '<button type="button" class="gg-disclosure-btn" id="ggBaseDetailToggle" aria-expanded="' + state.baseDetailOpen + '">' +
+          svg(state.baseDetailOpen ? "chevDown" : "chevRight", 16) +
+          '<span>UID ' + esc(acc.uid) + ' 的抽卡明细</span>' +
+          '<span class="gg-meta">共 ' + acc.total + ' 条</span>' +
+        '</button>' +
+        (state.baseDetailOpen
+          ? '<div style="display:flex;flex-direction:column;gap:6px;">' +
+              '<div class="gg-meta">（现状：默认折叠，展开后 5 行筛选 + 左对齐表头 + 无对应资料文字噪音）</div>' +
+              acc.details.slice(0, 4).map(function (r) {
+                return '<div style="display:grid;grid-template-columns:1fr 72px 72px 104px 170px;gap:8px;height:34px;align-items:center;padding:0 8px;font-size:12px;">' +
+                  '<div style="display:flex;align-items:center;gap:6px;">' + rarityIconHtml(r.rarity, r.kind, true) + '<span style="font-weight:600;">' + esc(r.name) + '</span>' + (r.hasLink ? '<span class="gg-quiet-link">查看资料</span>' : '<span class="gg-meta">暂无对应资料</span>') + '</div>' +
+                  '<span class="gg-meta">' + esc(r.kindLabel) + '</span>' +
+                  '<span><span class="gg-badge is-r' + r.rarity + '">' + r.rarity + ' 星</span></span>' +
+                  '<span class="gg-meta">' + esc(r.watermark) + '</span>' +
+                  '<span class="gg-meta">' + esc(r.time) + '</span>' +
+                '</div>';
+              }).join("") +
+            '</div>'
+          : "") +
+      '</section>';
+    return html;
+  }
+
+  /* ===== Safe ConfirmDialog (Import / Destructive Clear) ===== */
+  function renderModal() {
+    var backdrop = document.getElementById("ggModalBackdrop");
+    if (!state.modal) {
+      backdrop.classList.remove("is-open");
+      backdrop.innerHTML = "";
+      return;
+    }
+    backdrop.classList.add("is-open");
+    var acc = currentAccount();
+
+    if (state.modal === "clear") {
+      backdrop.innerHTML =
+        '<div class="gg-modal-card" role="alertdialog" aria-modal="true" aria-labelledby="ggModalTitle">' +
+          '<h2 class="gg-modal-title" id="ggModalTitle">确认清空 UID ' + esc(acc.uid) + ' 的祈愿记录？</h2>' +
+          '<p class="gg-modal-desc">将清除该 UID 在本机保存的全部 ' + acc.total + ' 条祈愿记录（清空前会自动写入 UIGF 备份文件）。其他 UID 的祈愿记录、成就进度、背包仓库与米游社授权均会保留。</p>' +
+          '<div class="gg-modal-footer">' +
+            '<button type="button" class="gg-btn" id="ggModalCancel">取消</button>' +
+            '<button type="button" class="gg-btn gg-btn-danger" id="ggModalConfirmClear">清空祈愿记录</button>' +
+          '</div>' +
+        '</div>';
+    } else if (state.modal === "import") {
+      var groups = [
+        { label: "记录组 1（UID 123450541 · 128 条）", uid: "123450541", add: 18, dup: 108, conflict: 2 },
+        { label: "记录组 2（UID 无法识别 · 16 条）", uid: null, add: 16, dup: 0, conflict: 0 }
+      ];
+      var g = groups[state.importGroupIdx] || groups[0];
+      var targetUid = g.uid || state.importTargetUid;
+      backdrop.innerHTML =
+        '<div class="gg-modal-card" role="alertdialog" aria-modal="true" aria-labelledby="ggModalTitle">' +
+          '<h2 class="gg-modal-title" id="ggModalTitle">确认 UIGF 导入归属</h2>' +
+          '<div style="display:flex;flex-direction:column;gap:10px;">' +
+            '<div class="gg-meta">来源：UIGF-v4.2-20261105.json · 已跳过其他游戏（崩坏：星穹铁道）</div>' +
+            '<div style="display:flex;flex-direction:column;gap:6px;">' +
+              '<span style="font-size:13px;font-weight:500;">原神记录组</span>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+                groups.map(function (item, idx) {
+                  return '<button type="button" class="gg-pill-btn' + (idx === state.importGroupIdx ? " is-selected" : "") + '" style="border:1px solid var(--gg-border);" data-imp-group="' + idx + '">' + esc(item.label) + '</button>';
+                }).join("") +
+              '</div>' +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:6px;">' +
+              '<span style="font-size:13px;font-weight:500;">目标游戏 UID</span>' +
+              (g.uid
+                ? '<span style="font-size:13px;">自动匹配 UID ' + esc(g.uid) + '（UTC+08:00）</span>'
+                : '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                    Object.keys(ACCOUNTS).map(function (u) {
+                      return '<button type="button" class="gg-pill-btn' + (u === state.importTargetUid ? " is-selected" : "") + '" style="border:1px solid var(--gg-border);" data-imp-target="' + u + '">导入至 UID ' + u + '</button>';
+                    }).join("") +
+                  '</div>') +
+            '</div>' +
+            '<div class="gg-import-stats">' +
+              '<div class="gg-import-stat-box"><span class="gg-meta">将新增</span><strong style="font-size:16px;">+' + g.add + ' 条</strong></div>' +
+              '<div class="gg-import-stat-box"><span class="gg-meta">重复跳过</span><strong style="font-size:16px;color:var(--gg-muted-ink);">' + g.dup + ' 条</strong></div>' +
+              '<div class="gg-import-stat-box"><span class="gg-meta">冲突保留原记录</span><strong style="font-size:16px;color:var(--gg-warning-badge-ink);">' + g.conflict + ' 条</strong></div>' +
+            '</div>' +
+            '<p class="gg-modal-desc">确认后将先自动备份 UID ' + esc(targetUid) + ' 的现有祈愿记录，再写入新增记录。</p>' +
+          '</div>' +
+          '<div class="gg-modal-footer">' +
+            '<button type="button" class="gg-btn" id="ggModalCancel">取消导入</button>' +
+            '<button type="button" class="gg-btn gg-btn-primary" id="ggModalConfirmImport">备份并导入</button>' +
+          '</div>' +
+        '</div>';
+    }
+
+    var cancelBtn = document.getElementById("ggModalCancel");
+    if (cancelBtn) cancelBtn.focus();
+  }
+
+  /* ===== Review Harness Panels ===== */
+  function renderAuditStrip() {
+    var panel = document.getElementById("auditPanel");
+    panel.style.display = state.showAnno ? "flex" : "none";
+    if (!state.showAnno) return;
+    document.getElementById("auditChips").innerHTML = AUDITS.map(function (item) {
+      var sel = state.activeAnno === item.id;
+      return '<button type="button" class="rv-w-chip' + (sel ? " is-selected" : "") + '" data-select-audit="' + item.id + '">' +
+        '<span class="rv-w-id">' + item.id + '</span><span>' + esc(item.short) + '</span><span class="rv-w-bound">' + esc(item.boundary) + '</span>' +
+      '</button>';
+    }).join("");
+    var cur = AUDITS.find(function (a) { return a.id === state.activeAnno; }) || AUDITS[0];
+    document.getElementById("auditDetail").innerHTML =
+      '<div class="rv-audit-col"><span class="rv-audit-col-k">现状问题（' + cur.id + '）</span><span class="rv-audit-col-v">' + esc(cur.problem) + '</span></div>' +
+      '<div class="rv-audit-col"><span class="rv-audit-col-k">参考图骨架优化</span><span class="rv-audit-col-v">' + esc(cur.solution) + '</span></div>' +
+      '<div class="rv-audit-col"><span class="rv-audit-col-k">能力边界与取舍</span><span class="rv-audit-col-v">' + esc(cur.tradeoff) + '</span></div>';
+  }
+
+  function renderSubStateControls() {
+    var grp = document.getElementById("subStateGroup");
+    if (state.bstate === "empty") {
+      grp.style.display = "flex";
+      grp.innerHTML =
+        '<span class="rv-label">空态细分</span>' +
+        '<div class="rv-seg">' +
+          '<button type="button" class="rv-btn' + (state.emptyMode === "no-records" ? " is-active" : "") + '" data-empty-mode="no-records">已选 UID 无记录</button>' +
+          '<button type="button" class="rv-btn' + (state.emptyMode === "no-uid" ? " is-active" : "") + '" data-empty-mode="no-uid">尚未选择 UID</button>' +
+        '</div>';
+    } else if (state.bstate === "error") {
+      grp.style.display = "flex";
+      grp.innerHTML =
+        '<span class="rv-label">异常类型</span>' +
+        '<div class="rv-seg">' +
+          Object.keys(ERROR_SCENARIOS).map(function (k) {
+            return '<button type="button" class="rv-btn' + (state.errorMode === k ? " is-active" : "") + '" data-error-mode="' + k + '">' + esc(ERROR_SCENARIOS[k].label) + '</button>';
+          }).join("") +
+        '</div>';
+    } else {
+      grp.style.display = "none";
+      grp.innerHTML = "";
+    }
+  }
+
+  function renderPlanBrief() {
+    var shell = document.getElementById("ggPageShell");
+    var primaryCount = shell ? shell.querySelectorAll('[data-primary-cta="true"]').length : 0;
+    var alertCount = shell ? shell.querySelectorAll('[role="alert"]').length : 0;
+    var isV2 = state.plan === "v2";
+    var summary = isV2
+      ? "忠实保留参考图「四列等高卡池总览 + 下方常驻单行抽卡明细」骨架，接入路线 B 纯平双主题、页头收口、4★ 微水位、克制限定徽标与全业务状态。"
+      : "现状改造前对照：孤立页头 + 规范抢首位 + 四列高低不齐（常驻居首）+ 折叠统计与页底折叠明细 + 刺眼绿底 up! 与重复「资料」文字。";
+    document.getElementById("planBrief").innerHTML =
+      '<div class="rv-brief-main">' +
+        '<span class="rv-pill' + (isV2 ? " is-rec" : "") + '">' + (isV2 ? "参考图优化版 v2" : "现状对照") + '</span>' +
+        '<span class="rv-brief-text">' + esc(summary) + '</span>' +
+      '</div>' +
+      '<div class="rv-brief-metrics">' +
+        '<span>主按钮：<strong class="' + (primaryCount <= 1 ? "rv-metric-ok" : "") + '">' + primaryCount + ' / 1</strong></span>' +
+        '<span>告警条：<strong class="' + (alertCount <= 1 ? "rv-metric-ok" : "") + '">' + alertCount + ' / 1</strong></span>' +
+        '<span>四卡等高齐平 · 零投影 · 1920×1280</span>' +
+      '</div>';
+  }
+
+  function applyAnnoFocus() {
+    var nodes = document.querySelectorAll("#ggWindow [data-anno]");
+    for (var i = 0; i < nodes.length; i++) {
+      var id = nodes[i].getAttribute("data-anno");
+      nodes[i].classList.toggle("is-anno-focus", state.showAnno && id === state.activeAnno);
+    }
+  }
+
+  function syncControlButtons() {
+    document.querySelectorAll("#planSeg [data-plan]").forEach(function (b) {
+      b.classList.toggle("is-active", b.getAttribute("data-plan") === state.plan);
+    });
+    document.querySelectorAll("#orderSeg [data-order]").forEach(function (b) {
+      b.classList.toggle("is-active", b.getAttribute("data-order") === state.poolOrder);
+    });
+    document.querySelectorAll("#enhanceSeg [data-enhance]").forEach(function (b) {
+      b.classList.toggle("is-active", (b.getAttribute("data-enhance") === "on") === state.enhance);
+    });
+    document.querySelectorAll("#stateSeg [data-bstate]").forEach(function (b) {
+      b.classList.toggle("is-active", b.getAttribute("data-bstate") === state.bstate);
+    });
+    document.querySelectorAll("#themeSeg [data-theme]").forEach(function (b) {
+      b.classList.toggle("is-active", b.getAttribute("data-theme") === state.theme);
+    });
+    document.querySelectorAll("#zoomSeg [data-zoom]").forEach(function (b) {
+      b.classList.toggle("is-active", b.getAttribute("data-zoom") === state.zoom);
+    });
+    document.getElementById("annoToggle").classList.toggle("is-on", state.showAnno);
+    var showV2Switches = state.plan === "v2";
+    document.getElementById("poolOrderGroup").style.display = showV2Switches ? "flex" : "none";
+    document.getElementById("enhanceGroup").style.display = showV2Switches ? "flex" : "none";
+  }
+
+  /* ===== Master Render ===== */
+  function renderAll() {
+    renderChrome();
+    renderSubStateControls();
+    renderAuditStrip();
+
+    var acc = currentAccount();
+    var isNoUid = state.bstate === "empty" && state.emptyMode === "no-uid";
+    var hasRecords = state.bstate !== "empty" && acc.total > 0;
+    var shell = document.getElementById("ggPageShell");
+
+    shell.innerHTML = state.plan === "baseline"
+      ? renderBaseline(acc, hasRecords, isNoUid)
+      : renderV2(acc, hasRecords, isNoUid);
+
+    renderModal();
+    renderPlanBrief();
+    applyAnnoFocus();
+    syncControlButtons();
+  }
+
+  /* ===== True 1920x1280 Stage Scaling (ResizeObserver + window.resize) ===== */
+  var stageOuter = document.getElementById("stageOuter");
+  var stageViewport = document.getElementById("stageViewport");
+  var ggWindow = document.getElementById("ggWindow");
+  var scaleReadout = document.getElementById("scaleReadout");
+
+  function updateStageScale() {
+    if (state.zoom === "native") {
+      stageViewport.classList.add("is-native");
+      stageViewport.style.height = "760px";
+      ggWindow.style.transform = "none";
+      scaleReadout.textContent = "缩放 100%（1:1 原始像素）· 1920×1280";
+      return;
+    }
+    stageViewport.classList.remove("is-native");
+    var avail = stageOuter.clientWidth || 1200;
+    var scale = Math.min(1, avail / 1920);
+    ggWindow.style.transform = "scale(" + scale.toFixed(4) + ")";
+    stageViewport.style.height = Math.round(1280 * scale) + "px";
+    scaleReadout.textContent = "缩放 " + Math.round(scale * 100) + "% · 1920×1280";
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    var ro = new ResizeObserver(function () { updateStageScale(); });
+    ro.observe(stageOuter);
+  }
+  window.addEventListener("resize", updateStageScale);
+
+  /* ===== Modal Focus Trap & Esc Close ===== */
+  function openModal(type, triggerId) {
+    state.lastTriggerId = triggerId || null;
+    state.exportOpen = false;
+    state.moreOpen = false;
+    state.uidMenuOpen = false;
+    state.notifOpen = false;
+    state.modal = type;
+    renderAll();
+  }
+
+  function closeModal() {
+    var triggerId = state.lastTriggerId;
+    state.modal = null;
+    renderAll();
+    if (triggerId) {
+      var el = document.getElementById(triggerId);
+      if (el) el.focus();
+    }
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      if (state.modal) { e.preventDefault(); closeModal(); return; }
+      if (state.exportOpen || state.moreOpen || state.uidMenuOpen || state.notifOpen) {
+        state.exportOpen = false; state.moreOpen = false; state.uidMenuOpen = false; state.notifOpen = false;
+        renderAll();
+      }
+      return;
+    }
+    if (e.key === "Tab" && state.modal) {
+      var modalCard = document.querySelector("#ggModalBackdrop .gg-modal-card");
+      if (!modalCard) return;
+      var focusables = modalCard.querySelectorAll("button:not([disabled]), input:not([disabled])");
+      if (focusables.length === 0) return;
+      var first = focusables[0];
+      var last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+
+  /* ===== Event Delegation ===== */
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("button, [data-read-notif], [data-select-row], [data-toast]");
+    if (!t) {
+      if (state.exportOpen || state.moreOpen || state.uidMenuOpen || state.notifOpen) {
+        if (!e.target.closest(".gg-popover-menu, .gg-notif-popover")) {
+          state.exportOpen = false; state.moreOpen = false; state.uidMenuOpen = false; state.notifOpen = false;
+          renderAll();
+        }
+      }
+      return;
+    }
+
+    if (t.hasAttribute("data-plan")) { state.plan = t.getAttribute("data-plan"); state.exportOpen = false; state.moreOpen = false; renderAll(); return; }
+    if (t.hasAttribute("data-order")) { state.poolOrder = t.getAttribute("data-order"); renderAll(); return; }
+    if (t.hasAttribute("data-enhance")) { state.enhance = t.getAttribute("data-enhance") === "on"; renderAll(); return; }
+    if (t.hasAttribute("data-bstate")) { state.bstate = t.getAttribute("data-bstate"); state.syncCancelling = false; renderAll(); return; }
+    if (t.hasAttribute("data-empty-mode")) { state.emptyMode = t.getAttribute("data-empty-mode"); renderAll(); return; }
+    if (t.hasAttribute("data-error-mode")) { state.errorMode = t.getAttribute("data-error-mode"); renderAll(); return; }
+    if (t.hasAttribute("data-theme")) { state.theme = t.getAttribute("data-theme"); renderAll(); return; }
+    if (t.hasAttribute("data-zoom")) { state.zoom = t.getAttribute("data-zoom"); syncControlButtons(); updateStageScale(); return; }
+    if (t.id === "annoToggle") { state.showAnno = !state.showAnno; renderAll(); return; }
+    if (t.id === "openImportDemoBtn") { openModal("import", "openImportDemoBtn"); return; }
+    if (t.id === "openClearDemoBtn") { openModal("clear", "openClearDemoBtn"); return; }
+
+    if (t.hasAttribute("data-select-audit")) {
+      state.activeAnno = t.getAttribute("data-select-audit");
+      state.showAnno = true;
+      renderAll();
+      var targetEl = document.querySelector('#ggWindow [data-anno="' + state.activeAnno + '"]');
+      if (targetEl && targetEl.scrollIntoView) targetEl.scrollIntoView({ block: "nearest", behavior: "auto" });
+      return;
+    }
+    if (t.hasAttribute("data-pick-anno")) {
+      e.stopPropagation();
+      state.activeAnno = t.getAttribute("data-pick-anno");
+      renderAuditStrip();
+      applyAnnoFocus();
+      return;
+    }
+
+    if (t.id === "ggSidebarToggle") { state.sidebarCollapsed = !state.sidebarCollapsed; renderChrome(); return; }
+    if (t.id === "ggThemeToggle") { state.theme = state.theme === "dark" ? "light" : "dark"; renderAll(); return; }
+    if (t.id === "ggNotifToggle") { state.notifOpen = !state.notifOpen; state.exportOpen = false; state.moreOpen = false; state.uidMenuOpen = false; renderChrome(); return; }
+    if (t.id === "ggNotifReadAll") { state.notifications.forEach(function (n) { n.unread = false; }); renderChrome(); return; }
+    if (t.id === "ggNotifClear") { state.notifications = []; renderChrome(); return; }
+    if (t.hasAttribute("data-read-notif")) {
+      var nid = Number(t.getAttribute("data-read-notif"));
+      state.notifications.forEach(function (n) { if (n.id === nid) n.unread = false; });
+      renderChrome();
+      return;
+    }
+
+    if (t.id === "ggUidBtn") { state.uidMenuOpen = !state.uidMenuOpen; state.exportOpen = false; state.moreOpen = false; renderAll(); return; }
+    if (t.hasAttribute("data-select-uid")) {
+      state.uid = t.getAttribute("data-select-uid");
+      state.uidMenuOpen = false;
+      state.detailPage = 1;
+      state.detailPool = "character";
+      if (state.bstate === "empty" && state.emptyMode === "no-uid") state.bstate = "rich";
+      renderAll();
+      showToast("已切换至 UID " + state.uid);
+      return;
+    }
+    if (t.id === "ggSyncBtn" || t.id === "ggEmptySyncBtn") { state.bstate = "syncing"; state.syncCancelling = false; renderAll(); return; }
+    if (t.id === "ggCancelSyncBtn") {
+      state.bstate = "rich";
+      addNotification("info", "已取消祈愿同步", "本次同步结果未写入，本地已有记录保持不变。");
+      renderAll();
+      showToast("已取消同步，本次结果未写入");
+      return;
+    }
+    if (t.id === "ggImportBtn" || t.id === "ggEmptyImportBtn") { openModal("import", t.id); return; }
+    if (t.id === "ggExportBtn") { state.exportOpen = !state.exportOpen; state.moreOpen = false; state.uidMenuOpen = false; renderAll(); return; }
+    if (t.id === "ggBaseExportCancel") { state.exportOpen = false; renderAll(); return; }
+    if (t.hasAttribute("data-export-action")) {
+      var act = t.getAttribute("data-export-action");
+      state.exportOpen = false;
+      var acc = currentAccount();
+      var dest = act === "default" ? "本机数据目录" : "所选导出目录";
+      addNotification("success", "UIGF 归档已导出", "UID " + acc.uid + "（共 " + acc.total + " 条，UIGF v4.2）已保存至" + dest + "。");
+      renderAll();
+      showToast("已导出 UID " + acc.uid + " 至" + dest);
+      return;
+    }
+    if (t.id === "ggMoreBtn") { state.moreOpen = !state.moreOpen; state.exportOpen = false; state.uidMenuOpen = false; renderAll(); return; }
+    if (t.id === "ggClearMenuBtn") { openModal("clear", "ggMoreBtn"); return; }
+
+    if (t.hasAttribute("data-err-action")) {
+      var ea = t.getAttribute("data-err-action");
+      if (ea === "retry") { state.bstate = "syncing"; renderAll(); }
+      else if (ea === "switch-uid") { state.uid = t.getAttribute("data-target-uid") || "100000002"; state.bstate = "rich"; renderAll(); showToast("已切换至 UID " + state.uid); }
+      return;
+    }
+
+    if (t.hasAttribute("data-crarity-pool")) {
+      state.cardRarity[t.getAttribute("data-crarity-pool")] = t.getAttribute("data-crarity");
+      renderAll();
+      return;
+    }
+    if (t.hasAttribute("data-link-detail")) {
+      var lk = t.getAttribute("data-link-detail");
+      state.detailPool = lk;
+      state.detailPage = 1;
+      renderAll();
+      showToast("下方抽卡明细已切换至" + (currentAccount().pools[lk].label));
+      return;
+    }
+    if (t.hasAttribute("data-dpool")) { state.detailPool = t.getAttribute("data-dpool"); state.detailPage = 1; renderAll(); return; }
+    if (t.hasAttribute("data-drarity")) { state.detailRarity = t.getAttribute("data-drarity"); state.detailPage = 1; renderAll(); return; }
+    if (t.hasAttribute("data-dpage")) { state.detailPage = Number(t.getAttribute("data-dpage")) || 1; renderAll(); return; }
+    if (t.hasAttribute("data-select-row")) { state.selectedRowId = t.getAttribute("data-select-row"); renderAll(); return; }
+    if (t.hasAttribute("data-base-stats")) { var bk = t.getAttribute("data-base-stats"); state.baseStatsOpen[bk] = !state.baseStatsOpen[bk]; renderAll(); return; }
+    if (t.id === "ggBaseDetailToggle") { state.baseDetailOpen = !state.baseDetailOpen; renderAll(); return; }
+
+    if (t.id === "ggModalCancel") { closeModal(); return; }
+    if (t.hasAttribute("data-imp-group")) { state.importGroupIdx = Number(t.getAttribute("data-imp-group")) || 0; renderModal(); return; }
+    if (t.hasAttribute("data-imp-target")) { state.importTargetUid = t.getAttribute("data-imp-target"); renderModal(); return; }
+    if (t.id === "ggModalConfirmImport") {
+      addNotification("success", "UIGF 记录导入完成", "已先备份现有记录并写入新增祈愿条目。");
+      if (state.bstate === "empty") state.bstate = "rich";
+      closeModal();
+      showToast("已备份并导入 UIGF 祈愿记录");
+      return;
+    }
+    if (t.id === "ggModalConfirmClear") {
+      var curUid = currentAccount().uid;
+      addNotification("info", "已清空祈愿记录", "已先写入备份并清空 UID " + curUid + " 的祈愿记录，其他模块数据已保留。");
+      state.bstate = "empty";
+      state.emptyMode = "no-records";
+      closeModal();
+      showToast("已备份并清空 UID " + curUid + " 的祈愿记录");
+      return;
+    }
+
+    if (t.hasAttribute("data-toast")) {
+      state.moreOpen = false;
+      state.uidMenuOpen = false;
+      showToast(t.getAttribute("data-toast"));
+    }
+  });
+
+  document.addEventListener("input", function (e) {
+    if (e.target && e.target.id === "ggDetailSearch") {
+      var pos = e.target.selectionStart;
+      state.detailQuery = e.target.value;
+      state.detailPage = 1;
+      renderAll();
+      var nextInput = document.getElementById("ggDetailSearch");
+      if (nextInput) {
+        nextInput.focus();
+        if (typeof pos === "number") nextInput.setSelectionRange(pos, pos);
+      }
+    }
+  });
+
+  window.__WISHES_V2__ = {
+    setState: function (patch) {
+      Object.keys(patch).forEach(function (k) { state[k] = patch[k]; });
+      renderAll();
+    },
+    getState: function () { return state; }
+  };
+
+  renderAll();
+  updateStageScale();
+})();
+</script>
+</body>
+</html>

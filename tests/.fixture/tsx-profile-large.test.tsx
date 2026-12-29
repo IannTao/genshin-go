@@ -79,6 +79,7 @@ test("keeps 90-character profile click, hidden-page and icon caches within budge
   await app.waitFor("id:profile-character-detail", { timeout: 12000 });
   await app.waitFor("id:profile-character-detail-back", { timeout: 12000 });
   await app.press("id:probe-refresh");
+  await app.waitUntil(() => metric(app, "selectCalls") >= 1);
   expect(metric(app, "selectCalls")).toBeGreaterThanOrEqual(1);
   expect(metric(app, "decodes")).toBe(0);
   expect(metric(app, "connections")).toBeLessThanOrEqual(2);

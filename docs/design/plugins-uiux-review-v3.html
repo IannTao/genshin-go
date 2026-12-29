@@ -1,0 +1,3355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 第 9 站：插件管理（Plugins）UI/UX 诊断与真 1920×1280 高保真对比预览 v1</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  font-family: "Segoe UI", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Dual-theme semantic tokens mirrored 1:1 from ui/design/tokens.ts */
+.review-host[data-theme="light"] {
+  --paper: #efe9de;
+  --surface: #e5ded0;
+  --card: #fbf8f3;
+  --dialog-surface: #fbf8f3;
+  --control: #ddd5c5;
+  --table-header: #ece5d8;
+  --nav-hover-bg: #dcd3c3;
+  --border: #c6bca9;
+  --border-hover: #a69a84;
+  --dialog-backdrop: rgba(37, 42, 54, 0.45);
+  --ink: #252a36;
+  --body-ink: #404756;
+  --muted-ink: #505766;
+  --disabled-ink: #888c96;
+  --tooltip-bg: #252a36;
+  --tooltip-ink: #fbf8f3;
+  --primary-bg: #252a36;
+  --primary-ink: #fbf8f3;
+  --primary-hover: #363d4d;
+  --primary-press: #454d61;
+  --accent: #845e22;
+  --nav-active-bg: #ece2cd;
+  --nav-active-ink: #674715;
+  --danger-bg: #faeceb;
+  --danger-border: #d8a2a0;
+  --danger-ink: #b83c36;
+  --danger-solid-bg: #b83c36;
+  --danger-solid-ink: #fff0ee;
+  --danger-hover: #a8322d;
+  --danger-press: #922b27;
+  --warning-bg: #fef7ec;
+  --warning-border: #e9c992;
+  --warning-badge-bg: #f5e2bf;
+  --warning-badge-ink: #865715;
+  --warning-ink: #6e4811;
+  --button-hover: #f4efe5;
+  --button-press: #eae2d4;
+  --control-hover: #d3cab8;
+  --card-hover: #f6f2ea;
+  --switch-off-track: #847e72;
+  --switch-on-track: #845e22;
+  --switch-off-thumb: #fbf8f3;
+  --switch-on-thumb: #fbf8f3;
+  --progress-track: #d5ccb9;
+  --subtle-badge-bg: #e6dfd1;
+  --subtle-cell-bg: #f4efe5;
+  --subtle-cell-border: #ccc2af;
+  --solid-badge-ink: #ffffff;
+  --positive-ink: #166534;
+  --positive-dot: #1f7a43;
+  --negative-bg: #fee2e2;
+  --negative-ink: #b91c1c;
+  --info-bg: #eaf2ff;
+  --info-border: #bfd4f2;
+  --info-ink: #1d4e89;
+  --highlight-bg: #fff4d6;
+  --highlight-ink: #8b6413;
+  --focus-ring: #845e22;
+  --stage-bg: #ddd6c8;
+  --bar-bg: #e5ded0;
+  --callout-bg: #845e22;
+  --callout-ink: #fbf8f3;
+}
+
+.review-host[data-theme="dark"] {
+  --paper: #101720;
+  --surface: #151f29;
+  --card: #17232d;
+  --dialog-surface: #1b2733;
+  --control: #1b2733;
+  --table-header: #1b2733;
+  --nav-hover-bg: #1a2530;
+  --border: #304452;
+  --border-hover: #476275;
+  --dialog-backdrop: rgba(0, 0, 0, 0.45);
+  --ink: #e6f0f5;
+  --body-ink: #b9c8d2;
+  --muted-ink: #a6b8c6;
+  --disabled-ink: #6f8494;
+  --tooltip-bg: #ebebeb;
+  --tooltip-ink: #171717;
+  --primary-bg: #e8eef0;
+  --primary-ink: #101720;
+  --primary-hover: #f4f8fa;
+  --primary-press: #dfe8eb;
+  --accent: #83dfc3;
+  --nav-active-bg: #1b332e;
+  --nav-active-ink: #83dfc3;
+  --danger-bg: #3d2225;
+  --danger-border: #70454a;
+  --danger-ink: #f29b95;
+  --danger-solid-bg: #a3453f;
+  --danger-solid-ink: #fff0ee;
+  --danger-hover: #8f3a35;
+  --danger-press: #7a2f2b;
+  --warning-bg: #2a2216;
+  --warning-border: #5c4626;
+  --warning-badge-bg: #3d301c;
+  --warning-badge-ink: #f1c580;
+  --warning-ink: #e8cfa3;
+  --button-hover: #1d2a36;
+  --button-press: #22313e;
+  --control-hover: #22313e;
+  --card-hover: #1c2a35;
+  --switch-off-track: #5c7182;
+  --switch-on-track: #83dfc3;
+  --switch-off-thumb: #e6f0f5;
+  --switch-on-thumb: #142821;
+  --progress-track: #2a3a48;
+  --subtle-badge-bg: #243440;
+  --subtle-cell-bg: #1f2b35;
+  --subtle-cell-border: #344652;
+  --solid-badge-ink: #111c18;
+  --positive-ink: #86efac;
+  --positive-dot: #5bd68f;
+  --negative-bg: #4a2626;
+  --negative-ink: #fca5a5;
+  --info-bg: #1b3342;
+  --info-border: #2c4e66;
+  --info-ink: #94c6f5;
+  --highlight-bg: #4b3d1a;
+  --highlight-ink: #e8c46a;
+  --focus-ring: #83dfc3;
+  --stage-bg: #0b1017;
+  --bar-bg: #151f29;
+  --callout-bg: #83dfc3;
+  --callout-ink: #101720;
+}
+
+.review-host {
+  background: var(--stage-bg);
+  color: var(--ink);
+  min-height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Review control bar */
+.review-bar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.review-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.review-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border: 1px solid var(--border);
+}
+.review-meta-num {
+  font-size: 12px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Diagnostic PL-01..PL-10 drawer */
+.audit-panel {
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 16px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+.audit-panel.is-open { display: flex; }
+.audit-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 1180px) {
+  .audit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.audit-item {
+  appearance: none;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--subtle-cell-bg);
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: inherit;
+}
+.audit-item:hover { background: var(--button-hover); border-color: var(--border-hover); }
+.audit-item.is-active {
+  background: var(--nav-active-bg);
+  border-color: var(--accent);
+}
+.audit-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.audit-code {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--callout-bg);
+  color: var(--callout-ink);
+  font-variant-numeric: tabular-nums;
+}
+.audit-scope {
+  font-size: 11px;
+  color: var(--muted-ink);
+}
+.audit-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.audit-detail-strip {
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--body-ink);
+}
+
+/* Shared flat segmented track (zero dual-track) */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--body-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-family: inherit;
+}
+.seg-btn.sm { font-size: 12px; padding: 4px 8px; }
+.seg-btn:hover { background: var(--control-hover); color: var(--ink); }
+.seg-btn[aria-selected="true"], .seg-btn.active {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Focus rings */
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex="0"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Shared Buttons */
+.btn {
+  appearance: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  height: 36px;
+  padding: 0 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn.xs { height: 28px; padding: 0 9px; font-size: 12px; }
+.btn:hover:not(:disabled) { background: var(--button-hover); border-color: var(--border-hover); }
+.btn:active:not(:disabled) { background: var(--button-press); transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn.primary {
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+  border-color: var(--primary-bg);
+}
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn.primary:active:not(:disabled) { background: var(--primary-press); }
+.btn.danger {
+  background: var(--danger-solid-bg);
+  color: var(--danger-solid-ink);
+  border-color: var(--danger-solid-bg);
+}
+.btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
+.btn.danger:active:not(:disabled) { background: var(--danger-press); }
+.btn.danger-quiet {
+  background: transparent;
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
+}
+.btn.danger-quiet:hover:not(:disabled) { background: var(--danger-bg); }
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--body-ink);
+}
+.btn.ghost:hover:not(:disabled) { background: var(--nav-hover-bg); color: var(--ink); }
+.btn.selected-surface {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border-color: var(--border);
+}
+
+.icon-btn {
+  appearance: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+.icon-btn:hover { background: var(--nav-hover-bg); }
+.icon-btn:active { background: var(--button-press); transform: scale(0.95); }
+.icon-btn.bordered { border-color: var(--border); background: var(--card); }
+
+/* Stage viewport locking true 1920x1280 */
+#stageOuter {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--stage-bg);
+  padding: 12px 0 24px 0;
+}
+#stageOuter.scale-100 { justify-content: flex-start; padding-left: 12px; }
+#stageViewport {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+/* 48px TopBar */
+.gg-topbar {
+  height: 48px;
+  min-height: 48px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 12px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+}
+.gg-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.gg-topbar-spacer { flex: 1; min-width: 0; }
+.gg-win-controls { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; }
+.gg-win-btn {
+  width: 36px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.notif-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--callout-ink);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.notif-popover {
+  position: absolute;
+  top: 46px;
+  right: 128px;
+  width: 384px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.notif-pop-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.notif-pop-list {
+  max-height: 340px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.notif-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.notif-row:last-child { border-bottom: none; }
+.notif-row-title { font-size: 13px; font-weight: 500; color: var(--ink); line-height: 1.35; }
+.notif-row-meta { font-size: 12px; color: var(--muted-ink); margin-top: 2px; }
+
+/* Shell Body */
+.gg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-sidebar-nav {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.nav-item {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+.nav-item:hover { background: var(--nav-hover-bg); }
+.nav-item.active {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  font-weight: 500;
+}
+.nav-item svg { color: var(--muted-ink); flex-shrink: 0; }
+.nav-item.active svg { color: var(--nav-active-ink); }
+.sidebar-sep { height: 1px; background: var(--border); margin: 4px 0; }
+.account-card {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+.account-card:hover { background: var(--nav-hover-bg); }
+.account-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--nav-active-bg);
+  border: 1px solid var(--border);
+  color: var(--nav-active-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* Main Content Area */
+.gg-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+.page-shell {
+  width: 100%;
+  max-width: 1600px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.page-shell.narrow-1440 { max-width: 1440px; }
+
+/* PageHeader */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+}
+.page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.action-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* PageTabs (2px underline indicator) */
+.page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.tab-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 8px 14px 10px 14px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted-ink);
+  cursor: pointer;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+}
+.tab-btn:hover { color: var(--ink); }
+.tab-btn[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.tab-count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--subtle-badge-bg);
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cards & Surfaces (strictly flat, 1px hairline, max 6px radius) */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.card.compact { padding: 12px 16px; gap: 8px; }
+.card-heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.sub-surface {
+  background: var(--subtle-cell-bg);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hairline {
+  height: 1px;
+  width: 100%;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+/* Badges & Restraint Positive Status (neutral surface + small green icon/dot) */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  border: 1px solid var(--border);
+  background: var(--subtle-badge-bg);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.pill.muted { color: var(--muted-ink); background: var(--control); }
+.pill.accent { background: var(--nav-active-bg); color: var(--nav-active-ink); border-color: var(--border); }
+.pill.warning { background: var(--warning-badge-bg); color: var(--warning-badge-ink); border-color: var(--warning-border); }
+.pill.danger { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-border); }
+.pill.info { background: var(--info-bg); color: var(--info-ink); border-color: var(--info-border); }
+.pill.positive-restrained {
+  background: var(--subtle-cell-bg);
+  color: var(--ink);
+  border-color: var(--border);
+}
+.pill.positive-restrained svg { color: var(--positive-ink); }
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.status-dot.sm { width: 6px; height: 6px; }
+.status-dot.positive { background: var(--positive-dot); }
+.status-dot.warning { background: var(--warning-badge-ink); }
+.status-dot.danger { background: var(--danger-ink); }
+.status-dot.neutral { background: var(--disabled-ink); }
+.status-dot.accent { background: var(--accent); }
+
+/* AlertBanner (max 1 per screen) */
+.alert-banner {
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.alert-banner.warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-ink);
+}
+.alert-banner.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
+}
+.alert-banner.info {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info-ink);
+}
+.alert-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* ToggleSwitch */
+.switch-btn {
+  appearance: none;
+  border: none;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--switch-off-track);
+  padding: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 140ms ease;
+  flex-shrink: 0;
+}
+.switch-btn.sm { width: 36px; height: 20px; padding: 2px; }
+.switch-btn[aria-checked="true"] { background: var(--switch-on-track); }
+.switch-btn:disabled { opacity: 0.55; cursor: not-allowed; background: var(--switch-off-track); }
+.switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--switch-off-thumb);
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.switch-btn.sm .switch-thumb { width: 16px; height: 16px; }
+.switch-btn[aria-checked="true"] .switch-thumb {
+  background: var(--switch-on-thumb);
+  transform: translateX(20px);
+}
+.switch-btn.sm[aria-checked="true"] .switch-thumb { transform: translateX(16px); }
+
+/* Inputs & Selects */
+.compact-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.compact-field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-ink);
+}
+.text-input, .select-input {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+  font-family: inherit;
+  min-width: 0;
+}
+.text-input.dense, .select-input.dense {
+  height: 30px;
+  font-size: 13px;
+  padding: 0 8px;
+}
+.text-input:hover:not(:disabled), .select-input:hover:not(:disabled) {
+  border-color: var(--border-hover);
+}
+.text-input:disabled, .select-input:disabled { opacity: 0.5; cursor: not-allowed; }
+.order-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-ink);
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Master Control Strip (replaces permanent yellow warning banner) */
+.control-strip {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.control-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.control-metric-group {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.metric-divider {
+  width: 1px;
+  height: 28px;
+  background: var(--border);
+}
+.metric-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.metric-label { font-size: 12px; color: var(--muted-ink); }
+.metric-value { font-size: 14px; font-weight: 600; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
+
+/* Plan A: Master-Detail Console */
+.console-grid {
+  display: grid;
+  grid-template-columns: 560px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.list-pane {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 760px;
+}
+.list-pane-toolbar {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.list-group-header {
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-ink);
+  background: var(--table-header);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.plugin-row {
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+.plugin-row:hover { background: var(--nav-hover-bg); }
+.plugin-row[aria-selected="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+}
+.plugin-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.plugin-row-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.plugin-row-desc {
+  font-size: 13px;
+  color: var(--muted-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plugin-row[aria-selected="true"] .plugin-row-desc { color: var(--nav-active-ink); opacity: 0.88; }
+.plugin-row-meta {
+  font-size: 12px;
+  color: var(--muted-ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.plugin-row[aria-selected="true"] .plugin-row-meta { color: var(--nav-active-ink); opacity: 0.85; }
+
+/* Inspector Pane */
+.inspector-pane {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  min-height: 760px;
+  overflow: hidden;
+}
+.inspector-head {
+  padding: 16px 20px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.inspector-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.inspector-body {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+}
+
+/* Settings Row (used by acquire modal) */
+.setting-item {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.setting-item:last-child { border-bottom: none; }
+.setting-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.setting-name { font-size: 14px; font-weight: 500; color: var(--ink); }
+.setting-desc { font-size: 12px; color: var(--muted-ink); line-height: 1.4; }
+.setting-control { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; }
+
+/* Adaptive Compact Settings Grid (flat hairline matrix, no nested cards) */
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  column-gap: 16px;
+  row-gap: 0;
+  align-items: stretch;
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 12px 4px;
+}
+.setting-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.setting-cell .setting-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.setting-cell .setting-desc { font-size: 12px; color: var(--muted-ink); line-height: 1.4; }
+.setting-cell .setting-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin-top: auto;
+  padding-top: 6px;
+  flex-shrink: 1;
+}
+.setting-cell .setting-control .text-input,
+.setting-cell .setting-control .select-input {
+  width: 100%;
+  min-width: 0;
+}
+.plan-c-inspector .settings-grid {
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+}
+
+/* Property Rows (96px LABEL_SPINE) */
+.prop-list {
+  display: flex;
+  flex-direction: column;
+  background: var(--subtle-cell-bg);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.prop-row {
+  padding: 10px 14px;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.prop-row:last-child { border-bottom: none; }
+.prop-label {
+  width: 96px;
+  flex-shrink: 0;
+  color: var(--muted-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+.prop-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Log rows */
+.log-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+}
+.log-row:last-child { border-bottom: none; }
+.log-time { font-size: 12px; color: var(--muted-ink); width: 72px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+/* Plan B: Card Matrix + Right Drawer */
+.matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.plugin-matrix-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  cursor: pointer;
+}
+.plugin-matrix-card:hover { background: var(--card-hover); border-color: var(--border-hover); }
+.plugin-matrix-card[aria-selected="true"] {
+  background: var(--nav-active-bg);
+  border-color: var(--accent);
+}
+.drawer-overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--dialog-backdrop);
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+}
+.drawer-panel {
+  width: 660px;
+  height: 100%;
+  background: var(--card);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Plan C: Dense Data Table */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.data-table th {
+  text-align: left;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-ink);
+  background: var(--table-header);
+  border-bottom: 1px solid var(--border);
+}
+.data-table td {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--ink);
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tbody tr { cursor: pointer; }
+.data-table tbody tr:hover td { background: var(--nav-hover-bg); }
+.data-table tbody tr[aria-selected="true"] td {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+}
+
+/* Empty State */
+.empty-box {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.empty-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--border);
+  color: var(--muted-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Modals */
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--dialog-backdrop);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.modal-card {
+  width: 460px;
+  max-width: 100%;
+  background: var(--dialog-surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.modal-card.wide { width: 680px; }
+.modal-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
+.modal-desc { margin: 0; font-size: 13px; color: var(--body-ink); line-height: 1.55; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+.progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--progress-track);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+/* Baseline specific styles (to faithfully illustrate current flaws) */
+.baseline-nested-panel {
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.baseline-nested-row {
+  background: var(--card);
+  border-radius: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* PL-xx Annotation Highlight */
+[data-pl] { position: relative; }
+.pl-highlight {
+  outline: 2px solid var(--callout-bg) !important;
+  outline-offset: 2px;
+}
+.pl-tag {
+  position: absolute;
+  top: -10px;
+  right: 10px;
+  z-index: 25;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--callout-bg);
+  color: var(--callout-ink);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  display: none;
+}
+.show-annotations .pl-tag,
+.pl-highlight > .pl-tag { display: inline-flex; }
+
+.form-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.form-row-label {
+  width: 96px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.form-row-control {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+</style>
+</head>
+<body>
+<div class="review-host" id="reviewHost" data-theme="light">
+  <!-- Sticky Review Control Bar -->
+  <div class="review-bar">
+    <div class="review-bar-row">
+      <div class="review-group">
+        <span class="review-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+          第 9 站 · 插件管理（Plugins）
+        </span>
+        <span class="review-pill">真 1920×1280 · 路线 B 纯平零投影</span>
+        <span class="review-meta-num" id="scaleIndicator">缩放 100%</span>
+      </div>
+      <div class="review-group">
+        <div class="seg" role="tablist" aria-label="布局方案切换" id="planSeg"></div>
+        <div class="seg" role="tablist" aria-label="双主题切换" id="themeSeg"></div>
+        <div class="seg" role="tablist" aria-label="画布缩放" id="zoomSeg"></div>
+        <button type="button" class="btn sm" id="toggleAuditBtn">PL-01~10 诊断清单</button>
+        <button type="button" class="btn sm" id="toggleTagsBtn">显示编号角标</button>
+      </div>
+    </div>
+    <div class="review-bar-row">
+      <div class="review-group">
+        <span style="font-size:12px;color:var(--muted-ink);font-weight:500;">业务状态：</span>
+        <div class="seg" role="tablist" aria-label="业务状态模拟" id="stateSeg"></div>
+      </div>
+      <div class="review-group" id="planHintStrip" style="font-size:12px;color:var(--muted-ink);"></div>
+    </div>
+  </div>
+
+  <!-- PL-01..PL-10 Diagnostic Drawer -->
+  <div class="audit-panel" id="auditPanel">
+    <div class="audit-grid" id="auditGrid"></div>
+    <div class="audit-detail-strip" id="auditDetailStrip">
+      点击上方任意 PL-xx 编号，自动切换到对应方案、页签与业务状态，并在画布中高亮目标区域。
+    </div>
+  </div>
+
+  <!-- Scaled 1920x1280 Desktop App Stage -->
+  <div id="stageOuter">
+    <div id="stageViewport">
+      <div class="gg-window" id="ggWindow"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const ICONS = {
+    panelClose: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>',
+    compass: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+    bell: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+    sun: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+    moon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+    home: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+    gamepad: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/></svg>',
+    users: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    sparkles: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>',
+    pkg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>',
+    trophy: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
+    database: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+    puzzle: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>',
+    settings: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
+    shield: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>',
+    gauge: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
+    layers: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+    sliders: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg>',
+    camera: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>',
+    filter: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+    folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>',
+    refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
+    download: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>',
+    trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+    check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    warn: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>',
+    alertCircle: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>',
+    chevDown: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+    chevUp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
+    chevRight: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+    close: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    minWin: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+    maxWin: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>',
+    closeWin: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    info: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+    link: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+    fileZip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M10 12h1"/><path d="M10 16h1"/></svg>'
+  };
+
+  const PL_ITEMS = [
+    {
+      id: "PL-01",
+      title: "宽屏主从骨架与页头收口",
+      scope: "纯前端",
+      plan: "planA",
+      state: "normal",
+      inspectorTab: "settings",
+      summary: "现状 1440px 单栏垂直堆砌、页头无操作；改为 1600px 宽屏双栏控制台，页头右侧收口「获取插件」唯一主按钮与「重新扫描」「打开文件夹」。"
+    },
+    {
+      id: "PL-02",
+      title: "注入总控降噪（同屏告警 ≤ 1）",
+      scope: "纯前端",
+      plan: "planA",
+      state: "normal",
+      inspectorTab: "settings",
+      summary: "现状顶部全宽黄色风险条常驻且与下方只读提示三处重复；改为中性「注入总控条」展示总开关、待加载数与代理摘要，告警横幅仅在真正异常时出现且全屏 ≤ 1 条。"
+    },
+    {
+      id: "PL-03",
+      title: "纯排版简洁列表（插件无图不强制配图标框）",
+      scope: "纯前端",
+      plan: "planA",
+      state: "normal",
+      inspectorTab: "settings",
+      summary: "插件不属于游戏实体且当前无真实图标字段，取消装饰性占位图标框；列表行、卡片矩阵、紧凑表格、检查器与抽屉头部统一以加载序号、名称、版本、作者与来源纯文字标签建立清晰层级，保留功能性操作小图标。"
+    },
+    {
+      id: "PL-04",
+      title: "克制正向色与 6 态代理面板",
+      scope: "纯前端 + 小幅桥接",
+      plan: "planA",
+      state: "normal",
+      selectedId: "GenshinGoAgent",
+      inspectorTab: "info",
+      summary: "正向态采用中性底 + 绿色小勾选/状态点（禁大块亮绿）；结构化透出后端已有的游戏版本、协议版本与写入权限，不再只丢一句纯文本。"
+    },
+    {
+      id: "PL-05",
+      title: "状态筛选与一键重置（按反馈去除搜索框）",
+      scope: "纯前端",
+      plan: "planA",
+      state: "nomatch",
+      inspectorTab: "settings",
+      summary: "保留纯平状态分段筛选（全部 / 已启用 / 已停用 / 可配置 / 需注意），收紧为清爽单行；切到无匹配状态时展示清晰空态与「重置筛选」一键复位。"
+    },
+    {
+      id: "PL-06",
+      title: "自适应 2–3 列紧凑参数网格",
+      scope: "纯前端",
+      plan: "planA",
+      state: "normal",
+      selectedId: "FufuUnlockerIsland",
+      inspectorTab: "settings",
+      summary: "将松散单列长表单改为按容器宽度自适应的多列紧凑网格（方案 A 3 列 / 方案 B 抽屉 2 列 / 方案 C 宽幅 4 列），保留可见参数说明与开关、整数、小数、热键、下拉枚举、文本 6 类控件，控件铺满格宽不截断。"
+    },
+    {
+      id: "PL-07",
+      title: "获取插件三分页签重构",
+      scope: "纯前端 + 小幅桥接",
+      plan: "planA",
+      state: "modal",
+      modalType: "acquire",
+      summary: "现状 560px 窄弹窗纵向挤入三渠道且列表仅裸文件名；重构为 680px 三页签弹窗（预置仓库 / 直链导入 / 本地 ZIP），标注已安装/可更新并补下载进度条。"
+    },
+    {
+      id: "PL-08",
+      title: "加载顺序、权限边界与日志透出",
+      scope: "需小幅桥接/底层",
+      plan: "planA",
+      state: "attention",
+      selectedId: "FufuUnlockerIsland",
+      inspectorTab: "logs",
+      summary: "显式标出注入顺序（#1 内置代理 → 按目录名字母序）、入口文件名、管理员权限与回退边界，透出最近启动加载记录与跳过的异常目录原因。"
+    },
+    {
+      id: "PL-09",
+      title: "零废话文案与通知中心收口",
+      scope: "纯前端",
+      plan: "planA",
+      state: "normal",
+      openNotif: true,
+      summary: "清理重复只读提示与模糊等待句；启停、参数保存、安装更新与删除回执统一汇入右上角 48px 顶栏通知铃铛与 384px Popover，消除页内跳动。"
+    },
+    {
+      id: "PL-10",
+      title: "高危操作安全模态与六态闭环",
+      scope: "纯前端",
+      plan: "planA",
+      state: "modal",
+      modalType: "enable",
+      summary: "开启注入、删除插件、停用内置代理与外部直链安装均走安全确认模态：默认聚焦取消、Esc 关闭并归还焦点、危险确认按钮语义明确。"
+    }
+  ];
+
+  const PLANS = [
+    { key: "baseline", label: "现状基线", hint: "当前真实实现（1440px 单栏堆砌 · 常驻黄色风险条 · 无状态筛选 · 窄弹窗三渠道混排）" },
+    { key: "planA", label: "方案 A · 主从控制台（推荐）", hint: "推荐：1600px 左分组列表 + 右三页签检查器，一屏兼顾启停、参数编辑、权限与加载日志" },
+    { key: "planB", label: "方案 B · 卡片矩阵+抽屉", hint: "1600px 内置代理横卡 + 两列插件卡片矩阵，点击配置滑出 540px 纯平详情抽屉" },
+    { key: "planC", label: "方案 C · 紧凑表格控制台", hint: "1600px 一级分页签 + 40px 高密度数据表 + 下方紧凑参数/权限检查栏" }
+  ];
+
+  const STATES = [
+    { key: "normal", label: "正常态" },
+    { key: "attention", label: "可更新 / 需注意" },
+    { key: "error", label: "错误 / 加载失败" },
+    { key: "empty", label: "空态（无插件）" },
+    { key: "modal", label: "安全确认弹窗" },
+    { key: "nomatch", label: "筛选无匹配" }
+  ];
+
+  function createInitialPlugins() {
+    return [
+      {
+        dirName: "GenshinGoAgent",
+        builtin: true,
+        name: "游戏内代理（圣遗物穿戴）",
+        version: "v0.1.0",
+        developer: "Genshin-Go 第一方",
+        origin: "第一方内置",
+        entryFile: "GenshinGoAgent.dll",
+        description: "读取角色与圣遗物并执行穿戴命令。",
+        enabled: true,
+        hasSettings: false,
+        updateVersion: null,
+        permissions: "随游戏进程加载（受注入总开关约束）；仅通过当前用户权限命名管道响应角色、圣遗物读取与穿戴指令，不触碰游戏目录文件。",
+        settings: []
+      },
+      {
+        dirName: "FufuUnlockerIsland",
+        builtin: false,
+        name: "UnlockerIsland",
+        version: "v2.1.0",
+        developer: "FufuLauncher",
+        origin: "预置仓库",
+        entryFile: "FufuLauncher.UnlockerIsland.dll",
+        description: "帧率上限调整、视角缩放与常用界面自定义。",
+        enabled: true,
+        hasSettings: true,
+        updateVersion: "v2.2.0",
+        permissions: "需管理员权限随游戏启动加载；仅读取与写回本插件目录内的配置文件，启动失败时自动跳过并回退直接启动。",
+        settings: [
+          { section: "EnableFps", name: "启用帧率解锁", description: "解除默认 60 帧限制并按下方上限运行", kind: "bool", value: "1" },
+          { section: "TargetFps", name: "目标帧率上限", description: "建议设为显示器刷新率（整数，如 120 / 144）", kind: "integer", value: "120" },
+          { section: "CameraFov", name: "视野倍率", description: "镜头视野缩放比例（小数，推荐 0.8 ~ 1.4）", kind: "number", value: "1.1" },
+          { section: "ToggleMenuKey", name: "菜单呼出热键", description: "游戏内呼出或隐藏插件控制面板", kind: "key", value: "F8" },
+          { section: "SyncProfile", name: "同步模式", description: "在响应速度与画面稳定度之间选择预设", kind: "enum", value: "stable", options: [{ value: "fast", label: "极速" }, { value: "stable", label: "稳定" }, { value: "eco", label: "省电" }] },
+          { section: "GamepadShortcut", name: "手柄快捷按键", description: "手柄模式下呼出面板的组合触发键", kind: "enum", value: "LB", options: [{ value: "A", label: "A 键" }, { value: "LB", label: "左肩键" }, { value: "RB", label: "右肩键" }, { value: "Back", label: "返回键" }] },
+          { section: "WindowSuffix", name: "窗口标题后缀", description: "可选附加在游戏窗口标题末尾的标识文字", kind: "text", value: "120Hz" }
+        ]
+      },
+      {
+        dirName: "HudCustom",
+        builtin: false,
+        name: "主界面 UI 自定义",
+        version: "v1.2.0",
+        developer: "风间千雪",
+        origin: "预置仓库",
+        entryFile: "Entry.DLL",
+        description: "按需隐藏右下角 UID 水印、联机提示与部分界面元素。",
+        enabled: true,
+        hasSettings: true,
+        updateVersion: null,
+        permissions: "需管理员权限随游戏启动加载；仅作用于客户端界面层显示开关，不改动本地存档或游戏本体文件。",
+        settings: [
+          { section: "HideUid", name: "隐藏右下角 UID", description: "录屏与截图时隐藏界面右下角角色编号", kind: "bool", value: "1" },
+          { section: "HideCoop", name: "隐藏联机图标", description: "非联机状态下隐藏左上角联机状态入口", kind: "bool", value: "0" },
+          { section: "Scope", name: "生效范围", description: "控制界面隐藏规则的覆盖场景", kind: "enum", value: "world", options: [{ value: "all", label: "全部界面" }, { value: "world", label: "仅大世界" }] }
+        ]
+      },
+      {
+        dirName: "FSRSuperRes",
+        builtin: false,
+        name: "FSR 超分插件",
+        version: "v1.0.4",
+        developer: "Community",
+        origin: "本地 ZIP 导入",
+        entryFile: "FSRSuperRes.dll",
+        description: "游戏内渲染缩放档位与画面锐化强度微调。",
+        enabled: false,
+        hasSettings: true,
+        updateVersion: null,
+        permissions: "来自本地压缩包导入；未经过上游仓库校验，请仅在确认文件来源可靠后开启。",
+        settings: [
+          { section: "Quality", name: "超分质量档位", description: "档位越低渲染分辨率越低、帧率越高", kind: "enum", value: "quality", options: [{ value: "quality", label: "质量" }, { value: "balanced", label: "平衡" }, { value: "performance", label: "性能" }] },
+          { section: "Sharpness", name: "锐化强度", description: "范围 0.0 ~ 1.0，过高可能产生边缘噪点", kind: "number", value: "0.6" }
+        ]
+      },
+      {
+        dirName: "PhotoCamera",
+        builtin: false,
+        name: "自由镜头辅助",
+        version: "v0.9.2",
+        developer: "TeyvatLab",
+        origin: "直链导入",
+        entryFile: "PhotoCamera.dll",
+        description: "拍照模式下放宽镜头俯仰角与景深距离限制。",
+        enabled: true,
+        hasSettings: false,
+        updateVersion: null,
+        permissions: "来自直链压缩包导入；无自定义配置项，启用后随游戏进程加载。",
+        settings: []
+      }
+    ];
+  }
+
+  const CATALOG_ASSETS = [
+    { name: "FufuUnlockerIsland.zip", pluginName: "UnlockerIsland", dirName: "FufuUnlockerIsland", version: "v2.2.0", size: "1.4 MB", summary: "帧率上限调整与视角微调，保留现有参数合并更新" },
+    { name: "HudCustom-v1.2.0.zip", pluginName: "主界面 UI 自定义", dirName: "HudCustom", version: "v1.2.0", size: "620 KB", summary: "按需隐藏界面水印与联机提示" },
+    { name: "FSR-SuperRes-Plugin.zip", pluginName: "FSR 超分插件", dirName: "FSRSuperRes", version: "v1.0.4", size: "2.1 MB", summary: "渲染缩放档位与锐化微调" },
+    { name: "Gamepad-Remapper.zip", pluginName: "手柄按键映射", dirName: "GamepadRemapper", version: "v1.1.0", size: "480 KB", summary: "自定义手柄快捷轮盘与肩键映射" }
+  ];
+
+  const appState = {
+    plan: "planA",
+    theme: "light",
+    zoom: "fit",
+    bizState: "normal",
+    showAnnotations: false,
+    auditOpen: false,
+    activePL: null,
+    injectionEnabled: true,
+    plugins: createInitialPlugins(),
+    selectedId: "FufuUnlockerIsland",
+    inspectorTab: "settings", // settings | info | logs
+    planCTab: "installed",    // installed | agent | logs
+    drawerOpen: false,
+    baselineExpanded: { FufuUnlockerIsland: true },
+    statusFilter: "all",      // all | enabled | disabled | configurable | attention
+    notifOpen: false,
+    notifications: [
+      { id: 1, tone: "positive", title: "游戏内代理已连接（协议 v1）", meta: "刚刚 · 圣遗物穿戴就绪" },
+      { id: 2, tone: "neutral", title: "已扫描 4 个游戏插件", meta: "2 分钟前 · 3 个已启用" }
+    ],
+    nextNotifId: 3,
+    modal: null,              // null | { type: 'enable' | 'delete' | 'disableBuiltin' | 'urlConfirm' | 'acquire', target?: plugin }
+    acquireTab: "catalog",    // catalog | url | local
+    acquireBusy: false,
+    acquireProgress: 0,
+    acquireUrl: "",
+    acquireLocal: "",
+    catalogFailed: false,
+    lastFocusSelector: null,
+    lastFocusMeta: null,
+    logs: [
+      { time: "21:18:04", tone: "positive", title: "#1 游戏内代理已加载并完成握手", detail: "GenshinGoAgent.dll · 游戏版本 5.2.0 · 协议 v1" },
+      { time: "21:18:05", tone: "positive", title: "#2 UnlockerIsland 加载成功", detail: "FufuLauncher.UnlockerIsland.dll · 已读取 7 项参数" },
+      { time: "21:18:05", tone: "positive", title: "#3 主界面 UI 自定义加载成功", detail: "Entry.DLL · 已读取 3 项参数" },
+      { time: "21:18:05", tone: "neutral", title: "FSR 超分插件未加载（已停用）", detail: "FSRSuperRes.dll" },
+      { time: "21:18:05", tone: "positive", title: "#4 自由镜头辅助加载成功", detail: "PhotoCamera.dll" }
+    ]
+  };
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function pushNotif(tone, title, meta) {
+    appState.notifications.unshift({
+      id: appState.nextNotifId++,
+      tone: tone,
+      title: title,
+      meta: meta || "刚刚"
+    });
+    if (appState.notifications.length > 12) appState.notifications.pop();
+  }
+
+  function getActivePlugins() {
+    if (appState.bizState === "empty") {
+      return appState.plugins.filter(function (p) { return p.builtin; });
+    }
+    return appState.plugins;
+  }
+
+  function getUserPlugins() {
+    return getActivePlugins().filter(function (p) { return !p.builtin; });
+  }
+
+  function getBuiltinPlugin() {
+    return appState.plugins.find(function (p) { return p.builtin; });
+  }
+
+  function getInjectionOrderMap() {
+    const map = {};
+    if (!appState.injectionEnabled) return map;
+    let idx = 1;
+    const builtin = getBuiltinPlugin();
+    if (builtin && builtin.enabled) {
+      map[builtin.dirName] = idx++;
+    }
+    const users = getUserPlugins()
+      .filter(function (p) { return p.enabled; })
+      .slice()
+      .sort(function (a, b) { return a.dirName.toLowerCase().localeCompare(b.dirName.toLowerCase()); });
+    users.forEach(function (u) {
+      map[u.dirName] = idx++;
+    });
+    return map;
+  }
+
+  function getFilteredUserPlugins() {
+    return getUserPlugins().filter(function (p) {
+      if (appState.statusFilter === "enabled" && !p.enabled) return false;
+      if (appState.statusFilter === "disabled" && p.enabled) return false;
+      if (appState.statusFilter === "configurable" && !p.hasSettings) return false;
+      if (appState.statusFilter === "attention") {
+        const hasAtt = appState.bizState === "attention" && !!p.updateVersion;
+        if (!hasAtt) return false;
+      }
+      return true;
+    });
+  }
+
+  function getSelectedPlugin() {
+    const all = getActivePlugins();
+    const found = all.find(function (p) { return p.dirName === appState.selectedId; });
+    if (found) return found;
+    return all[1] || all[0];
+  }
+
+  function getBuiltinStatusInfo() {
+    const builtin = getBuiltinPlugin();
+    if (!appState.injectionEnabled) {
+      return {
+        tone: "neutral",
+        label: "注入未开启",
+        detail: "开启注入并启动游戏后自动加载",
+        writable: "只读",
+        gameBuild: "5.2.0",
+        protocol: "v1"
+      };
+    }
+    if (!builtin.enabled) {
+      return {
+        tone: "neutral",
+        label: "代理已停用",
+        detail: "未随游戏加载，圣遗物预设仅浏览",
+        writable: "只读",
+        gameBuild: "5.2.0",
+        protocol: "v1"
+      };
+    }
+    if (appState.bizState === "attention") {
+      return {
+        tone: "warning",
+        label: "版本不匹配",
+        detail: "代理协议 v1 与游戏版本 5.3.0 不兼容，预设已降级只读",
+        writable: "只读（版本不匹配）",
+        gameBuild: "5.3.0",
+        protocol: "v1（需要 v2）"
+      };
+    }
+    if (appState.bizState === "error") {
+      return {
+        tone: "danger",
+        label: "未连接",
+        detail: "插件目录校验失败，暂无法确认代理状态",
+        writable: "只读",
+        gameBuild: "5.2.0",
+        protocol: "v1"
+      };
+    }
+    if (appState.bizState === "empty") {
+      return {
+        tone: "neutral",
+        label: "等待游戏启动",
+        detail: "启动游戏并登录后自动连接",
+        writable: "等待连接",
+        gameBuild: "5.2.0",
+        protocol: "v1"
+      };
+    }
+    return {
+      tone: "positive",
+      label: "已连接",
+      detail: "协议 v1 握手正常，圣遗物穿戴可用",
+      writable: "可写（穿戴就绪）",
+      gameBuild: "5.2.0",
+      protocol: "v1"
+    };
+  }
+
+  function plAttr(code) {
+    const isHi = appState.activePL === code;
+    return ' data-pl="' + code + '" class="' + (isHi ? "pl-highlight" : "") + '"';
+  }
+
+  function plTag(code) {
+    return '<span class="pl-tag">' + code + '</span>';
+  }
+
+  function applyBizState(key) {
+    appState.bizState = key;
+    appState.modal = null;
+    appState.drawerOpen = false;
+    appState.catalogFailed = false;
+    appState.acquireBusy = false;
+    appState.statusFilter = "all";
+
+    if (key === "normal") {
+      appState.injectionEnabled = true;
+      appState.selectedId = "FufuUnlockerIsland";
+    } else if (key === "attention") {
+      appState.injectionEnabled = true;
+      appState.selectedId = "FufuUnlockerIsland";
+    } else if (key === "error") {
+      appState.injectionEnabled = true;
+      appState.catalogFailed = true;
+      appState.selectedId = "FufuUnlockerIsland";
+    } else if (key === "empty") {
+      appState.injectionEnabled = false;
+      appState.selectedId = "GenshinGoAgent";
+    } else if (key === "modal") {
+      appState.injectionEnabled = false;
+      appState.modal = { type: "enable" };
+    } else if (key === "nomatch") {
+      appState.injectionEnabled = true;
+      appState.selectedId = "FufuUnlockerIsland";
+      appState.statusFilter = "attention";
+    }
+    render();
+  }
+
+  function renderTopControls() {
+    const host = document.getElementById("reviewHost");
+    host.setAttribute("data-theme", appState.theme);
+    host.classList.toggle("show-annotations", appState.showAnnotations);
+
+    const planSeg = document.getElementById("planSeg");
+    planSeg.innerHTML = PLANS.map(function (pl) {
+      const sel = appState.plan === pl.key;
+      return '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + sel + '" data-action="setPlan" data-val="' + pl.key + '">' + esc(pl.label) + '</button>';
+    }).join("");
+
+    const themeSeg = document.getElementById("themeSeg");
+    themeSeg.innerHTML =
+      '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (appState.theme === "light") + '" data-action="setTheme" data-val="light">浅色·沙米</button>' +
+      '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (appState.theme === "dark") + '" data-action="setTheme" data-val="dark">深色·石板</button>';
+
+    const zoomSeg = document.getElementById("zoomSeg");
+    zoomSeg.innerHTML =
+      '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (appState.zoom === "fit") + '" data-action="setZoom" data-val="fit">适配宽度</button>' +
+      '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (appState.zoom === "100") + '" data-action="setZoom" data-val="100">100% 原始像素</button>';
+
+    const stateSeg = document.getElementById("stateSeg");
+    stateSeg.innerHTML = STATES.map(function (st) {
+      const sel = appState.bizState === st.key;
+      return '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + sel + '" data-action="setState" data-val="' + st.key + '">' + esc(st.label) + '</button>';
+    }).join("");
+
+    const activePlan = PLANS.find(function (p) { return p.key === appState.plan; });
+    document.getElementById("planHintStrip").textContent = activePlan ? activePlan.hint : "";
+
+    const auditBtn = document.getElementById("toggleAuditBtn");
+    auditBtn.classList.toggle("selected-surface", appState.auditOpen);
+    const tagsBtn = document.getElementById("toggleTagsBtn");
+    tagsBtn.classList.toggle("selected-surface", appState.showAnnotations);
+
+    const auditPanel = document.getElementById("auditPanel");
+    auditPanel.classList.toggle("is-open", appState.auditOpen);
+    const auditGrid = document.getElementById("auditGrid");
+    auditGrid.innerHTML = PL_ITEMS.map(function (item) {
+      const act = appState.activePL === item.id;
+      return '<button type="button" class="audit-item' + (act ? " is-active" : "") + '" data-action="jumpPL" data-val="' + item.id + '">' +
+        '<div class="audit-item-head"><span class="audit-code">' + item.id + '</span><span class="audit-scope">' + esc(item.scope) + '</span></div>' +
+        '<div class="audit-name">' + esc(item.title) + '</div>' +
+      '</button>';
+    }).join("");
+
+    const detailStrip = document.getElementById("auditDetailStrip");
+    if (appState.activePL) {
+      const cur = PL_ITEMS.find(function (x) { return x.id === appState.activePL; });
+      detailStrip.innerHTML =
+        '<span class="audit-code">' + cur.id + '</span>' +
+        '<strong style="color:var(--ink)">' + esc(cur.title) + '</strong>' +
+        '<span class="pill muted">' + esc(cur.scope) + '</span>' +
+        '<span>' + esc(cur.summary) + '</span>' +
+        '<button type="button" class="btn xs" style="margin-left:auto" data-action="clearPL">清除高亮</button>';
+    } else {
+      detailStrip.textContent = "点击上方任意 PL-01 ~ PL-10 编号，自动切换到对应方案、页签与业务状态，并在画布中高亮目标区域。";
+    }
+  }
+
+  function renderStatusBadge(tone, label) {
+    if (tone === "positive") {
+      return '<span class="pill positive-restrained">' + ICONS.check + '<span>' + esc(label) + '</span></span>';
+    }
+    if (tone === "warning") {
+      return '<span class="pill warning"><span class="status-dot sm warning"></span><span>' + esc(label) + '</span></span>';
+    }
+    if (tone === "danger") {
+      return '<span class="pill danger"><span class="status-dot sm danger"></span><span>' + esc(label) + '</span></span>';
+    }
+    return '<span class="pill muted"><span class="status-dot sm neutral"></span><span>' + esc(label) + '</span></span>';
+  }
+
+  function renderShell(mainInnerHtml) {
+    const navItems = [
+      { key: "home", label: "首页", icon: ICONS.home },
+      { key: "game", label: "游戏管理", icon: ICONS.gamepad },
+      { key: "profile", label: "已拥有角色", icon: ICONS.users },
+      { key: "wishes", label: "祈愿分析", icon: ICONS.sparkles },
+      { key: "inventory", label: "背包仓库", icon: ICONS.pkg },
+      { key: "achievements", label: "成就管理", icon: ICONS.trophy },
+      { key: "encyclopedia", label: "游戏资料库", icon: ICONS.database },
+      { key: "plugins", label: "插件管理", icon: ICONS.puzzle, active: true }
+    ];
+
+    const unreadCount = appState.notifications.length;
+    const notifPopoverHtml = appState.notifOpen ? (
+      '<div class="notif-popover" role="dialog" aria-label="通知中心" data-pl="PL-09">' +
+        plTag("PL-09") +
+        '<div class="notif-pop-head">' +
+          '<span style="font-size:14px;font-weight:600;color:var(--ink);">通知中心</span>' +
+          '<div style="display:flex;gap:6px;align-items:center;">' +
+            '<button type="button" class="btn xs ghost" data-action="clearNotifs">清空</button>' +
+            '<button type="button" class="icon-btn" style="width:28px;height:28px;" aria-label="关闭通知中心" data-action="toggleNotif">' + ICONS.close + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="notif-pop-list">' +
+          (appState.notifications.length === 0
+            ? '<div style="padding:28px 16px;text-align:center;font-size:13px;color:var(--muted-ink);">暂无新通知</div>'
+            : appState.notifications.map(function (n) {
+                const dotCls = n.tone === "positive" ? "positive" : n.tone === "danger" ? "danger" : n.tone === "warning" ? "warning" : "neutral";
+                return '<div class="notif-row">' +
+                  '<span class="status-dot ' + dotCls + '" style="margin-top:5px;"></span>' +
+                  '<div style="flex:1;min-width:0;">' +
+                    '<div class="notif-row-title">' + esc(n.title) + '</div>' +
+                    '<div class="notif-row-meta">' + esc(n.meta) + '</div>' +
+                  '</div>' +
+                '</div>';
+              }).join("")) +
+        '</div>' +
+      '</div>'
+    ) : "";
+
+    const isPL09 = appState.activePL === "PL-09";
+
+    return (
+      '<div class="gg-topbar">' +
+        '<button type="button" class="icon-btn" aria-label="收起侧栏" title="收起侧栏">' + ICONS.panelClose + '</button>' +
+        '<div class="gg-brand">' + ICONS.compass + '<span>Genshin-Go</span></div>' +
+        '<div class="gg-topbar-spacer"></div>' +
+        '<div style="position:relative;display:inline-flex;align-items:center;gap:4px;"' + (isPL09 ? ' class="pl-highlight"' : "") + ' data-pl="PL-09">' +
+          plTag("PL-09") +
+          '<button type="button" class="icon-btn" id="notifBellBtn" aria-label="通知中心" title="通知中心" data-action="toggleNotif">' +
+            ICONS.bell +
+            (unreadCount > 0 ? '<span class="notif-badge">' + unreadCount + '</span>' : "") +
+          '</button>' +
+          '<button type="button" class="icon-btn" aria-label="切换主题" title="切换浅色/深色主题" data-action="toggleTheme">' +
+            (appState.theme === "dark" ? ICONS.sun : ICONS.moon) +
+          '</button>' +
+        '</div>' +
+        '<div class="gg-win-controls" aria-hidden="true">' +
+          '<div class="gg-win-btn">' + ICONS.minWin + '</div>' +
+          '<div class="gg-win-btn">' + ICONS.maxWin + '</div>' +
+          '<div class="gg-win-btn">' + ICONS.closeWin + '</div>' +
+        '</div>' +
+        notifPopoverHtml +
+      '</div>' +
+      '<div class="gg-body">' +
+        '<aside class="gg-sidebar" aria-label="主导航">' +
+          '<nav class="gg-sidebar-nav">' +
+            navItems.map(function (it) {
+              return '<button type="button" class="nav-item' + (it.active ? " active" : "") + '"' + (it.active ? ' aria-current="page"' : "") + '>' + it.icon + '<span>' + esc(it.label) + '</span></button>';
+            }).join("") +
+          '</nav>' +
+          '<div class="sidebar-sep"></div>' +
+          '<button type="button" class="account-card" aria-label="账号管理">' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span class="account-avatar">望</span>' +
+              '<span style="flex:1;min-width:0;font-size:14px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">望月旅人</span>' +
+              ICONS.chevRight +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted-ink);">' +
+              '<span class="status-dot sm positive"></span>' +
+              '<span style="color:var(--ink);font-weight:500;">已授权</span>' +
+              '<span>·</span>' +
+              '<span class="tnum">UID 123450541</span>' +
+            '</div>' +
+          '</button>' +
+          '<button type="button" class="nav-item">' + ICONS.settings + '<span>系统设置</span></button>' +
+        '</aside>' +
+        '<main class="gg-main">' +
+          mainInnerHtml +
+        '</main>' +
+        renderDrawerIfNeeded() +
+        renderModalIfNeeded() +
+      '</div>'
+    );
+  }
+
+  /* ================== BASELINE (Current Implementation) ================== */
+  function renderBaseline() {
+    const builtin = getBuiltinPlugin();
+    const bStatus = getBuiltinStatusInfo();
+    const userPlugins = getUserPlugins();
+    const isEmpty = userPlugins.length === 0;
+
+    return (
+      '<div class="page-shell narrow-1440">' +
+        '<div class="page-header" data-pl="PL-01">' +
+          plTag("PL-01") +
+          '<h1 class="page-title">插件管理</h1>' +
+        '</div>' +
+        /* Permanent yellow RiskCard */
+        '<div class="alert-banner warning" data-pl="PL-02">' +
+          plTag("PL-02") +
+          '<div class="alert-main">' +
+            '<span class="pill warning">风险提示</span>' +
+            '<span>在游戏启动时注入插件需管理员权限，可能存在反作弊拦截或账号封禁风险，请谨慎开启。</span>' +
+          '</div>' +
+          '<div style="display:inline-flex;align-items:center;gap:8px;flex-shrink:0;">' +
+            '<span style="font-size:14px;color:var(--ink);">启用注入</span>' +
+            '<button type="button" class="switch-btn" role="switch" aria-checked="' + appState.injectionEnabled + '" aria-label="启用注入" data-action="toggleMaster"><span class="switch-thumb"></span></button>' +
+          '</div>' +
+        '</div>' +
+        /* Built-in Agent Card */
+        '<div class="card compact" data-pl="PL-04">' +
+          plTag("PL-04") +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+            '<span class="card-heading">' + esc(builtin.name) + '</span>' +
+            '<button type="button" class="switch-btn" role="switch" aria-checked="' + builtin.enabled + '"' + (!appState.injectionEnabled ? " disabled" : "") + ' aria-label="启用游戏内代理" data-action="togglePlugin" data-val="' + builtin.dirName + '"><span class="switch-thumb"></span></button>' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:8px;">' +
+            '<span class="pill accent">内置</span>' +
+            '<span class="tnum" style="font-size:12px;color:var(--muted-ink);">' + esc(builtin.version) + '</span>' +
+          '</div>' +
+          '<div style="font-size:13px;color:var(--ink);">' + esc(bStatus.label + "，" + bStatus.detail) + '</div>' +
+          '<div style="font-size:13px;color:var(--muted-ink);">' + esc(builtin.description) + '</div>' +
+          (!appState.injectionEnabled ? '<div style="font-size:13px;color:var(--warning-ink);">开启注入并重启游戏后生效。</div>' : "") +
+        '</div>' +
+        (appState.bizState === "error"
+          ? '<div class="alert-banner danger"><div class="alert-main">' + ICONS.alertCircle + '<span>读取本机插件目录失败：权限不足或路径被占用。</span></div></div>'
+          : "") +
+        (!appState.injectionEnabled
+          ? '<div style="font-size:12px;color:var(--muted-ink);">注入已关闭，仅可查看与删除已装插件。</div>'
+          : "") +
+        /* Bare 2-button toolbar */
+        '<div style="display:flex;align-items:center;gap:8px;" data-pl="PL-05">' +
+          plTag("PL-05") +
+          (!isEmpty ? '<button type="button" class="btn primary" data-action="openAcquire">获取插件</button>' : "") +
+          '<button type="button" class="btn" data-action="openFolder">打开文件夹</button>' +
+        '</div>' +
+        /* Full-width text-only cards */
+        (isEmpty
+          ? '<div class="empty-box">' +
+              '<div class="empty-icon">' + ICONS.puzzle + '</div>' +
+              '<div style="font-size:16px;font-weight:600;color:var(--ink);">暂未发现游戏插件</div>' +
+              '<button type="button" class="btn primary" data-action="openAcquire">获取插件</button>' +
+            '</div>'
+          : '<div style="display:flex;flex-direction:column;gap:8px;" data-pl="PL-03">' +
+              plTag("PL-03") +
+              userPlugins.map(function (pl) {
+                const open = !!appState.baselineExpanded[pl.dirName];
+                return '<div class="card compact">' +
+                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;">' +
+                    '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">' +
+                      '<div style="font-size:14px;font-weight:600;color:var(--ink);">' + esc(pl.name) + '</div>' +
+                      '<div style="display:flex;align-items:center;gap:8px;">' +
+                        '<span class="pill muted tnum">' + esc(pl.version) + '</span>' +
+                        '<span style="font-size:12px;color:var(--muted-ink);">' + esc(pl.developer) + '</span>' +
+                      '</div>' +
+                      '<div style="font-size:13px;color:var(--muted-ink);">' + esc(pl.description) + '</div>' +
+                    '</div>' +
+                    '<div style="display:inline-flex;align-items:center;gap:8px;flex-shrink:0;">' +
+                      (pl.hasSettings
+                        ? '<button type="button" class="btn sm" data-action="toggleBaselineSettings" data-val="' + pl.dirName + '">' + (open ? ICONS.chevUp : ICONS.chevDown) + '<span>插件设置</span></button>'
+                        : "") +
+                      '<button type="button" class="btn sm danger-quiet" data-action="askDelete" data-val="' + pl.dirName + '">删除</button>' +
+                      '<button type="button" class="switch-btn" role="switch" aria-checked="' + pl.enabled + '"' + (!appState.injectionEnabled ? " disabled" : "") + ' aria-label="启用插件" data-action="togglePlugin" data-val="' + pl.dirName + '"><span class="switch-thumb"></span></button>' +
+                    '</div>' +
+                  '</div>' +
+                  (open && pl.hasSettings
+                    ? '<div class="baseline-nested-panel" data-pl="PL-06">' +
+                        plTag("PL-06") +
+                        pl.settings.map(function (st, idx) {
+                          return '<div class="baseline-nested-row">' +
+                            '<span style="font-size:13px;color:var(--ink);">' + esc(st.name) + '</span>' +
+                            renderSettingControl(pl.dirName, idx, st, true) +
+                          '</div>';
+                        }).join("") +
+                      '</div>'
+                    : "") +
+                '</div>';
+              }).join("") +
+            '</div>') +
+      '</div>'
+    );
+  }
+
+  /* ================== SHARED HEADER & CONTROL STRIP ================== */
+  function renderOptimizedHeader() {
+    const isEmpty = getUserPlugins().length === 0;
+    const isPL01 = appState.activePL === "PL-01";
+    return (
+      '<div class="page-header' + (isPL01 ? " pl-highlight" : "") + '" data-pl="PL-01">' +
+        plTag("PL-01") +
+        '<h1 class="page-title">插件管理</h1>' +
+        '<div class="action-row">' +
+          '<button type="button" class="btn" data-action="refreshPlugins">' + ICONS.refresh + '<span>重新扫描</span></button>' +
+          '<button type="button" class="btn" data-action="openFolder">' + ICONS.folder + '<span>打开文件夹</span></button>' +
+          (!isEmpty
+            ? '<button type="button" class="btn primary" id="acquirePrimaryBtn" data-action="openAcquire">' + ICONS.download + '<span>获取插件</span></button>'
+            : "") +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderMasterControlStrip() {
+    const orderMap = getInjectionOrderMap();
+    const activeCount = Object.keys(orderMap).length;
+    const bStatus = getBuiltinStatusInfo();
+    const isPL02 = appState.activePL === "PL-02";
+
+    return (
+      '<div class="control-strip' + (isPL02 ? " pl-highlight" : "") + '" data-pl="PL-02">' +
+        plTag("PL-02") +
+        '<div class="control-strip-left">' +
+          '<div style="display:inline-flex;align-items:center;gap:10px;">' +
+            '<button type="button" class="switch-btn" id="masterSwitchBtn" role="switch" aria-checked="' + appState.injectionEnabled + '" aria-label="启用插件注入" data-action="toggleMaster"><span class="switch-thumb"></span></button>' +
+            '<div style="display:flex;flex-direction:column;gap:2px;">' +
+              '<span style="font-size:14px;font-weight:600;color:var(--ink);">插件注入总开关</span>' +
+              '<span style="font-size:12px;color:var(--muted-ink);">' +
+                (appState.injectionEnabled ? "已开启 · 需管理员权限，加载失败自动回退直接启动" : "已关闭 · 仅查看与删除已装插件") +
+              '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="metric-divider"></div>' +
+          '<div class="control-metric-group">' +
+            '<div class="metric-pair">' +
+              '<span class="metric-label">下次启动加载</span>' +
+              '<span class="metric-value tnum">' +
+                (appState.injectionEnabled ? activeCount + " 项" : "0 项") +
+              '</span>' +
+            '</div>' +
+            '<div class="metric-divider"></div>' +
+            '<div class="metric-pair">' +
+              '<span class="metric-label">游戏内代理</span>' +
+              '<span class="metric-value">' + renderStatusBadge(bStatus.tone, bStatus.label) + '</span>' +
+            '</div>' +
+            '<div class="metric-divider"></div>' +
+            '<div class="metric-pair">' +
+              '<span class="metric-label">第三方插件</span>' +
+              '<span class="metric-value tnum">' + getUserPlugins().length + ' 个</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="action-row">' +
+          '<button type="button" class="btn sm ghost" data-action="openEnableModal">' + ICONS.info + '<span>风险与权限说明</span></button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderSingleAlertIfNeeded() {
+    if (appState.bizState === "error") {
+      return (
+        '<div class="alert-banner danger" role="alert">' +
+          '<div class="alert-main">' +
+            ICONS.alertCircle +
+            '<span>无法读取本机插件目录或配置文件，已有插件列表按上次结果展示。请检查文件夹权限后重试。</span>' +
+          '</div>' +
+          '<button type="button" class="btn sm" data-action="retryError">重新扫描</button>' +
+        '</div>'
+      );
+    }
+    if (appState.bizState === "attention") {
+      return (
+        '<div class="alert-banner warning" role="alert">' +
+          '<div class="alert-main">' +
+            ICONS.warn +
+            '<span>发现 3 项待处理：游戏内代理协议与游戏版本不匹配（预设已切只读）、UnlockerIsland 有可用新包 v2.2.0、目录 BrokenSample 缺少入口文件已跳过。</span>' +
+          '</div>' +
+          '<div class="action-row">' +
+            '<button type="button" class="btn sm" data-action="openAcquire">查看更新</button>' +
+            '<button type="button" class="btn sm ghost" data-action="viewAttentionLogs">查看日志</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+    return "";
+  }
+
+  function renderSettingControl(dirName, idx, st, compactWidth) {
+    const dis = !appState.injectionEnabled ? " disabled" : "";
+    if (st.kind === "bool") {
+      const checked = st.value === "1" || st.value === "true";
+      return '<button type="button" class="switch-btn sm" role="switch" aria-checked="' + checked + '" aria-label="' + esc(st.name) + '"' + dis + ' data-action="updateSettingBool" data-dir="' + esc(dirName) + '" data-idx="' + idx + '"><span class="switch-thumb"></span></button>';
+    }
+    if (st.kind === "enum") {
+      return '<select class="select-input dense"' + (compactWidth ? ' style="width:132px;"' : '') + ' aria-label="' + esc(st.name) + '"' + dis + ' data-action="updateSettingVal" data-dir="' + esc(dirName) + '" data-idx="' + idx + '">' +
+        st.options.map(function (opt) {
+          return '<option value="' + esc(opt.value) + '"' + (opt.value === st.value ? " selected" : "") + '>' + esc(opt.label) + '</option>';
+        }).join("") +
+      '</select>';
+    }
+    if (st.kind === "integer" || st.kind === "number") {
+      return '<input type="text" class="text-input dense tnum"' + (compactWidth ? ' style="width:68px;text-align:right;"' : ' style="text-align:right;"') + ' value="' + esc(st.value) + '" aria-label="' + esc(st.name) + '"' + dis + ' data-action="updateSettingVal" data-dir="' + esc(dirName) + '" data-idx="' + idx + '">';
+    }
+    if (st.kind === "key") {
+      return '<input type="text" class="text-input dense tnum"' + (compactWidth ? ' style="width:92px;"' : '') + ' placeholder="如 F8、Space" value="' + esc(st.value) + '" aria-label="' + esc(st.name) + '"' + dis + ' data-action="updateSettingVal" data-dir="' + esc(dirName) + '" data-idx="' + idx + '">';
+    }
+    return '<input type="text" class="text-input dense"' + (compactWidth ? ' style="width:96px;"' : '') + ' placeholder="输入参数值" value="' + esc(st.value) + '" aria-label="' + esc(st.name) + '"' + dis + ' data-action="updateSettingVal" data-dir="' + esc(dirName) + '" data-idx="' + idx + '">';
+  }
+
+  function renderInspectorContent(plugin) {
+    const orderMap = getInjectionOrderMap();
+    const order = orderMap[plugin.dirName];
+    const bStatus = getBuiltinStatusInfo();
+    const isPL04 = appState.activePL === "PL-04" && plugin.builtin;
+    const isPL06 = appState.activePL === "PL-06" && !plugin.builtin;
+    const isPL08 = appState.activePL === "PL-08";
+
+    const tabs = plugin.builtin
+      ? [
+          { key: "info", label: "运行状态与协议" },
+          { key: "logs", label: "加载日志" }
+        ]
+      : [
+          { key: "settings", label: "参数配置", count: plugin.settings.length },
+          { key: "info", label: "权限与信息" },
+          { key: "logs", label: "加载日志" }
+        ];
+
+    let activeTab = appState.inspectorTab;
+    if (plugin.builtin && activeTab === "settings") activeTab = "info";
+
+    let bodyHtml = "";
+    if (activeTab === "settings") {
+      if (!plugin.hasSettings || plugin.settings.length === 0) {
+        bodyHtml =
+          '<div class="empty-box" style="padding:36px 20px;">' +
+            '<div class="empty-icon">' + ICONS.sliders + '</div>' +
+            '<div style="font-size:14px;font-weight:600;color:var(--ink);">该插件无自定义参数</div>' +
+            '<div style="font-size:13px;color:var(--muted-ink);">启用后将按插件默认配置随游戏加载。</div>' +
+          '</div>';
+      } else {
+        bodyHtml =
+          '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+            '<span style="font-size:13px;font-weight:600;color:var(--ink);">配置文件参数（<span class="tnum">' + plugin.settings.length + '</span> 项）</span>' +
+            '<span style="font-size:12px;color:var(--muted-ink);">' + (appState.injectionEnabled ? "修改后自动写回并保留原注释格式" : "当前注入已关闭，参数处于只读") + '</span>' +
+          '</div>' +
+          '<div class="settings-grid' + (isPL06 ? " pl-highlight" : "") + '" data-pl="PL-06">' +
+            plTag("PL-06") +
+            plugin.settings.map(function (st, idx) {
+              return '<div class="setting-cell">' +
+                '<div class="setting-name">' + esc(st.name) + '</div>' +
+                (st.description ? '<div class="setting-desc">' + esc(st.description) + '</div>' : "") +
+                '<div class="setting-control">' +
+                  renderSettingControl(plugin.dirName, idx, st, false) +
+                '</div>' +
+              '</div>';
+            }).join("") +
+          '</div>';
+      }
+    } else if (activeTab === "info") {
+      if (plugin.builtin) {
+        bodyHtml =
+          '<div class="prop-list' + (isPL04 ? " pl-highlight" : "") + '" data-pl="PL-04">' +
+            plTag("PL-04") +
+            '<div class="prop-row"><span class="prop-label">连接状态</span><span class="prop-value" style="display:flex;align-items:center;gap:8px;">' + renderStatusBadge(bStatus.tone, bStatus.label) + '<span style="color:var(--muted-ink);">' + esc(bStatus.detail) + '</span></span></div>' +
+            '<div class="prop-row"><span class="prop-label">代理版本</span><span class="prop-value tnum">' + esc(plugin.version) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">游戏版本</span><span class="prop-value tnum">' + esc(bStatus.gameBuild) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">通信协议</span><span class="prop-value tnum">' + esc(bStatus.protocol) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">写入权限</span><span class="prop-value">' + esc(bStatus.writable) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">加载顺序</span><span class="prop-value tnum">' + (order ? "#" + order + "（始终优先于第三方插件）" : "未参与加载") + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">入口文件</span><span class="prop-value tnum">' + esc(plugin.entryFile) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">权限边界</span><span class="prop-value">' + esc(plugin.permissions) + '</span></div>' +
+          '</div>';
+      } else {
+        bodyHtml =
+          '<div class="prop-list' + (isPL08 ? " pl-highlight" : "") + '" data-pl="PL-08">' +
+            plTag("PL-08") +
+            '<div class="prop-row"><span class="prop-label">插件来源</span><span class="prop-value">' + esc(plugin.origin) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">作者与版本</span><span class="prop-value tnum">' + esc(plugin.developer) + ' · ' + esc(plugin.version) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">加载顺序</span><span class="prop-value tnum">' + (order ? "#" + order + "（按目录名字母序加载）" : "未参与下次加载") + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">目录标识</span><span class="prop-value tnum">' + esc(plugin.dirName) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">入口文件</span><span class="prop-value tnum">' + esc(plugin.entryFile) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">权限与风险</span><span class="prop-value">' + esc(plugin.permissions) + '</span></div>' +
+            '<div class="prop-row"><span class="prop-label">升级策略</span><span class="prop-value">安装同名新包时保留已有配置项数值，自动合并新增参数。</span></div>' +
+          '</div>';
+      }
+    } else {
+      const skippedRow = appState.bizState === "attention"
+        ? '<div class="log-row"><span class="log-time">21:18:03</span><span class="status-dot warning" style="margin-top:5px;"></span><div style="flex:1;min-width:0;"><div style="font-weight:500;color:var(--ink);">跳过无效目录：BrokenSample</div><div style="font-size:12px;color:var(--muted-ink);margin-top:2px;">目录缺少入口 .dll 文件，已自动忽略且不影响其他插件加载</div></div></div>'
+        : "";
+      bodyHtml =
+        '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+          '<span style="font-size:13px;font-weight:600;color:var(--ink);">最近一次启动加载记录</span>' +
+          '<span style="font-size:12px;color:var(--muted-ink);">单插件失败时自动跳过并保障游戏单实例启动</span>' +
+        '</div>' +
+        '<div class="sub-surface' + (isPL08 ? " pl-highlight" : "") + '" style="padding:0;overflow:hidden;" data-pl="PL-08">' +
+          plTag("PL-08") +
+          skippedRow +
+          appState.logs.map(function (lg) {
+            return '<div class="log-row">' +
+              '<span class="log-time">' + esc(lg.time) + '</span>' +
+              '<span class="status-dot ' + lg.tone + '" style="margin-top:5px;"></span>' +
+              '<div style="flex:1;min-width:0;">' +
+                '<div style="font-weight:500;color:var(--ink);">' + esc(lg.title) + '</div>' +
+                '<div style="font-size:12px;color:var(--muted-ink);margin-top:2px;">' + esc(lg.detail) + '</div>' +
+              '</div>' +
+            '</div>';
+          }).join("") +
+        '</div>';
+    }
+
+    return (
+      '<div class="inspector-head">' +
+        '<div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;">' +
+            '<h2 class="inspector-title">' +
+              '<span>' + esc(plugin.name) + '</span>' +
+              '<span class="pill ' + (plugin.builtin ? "accent" : "muted") + '">' + esc(plugin.origin) + '</span>' +
+              '<span class="pill muted tnum">' + esc(plugin.version) + '</span>' +
+              (appState.bizState === "attention" && plugin.updateVersion
+                ? '<span class="pill warning tnum">可更新至 ' + esc(plugin.updateVersion) + '</span>'
+                : "") +
+            '</h2>' +
+            '<div style="font-size:13px;color:var(--muted-ink);">' + esc(plugin.description) + '</div>' +
+        '</div>' +
+        '<div class="action-row" style="flex-shrink:0;">' +
+          (appState.bizState === "attention" && plugin.updateVersion
+            ? '<button type="button" class="btn sm" data-action="openAcquire">' + ICONS.download + '<span>更新插件</span></button>'
+            : "") +
+          (!plugin.builtin
+            ? '<button type="button" class="btn sm danger-quiet" data-action="askDelete" data-val="' + esc(plugin.dirName) + '">' + ICONS.trash + '<span>删除</span></button>'
+            : "") +
+          '<button type="button" class="switch-btn" role="switch" aria-checked="' + plugin.enabled + '"' + (!appState.injectionEnabled ? " disabled" : "") + ' aria-label="启停 ' + esc(plugin.name) + '" data-action="togglePlugin" data-val="' + esc(plugin.dirName) + '"><span class="switch-thumb"></span></button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="page-tabs" style="padding:0 20px;" role="tablist">' +
+        tabs.map(function (t) {
+          const sel = activeTab === t.key;
+          return '<button type="button" class="tab-btn" role="tab" aria-selected="' + sel + '" data-action="setInspectorTab" data-val="' + t.key + '">' +
+            '<span>' + esc(t.label) + '</span>' +
+            (t.count != null ? '<span class="tab-count">' + t.count + '</span>' : "") +
+          '</button>';
+        }).join("") +
+      '</div>' +
+      '<div class="inspector-body">' + bodyHtml + '</div>'
+    );
+  }
+
+  /* ================== PLAN A (Recommended: Master-Detail Console) ================== */
+  function renderPlanA() {
+    const builtin = getBuiltinPlugin();
+    const bStatus = getBuiltinStatusInfo();
+    const userPlugins = getUserPlugins();
+    const filteredUsers = getFilteredUserPlugins();
+    const selected = getSelectedPlugin();
+    const orderMap = getInjectionOrderMap();
+    const isEmpty = userPlugins.length === 0;
+    const isPL03 = appState.activePL === "PL-03";
+    const isPL05 = appState.activePL === "PL-05";
+
+    const filterOpts = [
+      { key: "all", label: "全部" },
+      { key: "enabled", label: "已启用" },
+      { key: "disabled", label: "已停用" },
+      { key: "configurable", label: "可配置" },
+      { key: "attention", label: "需注意" }
+    ];
+
+    return (
+      '<div class="page-shell">' +
+        renderOptimizedHeader() +
+        renderMasterControlStrip() +
+        renderSingleAlertIfNeeded() +
+        '<div class="console-grid">' +
+          /* Left Master List */
+          '<section class="list-pane" aria-label="插件列表">' +
+            '<div class="list-pane-toolbar' + (isPL05 ? " pl-highlight" : "") + '" data-pl="PL-05" style="flex-direction:row;align-items:center;justify-content:space-between;gap:8px;">' +
+              plTag("PL-05") +
+              '<div class="seg" role="tablist" aria-label="插件状态筛选">' +
+                filterOpts.map(function (f) {
+                  return '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (appState.statusFilter === f.key) + '" data-action="setFilter" data-val="' + f.key + '">' + esc(f.label) + '</button>';
+                }).join("") +
+              '</div>' +
+              '<span class="tnum" style="font-size:12px;color:var(--muted-ink);white-space:nowrap;flex-shrink:0;">显示 ' + filteredUsers.length + ' / ' + userPlugins.length + '</span>' +
+            '</div>' +
+            /* Group 1: Built-in */
+            '<div class="list-group-header"><span>第一方内置</span><span class="tnum">1 项</span></div>' +
+            '<div role="listbox" aria-label="第一方内置插件">' +
+            '<div class="plugin-row" role="option" tabindex="0" aria-selected="' + (selected.dirName === builtin.dirName) + '" data-action="selectPlugin" data-val="' + builtin.dirName + '">' +
+              '<div class="plugin-row-main">' +
+                '<div class="plugin-row-title">' +
+                  (orderMap[builtin.dirName] ? '<span class="order-chip">#' + orderMap[builtin.dirName] + '</span>' : "") +
+                  '<span>' + esc(builtin.name) + '</span>' +
+                '</div>' +
+                '<div class="plugin-row-meta">' +
+                  renderStatusBadge(bStatus.tone, bStatus.label) +
+                  '<span class="tnum">' + esc(builtin.version) + '</span>' +
+                '</div>' +
+              '</div>' +
+              '<button type="button" class="switch-btn sm" role="switch" aria-checked="' + builtin.enabled + '"' + (!appState.injectionEnabled ? " disabled" : "") + ' aria-label="启停游戏内代理" data-action="togglePlugin" data-val="' + builtin.dirName + '" data-stop="1"><span class="switch-thumb"></span></button>' +
+            '</div>' +
+            '</div>' +
+            /* Group 2: Installed third-party */
+            '<div class="list-group-header"><span>已安装插件</span><span class="tnum">' + filteredUsers.length + ' / ' + userPlugins.length + '</span></div>' +
+            '<div role="listbox" aria-label="已安装第三方插件" class="' + (isPL03 ? "pl-highlight" : "") + '" data-pl="PL-03" style="flex:1;display:flex;flex-direction:column;">' +
+              plTag("PL-03") +
+              (isEmpty
+                ? '<div class="empty-box" style="border:none;flex:1;">' +
+                    '<div class="empty-icon">' + ICONS.puzzle + '</div>' +
+                    '<div style="font-size:15px;font-weight:600;color:var(--ink);">暂未安装第三方插件</div>' +
+                    '<button type="button" class="btn primary" data-action="openAcquire">' + ICONS.download + '<span>获取插件</span></button>' +
+                  '</div>'
+                : filteredUsers.length === 0
+                  ? '<div class="empty-box" style="border:none;flex:1;">' +
+                      '<div class="empty-icon">' + ICONS.filter + '</div>' +
+                      '<div style="font-size:15px;font-weight:600;color:var(--ink);">当前筛选条件下没有插件</div>' +
+                      '<button type="button" class="btn" data-action="resetFilters">重置筛选</button>' +
+                    '</div>'
+                  : filteredUsers.map(function (pl) {
+                      const sel = selected.dirName === pl.dirName;
+                      const ord = orderMap[pl.dirName];
+                      const stBadge = !appState.injectionEnabled
+                        ? renderStatusBadge("neutral", "未注入")
+                        : pl.enabled
+                          ? renderStatusBadge("positive", "已启用")
+                          : renderStatusBadge("neutral", "已停用");
+                      return '<div class="plugin-row" role="option" tabindex="0" aria-selected="' + sel + '" data-action="selectPlugin" data-val="' + esc(pl.dirName) + '">' +
+                        '<div class="plugin-row-main">' +
+                          '<div class="plugin-row-title">' +
+                            (ord ? '<span class="order-chip">#' + ord + '</span>' : "") +
+                            '<span>' + esc(pl.name) + '</span>' +
+                            (appState.bizState === "attention" && pl.updateVersion
+                              ? '<span class="pill warning tnum">可更新</span>'
+                              : "") +
+                          '</div>' +
+                          '<div class="plugin-row-desc">' + esc(pl.description) + '</div>' +
+                          '<div class="plugin-row-meta">' +
+                            stBadge +
+                            '<span class="tnum">' + esc(pl.version) + '</span>' +
+                            '<span>' + esc(pl.developer) + '</span>' +
+                            (pl.hasSettings ? '<span class="tnum">' + pl.settings.length + ' 项参数</span>' : '<span>免配置</span>') +
+                          '</div>' +
+                        '</div>' +
+                        '<button type="button" class="switch-btn sm" role="switch" aria-checked="' + pl.enabled + '"' + (!appState.injectionEnabled ? " disabled" : "") + ' aria-label="启停 ' + esc(pl.name) + '" data-action="togglePlugin" data-val="' + esc(pl.dirName) + '" data-stop="1"><span class="switch-thumb"></span></button>' +
+                      '</div>';
+                    }).join("")) +
+            '</div>' +
+          '</section>' +
+          /* Right Detail Inspector */
+          '<section class="inspector-pane" aria-label="插件详情与配置">' +
+            renderInspectorContent(selected) +
+          '</section>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  /* ================== PLAN B (Card Matrix + Slide-over Drawer) ================== */
+  function renderPlanB() {
+    const builtin = getBuiltinPlugin();
+    const bStatus = getBuiltinStatusInfo();
+    const userPlugins = getUserPlugins();
+    const filteredUsers = getFilteredUserPlugins();
+    const orderMap = getInjectionOrderMap();
+    const isEmpty = userPlugins.length === 0;
+
+    return (
+      '<div class="page-shell">' +
+        renderOptimizedHeader() +
+        renderMasterControlStrip() +
+        renderSingleAlertIfNeeded() +
+        /* Dedicated Builtin Agent Banner Card */
+        '<div class="card compact" data-pl="PL-04">' +
+          plTag("PL-04") +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">' +
+            '<div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">' +
+              '<div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;">' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                  '<span class="card-heading">' + esc(builtin.name) + '</span>' +
+                  '<span class="pill accent">第一方内置</span>' +
+                  '<span class="pill muted tnum">' + esc(builtin.version) + '</span>' +
+                  renderStatusBadge(bStatus.tone, bStatus.label) +
+                '</div>' +
+                '<div style="font-size:13px;color:var(--muted-ink);">' + esc(bStatus.detail) + ' · 游戏版本 ' + esc(bStatus.gameBuild) + ' · 协议 ' + esc(bStatus.protocol) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="action-row">' +
+              '<button type="button" class="btn sm" data-action="openDrawer" data-val="' + builtin.dirName + '">连接详情与日志</button>' +
+              '<button type="button" class="switch-btn" role="switch" aria-checked="' + builtin.enabled + '"' + (!appState.injectionEnabled ? " disabled" : "") + ' aria-label="启停游戏内代理" data-action="togglePlugin" data-val="' + builtin.dirName + '"><span class="switch-thumb"></span></button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        /* Status Filter Toolbar */
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;" data-pl="PL-05">' +
+          plTag("PL-05") +
+          '<div class="seg" role="tablist" aria-label="插件状态筛选">' +
+            ['all:全部', 'enabled:已启用', 'disabled:已停用', 'configurable:可配置', 'attention:需注意'].map(function (s) {
+              const parts = s.split(":");
+              return '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (appState.statusFilter === parts[0]) + '" data-action="setFilter" data-val="' + parts[0] + '">' + parts[1] + '</button>';
+            }).join("") +
+          '</div>' +
+          '<span class="tnum" style="font-size:12px;color:var(--muted-ink);">显示 ' + filteredUsers.length + ' / ' + userPlugins.length + ' 个插件 · 点击卡片打开配置抽屉</span>' +
+        '</div>' +
+        /* 2-Col Card Matrix */
+        (isEmpty
+          ? '<div class="empty-box">' +
+              '<div class="empty-icon">' + ICONS.puzzle + '</div>' +
+              '<div style="font-size:16px;font-weight:600;color:var(--ink);">暂未发现游戏插件</div>' +
+              '<button type="button" class="btn primary" data-action="openAcquire">' + ICONS.download + '<span>获取插件</span></button>' +
+            '</div>'
+          : filteredUsers.length === 0
+            ? '<div class="empty-box">' +
+                '<div class="empty-icon">' + ICONS.filter + '</div>' +
+                '<div style="font-size:16px;font-weight:600;color:var(--ink);">当前筛选条件下没有插件</div>' +
+                '<button type="button" class="btn" data-action="resetFilters">重置筛选</button>' +
+              '</div>'
+            : '<div class="matrix-grid" data-pl="PL-03">' +
+                plTag("PL-03") +
+                filteredUsers.map(function (pl) {
+                  const ord = orderMap[pl.dirName];
+                  const sel = appState.drawerOpen && appState.selectedId === pl.dirName;
+                  return '<div class="plugin-matrix-card" role="button" tabindex="0" aria-selected="' + sel + '" data-action="openDrawer" data-val="' + esc(pl.dirName) + '">' +
+                    '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">' +
+                      '<div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">' +
+                        '<div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:3px;">' +
+                          '<div style="font-size:15px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                            (ord ? '<span class="order-chip">#' + ord + '</span>' : "") +
+                            '<span>' + esc(pl.name) + '</span>' +
+                            (appState.bizState === "attention" && pl.updateVersion ? '<span class="pill warning tnum">可更新</span>' : "") +
+                          '</div>' +
+                          '<div style="font-size:12px;color:var(--muted-ink);display:flex;align-items:center;gap:8px;">' +
+                            '<span class="tnum">' + esc(pl.version) + '</span><span>·</span><span>' + esc(pl.developer) + '</span><span>·</span><span>' + esc(pl.origin) + '</span>' +
+                          '</div>' +
+                        '</div>' +
+                      '</div>' +
+                      '<button type="button" class="switch-btn sm" role="switch" aria-checked="' + pl.enabled + '"' + (!appState.injectionEnabled ? " disabled" : "") + ' aria-label="启停 ' + esc(pl.name) + '" data-action="togglePlugin" data-val="' + esc(pl.dirName) + '" data-stop="1"><span class="switch-thumb"></span></button>' +
+                    '</div>' +
+                    '<div style="font-size:13px;color:var(--body-ink);line-height:1.45;">' + esc(pl.description) + '</div>' +
+                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid var(--border);">' +
+                      '<div style="display:flex;align-items:center;gap:6px;">' +
+                        (!appState.injectionEnabled ? renderStatusBadge("neutral", "未注入") : pl.enabled ? renderStatusBadge("positive", "已启用") : renderStatusBadge("neutral", "已停用")) +
+                        '<span class="pill muted tnum">' + (pl.hasSettings ? pl.settings.length + ' 项参数' : '免配置') + '</span>' +
+                      '</div>' +
+                      '<div class="action-row">' +
+                        '<button type="button" class="btn xs" data-action="openDrawer" data-val="' + esc(pl.dirName) + '" data-stop="1">' + (pl.hasSettings ? "参数配置" : "详情") + '</button>' +
+                        '<button type="button" class="btn xs danger-quiet" data-action="askDelete" data-val="' + esc(pl.dirName) + '" data-stop="1">删除</button>' +
+                      '</div>' +
+                    '</div>' +
+                  '</div>';
+                }).join("") +
+              '</div>') +
+      '</div>'
+    );
+  }
+
+  function renderDrawerIfNeeded() {
+    if (appState.plan !== "planB" || !appState.drawerOpen) return "";
+    const selected = getSelectedPlugin();
+    return (
+      '<div class="drawer-overlay" data-action="closeDrawerOverlay">' +
+        '<div class="drawer-panel" role="dialog" aria-label="插件配置抽屉">' +
+          '<div style="padding:10px 16px;border-bottom:1px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:space-between;">' +
+            '<span style="font-size:13px;font-weight:600;color:var(--ink);">插件配置与详情</span>' +
+            '<button type="button" class="icon-btn" style="width:30px;height:30px;" aria-label="关闭抽屉" data-action="closeDrawer">' + ICONS.close + '</button>' +
+          '</div>' +
+          '<div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;">' +
+            renderInspectorContent(selected) +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  /* ================== PLAN C (PageTabs + High-Density Table) ================== */
+  function renderPlanC() {
+    const builtin = getBuiltinPlugin();
+    const bStatus = getBuiltinStatusInfo();
+    const userPlugins = getUserPlugins();
+    const filteredUsers = getFilteredUserPlugins();
+    const selected = getSelectedPlugin();
+    const orderMap = getInjectionOrderMap();
+    const isEmpty = userPlugins.length === 0;
+
+    let tabBody = "";
+    if (appState.planCTab === "installed") {
+      tabBody =
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
+          '<div class="seg" role="tablist" aria-label="插件状态筛选">' +
+            ['all:全部', 'enabled:已启用', 'disabled:已停用', 'configurable:可配置', 'attention:需注意'].map(function (s) {
+              const parts = s.split(":");
+              return '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (appState.statusFilter === parts[0]) + '" data-action="setFilter" data-val="' + parts[0] + '">' + parts[1] + '</button>';
+            }).join("") +
+          '</div>' +
+          '<span class="tnum" style="font-size:12px;color:var(--muted-ink);">显示 ' + filteredUsers.length + ' / ' + userPlugins.length + ' 个插件 · 严格按目录名字母序加载 · 选中行在下方实时编辑参数</span>' +
+        '</div>' +
+        (isEmpty
+          ? '<div class="empty-box"><div class="empty-icon">' + ICONS.puzzle + '</div><div style="font-size:16px;font-weight:600;color:var(--ink);">暂未发现游戏插件</div><button type="button" class="btn primary" data-action="openAcquire">' + ICONS.download + '<span>获取插件</span></button></div>'
+          : filteredUsers.length === 0
+            ? '<div class="empty-box"><div class="empty-icon">' + ICONS.filter + '</div><div style="font-size:16px;font-weight:600;color:var(--ink);">当前筛选条件下没有插件</div><button type="button" class="btn" data-action="resetFilters">重置筛选</button></div>'
+            : '<table class="data-table">' +
+                '<thead><tr>' +
+                  '<th style="width:68px;">加载序</th>' +
+                  '<th>插件名称与描述</th>' +
+                  '<th style="width:120px;">来源</th>' +
+                  '<th style="width:110px;">版本</th>' +
+                  '<th style="width:110px;">状态</th>' +
+                  '<th style="width:90px;">配置项</th>' +
+                  '<th style="width:160px;text-align:right;">操作</th>' +
+                '</tr></thead>' +
+                '<tbody>' +
+                  filteredUsers.map(function (pl) {
+                    const ord = orderMap[pl.dirName];
+                    const sel = selected.dirName === pl.dirName;
+                    return '<tr aria-selected="' + sel + '" data-action="selectPlugin" data-val="' + esc(pl.dirName) + '">' +
+                      '<td class="tnum">' + (ord ? '<span class="order-chip">#' + ord + '</span>' : '<span style="color:var(--muted-ink);">—</span>') + '</td>' +
+                      '<td><div><div style="font-weight:600;">' + esc(pl.name) + '</div><div style="font-size:12px;color:var(--muted-ink);">' + esc(pl.description) + '</div></div></td>' +
+                      '<td>' + esc(pl.origin) + '</td>' +
+                      '<td class="tnum">' + esc(pl.version) + (appState.bizState === "attention" && pl.updateVersion ? ' <span class="pill warning">新</span>' : "") + '</td>' +
+                      '<td>' + (!appState.injectionEnabled ? renderStatusBadge("neutral", "未注入") : pl.enabled ? renderStatusBadge("positive", "已启用") : renderStatusBadge("neutral", "已停用")) + '</td>' +
+                      '<td class="tnum">' + (pl.hasSettings ? pl.settings.length + ' 项' : '—') + '</td>' +
+                      '<td style="text-align:right;"><div style="display:inline-flex;align-items:center;gap:8px;">' +
+                        '<button type="button" class="btn xs danger-quiet" data-action="askDelete" data-val="' + esc(pl.dirName) + '" data-stop="1">删除</button>' +
+                        '<button type="button" class="switch-btn sm" role="switch" aria-checked="' + pl.enabled + '"' + (!appState.injectionEnabled ? " disabled" : "") + ' aria-label="启停" data-action="togglePlugin" data-val="' + esc(pl.dirName) + '" data-stop="1"><span class="switch-thumb"></span></button>' +
+                      '</div></td>' +
+                    '</tr>';
+                  }).join("") +
+                '</tbody>' +
+              '</table>' +
+              '<div class="inspector-pane plan-c-inspector" style="min-height:360px;">' +
+                renderInspectorContent(selected.builtin ? (filteredUsers[0] || builtin) : selected) +
+              '</div>');
+    } else if (appState.planCTab === "agent") {
+      tabBody =
+        '<div class="inspector-pane" style="min-height:420px;">' +
+          renderInspectorContent(builtin) +
+        '</div>';
+    } else {
+      tabBody =
+        '<div class="card">' +
+          '<h2 class="card-heading">最近一次启动加载记录与权限边界</h2>' +
+          '<div class="sub-surface" style="padding:0;overflow:hidden;">' +
+            appState.logs.map(function (lg) {
+              return '<div class="log-row"><span class="log-time">' + esc(lg.time) + '</span><span class="status-dot ' + lg.tone + '" style="margin-top:5px;"></span><div style="flex:1;min-width:0;"><div style="font-weight:500;color:var(--ink);">' + esc(lg.title) + '</div><div style="font-size:12px;color:var(--muted-ink);margin-top:2px;">' + esc(lg.detail) + '</div></div></div>';
+            }).join("") +
+          '</div>' +
+        '</div>';
+    }
+
+    return (
+      '<div class="page-shell">' +
+        renderOptimizedHeader() +
+        renderMasterControlStrip() +
+        renderSingleAlertIfNeeded() +
+        '<div class="page-tabs" role="tablist">' +
+          '<button type="button" class="tab-btn" role="tab" aria-selected="' + (appState.planCTab === "installed") + '" data-action="setPlanCTab" data-val="installed"><span>已安装插件</span><span class="tab-count">' + userPlugins.length + '</span></button>' +
+          '<button type="button" class="tab-btn" role="tab" aria-selected="' + (appState.planCTab === "agent") + '" data-action="setPlanCTab" data-val="agent"><span>游戏内代理与注入</span></button>' +
+          '<button type="button" class="tab-btn" role="tab" aria-selected="' + (appState.planCTab === "logs") + '" data-action="setPlanCTab" data-val="logs"><span>加载日志</span><span class="tab-count">' + appState.logs.length + '</span></button>' +
+        '</div>' +
+        tabBody +
+      '</div>'
+    );
+  }
+
+  /* ================== MODALS (Safe Cancel Contract + 3-Tab Acquire) ================== */
+  function renderModalIfNeeded() {
+    if (!appState.modal) return "";
+    const m = appState.modal;
+    const isPL10 = appState.activePL === "PL-10";
+    const isPL07 = appState.activePL === "PL-07";
+
+    if (m.type === "enable") {
+      return (
+        '<div class="modal-backdrop" role="presentation">' +
+          '<div class="modal-card' + (isPL10 ? " pl-highlight" : "") + '" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle" data-pl="PL-10">' +
+            plTag("PL-10") +
+            '<h2 class="modal-title" id="modalTitle">开启插件注入？</h2>' +
+            '<p class="modal-desc">启动游戏时加载第三方插件需要管理员权限，可能触发反作弊检测或带来账号风险。若某插件加载失败或取消提权，启动器将自动跳过并回退直接启动游戏。</p>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px;">' +
+              '<button type="button" class="btn xs" data-action="switchModalPreview" data-val="delete">预览删除确认</button>' +
+              '<button type="button" class="btn xs" data-action="switchModalPreview" data-val="disableBuiltin">预览停用代理确认</button>' +
+              '<button type="button" class="btn xs" data-action="switchModalPreview" data-val="urlConfirm">预览直链安装确认</button>' +
+              '<button type="button" class="btn xs" data-action="switchModalPreview" data-val="acquire">预览获取插件弹窗</button>' +
+            '</div>' +
+            '<div class="modal-actions">' +
+              '<button type="button" class="btn" id="modalCancelBtn" data-action="closeModal">取消</button>' +
+              '<button type="button" class="btn danger" data-action="confirmEnable">开启注入</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (m.type === "delete") {
+      const target = m.target || getUserPlugins()[0] || { name: "UnlockerIsland", dirName: "FufuUnlockerIsland" };
+      return (
+        '<div class="modal-backdrop" role="presentation">' +
+          '<div class="modal-card' + (isPL10 ? " pl-highlight" : "") + '" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle" data-pl="PL-10">' +
+            plTag("PL-10") +
+            '<h2 class="modal-title" id="modalTitle">删除插件「' + esc(target.name) + '」？</h2>' +
+            '<p class="modal-desc">将永久删除本机中的「' + esc(target.name) + '」及其已保存的参数配置。此操作不会影响游戏本体文件与其他已装插件。</p>' +
+            '<div class="modal-actions">' +
+              '<button type="button" class="btn" id="modalCancelBtn" data-action="closeModal">取消</button>' +
+              '<button type="button" class="btn danger" data-action="confirmDelete" data-val="' + esc(target.dirName) + '">删除插件</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (m.type === "disableBuiltin") {
+      return (
+        '<div class="modal-backdrop" role="presentation">' +
+          '<div class="modal-card' + (isPL10 ? " pl-highlight" : "") + '" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle" data-pl="PL-10">' +
+            plTag("PL-10") +
+            '<h2 class="modal-title" id="modalTitle">停用游戏内代理？</h2>' +
+            '<p class="modal-desc">停用后启动游戏时不再加载第一方游戏内代理，圣遗物预设将切换为只读浏览，已保存的预设方案不会丢失。</p>' +
+            '<div class="modal-actions">' +
+              '<button type="button" class="btn" id="modalCancelBtn" data-action="closeModal">取消</button>' +
+              '<button type="button" class="btn danger" data-action="confirmDisableBuiltin">停用代理</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (m.type === "urlConfirm") {
+      const previewUrl = m.url || appState.acquireUrl.trim() || "example.org/releases/plugin-pack.zip";
+      return (
+        '<div class="modal-backdrop" role="presentation">' +
+          '<div class="modal-card' + (isPL10 ? " pl-highlight" : "") + '" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle" data-pl="PL-10">' +
+            plTag("PL-10") +
+            '<h2 class="modal-title" id="modalTitle">安装外部直链插件？</h2>' +
+            '<p class="modal-desc">即将下载并校验外部压缩包：<span class="tnum" style="word-break:break-all;color:var(--ink);">' + esc(previewUrl) + '</span>。外部来源未经预置仓库核验，请确认发布者可靠后再安装；同名插件将合并保留已有参数。</p>' +
+            '<div class="modal-actions">' +
+              '<button type="button" class="btn" id="modalCancelBtn" data-action="cancelUrlConfirm">取消</button>' +
+              '<button type="button" class="btn danger" data-action="confirmUrlInstall">确认安装</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    if (m.type === "acquire") {
+      const installedMap = {};
+      getUserPlugins().forEach(function (u) { installedMap[u.dirName] = u; });
+
+      let tabContent = "";
+      if (appState.acquireTab === "catalog") {
+        if (appState.catalogFailed) {
+          tabContent =
+            '<div class="alert-banner danger">' +
+              '<div class="alert-main">' + ICONS.alertCircle + '<span>获取预置插件仓库失败，请检查网络连接后重试。</span></div>' +
+              '<button type="button" class="btn sm" data-action="retryCatalog">重新获取</button>' +
+            '</div>';
+        } else {
+          tabContent =
+            '<div class="prop-list">' +
+              CATALOG_ASSETS.map(function (asset, i) {
+                const inst = installedMap[asset.dirName];
+                const isUpdate = inst && inst.version !== asset.version;
+                const isSame = inst && inst.version === asset.version;
+                return '<div class="setting-item">' +
+                  '<div class="setting-info">' +
+                    '<div class="setting-name" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                      '<span>' + esc(asset.pluginName) + '</span>' +
+                      '<span class="pill muted tnum">' + esc(asset.version) + '</span>' +
+                      '<span style="font-size:12px;color:var(--muted-ink);" class="tnum">' + esc(asset.size) + '</span>' +
+                      (isUpdate ? '<span class="pill warning">覆盖更新</span>' : isSame ? renderStatusBadge("positive", "已安装") : "") +
+                    '</div>' +
+                    '<div class="setting-desc">' + esc(asset.summary) + ' · ' + esc(asset.name) + '</div>' +
+                  '</div>' +
+                  '<button type="button" class="btn sm' + (isUpdate ? " primary" : "") + '"' + (appState.acquireBusy ? " disabled" : "") + ' data-action="installCatalog" data-idx="' + i + '">' +
+                    (isUpdate ? "更新" : isSame ? "重新安装" : "下载安装") +
+                  '</button>' +
+                '</div>';
+              }).join("") +
+            '</div>';
+        }
+      } else if (appState.acquireTab === "url") {
+        tabContent =
+          '<div style="display:flex;flex-direction:column;gap:12px;">' +
+            '<div class="form-row">' +
+              '<label class="form-row-label" for="acquireUrlInput">直链地址</label>' +
+              '<div class="form-row-control">' +
+                '<input id="acquireUrlInput" type="text" class="text-input" style="width:100%;" placeholder="输入 .zip 插件压缩包下载地址" value="' + esc(appState.acquireUrl) + '" data-action="setAcquireUrl">' +
+              '</div>' +
+            '</div>' +
+            '<div style="font-size:12px;color:var(--muted-ink);padding-left:108px;">安装前将校验压缩包结构（须包含 config.ini 与合法入口 .dll），同名插件将自动合并保留你的参数。</div>' +
+            '<div style="padding-left:108px;">' +
+              '<button type="button" class="btn primary"' + (appState.acquireBusy ? " disabled" : "") + ' data-action="installUrl">' + ICONS.link + '<span>下载并安装</span></button>' +
+            '</div>' +
+          '</div>';
+      } else {
+        tabContent =
+          '<div style="display:flex;flex-direction:column;gap:12px;">' +
+            '<div class="form-row">' +
+              '<label class="form-row-label" for="acquireLocalInput">本地路径</label>' +
+              '<div class="form-row-control">' +
+                '<input id="acquireLocalInput" type="text" class="text-input" style="flex:1;" placeholder="选择本机 .zip 插件压缩包" value="' + esc(appState.acquireLocal) + '" data-action="setAcquireLocal">' +
+                '<button type="button" class="btn" data-action="pickLocal">' + ICONS.fileZip + '<span>选择文件</span></button>' +
+              '</div>' +
+            '</div>' +
+            '<div style="padding-left:108px;">' +
+              '<button type="button" class="btn primary"' + (appState.acquireBusy ? " disabled" : "") + ' data-action="installLocal">安装本地压缩包</button>' +
+            '</div>' +
+          '</div>';
+      }
+
+      return (
+        '<div class="modal-backdrop" role="presentation">' +
+          '<div class="modal-card wide' + (isPL07 ? " pl-highlight" : "") + '" role="dialog" aria-modal="true" aria-labelledby="modalTitle" data-pl="PL-07">' +
+            plTag("PL-07") +
+            '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+              '<h2 class="modal-title" id="modalTitle">获取插件</h2>' +
+              '<button type="button" class="icon-btn" id="modalCancelBtn" style="width:32px;height:32px;" aria-label="关闭" data-action="closeModal">' + ICONS.close + '</button>' +
+            '</div>' +
+            '<div class="page-tabs" role="tablist">' +
+              '<button type="button" class="tab-btn" role="tab" aria-selected="' + (appState.acquireTab === "catalog") + '" data-action="setAcquireTab" data-val="catalog">预置仓库</button>' +
+              '<button type="button" class="tab-btn" role="tab" aria-selected="' + (appState.acquireTab === "url") + '" data-action="setAcquireTab" data-val="url">直链导入</button>' +
+              '<button type="button" class="tab-btn" role="tab" aria-selected="' + (appState.acquireTab === "local") + '" data-action="setAcquireTab" data-val="local">本地 ZIP</button>' +
+            '</div>' +
+            (appState.acquireBusy
+              ? '<div style="display:flex;flex-direction:column;gap:6px;">' +
+                  '<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink);"><span>正在校验并解压安装…</span><span class="tnum">' + appState.acquireProgress + '%</span></div>' +
+                  '<div class="progress-track"><div class="progress-fill" style="width:' + appState.acquireProgress + '%;"></div></div>' +
+                '</div>'
+              : "") +
+            '<div style="min-height:220px;">' + tabContent + '</div>' +
+            '<div class="modal-actions">' +
+              '<button type="button" class="btn" data-action="closeModal">关闭</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+    return "";
+  }
+
+  function render() {
+    renderTopControls();
+    const win = document.getElementById("ggWindow");
+    let mainHtml = "";
+    if (appState.plan === "baseline") mainHtml = renderBaseline();
+    else if (appState.plan === "planA") mainHtml = renderPlanA();
+    else if (appState.plan === "planB") mainHtml = renderPlanB();
+    else mainHtml = renderPlanC();
+
+    win.innerHTML = renderShell(mainHtml);
+
+    if (appState.modal) {
+      const cancelBtn = document.getElementById("modalCancelBtn");
+      if (cancelBtn) cancelBtn.focus();
+    }
+  }
+
+  function rememberFocus(el) {
+    if (!el) return;
+    if (el.id) {
+      appState.lastFocusMeta = { id: el.id };
+      appState.lastFocusSelector = "#" + el.id;
+      return;
+    }
+    const action = el.getAttribute("data-action");
+    const val = el.getAttribute("data-val");
+    if (action) {
+      appState.lastFocusMeta = { action: action, val: val };
+      appState.lastFocusSelector = '[data-action="' + action + '"]' + (val ? '[data-val="' + val + '"]' : "");
+    } else {
+      appState.lastFocusMeta = null;
+      appState.lastFocusSelector = null;
+    }
+  }
+
+  function restoreFocus() {
+    const meta = appState.lastFocusMeta;
+    const prevSel = appState.lastFocusSelector;
+    appState.lastFocusMeta = null;
+    appState.lastFocusSelector = null;
+    let el = null;
+    if (meta && meta.id) {
+      el = document.getElementById(meta.id);
+    } else if (prevSel) {
+      el = document.querySelector(prevSel);
+    }
+    if (el && typeof el.focus === "function") el.focus();
+  }
+
+  function dismissActiveOverlay() {
+    if (appState.modal) {
+      if (appState.modal.type === "urlConfirm" && appState.modal.returnToAcquire) {
+        appState.modal = { type: "acquire" };
+        appState.acquireTab = "url";
+        render();
+        return true;
+      }
+      appState.modal = null;
+      if (appState.bizState === "modal") appState.bizState = "normal";
+      render();
+      restoreFocus();
+      return true;
+    }
+    if (appState.drawerOpen) {
+      appState.drawerOpen = false;
+      render();
+      restoreFocus();
+      return true;
+    }
+    if (appState.notifOpen) {
+      appState.notifOpen = false;
+      render();
+      restoreFocus();
+      return true;
+    }
+    return false;
+  }
+
+  function runSimulatedInstall(kind, idxAttr, label) {
+    appState.acquireBusy = true;
+    appState.acquireProgress = 65;
+    render();
+    setTimeout(function () {
+      appState.acquireBusy = false;
+      appState.acquireProgress = 100;
+      if (kind === "catalog") {
+        const idx = Number(idxAttr);
+        const asset = CATALOG_ASSETS[idx];
+        if (asset) {
+          const existing = appState.plugins.find(function (p) { return p.dirName === asset.dirName; });
+          if (existing) {
+            existing.version = asset.version;
+            existing.updateVersion = null;
+            pushNotif("positive", "已更新「" + existing.name + "」至 " + asset.version, "原有参数值已合并保留");
+          } else {
+            appState.plugins.push({
+              dirName: asset.dirName,
+              builtin: false,
+              name: asset.pluginName,
+              version: asset.version,
+              developer: "Community",
+              origin: "预置仓库",
+              entryFile: asset.dirName + ".dll",
+              description: asset.summary,
+              enabled: true,
+              hasSettings: false,
+              updateVersion: null,
+              permissions: "来自预置插件仓库；启用后随游戏启动加载。",
+              settings: []
+            });
+            pushNotif("positive", "已安装「" + asset.pluginName + "」并默认启用", "可在列表中查看或调整参数");
+          }
+        }
+      } else {
+        pushNotif("positive", "已安装「" + label + "」", "结构校验通过并已加入列表");
+      }
+      appState.modal = null;
+      if (appState.bizState === "empty" || appState.bizState === "attention") {
+        appState.bizState = "normal";
+      }
+      render();
+      restoreFocus();
+    }, 360);
+  }
+
+  /* ================== EVENT DELEGATION ================== */
+  document.addEventListener("click", function (e) {
+    const target = e.target.closest("[data-action]");
+    if (!target) {
+      if (appState.notifOpen && !e.target.closest(".notif-popover") && !e.target.closest("#notifBellBtn")) {
+        appState.notifOpen = false;
+        render();
+      }
+      return;
+    }
+
+    if (target.getAttribute("data-stop") === "1") {
+      e.stopPropagation();
+    }
+
+    const action = target.getAttribute("data-action");
+    const val = target.getAttribute("data-val");
+
+    if (action === "setPlan") {
+      appState.plan = val;
+      appState.drawerOpen = false;
+      render();
+    } else if (action === "setTheme") {
+      appState.theme = val;
+      render();
+    } else if (action === "toggleTheme") {
+      appState.theme = appState.theme === "dark" ? "light" : "dark";
+      render();
+    } else if (action === "setZoom") {
+      appState.zoom = val;
+      updateScale();
+      renderTopControls();
+    } else if (action === "setState") {
+      appState.activePL = null;
+      applyBizState(val);
+    } else if (action === "jumpPL") {
+      const item = PL_ITEMS.find(function (x) { return x.id === val; });
+      if (!item) return;
+      appState.activePL = item.id;
+      appState.plan = item.plan;
+      appState.notifOpen = !!item.openNotif;
+      applyBizState(item.state);
+      if (item.selectedId) appState.selectedId = item.selectedId;
+      if (item.inspectorTab) appState.inspectorTab = item.inspectorTab;
+      if (item.modalType) appState.modal = { type: item.modalType };
+      appState.notifOpen = !!item.openNotif;
+      render();
+    } else if (action === "clearPL") {
+      appState.activePL = null;
+      render();
+    } else if (action === "toggleNotif") {
+      if (!appState.notifOpen) {
+        rememberFocus(target);
+        appState.notifOpen = true;
+        render();
+      } else {
+        appState.notifOpen = false;
+        render();
+        restoreFocus();
+      }
+    } else if (action === "clearNotifs") {
+      appState.notifications = [];
+      render();
+    } else if (action === "toggleMaster") {
+      if (!appState.injectionEnabled) {
+        rememberFocus(target);
+        appState.modal = { type: "enable" };
+      } else {
+        appState.injectionEnabled = false;
+        pushNotif("neutral", "已关闭插件注入总开关", "下次启动将直接启动游戏");
+      }
+      render();
+    } else if (action === "openEnableModal") {
+      rememberFocus(target);
+      appState.modal = { type: "enable" };
+      render();
+    } else if (action === "confirmEnable") {
+      appState.injectionEnabled = true;
+      appState.modal = null;
+      if (appState.bizState === "modal") appState.bizState = "normal";
+      pushNotif("positive", "已开启插件注入", "下次启动游戏时将按序加载已启用插件");
+      render();
+      restoreFocus();
+    } else if (action === "togglePlugin") {
+      if (!appState.injectionEnabled) return;
+      const pl = appState.plugins.find(function (p) { return p.dirName === val; });
+      if (!pl) return;
+      if (pl.builtin && pl.enabled) {
+        rememberFocus(target);
+        appState.modal = { type: "disableBuiltin" };
+        render();
+        return;
+      }
+      pl.enabled = !pl.enabled;
+      pushNotif(pl.enabled ? "positive" : "neutral", (pl.enabled ? "已启用" : "已停用") + "「" + pl.name + "」", "重启游戏后生效");
+      render();
+    } else if (action === "confirmDisableBuiltin") {
+      const b = getBuiltinPlugin();
+      if (b) b.enabled = false;
+      appState.modal = null;
+      pushNotif("neutral", "已停用游戏内代理", "圣遗物预设已切换为只读浏览");
+      render();
+      restoreFocus();
+    } else if (action === "selectPlugin") {
+      appState.selectedId = val;
+      render();
+      const selEl = document.querySelector('[data-action="selectPlugin"][data-val="' + val + '"]');
+      if (selEl) selEl.focus();
+    } else if (action === "setInspectorTab") {
+      appState.inspectorTab = val;
+      render();
+    } else if (action === "setPlanCTab") {
+      appState.planCTab = val;
+      render();
+    } else if (action === "openDrawer") {
+      rememberFocus(target);
+      appState.selectedId = val;
+      appState.drawerOpen = true;
+      render();
+      const closeBtn = document.querySelector('[data-action="closeDrawer"]');
+      if (closeBtn) closeBtn.focus();
+    } else if (action === "closeDrawer") {
+      appState.drawerOpen = false;
+      render();
+      restoreFocus();
+    } else if (action === "closeDrawerOverlay") {
+      if (e.target === target) {
+        appState.drawerOpen = false;
+        render();
+        restoreFocus();
+      }
+    } else if (action === "toggleBaselineSettings") {
+      appState.baselineExpanded[val] = !appState.baselineExpanded[val];
+      render();
+    } else if (action === "setFilter") {
+      appState.statusFilter = val;
+      if (appState.bizState === "nomatch" && val !== "attention") {
+        appState.bizState = "normal";
+      }
+      render();
+    } else if (action === "resetFilters") {
+      appState.statusFilter = "all";
+      if (appState.bizState === "nomatch") appState.bizState = "normal";
+      render();
+    } else if (action === "askDelete") {
+      rememberFocus(target);
+      const pl = appState.plugins.find(function (p) { return p.dirName === val; });
+      appState.modal = { type: "delete", target: pl };
+      render();
+    } else if (action === "confirmDelete") {
+      const idx = appState.plugins.findIndex(function (p) { return p.dirName === val; });
+      if (idx >= 0) {
+        const removed = appState.plugins.splice(idx, 1)[0];
+        pushNotif("neutral", "已删除插件「" + removed.name + "」", "配套配置已一并移除");
+      }
+      appState.modal = null;
+      appState.drawerOpen = false;
+      render();
+      restoreFocus();
+    } else if (action === "openAcquire") {
+      rememberFocus(target);
+      appState.modal = { type: "acquire" };
+      render();
+    } else if (action === "switchModalPreview") {
+      appState.modal = { type: val };
+      render();
+    } else if (action === "cancelUrlConfirm") {
+      if (appState.modal && appState.modal.returnToAcquire) {
+        appState.modal = { type: "acquire" };
+        appState.acquireTab = "url";
+        render();
+      } else {
+        dismissActiveOverlay();
+      }
+    } else if (action === "confirmUrlInstall") {
+      const urlVal = (appState.modal && appState.modal.url) || appState.acquireUrl.trim() || "外部直链插件";
+      appState.modal = { type: "acquire" };
+      appState.acquireTab = "url";
+      runSimulatedInstall("url", null, urlVal);
+    } else if (action === "closeModal") {
+      dismissActiveOverlay();
+    } else if (action === "setAcquireTab") {
+      appState.acquireTab = val;
+      render();
+    } else if (action === "retryCatalog") {
+      appState.catalogFailed = false;
+      pushNotif("positive", "已重新获取预置插件仓库", "共 4 个可用安装包");
+      render();
+    } else if (action === "retryError") {
+      appState.bizState = "normal";
+      pushNotif("positive", "插件目录重新扫描完成", "已发现 4 个游戏插件");
+      render();
+    } else if (action === "refreshPlugins") {
+      pushNotif("neutral", "已完成插件目录扫描", "当前共 " + getUserPlugins().length + " 个第三方插件");
+      render();
+    } else if (action === "openFolder") {
+      pushNotif("neutral", "已在资源管理器中打开插件目录", "放置合规插件后可点击重新扫描");
+      render();
+    } else if (action === "viewAttentionLogs") {
+      appState.inspectorTab = "logs";
+      appState.planCTab = "logs";
+      render();
+    } else if (action === "pickLocal") {
+      appState.acquireLocal = "D:\\Downloads\\Gamepad-Remapper.zip";
+      render();
+    } else if (action === "installCatalog" || action === "installUrl" || action === "installLocal") {
+      if (action === "installCatalog") {
+        const idx = Number(target.getAttribute("data-idx"));
+        const asset = CATALOG_ASSETS[idx];
+        runSimulatedInstall("catalog", idx, asset ? asset.pluginName : "预置插件");
+      } else if (action === "installUrl") {
+        const urlVal = appState.acquireUrl.trim();
+        if (!urlVal) {
+          pushNotif("warning", "请先输入压缩包直链地址", "仅支持 .zip 插件压缩包");
+          render();
+          return;
+        }
+        appState.modal = { type: "urlConfirm", url: urlVal, returnToAcquire: true };
+        render();
+      } else {
+        if (!appState.acquireLocal.trim()) {
+          pushNotif("warning", "请先选择本地 .zip 压缩包", "");
+          render();
+          return;
+        }
+        runSimulatedInstall("local", null, "Gamepad-Remapper");
+      }
+    } else if (action === "updateSettingBool") {
+      const dir = target.getAttribute("data-dir");
+      const idx = Number(target.getAttribute("data-idx"));
+      const pl = appState.plugins.find(function (p) { return p.dirName === dir; });
+      if (pl && pl.settings[idx]) {
+        const cur = pl.settings[idx].value === "1" || pl.settings[idx].value === "true";
+        pl.settings[idx].value = cur ? "0" : "1";
+        pushNotif("positive", "已保存参数「" + pl.settings[idx].name + "」", pl.name);
+        render();
+      }
+    }
+  });
+
+  document.addEventListener("input", function (e) {
+    const target = e.target;
+    const action = target.getAttribute("data-action");
+    if (action === "setAcquireUrl") {
+      appState.acquireUrl = target.value;
+    } else if (action === "setAcquireLocal") {
+      appState.acquireLocal = target.value;
+    }
+  });
+
+  document.addEventListener("change", function (e) {
+    const target = e.target;
+    const action = target.getAttribute("data-action");
+    if (action === "updateSettingVal") {
+      const dir = target.getAttribute("data-dir");
+      const idx = Number(target.getAttribute("data-idx"));
+      const pl = appState.plugins.find(function (p) { return p.dirName === dir; });
+      if (pl && pl.settings[idx]) {
+        pl.settings[idx].value = target.value;
+        pushNotif("positive", "已更新「" + pl.settings[idx].name + "」为 " + target.value, pl.name);
+        render();
+      }
+    }
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      if (dismissActiveOverlay()) {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (e.key === "Tab" && (appState.modal || appState.drawerOpen)) {
+      const container = appState.modal
+        ? document.querySelector(".modal-card")
+        : document.querySelector(".drawer-panel");
+      if (container) {
+        const focusables = Array.prototype.slice.call(
+          container.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]')
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement;
+          if (!container.contains(active)) {
+            e.preventDefault();
+            first.focus();
+          } else if (e.shiftKey && active === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && active === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+      return;
+    }
+
+    if (e.key === "Enter" || e.key === " ") {
+      const active = document.activeElement;
+      if (active && active.getAttribute && active.matches('[role="option"][data-action], [role="button"][data-action]')) {
+        if (active.tagName !== "BUTTON" && active.tagName !== "INPUT" && active.tagName !== "SELECT") {
+          e.preventDefault();
+          active.click();
+        }
+      }
+    }
+  });
+
+  document.getElementById("toggleAuditBtn").addEventListener("click", function () {
+    appState.auditOpen = !appState.auditOpen;
+    renderTopControls();
+  });
+
+  document.getElementById("toggleTagsBtn").addEventListener("click", function () {
+    appState.showAnnotations = !appState.showAnnotations;
+    renderTopControls();
+  });
+
+  /* ================== TRUE 1920x1280 RESIZEOBSERVER SCALING ================== */
+  const stageOuter = document.getElementById("stageOuter");
+  const stageViewport = document.getElementById("stageViewport");
+  const ggWindow = document.getElementById("ggWindow");
+  const scaleIndicator = document.getElementById("scaleIndicator");
+
+  function updateScale() {
+    const BASE_W = 1920;
+    const BASE_H = 1280;
+    let scale = 1;
+    if (appState.zoom === "fit") {
+      const avail = Math.max(320, stageOuter.clientWidth - 24);
+      scale = Math.min(1, avail / BASE_W);
+      stageOuter.classList.remove("scale-100");
+    } else {
+      scale = 1;
+      stageOuter.classList.add("scale-100");
+    }
+    ggWindow.style.transform = "scale(" + scale + ")";
+    stageViewport.style.width = Math.round(BASE_W * scale) + "px";
+    stageViewport.style.height = Math.round(BASE_H * scale) + "px";
+    scaleIndicator.textContent = "画布 1920×1280 · " + Math.round(scale * 100) + "%";
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(updateScale).observe(stageOuter);
+  }
+  window.addEventListener("resize", updateScale);
+
+  render();
+  updateScale();
+})();
+</script>
+</body>
+</html>

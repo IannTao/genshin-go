@@ -70,33 +70,35 @@ pub struct UidSpaceSummary {
 
 #[cfg(any(test, feature = "test-support"))]
 mod read_counters {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::cell::Cell;
 
-    static OVERVIEW_METRICS_READS: AtomicUsize = AtomicUsize::new(0);
-    static SPACE_SUMMARY_READS: AtomicUsize = AtomicUsize::new(0);
+    thread_local! {
+        static OVERVIEW_METRICS_READS: Cell<usize> = const { Cell::new(0) };
+        static SPACE_SUMMARY_READS: Cell<usize> = const { Cell::new(0) };
+    }
 
     pub fn overview_metrics_read_count() -> usize {
-        OVERVIEW_METRICS_READS.load(Ordering::Relaxed)
+        OVERVIEW_METRICS_READS.with(Cell::get)
     }
 
     pub fn reset_overview_metrics_read_count() {
-        OVERVIEW_METRICS_READS.store(0, Ordering::Relaxed);
+        OVERVIEW_METRICS_READS.with(|counter| counter.set(0));
     }
 
     pub fn space_summary_read_count() -> usize {
-        SPACE_SUMMARY_READS.load(Ordering::Relaxed)
+        SPACE_SUMMARY_READS.with(Cell::get)
     }
 
     pub fn reset_space_summary_read_count() {
-        SPACE_SUMMARY_READS.store(0, Ordering::Relaxed);
+        SPACE_SUMMARY_READS.with(|counter| counter.set(0));
     }
 
     pub(super) fn record_overview_metrics_read() {
-        OVERVIEW_METRICS_READS.fetch_add(1, Ordering::Relaxed);
+        OVERVIEW_METRICS_READS.with(|counter| counter.set(counter.get() + 1));
     }
 
     pub(super) fn record_space_summary_read() {
-        SPACE_SUMMARY_READS.fetch_add(1, Ordering::Relaxed);
+        SPACE_SUMMARY_READS.with(|counter| counter.set(counter.get() + 1));
     }
 }
 

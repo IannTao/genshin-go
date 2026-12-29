@@ -2,12 +2,12 @@
 name: ui-design-workflow
 description: >-
   Genshin-Go Windows 桌面工作台的 UI 设计方向与视觉评审工作流：新页面或改版前先用六行方向卡定方向，
-  按需做并排方向对比，实现后用真实渲染截图做三秒测试、减法与视觉审计，并回归静态/契约/全量门禁；
+  按需做 1920×1280 双主题高保真 HTML 方向对比页，实现后用真实渲染截图做三秒测试、减法与视觉审计，并回归静态/契约/全量门禁；
   用于把「高级/精致/太挤/像模板」落成可见改动，或只读评审现有界面。它不定义色板、字号或规范数值，
   规范与验收清单仍以 DESIGN.md 和 nsh-design-guides 为准；不用于纯业务逻辑、无界面变化的整理或已点名改法的日常小修。
 metadata:
   research_source: oil-oil/oil-ui @ 456e6cf29db8a19c5d709aaedd8f11e5b03448c0 (MIT, research only; rules rewritten for Genshin-Go/NSH, no third-party files copied)
-  companions: DESIGN.md, nsh-design-guides, nsh, ui/design
+  companions: DESIGN.md, nsh-design-guides, nsh, ui/design, genshin-go-ui-rules, uiux-html-preview
 ---
 
 # UI Design Workflow（方向 → 对比 → 实现 → 真实截图审计）
@@ -22,6 +22,7 @@ metadata:
 | [GLOSSARY.md](../../../GLOSSARY.md) | 规范中文玩家用语与排除词 | 方向卡文案、空态/错误与评审发现都引用规范名称 |
 | [nsh-design-guides](../nsh-design-guides/SKILL.md) | 唯一 UI 规范、[motion-gate.md](../nsh-design-guides/references/motion-gate.md) 动效频率闸门、Accessibility / Finishing / Design review 清单 | 清单逐组收口；动效只按频率闸门裁剪，不按本 skill 加戏 |
 | [nsh](../nsh/SKILL.md) | TSX 界面、原生桥接与 NSH CLI 写法 | 实现与测试查它 |
+| [genshin-go-ui-rules](../genshin-go-ui-rules/SKILL.md) + [uiux-html-preview](../uiux-html-preview/SKILL.md) | 全站硬规则速查、高保真 HTML 预览稿与方向对比页流程、`docs/design/shared/` 公共底座、`docs/design/tools/bundle-inline.mjs` 打包与 `docs/design/` 归档 | 设计阶段高保真稿与方向对比页按此流程执行；不覆盖以上规范，发现冲突时显式上报 |
 | 本 skill | 设计方向探索、按需并排对比、真实截图视觉审计、独立评审交接与防 AI 模板感检查 | 冲突时不得覆盖以上任何来源；发现规范文档与实现不一致时按优先级执行并显式上报 |
 
 ## 何时使用（任务分流）
@@ -30,8 +31,8 @@ metadata:
 | --- | --- |
 | 已点名改法的小修：改文案、调一个数量、删指定元素、复用现有样式，或“保存按钮换文案” | 不做方向探索、不派评审；按 DESIGN.md / GLOSSARY 直接改。改了颜色、间距或版式的，仍要跑相关门禁并看目标页真实截图 |
 | 只说过“不好看 / 太挤 / 再精致点 / 像模板”，没点名改哪里 | 不走小修路径：先按“六行方向卡”写明症状对应的可见决定，再进入对应流程 |
-| 新页面、整页改版、明显重构主任务路径 | 写方向卡 → 默认自主选 1 个方向（或按用户已确认方向）→ 实现 → 真实截图审计 → 有隔离子 Agent 时派一轮独立评审 |
-| 用户明确要求比较方向或版式 | 在方向卡基础上叠加“并排方向对比”；用户从文字选定则不做对比画面 |
+| 新页面、整页改版、明显重构主任务路径 | 写方向卡 → 默认自主选 1 个方向（或按用户已确认方向）→ 按 `uiux-html-preview` 出 1920×1280 浅/深双主题高保真 HTML 预览稿并归档 `docs/design/` → 实现 → 真实截图审计 → 有隔离子 Agent 时派一轮独立评审 |
+| 用户明确要求比较方向或版式 | 在方向卡基础上叠加“并排方向对比”，需要画面时按 `uiux-html-preview` 做高保真 HTML 方向对比页并归档 `docs/design/`；用户从文字选定则不做对比画面 |
 | 存量页加功能或局部优化 | 不重新决定品牌与色板；先读相邻页面与共享原语，保留既有骨架，从 `ui/design/` 源头修偏差，留基线截图对比 |
 | 只读评审现有界面 | 只交付证据、诊断与建议，不改代码、不生成新方向、不进入修正循环 |
 | 发现几份设计文档打架或文档与代码对不上 | 列出冲突交给用户裁决，不擅自合并改写；本仓库按 DESIGN.md 的权威顺序先落地并说明 |
@@ -62,8 +63,8 @@ metadata:
 
 - **先用文字收敛**：每个候选三四行写感觉、首屏、核心动作、骨架与取舍，附推荐及理由，再问用户选哪个；用户从文字能选定，就只做一个，不制作对比画面。
 - **用户要看实际画面时**：默认最多 3 个候选（数量服从用户），共用同一份真实示例数据（优先复用 `crates/workbench/examples/seed_ui_fixture.rs` 的隔离夹具）与同一批产品事实；任意两个候选在 `{首屏骨架/内容分组/主操作路径/密度}` 四项里至少两项不同，禁止只换配色/圆角/装饰凑数。
-- **载体**：在隔离原型或临时分支里构建候选并用 `./scripts/capture-ui.ps1` 导出 PNG 截图。候选与截图只放已忽略的 `.scratch/ui-review/<task>/`，不把候选代码/过程文件带进正式提交；不引入网页 HTML 对比页生成器。
-- **核对**：统一在默认宽屏 `1920×1280` 视口截图，缩到约 `480px` 宽并排看，再遮住标题/说明盲看——若看不出方向差异或明暗块面分布雷同，回到骨架重做。选定后记录选择与理由作为后续评审基线，结束时清理临时文件。
+- **载体**：按 [genshin-go-ui-rules](../genshin-go-ui-rules/SKILL.md) 与 [uiux-html-preview](../uiux-html-preview/SKILL.md) 的新流程，基于仓库内 `docs/design/shared/` 公共底座制作 `1920×1280` 浅/深双主题高保真可交互 HTML 方向对比页（一份可切换 A/B/C 的对比页，或按确认方向做单方向高保真预览稿），用 `docs/design/tools/bundle-inline.mjs` 打包单文件供聊天内嵌审阅；定稿归档到 `docs/design/`（顶层定稿 + `archive/` 旧版 + `docs/design/README.md` 索引），历史定稿保留原字节不手改。过程稿与打包副本只放已忽略的 `.scratch/ui-review/<task>/` 或仓库外临时目录，不把过程文件带进正式提交。
+- **核对**：方向对比页与高保真预览稿按 `uiux-html-preview` 固定 `1920×1280` 画布，浅/深双主题与「适配宽度 / 100% 原始像素」各看一遍，缩到约 `480px` 宽并排看，再遮住标题/说明盲看——若看不出方向差异或明暗块面分布雷同，回到骨架重做。选定后记录选择与理由作为后续评审基线，结束时清理临时文件；实装阶段仍用 `./scripts/capture-ui.ps1 -Seeded` 导出 `1920×1280` 浅/深真实截图做视觉审计。
 
 ## 3. 实现：用共享原语，靠结构而不是装饰
 
@@ -137,7 +138,7 @@ nsh test
 | 选中态用前缘竖条/单侧边框，或 ACCENT 实心+白字 | 破坏圆角轮廓且与主操作抢权重（DESIGN.md §04） | 只用 `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` 表面并声明 `selected` |
 | 硬编码颜色、`rgb()`/`hsl()`、7 档外字号、4px 外间距、超过 6px 圆角 | 静态门禁零豁免直接失败，双主题与对比度易失控 | 只消费 `ui/design/` 令牌与共享原语；缺角色先扩 `ui/design/` 并补测试与 DESIGN.md |
 | 空闲时渲染 `Notice::info("暂无…")`、复读副标题、同页第二条状态行 | 占位噪音，`check-static.ps1` 已拦截“暂无…”横幅 | 空闲返回 `None`；信息只出现一次，状态条唯一 |
-| 把 oil-ui 的 Web 工具/风格私货搬进来：HTML 对比页、生图主视觉、多字族多色板、滚动叙事、弹簧/布局过渡、`shoot.mjs`/`motion_check.mjs` 脚本 | 本项目是 Rust + NSH 自绘 Windows 桌面工具，不是营销落地页，且不引入外部 skill 脚本 | 只借流程理念：方向卡、对比、三秒测试、减法、只读评审；工具用 `capture-ui.ps1` + 既有门禁；不整包复制第三方内容 |
+| 把 oil-ui 的 Web 工具/风格私货整包搬进来：生图主视觉、多字族多色板、滚动叙事、弹簧/布局过渡、`shoot.mjs`/`motion_check.mjs` 脚本或第三方风格库 | 本项目是 Rust + NSH 自绘 Windows 桌面工具，不是营销落地页，且不引入外部 skill 脚本 | 只借流程理念：方向卡、对比、三秒测试、减法、只读评审；设计阶段高保真稿/方向对比页用 `docs/design/shared/` 公共底座 + `uiux-html-preview` + `bundle-inline.mjs` 并归档 `docs/design/`，实装截图与门禁仍用 `capture-ui.ps1` + 既有门禁；不整包复制第三方内容 |
 | 文案出现内部技术词、客套话、emoji 字符图标、中文负字距、数字缺 `.tabular_nums()` | `FORBIDDEN_PLAYER_JARGON`、GLOSSARY 与排版规则会判失败；玩家看不懂 | 用规范玩家名称与动作化按钮；图标只用 `icon_svg`；数字链式 `.tabular_nums()` |
 | 评审只给源码/自辩或凭截图猜交互，没看图却报“已通过” | 失去独立性或伪造证据；静态图不能证明动效/流程 | 交接只给截图、任务与约束；没派/没看就写“未独立评审”或“未验证实际视觉”；交互另用测试/隔离启动核实 |
 | 启动真实游戏、写真实数据目录或改主检出 | 污染真实用户数据；按 AGENTS.md 只能隔离运行 | 截图/测试用脚本自带临时目录与离线夹具，人工运行只走 `./scripts/dev-launch.ps1`，不留临时文件 |
@@ -145,5 +146,6 @@ nsh test
 ## 参考资料
 
 - [references/oil-ui-adoption.md](references/oil-ui-adoption.md) —— 参考项目 `oil-oil/oil-ui` 的逐条采纳 / 改写 / 舍弃结论、来源 commit 与 MIT 许可说明（仅研究借鉴，未复制其文件或脚本）。
+- [genshin-go-ui-rules](../genshin-go-ui-rules/SKILL.md)、[uiux-html-preview](../uiux-html-preview/SKILL.md)、[docs/design/README.md](../../../docs/design/README.md) —— 全站 UI/UX 硬规则、高保真 HTML 预览稿/方向对比页公共底座与归档真源。
 - [DESIGN.md](../../../DESIGN.md)、[ui/design/tokens.ts](../../../ui/design/tokens.ts)、[ui/design/components.tsx](../../../ui/design/components.tsx)、[nsh-design-guides](../nsh-design-guides/SKILL.md)、[nsh](../nsh/SKILL.md)。
 - [docs/validation/issue-179.md](../../../docs/validation/issue-179.md) 与 `#176` / `c7d122f` 提交记录 —— 本次 UI/UX 治理真实案例来源。

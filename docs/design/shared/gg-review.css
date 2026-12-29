@@ -1,0 +1,454 @@
+/* Genshin-Go page-in review overlay and side panel.
+   Activated only from the control bar toggle; follows host light/dark tokens. */
+
+.gg-host.is-reviewing .gg-window,
+.gg-host.is-reviewing .gg-window * {
+  cursor: crosshair;
+}
+.gg-host.is-reviewing .gg-review-overlay,
+.gg-host.is-reviewing .gg-review-overlay * {
+  cursor: default;
+}
+.gg-host.is-reviewing .gg-review-badge {
+  cursor: pointer;
+}
+
+.gg-review-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+.gg-window.is-reviewing .gg-review-overlay {
+  display: block;
+}
+
+.gg-review-hover,
+.gg-review-select {
+  position: absolute;
+  display: none;
+  border: 1px solid var(--gg-accent);
+  border-radius: 2px;
+  background: var(--gg-review-hover-bg);
+  pointer-events: none;
+}
+.gg-review-select {
+  display: none;
+  background: var(--gg-review-select-bg);
+  border-width: 2px;
+}
+.gg-review-hover.is-visible,
+.gg-review-select.is-visible {
+  display: block;
+}
+.gg-review-hover-label {
+  position: absolute;
+  display: none;
+  max-width: 280px;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: var(--gg-tooltip-bg);
+  color: var(--gg-tooltip-ink);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.gg-review-hover-label.is-visible { display: block; }
+
+.gg-review-badges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.gg-review-badge {
+  position: absolute;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-card);
+  background: var(--gg-anno-bg);
+  color: var(--gg-anno-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+  appearance: none;
+  transition: transform 120ms ease;
+}
+.gg-review-badge.is-visible { display: inline-flex; }
+.gg-review-badge:hover { transform: scale(1.1); }
+.gg-review-badge:focus-visible { outline: 2px solid var(--gg-card); outline-offset: 1px; }
+
+/* ===== Side Panel ===== */
+.gg-review-panel {
+  display: none;
+  flex-direction: column;
+  min-width: 0;
+  max-height: 82vh;
+  position: sticky;
+  top: 0;
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  overflow: hidden;
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  user-select: text;
+}
+.gg-host.is-reviewing .gg-review-panel { display: flex; }
+
+.gg-review-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--gg-surface);
+  border-bottom: 1px solid var(--gg-border);
+}
+.gg-review-title { font-size: 14px; font-weight: 600; color: var(--gg-ink); }
+.gg-review-page { display: block; font-size: 11px; color: var(--gg-muted-ink); font-weight: 400; }
+.gg-review-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-subtle-badge-bg);
+  color: var(--gg-muted-ink);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gg-review-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gg-review-block {
+  border: 1px solid var(--gg-border);
+  border-radius: 4px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.gg-review-block-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gg-muted-ink);
+}
+.gg-review-hint {
+  font-size: 12px;
+  color: var(--gg-muted-ink);
+  line-height: 1.5;
+  margin: 0;
+}
+.gg-review-selected-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  word-break: break-word;
+}
+.gg-review-selector {
+  display: block;
+  padding: 4px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--gg-subtle-cell-border);
+  background: var(--gg-subtle-cell-bg);
+  color: var(--gg-muted-ink);
+  font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+.gg-review-meta-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.gg-review-input,
+.gg-review-textarea,
+.gg-review-field-select {
+  width: 100%;
+  border: 1px solid var(--gg-border);
+  border-radius: 4px;
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 12px;
+  padding: 6px 8px;
+  line-height: 1.5;
+  font-family: inherit;
+}
+.gg-review-textarea { min-height: 66px; resize: vertical; }
+.gg-review-input:focus,
+.gg-review-textarea:focus,
+.gg-review-field-select:focus { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-review-input:disabled,
+.gg-review-textarea:disabled,
+.gg-review-field-select:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.gg-review-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gg-review-row-spread {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gg-review-row .gg-btn.sm { flex-shrink: 0; }
+
+.gg-review-text-diff {
+  font-size: 11px;
+  color: var(--gg-muted-ink);
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+.gg-review-text-diff strong { color: var(--gg-ink); font-weight: 500; }
+
+/* Layout sliders */
+.gg-review-slider {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.gg-review-slider-label {
+  font-size: 12px;
+  color: var(--gg-body-ink);
+  white-space: nowrap;
+}
+.gg-review-slider input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--gg-accent);
+  cursor: pointer;
+}
+.gg-review-slider-val {
+  font-size: 11px;
+  color: var(--gg-muted-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.gg-review-field {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.gg-review-field-label {
+  font-size: 12px;
+  color: var(--gg-body-ink);
+  white-space: nowrap;
+}
+.gg-review-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+.gg-review-switch-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.gg-review-switch-text strong { font-size: 12px; font-weight: 500; color: var(--gg-body-ink); }
+.gg-review-switch-text span { font-size: 11px; color: var(--gg-muted-ink); }
+
+/* Annotation list */
+.gg-review-ann-list,
+.gg-review-record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gg-review-ann {
+  border: 1px solid var(--gg-border);
+  border-radius: 4px;
+  background: var(--gg-subtle-cell-bg);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.gg-review-ann-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.gg-review-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--gg-anno-bg);
+  color: var(--gg-anno-ink);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.gg-review-ann-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gg-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gg-review-ann-note {
+  font-size: 12px;
+  color: var(--gg-body-ink);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gg-review-ann-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.gg-review-mini-btn {
+  appearance: none;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-body-ink);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gg-review-mini-btn:hover { background: var(--gg-button-hover-bg); color: var(--gg-ink); }
+.gg-review-mini-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-review-mini-btn.is-danger { color: var(--gg-danger-ink); border-color: var(--gg-danger-border); }
+.gg-review-mini-btn.is-danger:hover { background: var(--gg-danger-bg); }
+
+.gg-review-record {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--gg-border);
+  border-radius: 4px;
+  background: var(--gg-subtle-cell-bg);
+  min-width: 0;
+}
+.gg-review-record-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gg-review-record-label { font-size: 12px; font-weight: 600; color: var(--gg-ink); word-break: break-word; }
+.gg-review-record-diff {
+  font-size: 11px;
+  color: var(--gg-muted-ink);
+  line-height: 1.45;
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+.gg-review-record-diff .from { color: var(--gg-muted-ink); text-decoration: line-through; }
+.gg-review-record-diff .arrow { color: var(--gg-muted-ink); padding: 0 2px; }
+.gg-review-record-diff .to { color: var(--gg-ink); font-weight: 500; }
+
+.gg-review-foot {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--gg-border);
+  background: var(--gg-surface);
+}
+.gg-review-foot .gg-btn { flex: 1; min-width: 0; }
+.gg-review-foot .gg-btn.is-armed {
+  border-color: var(--gg-danger-border);
+  background: var(--gg-danger-bg);
+  color: var(--gg-danger-ink);
+}
+
+/* ===== Clipboard fallback ===== */
+.gg-copy-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(16, 23, 32, 0.42);
+}
+.gg-copy-card {
+  width: min(640px, 100%);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+}
+.gg-copy-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--gg-ink); }
+.gg-copy-hint { margin: 0; font-size: 12px; color: var(--gg-muted-ink); }
+.gg-copy-textarea {
+  width: 100%;
+  flex: 1;
+  min-height: 280px;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid var(--gg-border);
+  border-radius: 4px;
+  background: var(--gg-subtle-cell-bg);
+  color: var(--gg-ink);
+  font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.gg-copy-textarea:focus { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-copy-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+@media (max-width: 1100px) {
+  .gg-review-panel { position: static; max-height: 60vh; }
+}

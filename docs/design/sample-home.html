@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 首页样板 · 公共底座 + 页内审阅</title>
+<link rel="stylesheet" href="./shared/gg-tokens.css">
+<link rel="stylesheet" href="./shared/gg-review.css">
+</head>
+<body>
+<template id="ggHomeTemplate">
+  <div class="gg-page-header" data-gg-label="首页页头">
+    <h1 class="gg-page-title" data-gg-label="首页标题">首页</h1>
+    <div class="gg-header-actions">
+      <button type="button" class="gg-btn" data-nav="encyclopedia" data-gg-label="游戏资料库按钮">游戏资料库</button>
+    </div>
+  </div>
+
+  <div class="gg-card gg-launch-bar" data-gg-label="首页启动条">
+    <div class="gg-launch-bar-main">
+      <div class="gg-launch-info">
+        <div class="gg-launch-title-row">
+          <span class="gg-launch-title" data-gg-label="启动条标题">Windows · 国服官服</span>
+          <span class="gg-pill positive" data-gg-label="启动条就绪徽章">已就绪</span>
+        </div>
+        <div class="gg-meta-line" data-gg-label="启动条目录路径" title="默认目录：D:\Games\Genshin Impact\Genshin Impact Game">
+          <span style="display:inline-flex;flex-shrink:0">{{icon:folder}}</span>
+          <span class="gg-meta-path">D:\Games\Genshin Impact\Genshin Impact Game</span>
+          <button type="button" class="gg-quiet-link flush" data-nav="game" style="min-height:22px;padding:1px 6px"><span>更改</span>{{icon:chevronRight}}</button>
+        </div>
+      </div>
+      <div class="gg-launch-actions" data-gg-label="启动条操作区">
+        <button type="button" class="gg-btn primary" data-act="launch" data-gg-label="启动游戏按钮">{{icon:play}}<span>启动游戏</span></button>
+        <button type="button" class="gg-btn" data-nav="game" data-gg-label="管理游戏按钮">管理游戏</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="gg-daily-focus-row" data-gg-label="每日焦点行（60:40）">
+    <section class="gg-card" data-gg-label="实时便签卡">
+      <div class="gg-card-header" data-gg-label="实时便签卡头">
+        <h2 class="gg-card-heading" data-gg-label="实时便签标题">实时便签</h2>
+        <span class="gg-pill" data-gg-label="实时便签同步状态">同步于 14:52</span>
+        <div class="gg-note-header-right">
+          <button type="button" class="gg-icon-btn compact" data-act="refresh-note" data-gg-label="实时便签刷新按钮" title="刷新实时便签" aria-label="刷新实时便签">{{icon:refresh}}</button>
+          <button type="button" class="gg-quiet-link flush" data-act="open-note-detail" data-gg-label="实时便签查看更多链接"><span>查看更多</span>{{icon:chevronRight}}</button>
+        </div>
+      </div>
+      <div class="gg-note-body-p1" data-gg-label="实时便签主体">
+        <div class="gg-resin-cell" data-gg-label="原粹树脂格">
+          <div class="gg-resin-head">
+            <span class="gg-resin-icon">{{icon:resin}}</span>
+            <span class="gg-resin-label">原粹树脂</span>
+          </div>
+          <div class="gg-resin-value-row">
+            <span class="gg-resin-cur" data-gg-label="原粹树脂当前值">18</span>
+            <span class="gg-resin-max">/200</span>
+          </div>
+          <div class="gg-resin-foot">
+            <div class="gg-progress-track thin"><div class="gg-progress-fill" style="width:9%"></div></div>
+            <div class="gg-resin-eta"><span>24 小时 16 分后回满</span><span>明日 15:08 回满</span></div>
+          </div>
+        </div>
+        <div class="gg-note-list" data-gg-label="实时便签指标列表">
+          <div class="gg-note-row" data-gg-label="探索派遣行">
+            <div class="gg-note-row-left"><span class="gg-note-row-icon">{{icon:expedition}}</span><span class="gg-note-row-name">探索派遣</span></div>
+            <div class="gg-note-row-right"><span class="gg-prop-val ink">5/5</span></div>
+          </div>
+          <div class="gg-hairline"></div>
+          <div class="gg-note-row" data-gg-label="洞天财瓮行">
+            <div class="gg-note-row-left"><span class="gg-note-row-icon">{{icon:pot}}</span><span class="gg-note-row-name">洞天财瓮</span></div>
+            <div class="gg-note-row-right"><span class="gg-prop-val ink">780/2400</span></div>
+          </div>
+          <div class="gg-hairline"></div>
+          <div class="gg-note-row" data-gg-label="每日委托奖励行">
+            <div class="gg-note-row-left"><span class="gg-note-row-icon">{{icon:commission}}</span><span class="gg-note-row-name">每日委托奖励</span></div>
+            <div class="gg-note-row-right"><span class="gg-check-positive">{{icon:checkCircle}}<span>已全部领取</span></span></div>
+          </div>
+          <div class="gg-hairline"></div>
+          <div class="gg-note-row" data-gg-label="砺行修远行">
+            <div class="gg-note-row-left"><span class="gg-note-row-icon">{{icon:lixing}}</span><span class="gg-note-row-name">砺行修远</span></div>
+            <div class="gg-note-row-right">
+              <span class="gg-lixing-split" data-gg-label="砺行修远双进度">
+                <span class="gg-lixing-item"><span class="gg-lixing-k">本期进度</span><span class="gg-lixing-v">8/8</span></span>
+                <span class="gg-lixing-sep" aria-hidden="true"></span>
+                <span class="gg-lixing-item"><span class="gg-lixing-k">本周进度</span><span class="gg-lixing-v">5/5</span></span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="gg-card" data-gg-label="每日签到卡" style="justify-content:space-between">
+      <div style="display:flex;flex-direction:column;gap:12px;width:100%">
+        <div class="gg-card-header" data-gg-label="每日签到卡头">
+          <h2 class="gg-card-heading" data-gg-label="每日签到标题">每日签到</h2>
+          <div class="gg-spacer"></div>
+          <span class="gg-pill accent" data-gg-label="每日签到状态">双项已签到</span>
+        </div>
+        <div class="gg-card-nested" data-gg-label="每日签到详情块">
+          <div class="gg-prop-row"><span class="gg-prop-label">社区签到</span><span class="gg-prop-val ink">已签到 · 米游币 +30</span></div>
+          <div class="gg-hairline"></div>
+          <div class="gg-prop-row"><span class="gg-prop-label">游戏签到</span><span class="gg-prop-val ink">已签到 · 原石 × 20</span></div>
+          <div class="gg-hairline"></div>
+          <div class="gg-prop-row"><span class="gg-prop-label">本月累计</span><span class="gg-prop-val">本月游戏签到累计 24 天</span></div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <button type="button" class="gg-quiet-link flush" data-nav="account" data-gg-label="查看签到日历链接"><span>查看签到日历</span>{{icon:chevronRight}}</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="gg-bottom-row-3" data-gg-label="底部 3 列等高网格">
+    <section class="gg-card" data-gg-label="任务进度卡" style="justify-content:space-between">
+      <div style="display:flex;flex-direction:column;gap:12px;width:100%">
+        <div class="gg-card-header">
+          <h2 class="gg-card-heading" data-gg-label="任务进度标题">任务进度</h2>
+          <div class="gg-spacer"></div>
+          <span class="gg-pill accent" data-gg-label="任务状态胶囊"><span class="gg-dot accent"></span>下载中</span>
+        </div>
+        <div class="gg-card-nested" data-gg-label="任务进度详情块">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="gg-dot md accent"></span>
+            <span class="gg-prop-val ink" data-gg-label="任务名称">预下载更新</span>
+            <span class="gg-pill accent">63%</span>
+          </div>
+          <div class="gg-progress-track"><div class="gg-progress-fill" data-gg-label="任务进度条" style="width:63%"></div></div>
+          <div class="gg-prop-label" data-gg-label="任务详情文本" style="font-variant-numeric:tabular-nums">目标版本 5.3.0 · 6.42 GB / 10.20 GB · 38.5 MB/s</div>
+        </div>
+      </div>
+      <div><button type="button" class="gg-quiet-link flush" data-nav="game" data-gg-label="前往游戏管理链接"><span>前往游戏管理</span>{{icon:chevronRight}}</button></div>
+    </section>
+
+    <section class="gg-card" data-gg-label="游玩时间卡" style="justify-content:space-between">
+      <div style="display:flex;flex-direction:column;gap:12px;width:100%">
+        <div class="gg-card-header">
+          <h2 class="gg-card-heading" data-gg-label="游玩时间标题">游玩时间</h2>
+          <div class="gg-spacer"></div>
+          <span class="gg-pill" data-gg-label="游玩运行状态">未运行</span>
+        </div>
+        <div class="gg-metric-row-3" data-gg-label="游玩时间指标网格">
+          <div class="gg-metric-cell"><span class="gg-prop-label">累计</span><span class="gg-metric-big" title="128 小时 35 分">128 小时 35 分</span></div>
+          <div class="gg-metric-cell"><span class="gg-prop-label">今日</span><span class="gg-metric-big">1 小时 12 分</span></div>
+          <div class="gg-metric-cell"><span class="gg-prop-label">近 7 日</span><span class="gg-metric-big">9 小时 40 分</span></div>
+        </div>
+      </div>
+      <div><button type="button" class="gg-quiet-link flush" data-nav="game" data-gg-label="查看游玩历史链接"><span>查看游玩历史</span>{{icon:chevronRight}}</button></div>
+    </section>
+
+    <section class="gg-card" data-gg-label="当前账号与自动穿戴卡" style="justify-content:space-between">
+      <div style="display:flex;flex-direction:column;gap:12px;width:100%">
+        <div class="gg-card-header">
+          <h2 class="gg-card-heading" data-gg-label="当前账号标题">UID 123450541</h2>
+          <div class="gg-spacer"></div>
+          <span class="gg-pill" data-gg-label="数据空间数量">2 个本地空间</span>
+        </div>
+        <div class="gg-card-nested" data-gg-label="账号与自动穿戴详情块">
+          <div class="gg-prop-row" data-gg-label="当前账号行">
+            <span class="gg-prop-label">当前账号</span>
+            <span class="gg-prop-val ink">望月旅人 · 已授权</span>
+          </div>
+          <div class="gg-hairline"></div>
+          <div class="gg-prop-row" data-gg-label="自动穿戴行">
+            <span class="gg-prop-label">全局自动穿戴</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="gg-prop-label" data-gg-label="自动穿戴状态">已关闭（代理离线）</span>
+              <button type="button" class="gg-switch" data-act="toggle-autowear" aria-label="全局自动穿戴" aria-pressed="false"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px">
+        <button type="button" class="gg-quiet-link flush" data-nav="account" data-gg-label="管理账号链接"><span>切换或管理 UID</span>{{icon:chevronRight}}</button>
+        <button type="button" class="gg-quiet-link flush" data-nav="profile" data-gg-label="管理角色预设链接"><span>管理角色预设</span>{{icon:chevronRight}}</button>
+      </div>
+    </section>
+  </div>
+</template>
+
+<div id="ggPreviewRoot"></div>
+
+<script src="./shared/gg-shell.js"></script>
+<script src="./shared/gg-review.js"></script>
+<script>
+(function () {
+  'use strict';
+  var template = document.getElementById('ggHomeTemplate').innerHTML;
+  var content = template.replace(/\{\{icon:([a-zA-Z0-9]+)\}\}/g, function (_, name) {
+    return (window.GGDesign.icons && window.GGDesign.icons[name]) || '';
+  });
+
+  function openAutoWearConfirm(ctx, trigger) {
+    ctx.confirm({
+      title: '开启全局自动穿戴？',
+      description: '启动器会在登录后及场景或队伍变化时自动写入游戏内装备；可能移动其他角色正在使用的圣遗物，也可能仅部分成功。仅在启动器与游戏同时运行且游戏内代理可用时生效。',
+      confirmLabel: '开启',
+      cancelLabel: '取消',
+      trigger: trigger
+    }).then(function (ok) {
+      if (!ok) return;
+      var sw = ctx.win.querySelector('[data-act="toggle-autowear"]');
+      if (sw) {
+        sw.classList.add('is-on');
+        sw.setAttribute('aria-pressed', 'true');
+      }
+      var stateEl = ctx.win.querySelector('[data-gg-label="自动穿戴状态"]');
+      if (stateEl) stateEl.textContent = '已开启（等待代理连接）';
+      ctx.showToast('已开启全局自动穿戴');
+    });
+  }
+
+  window.GGDesign.mount({
+    mount: '#ggPreviewRoot',
+    kicker: 'Genshin-Go · 公共底座样板',
+    title: 'Genshin-Go 首页样板 · 真 1920×1280',
+    subtitle: '去横幅启动条 + 60:40 实时便签与每日签到 + 底部 3 列等高卡片',
+    pageName: '首页 · 方案 C v3 + 实时便签',
+    brand: 'Genshin-Go',
+    initialTheme: 'light',
+    initialZoom: 'fit',
+    activeNav: 'home',
+    account: {
+      name: '望月旅人',
+      statusTitle: '已授权',
+      subtitle: 'UID 123450541',
+      tone: 'accent',
+      initial: '望'
+    },
+    notifications: [
+      {
+        id: 1,
+        tone: 'accent',
+        title: '上次内置抓包同步完成',
+        message: '已更新 UID 123450541 的已拥有角色、背包仓库与成就进度。',
+        time: '10:42:18',
+        unread: false
+      },
+      {
+        id: 2,
+        tone: 'neutral',
+        title: '每日自动签到已检查',
+        message: '社区签到与游戏签到均已完成。',
+        time: '09:15:04',
+        unread: true
+      }
+    ],
+    content: content,
+    onNavigate: function (key, ctx) {
+      var names = {
+        game: '游戏管理',
+        account: '账号管理',
+        encyclopedia: '游戏资料库',
+        profile: '已拥有角色',
+        settings: '系统设置'
+      };
+      ctx.showToast('样板页仅展开首页；「' + (names[key] || key) + '」沿用同一公共底座。');
+    },
+    onReady: function (ctx) {
+      ctx.shell.addEventListener('click', function (e) {
+        var target = e.target.closest ? e.target.closest('[data-act],[data-nav]') : null;
+        if (!target || !ctx.shell.contains(target)) return;
+        var act = target.getAttribute('data-act');
+        if (act === 'launch') {
+          ctx.showToast('已发起启动请求，进度将收纳至顶栏通知中心', '展开通知', function () {
+            ctx.openNotif();
+          });
+          return;
+        }
+        if (act === 'refresh-note') {
+          ctx.showToast('实时便签已刷新（样板静态演示）');
+          return;
+        }
+        if (act === 'open-note-detail') {
+          ctx.showToast('实时便签详情沿用 ContentDialog（样板仅展示主卡）');
+          return;
+        }
+        if (act === 'toggle-autowear') {
+          e.preventDefault();
+          var sw = target;
+          if (sw.classList.contains('is-on')) {
+            sw.classList.remove('is-on');
+            sw.setAttribute('aria-pressed', 'false');
+            var stateEl = ctx.win.querySelector('[data-gg-label="自动穿戴状态"]');
+            if (stateEl) stateEl.textContent = '已关闭（代理离线）';
+            ctx.showToast('已关闭全局自动穿戴');
+          } else {
+            openAutoWearConfirm(ctx, target);
+          }
+          return;
+        }
+        var nav = target.getAttribute('data-nav');
+        if (nav) {
+          var names = {
+            game: '游戏管理',
+            account: '账号管理',
+            encyclopedia: '游戏资料库',
+            profile: '已拥有角色'
+          };
+          ctx.showToast('样板页仅展开首页；「' + (names[nav] || nav) + '」沿用同一公共底座。');
+        }
+      });
+    }
+  });
+})();
+</script>
+</body>
+</html>

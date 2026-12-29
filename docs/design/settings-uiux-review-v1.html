@@ -1,0 +1,3434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 第 10 站：系统设置（Settings）UI/UX 诊断与真 1920×1280 高保真对比预览 v1</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  font-family: "Segoe UI", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Dual-theme semantic tokens mirrored 1:1 from ui/design/tokens.ts */
+.review-host[data-theme="light"] {
+  --paper: #efe9de;
+  --surface: #e5ded0;
+  --card: #fbf8f3;
+  --dialog-surface: #fbf8f3;
+  --control: #ddd5c5;
+  --table-header: #ece5d8;
+  --nav-hover-bg: #dcd3c3;
+  --border: #c6bca9;
+  --border-hover: #a69a84;
+  --dialog-backdrop: rgba(37, 42, 54, 0.45);
+  --ink: #252a36;
+  --body-ink: #404756;
+  --muted-ink: #505766;
+  --disabled-ink: #888c96;
+  --tooltip-bg: #252a36;
+  --tooltip-ink: #fbf8f3;
+  --primary-bg: #252a36;
+  --primary-ink: #fbf8f3;
+  --primary-hover: #363d4d;
+  --primary-press: #454d61;
+  --accent: #845e22;
+  --nav-active-bg: #ece2cd;
+  --nav-active-ink: #674715;
+  --danger-bg: #faeceb;
+  --danger-border: #d8a2a0;
+  --danger-ink: #b83c36;
+  --danger-solid-bg: #b83c36;
+  --danger-solid-ink: #fff0ee;
+  --danger-hover: #a8322d;
+  --danger-press: #922b27;
+  --warning-bg: #fef7ec;
+  --warning-border: #e9c992;
+  --warning-badge-bg: #f5e2bf;
+  --warning-badge-ink: #865715;
+  --warning-ink: #6e4811;
+  --button-hover: #f4efe5;
+  --button-press: #eae2d4;
+  --control-hover: #d3cab8;
+  --card-hover: #f6f2ea;
+  --switch-off-track: #847e72;
+  --switch-on-track: #845e22;
+  --switch-off-thumb: #fbf8f3;
+  --switch-on-thumb: #fbf8f3;
+  --progress-track: #d5ccb9;
+  --subtle-badge-bg: #e6dfd1;
+  --subtle-cell-bg: #f4efe5;
+  --subtle-cell-border: #ccc2af;
+  --solid-badge-ink: #ffffff;
+  --positive-bg: #dcfce7;
+  --positive-ink: #166534;
+  --positive-dot: #1f7a43;
+  --negative-bg: #fee2e2;
+  --negative-ink: #b91c1c;
+  --info-bg: #eaf2ff;
+  --info-border: #bfd4f2;
+  --info-ink: #1d4e89;
+  --highlight-bg: #fff4d6;
+  --highlight-ink: #8b6413;
+  --focus-ring: #845e22;
+  --stage-bg: #ddd6c8;
+  --bar-bg: #e5ded0;
+  --callout-bg: #845e22;
+  --callout-ink: #fbf8f3;
+}
+
+.review-host[data-theme="dark"] {
+  --paper: #101720;
+  --surface: #151f29;
+  --card: #17232d;
+  --dialog-surface: #1b2733;
+  --control: #1b2733;
+  --table-header: #1b2733;
+  --nav-hover-bg: #1a2530;
+  --border: #304452;
+  --border-hover: #476275;
+  --dialog-backdrop: rgba(0, 0, 0, 0.45);
+  --ink: #e6f0f5;
+  --body-ink: #b9c8d2;
+  --muted-ink: #a6b8c6;
+  --disabled-ink: #6f8494;
+  --tooltip-bg: #ebebeb;
+  --tooltip-ink: #171717;
+  --primary-bg: #e8eef0;
+  --primary-ink: #101720;
+  --primary-hover: #f4f8fa;
+  --primary-press: #dfe8eb;
+  --accent: #83dfc3;
+  --nav-active-bg: #1b332e;
+  --nav-active-ink: #83dfc3;
+  --danger-bg: #3d2225;
+  --danger-border: #70454a;
+  --danger-ink: #f29b95;
+  --danger-solid-bg: #a3453f;
+  --danger-solid-ink: #fff0ee;
+  --danger-hover: #8f3a35;
+  --danger-press: #7a2f2b;
+  --warning-bg: #2a2216;
+  --warning-border: #5c4626;
+  --warning-badge-bg: #3d301c;
+  --warning-badge-ink: #f1c580;
+  --warning-ink: #e8cfa3;
+  --button-hover: #1d2a36;
+  --button-press: #22313e;
+  --control-hover: #22313e;
+  --card-hover: #1c2a35;
+  --switch-off-track: #5c7182;
+  --switch-on-track: #83dfc3;
+  --switch-off-thumb: #e6f0f5;
+  --switch-on-thumb: #142821;
+  --progress-track: #2a3a48;
+  --subtle-badge-bg: #243440;
+  --subtle-cell-bg: #1f2b35;
+  --subtle-cell-border: #344652;
+  --solid-badge-ink: #111c18;
+  --positive-bg: #1f4031;
+  --positive-ink: #86efac;
+  --positive-dot: #5bd68f;
+  --negative-bg: #4a2626;
+  --negative-ink: #fca5a5;
+  --info-bg: #1b3342;
+  --info-border: #2c4e66;
+  --info-ink: #94c6f5;
+  --highlight-bg: #4b3d1a;
+  --highlight-ink: #e8c46a;
+  --focus-ring: #83dfc3;
+  --stage-bg: #0b1017;
+  --bar-bg: #151f29;
+  --callout-bg: #83dfc3;
+  --callout-ink: #101720;
+}
+
+.review-host {
+  background: var(--stage-bg);
+  color: var(--ink);
+  min-height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.tnum { font-variant-numeric: tabular-nums; }
+.mono { font-family: "Cascadia Mono", "Consolas", "Segoe UI", monospace; }
+
+/* Review Control Bar */
+.review-bar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.review-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.review-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border: 1px solid var(--border);
+}
+.review-meta-num {
+  font-size: 12px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* S-01..S-10 Diagnostic Drawer */
+.audit-panel {
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 16px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+.audit-panel.is-open { display: flex; }
+.audit-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 1180px) {
+  .audit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.audit-item {
+  appearance: none;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--subtle-cell-bg);
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: inherit;
+}
+.audit-item:hover { background: var(--button-hover); border-color: var(--border-hover); }
+.audit-item.is-active {
+  background: var(--nav-active-bg);
+  border-color: var(--accent);
+}
+.audit-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.audit-code {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--callout-bg);
+  color: var(--callout-ink);
+  font-variant-numeric: tabular-nums;
+}
+.audit-scope {
+  font-size: 11px;
+  color: var(--muted-ink);
+}
+.audit-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.audit-detail-strip {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--body-ink);
+  line-height: 1.5;
+}
+
+/* Shared Flat SegmentedControl (zero dual-track) */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--body-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-family: inherit;
+}
+.seg-btn.sm { font-size: 12px; padding: 4px 8px; }
+.seg-btn:hover { background: var(--control-hover); color: var(--ink); }
+.seg-btn[aria-selected="true"], .seg-btn.active {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Focus Rings */
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex="0"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Shared Flat Buttons */
+.btn {
+  appearance: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  height: 36px;
+  padding: 0 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.btn.sm { height: 32px; padding: 0 12px; font-size: 13px; }
+.btn.xs { height: 28px; padding: 0 10px; font-size: 12px; }
+.btn:hover:not(:disabled) { background: var(--button-hover); border-color: var(--border-hover); }
+.btn:active:not(:disabled) { background: var(--button-press); transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn.primary {
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+  border-color: var(--primary-bg);
+}
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn.primary:active:not(:disabled) { background: var(--primary-press); }
+.btn.danger {
+  background: var(--danger-solid-bg);
+  color: var(--danger-solid-ink);
+  border-color: var(--danger-solid-bg);
+}
+.btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
+.btn.danger:active:not(:disabled) { background: var(--danger-press); }
+.btn.danger-quiet {
+  background: transparent;
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
+}
+.btn.danger-quiet:hover:not(:disabled) { background: var(--danger-bg); }
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--body-ink);
+}
+.btn.ghost:hover:not(:disabled) { background: var(--nav-hover-bg); color: var(--ink); }
+.btn.selected-surface {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border-color: var(--border);
+}
+
+.icon-btn {
+  appearance: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+.icon-btn.sm { width: 30px; height: 30px; }
+.icon-btn:hover:not(:disabled) { background: var(--nav-hover-bg); }
+.icon-btn:active:not(:disabled) { background: var(--button-press); transform: scale(0.95); }
+.icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.icon-btn.bordered { border-color: var(--border); background: var(--card); }
+.icon-btn.bordered:hover:not(:disabled) { background: var(--button-hover); border-color: var(--border-hover); }
+
+/* Stage Viewport locking true 1920x1280 */
+#stageOuter {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--stage-bg);
+  padding: 12px 0 24px 0;
+}
+#stageOuter.scale-100 { justify-content: flex-start; padding-left: 12px; }
+#stageViewport {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+/* 48px TopBar */
+.gg-topbar {
+  height: 48px;
+  min-height: 48px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 12px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+}
+.gg-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.gg-topbar-spacer { flex: 1; min-width: 0; }
+.gg-win-controls { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; }
+.gg-win-btn {
+  width: 36px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.notif-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--callout-ink);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.notif-popover {
+  position: absolute;
+  top: 46px;
+  right: 128px;
+  width: 384px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.notif-pop-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.notif-pop-list {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.notif-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.notif-row:last-child { border-bottom: none; }
+.notif-row.unread { background: var(--subtle-cell-bg); }
+.notif-row-title { font-size: 13px; font-weight: 500; color: var(--ink); line-height: 1.35; }
+.notif-row-meta { font-size: 12px; color: var(--muted-ink); margin-top: 2px; line-height: 1.35; }
+
+/* Shell Body & Sidebar */
+.gg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-sidebar.collapsed {
+  width: 72px;
+  align-items: center;
+}
+.gg-sidebar-nav {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.nav-item {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+.gg-sidebar.collapsed .nav-item {
+  justify-content: center;
+  padding: 0 4px;
+}
+.nav-item:hover { background: var(--nav-hover-bg); }
+.nav-item.active {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  font-weight: 500;
+}
+.nav-item svg { color: var(--muted-ink); flex-shrink: 0; }
+.nav-item.active svg { color: var(--nav-active-ink); }
+.sidebar-sep { width: 100%; height: 1px; background: var(--border); margin: 4px 0; }
+.account-card {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+.gg-sidebar.collapsed .account-card {
+  padding: 4px;
+  height: 40px;
+  border-color: transparent;
+  background: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.account-card:hover { background: var(--nav-hover-bg); }
+.account-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--nav-active-bg);
+  border: 1px solid var(--border);
+  color: var(--nav-active-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* Main Content Area */
+.gg-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+.page-shell {
+  width: 100%;
+  max-width: 1440px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.page-shell.baseline-1120 { max-width: 1120px; }
+
+/* PageHeader */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+}
+.page-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.action-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* PageTabs (2px underline indicator) */
+.page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.tab-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 8px 14px 10px 14px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted-ink);
+  cursor: pointer;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+}
+.tab-btn:hover { color: var(--ink); }
+.tab-btn[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* Cards & Surfaces (strictly flat, 1px hairline, max 6px radius) */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  position: relative;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.card-heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.sub-surface {
+  background: var(--subtle-cell-bg);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hairline {
+  height: 1px;
+  width: 100%;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+/* Form / Settings Rows */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 36px;
+}
+.setting-row.align-top { align-items: flex-start; }
+.setting-spine-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.setting-spine-row.align-top { align-items: flex-start; }
+.spine-label {
+  width: 96px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--muted-ink);
+  line-height: 1.4;
+}
+.setting-label-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.setting-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.setting-meta {
+  font-size: 12px;
+  color: var(--muted-ink);
+  line-height: 1.4;
+}
+.setting-control {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Badges & Restrained Positive Status */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  border: 1px solid var(--border);
+  background: var(--subtle-badge-bg);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.pill.muted { color: var(--muted-ink); background: var(--control); }
+.pill.accent { background: var(--nav-active-bg); color: var(--nav-active-ink); border-color: var(--border); }
+.pill.warning { background: var(--warning-badge-bg); color: var(--warning-badge-ink); border-color: var(--warning-border); }
+.pill.danger { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-border); }
+.pill.info { background: var(--info-bg); color: var(--info-ink); border-color: var(--info-border); }
+.pill.positive-restrained {
+  background: var(--subtle-cell-bg);
+  color: var(--ink);
+  border-color: var(--border);
+}
+.pill.positive-restrained svg { color: var(--positive-ink); }
+/* Baseline anti-pattern badge: bright green fill (for S-09 comparison only) */
+.pill.baseline-bright-green {
+  background: var(--positive-bg);
+  color: var(--positive-ink);
+  border-color: var(--border);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.status-dot.sm { width: 6px; height: 6px; }
+.status-dot.positive { background: var(--positive-dot); }
+.status-dot.warning { background: var(--warning-badge-ink); }
+.status-dot.danger { background: var(--danger-ink); }
+.status-dot.neutral { background: var(--disabled-ink); }
+.status-dot.accent { background: var(--accent); }
+
+/* AlertBanner (max 1 per screen) */
+.alert-banner {
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.alert-banner.warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-ink);
+}
+.alert-banner.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
+}
+.alert-banner.info {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info-ink);
+}
+.alert-banner.accent {
+  background: var(--nav-active-bg);
+  border-color: var(--border);
+  color: var(--nav-active-ink);
+}
+.alert-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* ToggleSwitch */
+.switch-btn {
+  appearance: none;
+  border: none;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--switch-off-track);
+  padding: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 140ms ease;
+  flex-shrink: 0;
+}
+.switch-btn[aria-checked="true"] { background: var(--switch-on-track); }
+.switch-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--switch-off-thumb);
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.switch-btn[aria-checked="true"] .switch-thumb {
+  background: var(--switch-on-thumb);
+  transform: translateX(20px);
+}
+
+/* Inputs */
+.text-input {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+  font-family: inherit;
+  min-width: 0;
+}
+.text-input.sm { height: 32px; font-size: 13px; padding: 0 8px; }
+.text-input.num { width: 96px; font-variant-numeric: tabular-nums; }
+.text-input.invalid { border-color: var(--danger-ink); background: var(--danger-bg); }
+.text-input:hover:not(:disabled) { border-color: var(--border-hover); }
+.text-input:disabled { opacity: 0.5; cursor: not-allowed; }
+.select-input {
+  height: 32px;
+  padding: 0 28px 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted-ink) 50%), linear-gradient(135deg, var(--muted-ink) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 13px, calc(100% - 9px) 13px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.select-input:hover:not(:disabled) { border-color: var(--border-hover); background-color: var(--button-hover); }
+.select-input:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ProgressBar */
+.progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--progress-track);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.progress-fill.warning { background: var(--warning-badge-ink); }
+
+/* Path Box */
+.path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--subtle-cell-border);
+}
+.path-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--body-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Unsaved Inline Bar */
+.unsaved-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-ink);
+  font-size: 13px;
+}
+
+/* Two-Column Grids */
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.grid-2-equal {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.col-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* Plan A: Left Section Rail + Right Compact Two-Column Cards */
+.plan-a-layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.settings-rail {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: 0;
+}
+.rail-btn {
+  appearance: none;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-family: inherit;
+}
+.rail-btn:hover { background: var(--nav-hover-bg); }
+.rail-btn[aria-selected="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  font-weight: 500;
+}
+.rail-btn-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rail-btn-label { font-size: 14px; line-height: 1.3; }
+.rail-btn-sub { font-size: 12px; color: var(--muted-ink); line-height: 1.25; margin-top: 1px; }
+.rail-btn[aria-selected="true"] .rail-btn-sub { color: var(--nav-active-ink); opacity: 0.85; }
+.rail-btn svg { color: var(--muted-ink); flex-shrink: 0; }
+.rail-btn[aria-selected="true"] svg { color: var(--nav-active-ink); }
+
+.rail-meta-box {
+  margin-top: 4px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--subtle-cell-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rail-meta-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.rail-meta-val {
+  color: var(--ink);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Plan C: Flowing Stream + Right Sticky Anchor Rail */
+.plan-c-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 224px;
+  gap: 20px;
+  align-items: start;
+}
+.anchor-rail {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: sticky;
+  top: 0;
+}
+.anchor-heading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-ink);
+  padding: 0 8px 4px 8px;
+}
+.anchor-btn {
+  appearance: none;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--body-ink);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: inherit;
+  text-align: left;
+}
+.anchor-btn:hover { background: var(--nav-hover-bg); color: var(--ink); }
+.anchor-btn.active {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  font-weight: 500;
+}
+.section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scroll-margin-top: 16px;
+}
+.section-block-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Disclosure */
+.disclosure-trigger {
+  appearance: none;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--ink);
+  font-family: inherit;
+}
+.disclosure-trigger:hover .card-heading { color: var(--accent); }
+
+/* License Grid */
+.license-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.license-cell {
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--subtle-cell-border);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.license-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.license-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.license-desc {
+  font-size: 12px;
+  color: var(--muted-ink);
+  line-height: 1.45;
+}
+
+/* About Identity Card */
+.about-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.about-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.about-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  background: var(--nav-active-bg);
+  border: 1px solid var(--border);
+  color: var(--nav-active-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.env-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.env-cell {
+  background: var(--subtle-cell-bg);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.env-k { font-size: 12px; color: var(--muted-ink); }
+.env-v { font-size: 14px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* Release Notes Box */
+.notes-box {
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--subtle-cell-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--body-ink);
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+/* ConfirmDialog Modal (flat, 1px border, <= 6px radius, zero elevation) */
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--dialog-backdrop);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.modal-card {
+  width: 468px;
+  max-width: 100%;
+  background: var(--dialog-surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.modal-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--body-ink);
+  line-height: 1.55;
+}
+.modal-impact-list {
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--subtle-cell-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--body-ink);
+}
+.modal-impact-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.modal-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Search Input in Plan C */
+.search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 280px;
+}
+.search-wrap svg.search-ic {
+  position: absolute;
+  left: 10px;
+  color: var(--muted-ink);
+  pointer-events: none;
+}
+.search-wrap input {
+  width: 100%;
+  padding-left: 32px;
+  padding-right: 30px;
+}
+.search-clear {
+  position: absolute;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.search-clear:hover { background: var(--nav-hover-bg); color: var(--ink); }
+
+/* S-xx Callout Tags & Target Highlights */
+.s-tag {
+  appearance: none;
+  border: 1px solid var(--callout-bg);
+  background: var(--callout-bg);
+  color: var(--callout-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+.s-tag:hover { opacity: 0.9; }
+.hide-annotations .s-tag { display: none !important; }
+.s-highlight {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+
+/* Baseline raw notice text (for S-06 fidelity) */
+.baseline-raw-msg {
+  font-size: 13px;
+  color: var(--muted-ink);
+  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .icon-btn, .switch-btn, .switch-thumb { transition: none; transform: none; }
+}
+</style>
+</head>
+<body>
+<div class="review-host" id="reviewHost" data-theme="light">
+  <!-- Review Control Bar -->
+  <div class="review-bar">
+    <div class="review-bar-row">
+      <div class="review-group">
+        <span class="review-title">Genshin-Go · 第 10 站「系统设置」UI/UX 对比评审</span>
+        <span class="review-pill">收官站 · 路线 B 纯平零投影</span>
+        <span class="review-meta-num" id="scaleIndicator">画布 1920×1280 · 100%</span>
+      </div>
+      <div class="review-group">
+        <div class="seg" role="tablist" aria-label="布局方案" id="schemeSeg"></div>
+        <div class="seg" role="tablist" aria-label="主题切换" id="themeSeg"></div>
+        <div class="seg" role="tablist" aria-label="缩放模式" id="zoomSeg"></div>
+      </div>
+    </div>
+    <div class="review-bar-row">
+      <div class="review-group">
+        <span style="font-size:12px;color:var(--muted-ink);font-weight:500;">业务态：</span>
+        <div class="seg" role="tablist" aria-label="业务状态模拟" id="stateSeg"></div>
+      </div>
+      <div class="review-group">
+        <button type="button" class="btn xs" id="toggleAuditBtn">S-01 ~ S-10 诊断清单（10）</button>
+        <button type="button" class="btn xs" id="toggleTagsBtn">隐藏标注角标</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- S-01..S-10 Diagnostic Panel -->
+  <div class="audit-panel" id="auditPanel">
+    <div class="audit-grid" id="auditGrid"></div>
+    <div class="audit-detail-strip" id="auditDetailStrip"></div>
+  </div>
+
+  <!-- Locked 1920x1280 Application Window Canvas -->
+  <div id="stageOuter">
+    <div id="stageViewport">
+      <div class="gg-window" id="ggWindow" role="application" aria-label="Genshin-Go 系统设置预览">
+        <!-- 48px TopBar -->
+        <header class="gg-topbar" id="ggTopbar"></header>
+        <!-- Shell Body -->
+        <div class="gg-body">
+          <aside class="gg-sidebar" id="ggSidebar" aria-label="主导航"></aside>
+          <main class="gg-main" id="ggMain" aria-label="主内容"></main>
+        </div>
+        <!-- Notification Popover & ConfirmDialog Layer -->
+        <div id="ggOverlayLayer"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ==================== ICONS (Lucide-style, stroke-width="2") ==================== */
+  const IC = {
+    compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+    panelClose: '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><path d="M16 15l-3-3 3-3"/>',
+    panelOpen: '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><path d="M14 9l3 3-3 3"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="M4.93 4.93l1.41 1.41"/><path d="M17.66 17.66l1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M6.34 17.66l-1.41 1.41"/><path d="M19.07 4.93l-1.41 1.41"/>',
+    moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+    bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+    home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+    gamepad: '<line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><rect x="2" y="6" width="20" height="12" rx="2"/>',
+    users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    sparkles: '<path d="M12 3l1.9 5.8L20 10.7l-5.2 3.8 1.9 5.8L12 16.8l-4.7 3.5 1.9-5.8L4 10.7l6.1-1.9z"/>',
+    pkg: '<path d="M16.5 9.4l-9-5.19"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2z"/>',
+    database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+    puzzle: '<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02z"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    chevRight: '<polyline points="9 18 15 12 9 6"/>',
+    chevDown: '<polyline points="6 9 12 15 18 9"/>',
+    chevUp: '<polyline points="18 15 12 9 6 15"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
+    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+    info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+    folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    ext: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
+    search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+    sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+    harddrive: '<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    rotateCcw: '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
+    min: '<line x1="5" y1="12" x2="19" y2="12"/>',
+    max: '<rect x="5" y="5" width="14" height="14" rx="1"/>'
+  };
+
+  function svg(name, size) {
+    const s = size || 16;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[name] || "") + '</svg>';
+  }
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  /* ==================== DIAGNOSTIC S-01 .. S-10 ==================== */
+  const AUDITS = [
+    {
+      id: "S-01",
+      scope: "纯前端",
+      title: "1120px 窄单栏长卷 → 1440px 双列紧凑排布",
+      problem: "现状在 1920×1280 宽屏仍锁死 1120px 单栏纵堆 4 张卡，控件右侧留出超 650px 死白，需滚屏才能看到数据目录与高级选项。",
+      fix: "放宽至 1440px 并把短表单项按语义拆成双列分组卡（方案 A 为左目录 + 右双列卡），首屏不滚屏即可总览全部分组。",
+      tradeoff: "需同步放宽宽屏契约测试中系统设置的限宽期望值（1120 → 1440）。",
+      jump: { scheme: "planA", section: "general", bizState: "normal" }
+    },
+    {
+      id: "S-02",
+      scope: "纯前端（后端可选清冗余）",
+      title: "信息架构错位与重复按钮清零",
+      problem: "「数据与缓存」卡里没有缓存控件；「打开日志文件夹」在数据卡与高级选项重复出现 2 次；「重置更新状态」藏在常规页签与更新页脱节。",
+      fix: "重整为 4 组：通用与启动 / 存储与资料 / 应用更新 / 关于与致谢；删掉重复日志按钮，把重置更新状态归回应用更新维护区。",
+      tradeoff: "老用户若习惯去「常规→高级选项」找重置更新，改在「应用更新→维护与回滚」下更贴近故障场景。",
+      jump: { scheme: "planA", section: "storage", bizState: "normal" }
+    },
+    {
+      id: "S-03",
+      scope: "纯前端",
+      title: "移除伪配置只读项并统一对齐脊线",
+      problem: "「语言：简体中文」和「启动后行为：显示首页」不可修改却伪装成设置行；更新与资料库的自动检查开关未走标签对齐脊；「管理员权限 / 管理员启动」复读。",
+      fix: "只读环境信息下沉至「关于与致谢」摘要格；所有设置行统一「左标题 + 右控件」整齐对齐，清除复读小标题。",
+      tradeoff: "若未来支持多语言或自定义默认页，再在通用分组恢复为下拉选择器。",
+      jump: { scheme: "planA", section: "general", bizState: "normal" }
+    },
+    {
+      id: "S-04",
+      scope: "纯前端",
+      title: "窗口尺寸自定义补齐未保存态与原地校验",
+      problem: "全页仅自定义窗口宽高需手动点保存，修改草稿后无脏态提示与还原入口，保存按钮平时也一直可点，且底部常驻一句说明文案占位。",
+      fix: "监听草稿变更：修改后原地出现琥珀「未保存更改」栏（含一键还原 + 保存主按钮），平时禁用保存按钮；非法输入原地标红。",
+      tradeoff: "无新增持久化字段，全部草稿与脏态校验在前端状态层闭环。",
+      jump: { scheme: "planA", section: "general", bizState: "unsaved" }
+    },
+    {
+      id: "S-05",
+      scope: "纯前端",
+      title: "压缩开机自启与管理员权限行高，消除常驻灰按钮",
+      problem: "两个布尔开关各占 3–4 行高度（开关 + 段落 + 独立按钮行），「以管理员身份重启」大部分时间灰显却无原因说明。",
+      fix: "开关、克制状态胶囊与轻操作收进紧凑行；仅在已开启管理员启动且当前仍为普通权限时显示「以管理员身份重启」与一短句原因。",
+      tradeoff: "「刷新登录项」改为行内 30×30 刷新图标按钮，兼顾排障与版面整洁。",
+      jump: { scheme: "planA", section: "general", bizState: "normal" }
+    },
+    {
+      id: "S-06",
+      scope: "外壳协同（对接 #297）",
+      title: "9 处散落页内回执汇入顶栏 36×36 通知中心",
+      problem: "现状页内散落 9 处独立回执槽（高级区甚至裸文本无横幅），点保存/打开目录/清理缓存会顶动卡片且切页丢失。",
+      fix: "瞬时操作回执统一汇入顶栏通知铃铛与 384px Popover；页内仅保留持久错误/告警横幅，且严格满足同屏告警横幅 ≤ 1。",
+      tradeoff: "需依托全站顶栏通知中心组件落地，设置页动作返回回执写入统一队列。",
+      jump: { scheme: "planA", section: "storage", bizState: "normal", openNotif: true }
+    },
+    {
+      id: "S-07",
+      scope: "纯前端",
+      title: "应用更新动线整合、主按钮唯一化与回滚收拢",
+      problem: "动作拆成两排按钮、状态仅一行普通灰字、版本回滚孤立成一整张大卡、重置更新状态流落在常规折叠区。",
+      fix: "顶部版本主卡 + 克制状态标（最新用中性底+绿勾）+ 单排唯一主操作；版本回滚与重置更新状态收拢在「维护与回滚」次级卡。",
+      tradeoff: "体验版切换与版本回滚保持安全确认弹窗，避免误操作。",
+      jump: { scheme: "planA", section: "update", bizState: "update" }
+    },
+    {
+      id: "S-08",
+      scope: "纯前端 + 剪贴板能力",
+      title: "明确与 #306 资料包浮层分工 + 路径一键复制",
+      problem: "资料库设置与 #306 资料库顶栏浮层职责重叠；数据目录与日志目录长路径折行占高且无法一键复制。",
+      fix: "设置页聚焦策略/配额/诊断导出（#306 浮层负责浏览时快捷查版本刷新）；目录路径改为单行截断 + 一键复制 + 打开目录图标按钮。",
+      tradeoff: "清理图片缓存可按 owner 偏好设为直接清理或弹确认窗（当前预览演示确认保护）。",
+      jump: { scheme: "planA", section: "storage", bizState: "normal" }
+    },
+    {
+      id: "S-09",
+      scope: "纯前端",
+      title: "关于页充实环境摘要 + 开源徽章克制去刺眼绿",
+      problem: "「Genshin-Go」整张大卡只有一行 12px 版本号；5 条致谢使用大面积亮绿底徽章在暖沙米纸面上刺眼突兀。",
+      fix: "打造紧凑应用身份与本机环境 4 格摘要卡；开源致谢改为 2 列网格，许可徽章统一克制中性底 + 细边（仅配小绿勾图标）。",
+      tradeoff: "本机环境字段全部复用现有快照（版本、通道、资料包版本、权限），零新接口。",
+      jump: { scheme: "planA", section: "about", bizState: "normal" }
+    },
+    {
+      id: "S-10",
+      scope: "纯前端",
+      title: "高危/变更确认弹窗安全护栏与影响清单统一",
+      problem: "4 个确认弹窗影响说明挤在单句长文本里，不可逆清理/回滚与常规切换按钮视觉权重未拉开。",
+      fix: "统一路线 B 纯平确认弹窗：问句标题 + 「将执行 / 会保留」结构化清单 + 默认聚焦取消 + Tab 焦点循环 + Esc 归还焦点。",
+      tradeoff: "不可逆或清理动作使用实心危险红确认按钮，通道切换等可逆变更用常规主按钮。",
+      jump: { scheme: "planA", section: "storage", bizState: "modal" }
+    }
+  ];
+
+  const LICENSES = [
+    { name: "theBowja/genshin-db", desc: "游戏资料包的简体中文资料与成就版本数据。", badge: "MIT License", licensed: true },
+    { name: "SnapHutaoRemasteringProject/Snap.Metadata", desc: "角色、武器与圣遗物属性数值的校对参考。", badge: "MIT License", licensed: true },
+    { name: "frzyc/genshin-optimizer", desc: "角色配装与属性计算规则的参考。", badge: "MIT License", licensed: true },
+    { name: "DimbreathBot/AnimeGameData", desc: "游戏内文本与资源整理的参考。", badge: "数据致谢", licensed: false },
+    { name: "auto-artifactarium", desc: "内置抓包的协议定义与登录解密支持。", badge: "MIT License", licensed: true }
+  ];
+
+  const NAV_ITEMS = [
+    { key: "home", label: "首页", icon: "home" },
+    { key: "game", label: "游戏管理", icon: "gamepad" },
+    { key: "profile", label: "已拥有角色", icon: "users" },
+    { key: "wishes", label: "祈愿分析", icon: "sparkles" },
+    { key: "inventory", label: "背包仓库", icon: "pkg" },
+    { key: "achievements", label: "成就管理", icon: "trophy" },
+    { key: "encyclopedia", label: "游戏资料库", icon: "database" },
+    { key: "plugins", label: "插件管理", icon: "puzzle" }
+  ];
+
+  const SECTIONS = [
+    { key: "general", label: "通用与启动", sub: "外观、窗口与权限", icon: "sliders" },
+    { key: "storage", label: "存储与资料", sub: "资料包、缓存与诊断", icon: "harddrive" },
+    { key: "update", label: "应用更新", sub: "版本、通道与回滚", icon: "download" },
+    { key: "about", label: "关于与致谢", sub: "环境摘要与开源许可", icon: "info" }
+  ];
+
+  const BASELINE_TABS = [
+    { key: "general", label: "常规" },
+    { key: "update", label: "更新" },
+    { key: "library", label: "资料库" },
+    { key: "about", label: "关于" }
+  ];
+
+  /* ==================== APPLICATION STATE ==================== */
+  const state = {
+    scheme: "planA",       // baseline | planA | planB | planC
+    theme: "light",        // light | dark
+    themePref: "light",    // system | light | dark
+    zoom: "fit",           // fit | 100
+    bizState: "normal",    // normal | update | error | modal | unsaved
+    section: "general",    // general | storage | update | about
+    baselineTab: "general",// general | update | library | about
+    planCAnchor: "general",
+    searchQuery: "",
+    sidebarCollapsed: false,
+    auditOpen: false,
+    showAnnotations: true,
+    activeAudit: null,
+
+    // General settings
+    closeBehavior: "tray", // quit | tray
+    savedWidth: 1920,
+    savedHeight: 1280,
+    draftWidth: "1920",
+    draftHeight: "1280",
+    windowError: "",
+    loginEnabled: true,
+    loginBusy: false,
+    adminEnabled: false,
+    adminElevated: false,
+    adminDeclined: false,
+    logLevel: "info",      // error | warn | info | debug
+    advancedOpen: false,
+
+    // Storage & Library
+    packAutoCheck: true,
+    packVersion: "7.3",
+    packSource: "本地缓存",
+    packCheckedAt: "2026-12-27 00:18",
+    packHasUpdate: false,
+    packTargetVersion: "7.4",
+    packWarning: "",
+    packRefreshing: false,
+    packCanReset: true,
+    imageUsedMb: 142,
+    imageLimitMb: 256,
+    dbSizeText: "18.4 MB",
+    dataDir: "C:\\Users\\Traveler\\AppData\\Local\\Genshin-Go",
+    logsDir: "C:\\Users\\Traveler\\AppData\\Local\\Genshin-Go\\logs",
+    exportBusy: false,
+
+    // App Update
+    appVersion: "0.9.4",
+    updateAutoCheck: true,
+    updateChannel: "stable", // stable | beta
+    updatePhase: "upToDate", // upToDate | available | downloading | ready | failed | checking
+    updateTargetVersion: "0.9.5",
+    updateTotalMb: 18.4,
+    updateDownloadedMb: 12.1,
+    updateCheckedAt: "2026-12-27 00:22",
+    updateNotesExpanded: false,
+    updateNotes: "• 优化 1920×1280 宽屏工作台排版密度与浅色沙米纸面对比度\n• 顶栏新增统一通知中心，收拢跨页操作回执\n• 修复部分窗口缩放场景下表单标签换行错位问题\n• 提升游戏资料包增量校验速度与本地启动响应",
+    updateFailureMsg: "",
+    updateRequiresRelease: false,
+    rollbackVersion: "0.9.3",
+
+    // Baseline-only scattered inline notices
+    baselineWindowNotice: null,
+    baselineDataNotice: null,
+    baselineAdvNotice: "",
+    baselineUpdateNotice: null,
+    baselinePackNotice: null,
+    baselineCacheNotice: null,
+
+    // Overlays
+    notifOpen: false,
+    notifications: [
+      { id: 1, tone: "positive", title: "应用版本已是最新", meta: "当前版本 0.9.4 · 稳定版通道", time: "00:22", unread: true },
+      { id: 2, tone: "positive", title: "游戏资料包校验完成", meta: "版本 7.3 · 本地缓存", time: "00:18", unread: false }
+    ],
+    nextNotifId: 3,
+
+    // Confirm modal
+    modal: null, // null | { kind: "resetPack" | "betaChannel" | "rollback" | "resetUpdate" | "clearCache" }
+    lastTriggerSelector: null
+  };
+
+  let downloadTimer = null;
+
+  function stopDownloadTimer() {
+    if (downloadTimer) {
+      clearInterval(downloadTimer);
+      downloadTimer = null;
+    }
+  }
+
+  function nowTimeText() {
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return hh + ":" + mm;
+  }
+
+  function pushNotif(tone, title, meta) {
+    state.notifications.unshift({
+      id: state.nextNotifId++,
+      tone: tone || "neutral",
+      title: title,
+      meta: meta || "",
+      time: nowTimeText(),
+      unread: true
+    });
+    if (state.notifications.length > 12) {
+      state.notifications.length = 12;
+    }
+  }
+
+  function isWindowDirty() {
+    return state.draftWidth.trim() !== String(state.savedWidth) ||
+           state.draftHeight.trim() !== String(state.savedHeight);
+  }
+
+  function applyBizPreset(preset) {
+    stopDownloadTimer();
+    state.bizState = preset;
+    state.modal = null;
+    state.windowError = "";
+    state.baselineWindowNotice = null;
+    state.baselineDataNotice = null;
+    state.baselineAdvNotice = "";
+    state.baselineUpdateNotice = null;
+    state.baselinePackNotice = null;
+    state.baselineCacheNotice = null;
+
+    if (preset === "normal") {
+      state.draftWidth = String(state.savedWidth);
+      state.draftHeight = String(state.savedHeight);
+      state.updatePhase = "upToDate";
+      state.updateFailureMsg = "";
+      state.updateRequiresRelease = false;
+      state.packHasUpdate = false;
+      state.packWarning = "";
+      state.adminEnabled = false;
+      state.adminDeclined = false;
+    } else if (preset === "update") {
+      state.draftWidth = String(state.savedWidth);
+      state.draftHeight = String(state.savedHeight);
+      state.updatePhase = "ready";
+      state.updateNotesExpanded = true;
+      state.updateFailureMsg = "";
+      state.updateRequiresRelease = false;
+      state.packHasUpdate = true;
+      state.packWarning = "";
+      if (state.scheme === "planA" || state.scheme === "planB") {
+        state.section = "update";
+      } else if (state.scheme === "baseline") {
+        state.baselineTab = "update";
+      } else if (state.scheme === "planC") {
+        state.planCAnchor = "update";
+      }
+    } else if (preset === "error") {
+      state.draftWidth = String(state.savedWidth);
+      state.draftHeight = String(state.savedHeight);
+      state.updatePhase = "failed";
+      state.updateFailureMsg = "当前安装目录不可写，请打开发布页手动获取新版本。";
+      state.updateRequiresRelease = true;
+      state.packHasUpdate = false;
+      state.packWarning = "资料包更新检查超时，当前继续使用本地 v7.3 版本。";
+      state.adminEnabled = true;
+      state.adminElevated = false;
+      state.adminDeclined = true;
+      state.baselineUpdateNotice = { tone: "danger", message: state.updateFailureMsg };
+      if (state.scheme === "planA" || state.scheme === "planB") {
+        state.section = "update";
+      } else if (state.scheme === "baseline") {
+        state.baselineTab = "update";
+      }
+    } else if (preset === "modal") {
+      state.modal = { kind: "resetPack" };
+    } else if (preset === "unsaved") {
+      state.draftWidth = "1680";
+      state.draftHeight = "1050";
+      state.windowError = "";
+      if (state.scheme === "planA" || state.scheme === "planB") {
+        state.section = "general";
+      } else if (state.scheme === "baseline") {
+        state.baselineTab = "general";
+      } else if (state.scheme === "planC") {
+        state.planCAnchor = "general";
+      }
+    }
+  }
+
+  function sTag(id) {
+    return '<button type="button" class="s-tag" data-action="inspectAudit" data-val="' + id + '" title="定位诊断 ' + id + '">' + id + '</button>';
+  }
+
+  function hlAttr(ids) {
+    if (!ids) return "";
+    const list = ids.split(" ");
+    const hit = state.activeAudit && list.indexOf(state.activeAudit) >= 0;
+    return ' data-s-target="' + ids + '"' + (hit ? ' data-hl="1"' : "");
+  }
+
+  function hlCls(ids) {
+    if (!ids || !state.activeAudit) return "";
+    return ids.split(" ").indexOf(state.activeAudit) >= 0 ? " s-highlight" : "";
+  }
+
+  /* ==================== RENDER REVIEW BAR & AUDIT DRAWER ==================== */
+  function renderReviewBar() {
+    const host = document.getElementById("reviewHost");
+    host.setAttribute("data-theme", state.theme);
+    host.classList.toggle("hide-annotations", !state.showAnnotations);
+
+    const schemes = [
+      { key: "baseline", label: "现状基线" },
+      { key: "planA", label: "方案 A（推荐 · 左目录+双列）" },
+      { key: "planB", label: "方案 B（顶页签+双列）" },
+      { key: "planC", label: "方案 C（全览流+右锚点）" }
+    ];
+    document.getElementById("schemeSeg").innerHTML = schemes.map(function (s) {
+      return '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (state.scheme === s.key) + '" data-action="setScheme" data-val="' + s.key + '">' + esc(s.label) + '</button>';
+    }).join("");
+
+    const themes = [
+      { key: "light", label: "浅色 · 沙米琥珀" },
+      { key: "dark", label: "深色 · 冷石板" }
+    ];
+    document.getElementById("themeSeg").innerHTML = themes.map(function (t) {
+      return '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (state.theme === t.key) + '" data-action="setTheme" data-val="' + t.key + '">' + esc(t.label) + '</button>';
+    }).join("");
+
+    const zooms = [
+      { key: "fit", label: "适配宽度" },
+      { key: "100", label: "100% 原始像素" }
+    ];
+    document.getElementById("zoomSeg").innerHTML = zooms.map(function (z) {
+      return '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (state.zoom === z.key) + '" data-action="setZoom" data-val="' + z.key + '">' + esc(z.label) + '</button>';
+    }).join("");
+
+    const states = [
+      { key: "normal", label: "正常态（一切最新）" },
+      { key: "update", label: "有新版本 / 可更新" },
+      { key: "error", label: "错误 / 检查失败" },
+      { key: "modal", label: "高危确认弹窗" },
+      { key: "unsaved", label: "未保存更改" }
+    ];
+    document.getElementById("stateSeg").innerHTML = states.map(function (st) {
+      return '<button type="button" class="seg-btn sm" role="tab" aria-selected="' + (state.bizState === st.key) + '" data-action="setBizState" data-val="' + st.key + '">' + esc(st.label) + '</button>';
+    }).join("");
+
+    const auditBtn = document.getElementById("toggleAuditBtn");
+    auditBtn.classList.toggle("selected-surface", state.auditOpen);
+    document.getElementById("toggleTagsBtn").textContent = state.showAnnotations ? "隐藏标注角标" : "显示标注角标";
+
+    const panel = document.getElementById("auditPanel");
+    panel.classList.toggle("is-open", state.auditOpen);
+    document.getElementById("auditGrid").innerHTML = AUDITS.map(function (a) {
+      const active = state.activeAudit === a.id;
+      return '<button type="button" class="audit-item' + (active ? " is-active" : "") + '" data-action="jumpAudit" data-val="' + a.id + '">' +
+        '<div class="audit-item-head"><span class="audit-code">' + a.id + '</span><span class="audit-scope">' + esc(a.scope) + '</span></div>' +
+        '<div class="audit-name">' + esc(a.title) + '</div>' +
+      '</button>';
+    }).join("");
+
+    const sel = AUDITS.find(function (a) { return a.id === state.activeAudit; }) || AUDITS[0];
+    document.getElementById("auditDetailStrip").innerHTML =
+      '<span class="audit-code">' + sel.id + '</span>' +
+      '<span><strong style="color:var(--ink);">现状：</strong>' + esc(sel.problem) + '</span>' +
+      '<span><strong style="color:var(--ink);">优化：</strong>' + esc(sel.fix) + '</span>' +
+      '<span><strong style="color:var(--ink);">取舍：</strong>' + esc(sel.tradeoff) + '</span>';
+  }
+
+  /* ==================== RENDER TOPBAR & SIDEBAR ==================== */
+  function renderTopbar() {
+    const isBaseline = state.scheme === "baseline";
+    const unreadCount = state.notifications.filter(function (n) { return n.unread; }).length;
+    const bellHtml = isBaseline ? "" : (
+      '<button type="button" class="icon-btn' + hlCls("S-06") + '" id="btnNotifBell" data-action="toggleNotif" aria-label="通知中心" aria-expanded="' + state.notifOpen + '" title="通知中心"' + hlAttr("S-06") + '>' +
+        svg("bell", 20) +
+        (unreadCount > 0 ? '<span class="notif-badge">' + unreadCount + '</span>' : "") +
+      '</button>'
+    );
+
+    document.getElementById("ggTopbar").innerHTML =
+      '<button type="button" class="icon-btn" data-action="toggleSidebar" aria-label="' + (state.sidebarCollapsed ? "展开侧栏" : "收起侧栏") + '" title="' + (state.sidebarCollapsed ? "展开侧栏" : "收起侧栏") + '">' +
+        svg(state.sidebarCollapsed ? "panelOpen" : "panelClose", 20) +
+      '</button>' +
+      '<div class="gg-brand">' + svg("compass", 20) + '<span>Genshin-Go</span></div>' +
+      '<div class="gg-topbar-spacer"></div>' +
+      (!isBaseline && state.showAnnotations ? sTag("S-06") : "") +
+      bellHtml +
+      '<button type="button" class="icon-btn" data-action="toggleThemeQuick" aria-label="' + (state.theme === "dark" ? "切换浅色模式" : "切换深色模式") + '" title="' + (state.theme === "dark" ? "切换浅色模式" : "切换深色模式") + '">' +
+        svg(state.theme === "dark" ? "sun" : "moon", 20) +
+      '</button>' +
+      '<div class="gg-win-controls" aria-hidden="true">' +
+        '<span class="gg-win-btn">' + svg("min", 14) + '</span>' +
+        '<span class="gg-win-btn">' + svg("max", 13) + '</span>' +
+        '<span class="gg-win-btn">' + svg("x", 15) + '</span>' +
+      '</div>';
+  }
+
+  function renderSidebar() {
+    const sb = document.getElementById("ggSidebar");
+    sb.classList.toggle("collapsed", state.sidebarCollapsed);
+    const navHtml = NAV_ITEMS.map(function (item) {
+      return '<button type="button" class="nav-item" title="' + esc(item.label) + '" data-action="noopNav" data-val="' + esc(item.label) + '">' +
+        svg(item.icon, 20) +
+        (state.sidebarCollapsed ? "" : '<span>' + esc(item.label) + '</span>') +
+      '</button>';
+    }).join("");
+
+    const accountHtml = state.sidebarCollapsed
+      ? '<button type="button" class="account-card" title="旅行者 · UID 100234567" data-action="noopNav" data-val="账号管理"><span class="account-avatar">旅</span></button>'
+      : '<button type="button" class="account-card" data-action="noopNav" data-val="账号管理">' +
+          '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+            '<span class="account-avatar">旅</span>' +
+            '<span style="flex:1;min-width:0;font-size:14px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">旅行者</span>' +
+            svg("chevRight", 16) +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:5px;min-width:0;font-size:12px;">' +
+            '<span class="status-dot sm positive"></span>' +
+            '<span style="font-weight:500;color:var(--ink);flex-shrink:0;">已授权</span>' +
+            '<span style="color:var(--muted-ink);">·</span>' +
+            '<span class="tnum" style="color:var(--muted-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">UID 100234567</span>' +
+          '</div>' +
+        '</button>';
+
+    sb.innerHTML =
+      '<div class="gg-sidebar-nav">' + navHtml + '</div>' +
+      '<div class="sidebar-sep"></div>' +
+      accountHtml +
+      '<button type="button" class="nav-item active" aria-current="page" title="系统设置">' +
+        svg("settings", 20) +
+        (state.sidebarCollapsed ? "" : '<span>系统设置</span>') +
+      '</button>';
+  }
+
+  /* ==================== REUSABLE SETTING BLOCKS (PLANS A/B/C) ==================== */
+  function renderSwitch(action, checked, disabled, label, idAttr) {
+    return '<button type="button" role="switch" class="switch-btn"' +
+      (idAttr ? ' id="' + idAttr + '"' : "") +
+      ' aria-checked="' + (checked ? "true" : "false") + '"' +
+      ' aria-label="' + esc(label) + '"' +
+      (disabled ? " disabled" : "") +
+      ' data-action="' + action + '">' +
+      '<span class="switch-thumb"></span>' +
+    '</button>';
+  }
+
+  function renderSegmented(action, current, options, ariaLabel) {
+    return '<div class="seg" role="radiogroup" aria-label="' + esc(ariaLabel) + '">' +
+      options.map(function (o) {
+        const on = String(current) === String(o.value);
+        return '<button type="button" class="seg-btn sm" role="radio" aria-checked="' + on + '" aria-selected="' + on + '" data-action="' + action + '" data-val="' + esc(o.value) + '">' +
+          (o.icon ? svg(o.icon, 14) : "") +
+          '<span>' + esc(o.label) + '</span>' +
+        '</button>';
+      }).join("") +
+    '</div>';
+  }
+
+  function renderCardAppearance() {
+    return '<section class="card' + hlCls("S-01 S-03") + '"' + hlAttr("S-01 S-03") + '>' +
+      '<div class="card-head">' +
+        '<h2 class="card-heading">外观与导航</h2>' +
+        '<div class="action-row">' + sTag("S-03") + '</div>' +
+      '</div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">界面主题</span></div>' +
+        '<div class="setting-control">' +
+          renderSegmented("setThemePref", state.themePref, [
+            { value: "system", label: "跟随系统" },
+            { value: "light", label: "浅色", icon: "sun" },
+            { value: "dark", label: "深色", icon: "moon" }
+          ], "界面主题") +
+        '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">左侧导航</span></div>' +
+        '<div class="setting-control">' +
+          renderSegmented("setSidebarMode", state.sidebarCollapsed ? "collapsed" : "expanded", [
+            { value: "expanded", label: "展开" },
+            { value: "collapsed", label: "仅图标" }
+          ], "左侧导航") +
+        '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">关闭窗口时</span></div>' +
+        '<div class="setting-control">' +
+          renderSegmented("setCloseBehavior", state.closeBehavior, [
+            { value: "quit", label: "退出应用" },
+            { value: "tray", label: "最小化到托盘" }
+          ], "关闭窗口时") +
+        '</div>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderCardWindowSize() {
+    const dirty = isWindowDirty();
+    const currentPreset = state.savedWidth + "x" + state.savedHeight;
+    const isPreset = currentPreset === "1280x720" || currentPreset === "1920x1280";
+    return '<section class="card' + hlCls("S-04") + '"' + hlAttr("S-04") + '>' +
+      '<div class="card-head">' +
+        '<h2 class="card-heading">启动窗口尺寸</h2>' +
+        '<div class="action-row">' +
+          '<span class="pill muted tnum">≥ 760 × 600 · 下次启动生效</span>' +
+          sTag("S-04") +
+        '</div>' +
+      '</div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">常用预设</span></div>' +
+        '<div class="setting-control">' +
+          renderSegmented("selectWindowPreset", isPreset ? currentPreset : "", [
+            { value: "1280x720", label: "1280 × 720" },
+            { value: "1920x1280", label: "1920 × 1280（默认）" }
+          ], "窗口大小预设") +
+        '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">自定义像素</span></div>' +
+        '<div class="setting-control">' +
+          '<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted-ink);">宽' +
+            '<input type="text" class="text-input sm num' + (state.windowError ? " invalid" : "") + '" value="' + esc(state.draftWidth) + '" data-action="editWidth" aria-label="窗口宽度像素">' +
+          '</label>' +
+          '<span style="color:var(--muted-ink);">×</span>' +
+          '<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted-ink);">高' +
+            '<input type="text" class="text-input sm num' + (state.windowError ? " invalid" : "") + '" value="' + esc(state.draftHeight) + '" data-action="editHeight" aria-label="窗口高度像素">' +
+          '</label>' +
+          (!dirty ? '<button type="button" class="btn sm" disabled>已保存</button>' : "") +
+        '</div>' +
+      '</div>' +
+      (state.windowError
+        ? '<div style="font-size:12px;color:var(--danger-ink);display:flex;align-items:center;gap:6px;">' + svg("alert", 14) + '<span>' + esc(state.windowError) + '</span></div>'
+        : "") +
+      (dirty
+        ? '<div class="unsaved-strip">' +
+            '<span style="display:inline-flex;align-items:center;gap:8px;"><span class="status-dot warning"></span><span class="tnum">未保存更改：' + esc(state.draftWidth) + ' × ' + esc(state.draftHeight) + '</span></span>' +
+            '<div class="action-row">' +
+              '<button type="button" class="btn xs" data-action="revertWindowSize">还原</button>' +
+              '<button type="button" class="btn xs primary" data-action="saveWindowSize">保存窗口大小</button>' +
+            '</div>' +
+          '</div>'
+        : "") +
+    '</section>';
+  }
+
+  function renderCardStartupPerms() {
+    const loginPill = state.loginEnabled
+      ? '<span class="pill positive-restrained">' + svg("check", 13) + '已开启</span>'
+      : '<span class="pill muted">未开启</span>';
+
+    let adminPill = '<span class="pill muted">普通权限</span>';
+    if (state.adminElevated) {
+      adminPill = '<span class="pill positive-restrained">' + svg("check", 13) + '已以管理员运行</span>';
+    } else if (state.adminEnabled && state.adminDeclined) {
+      adminPill = '<span class="pill warning">已取消提权</span>';
+    } else if (state.adminEnabled) {
+      adminPill = '<span class="pill accent">待重启提权</span>';
+    }
+
+    const canRestart = state.adminEnabled && !state.adminElevated;
+
+    return '<section class="card' + hlCls("S-05") + '"' + hlAttr("S-05") + '>' +
+      '<div class="card-head">' +
+        '<h2 class="card-heading">启动与系统权限</h2>' +
+        '<div class="action-row">' + sTag("S-05") + '</div>' +
+      '</div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col">' +
+          '<span class="setting-label">开机自启</span>' +
+          '<span class="setting-meta">Windows 登录项</span>' +
+        '</div>' +
+        '<div class="setting-control">' +
+          loginPill +
+          '<button type="button" class="icon-btn sm bordered" data-action="refreshLogin" title="刷新登录项状态" aria-label="刷新登录项状态">' + svg("refresh", 14) + '</button>' +
+          renderSwitch("toggleLogin", state.loginEnabled, state.loginBusy, "开机自启") +
+        '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="setting-row align-top">' +
+        '<div class="setting-label-col">' +
+          '<span class="setting-label">管理员启动</span>' +
+          '<span class="setting-meta">' + (state.adminDeclined ? "已取消提权，当前以标准权限运行。" : (state.adminElevated ? "当前进程已具备管理员权限。" : (state.adminEnabled ? "已启用，下次启动时请求管理员权限。" : "当前以标准权限运行。"))) + '</span>' +
+        '</div>' +
+        '<div class="setting-control">' +
+          adminPill +
+          renderSwitch("toggleAdmin", state.adminEnabled, false, "管理员启动") +
+        '</div>' +
+      '</div>' +
+      (canRestart
+        ? '<div class="sub-surface" style="flex-direction:row;align-items:center;justify-content:space-between;">' +
+            '<span style="font-size:12px;color:var(--body-ink);">当前仍以普通权限运行，可立即通过系统提权重启。</span>' +
+            '<button type="button" class="btn xs" data-action="restartAdmin">' + svg("shield", 14) + '以管理员身份重启</button>' +
+          '</div>'
+        : "") +
+    '</section>';
+  }
+
+  function renderCardPack(isFlow) {
+    const statusPill = state.packHasUpdate
+      ? '<span class="pill warning"><span class="status-dot sm warning"></span>可更新至 v' + esc(state.packTargetVersion) + '</span>'
+      : '<span class="pill positive-restrained">' + svg("check", 13) + 'v' + esc(state.packVersion) + ' · 已最新</span>';
+    const primaryCls = isFlow ? "" : " primary";
+
+    return '<section class="card' + hlCls("S-02 S-08") + '"' + hlAttr("S-02 S-08") + '>' +
+      '<div class="card-head">' +
+        '<h2 class="card-heading">游戏资料包</h2>' +
+        '<div class="action-row">' + statusPill + sTag("S-08") + '</div>' +
+      '</div>' +
+      (state.packWarning && !isFlow
+        ? '<div class="alert-banner warning"><div class="alert-main">' + svg("alert", 16) + '<span>' + esc(state.packWarning) + '</span></div></div>'
+        : "") +
+      '<div class="sub-surface" style="gap:6px;">' +
+        '<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--muted-ink);">当前来源</span><span style="color:var(--ink);font-weight:500;">' + esc(state.packSource) + '</span></div>' +
+        '<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--muted-ink);">上次检查</span><span class="tnum" style="color:var(--ink);">' + esc(state.packCheckedAt) + '</span></div>' +
+      '</div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">自动检查更新</span></div>' +
+        '<div class="setting-control">' + renderSwitch("togglePackAuto", state.packAutoCheck, false, "资料包自动检查") + '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="action-row" style="justify-content:space-between;width:100%;">' +
+        '<button type="button" class="btn sm" id="btnResetPack" data-action="openModal" data-val="resetPack"' + (!state.packCanReset ? " disabled" : "") + '>重置资料包缓存</button>' +
+        '<button type="button" class="btn sm' + primaryCls + '" data-action="refreshPack"' + (state.packRefreshing ? " disabled" : "") + '>' +
+          svg("refresh", 14) + (state.packRefreshing ? "正在检查…" : (state.packHasUpdate ? "更新至 v" + esc(state.packTargetVersion) : "检查更新")) +
+        '</button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderCardImageCache() {
+    const pct = Math.min(100, Math.round((state.imageUsedMb / state.imageLimitMb) * 100));
+    return '<section class="card' + hlCls("S-02 S-08") + '"' + hlAttr("S-02 S-08") + '>' +
+      '<div class="card-head">' +
+        '<h2 class="card-heading">图片缓存</h2>' +
+        '<span class="tnum" style="font-size:13px;font-weight:600;color:var(--ink);">已用 ' + state.imageUsedMb + ' MB / ' + state.imageLimitMb + ' MB（' + pct + '%）</span>' +
+      '</div>' +
+      '<div class="progress-track" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100" aria-label="图片缓存占用">' +
+        '<div class="progress-fill' + (pct >= 85 ? " warning" : "") + '" style="width:' + pct + '%;"></div>' +
+      '</div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">缓存空间上限</span></div>' +
+        '<div class="setting-control">' +
+          renderSegmented("setCacheLimit", String(state.imageLimitMb), [
+            { value: "128", label: "128 MB" },
+            { value: "256", label: "256 MB" },
+            { value: "512", label: "512 MB" },
+            { value: "1024", label: "1 GB" }
+          ], "缓存空间上限") +
+        '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="action-row" style="justify-content:flex-end;width:100%;">' +
+        '<button type="button" class="btn sm" id="btnClearCache" data-action="openModal" data-val="clearCache"' + (state.imageUsedMb === 0 ? " disabled" : "") + '>清理图片缓存</button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderCardLocalDataAndDiag() {
+    return '<section class="card' + hlCls("S-02 S-06 S-08") + '"' + hlAttr("S-02 S-06 S-08") + '>' +
+      '<div class="card-head">' +
+        '<h2 class="card-heading">本地数据与诊断</h2>' +
+        '<div class="action-row">' +
+          '<span class="pill muted tnum">数据占用 ' + esc(state.dbSizeText) + '</span>' +
+          sTag("S-02") +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;">' +
+        '<span style="font-size:12px;font-weight:500;color:var(--muted-ink);">数据目录</span>' +
+        '<div class="path-row">' +
+          '<span class="path-text mono" title="' + esc(state.dataDir) + '">' + esc(state.dataDir) + '</span>' +
+          '<button type="button" class="icon-btn sm" data-action="copyPath" data-val="data" title="复制数据目录路径" aria-label="复制数据目录路径">' + svg("copy", 14) + '</button>' +
+          '<button type="button" class="btn xs" data-action="openDir" data-val="data">' + svg("folder", 14) + '打开</button>' +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;">' +
+        '<span style="font-size:12px;font-weight:500;color:var(--muted-ink);">日志目录</span>' +
+        '<div class="path-row">' +
+          '<span class="path-text mono" title="' + esc(state.logsDir) + '">' + esc(state.logsDir) + '</span>' +
+          '<button type="button" class="icon-btn sm" data-action="copyPath" data-val="logs" title="复制日志目录路径" aria-label="复制日志目录路径">' + svg("copy", 14) + '</button>' +
+          '<button type="button" class="btn xs" data-action="openDir" data-val="logs">' + svg("folder", 14) + '打开</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">日志级别</span></div>' +
+        '<div class="setting-control">' +
+          '<select class="select-input" data-action="changeLogLevel" aria-label="日志级别">' +
+            '<option value="error"' + (state.logLevel === "error" ? " selected" : "") + '>错误（仅异常）</option>' +
+            '<option value="warn"' + (state.logLevel === "warn" ? " selected" : "") + '>警告</option>' +
+            '<option value="info"' + (state.logLevel === "info" ? " selected" : "") + '>信息（默认）</option>' +
+            '<option value="debug"' + (state.logLevel === "debug" ? " selected" : "") + '>调试（详细）</option>' +
+          '</select>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col">' +
+          '<span class="setting-label">诊断包</span>' +
+          '<span class="setting-meta">仅导出至本机，不上传</span>' +
+        '</div>' +
+        '<div class="setting-control">' +
+          '<button type="button" class="btn sm" data-action="exportDiag"' + (state.exportBusy ? " disabled" : "") + '>' +
+            svg("download", 14) + (state.exportBusy ? "正在打包…" : "导出诊断包…") +
+          '</button>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderCardUpdateMain() {
+    let statusBadge = '<span class="pill positive-restrained">' + svg("check", 13) + '已是最新版本</span>';
+    let statusLine = "上次检查：" + state.updateCheckedAt;
+    if (state.updatePhase === "checking") {
+      statusBadge = '<span class="pill info">正在检查…</span>';
+      statusLine = "正在连接更新清单…";
+    } else if (state.updatePhase === "available") {
+      statusBadge = '<span class="pill warning"><span class="status-dot sm warning"></span>发现新版本 ' + esc(state.updateTargetVersion) + '</span>';
+      statusLine = "新版本包体 " + state.updateTotalMb + " MB";
+    } else if (state.updatePhase === "downloading") {
+      statusBadge = '<span class="pill accent">正在下载 ' + esc(state.updateTargetVersion) + '</span>';
+      statusLine = "已下载 " + state.updateDownloadedMb.toFixed(1) + " MB / " + state.updateTotalMb + " MB";
+    } else if (state.updatePhase === "ready") {
+      statusBadge = '<span class="pill accent">版本 ' + esc(state.updateTargetVersion) + ' 已就绪</span>';
+      statusLine = "安装包已校验完成，重启后立即生效。";
+    } else if (state.updatePhase === "failed") {
+      statusBadge = '<span class="pill danger">更新未完成</span>';
+      statusLine = "上次检查：" + state.updateCheckedAt;
+    }
+
+    const dlPct = Math.min(100, Math.round((state.updateDownloadedMb / state.updateTotalMb) * 100));
+    const checkIsPrimary = state.updatePhase !== "ready" && state.updatePhase !== "available" && !(state.updatePhase === "failed" && state.updateRequiresRelease);
+
+    return '<section class="card' + hlCls("S-07") + '"' + hlAttr("S-07") + '>' +
+      '<div class="card-head">' +
+        '<div style="display:flex;align-items:center;gap:10px;">' +
+          '<h2 class="card-heading">应用更新</h2>' +
+          '<span class="pill muted tnum">当前 v' + esc(state.appVersion) + '</span>' +
+        '</div>' +
+        '<div class="action-row">' + statusBadge + sTag("S-07") + '</div>' +
+      '</div>' +
+      (state.updatePhase === "failed" && state.updateFailureMsg
+        ? '<div class="alert-banner danger"><div class="alert-main">' + svg("alert", 16) + '<span>' + esc(state.updateFailureMsg) + '</span></div></div>'
+        : "") +
+      '<div class="sub-surface">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
+          '<span class="tnum" style="font-size:13px;font-weight:500;color:var(--ink);">' + esc(statusLine) + '</span>' +
+          ((state.updatePhase === "available" || state.updatePhase === "downloading" || state.updatePhase === "ready")
+            ? '<button type="button" class="btn xs ghost" data-action="toggleUpdateNotes">' +
+                (state.updateNotesExpanded ? "收起更新说明" : "查看更新说明") +
+                svg(state.updateNotesExpanded ? "chevUp" : "chevDown", 14) +
+              '</button>'
+            : "") +
+        '</div>' +
+        (state.updatePhase === "downloading"
+          ? '<div class="progress-track"><div class="progress-fill" style="width:' + dlPct + '%;"></div></div>'
+          : "") +
+        (state.updateNotesExpanded && (state.updatePhase === "available" || state.updatePhase === "downloading" || state.updatePhase === "ready")
+          ? '<div class="notes-box">' + esc(state.updateNotes) + '</div>'
+          : "") +
+      '</div>' +
+      '<div class="action-row" style="justify-content:flex-end;width:100%;">' +
+        (state.updatePhase === "downloading"
+          ? '<button type="button" class="btn sm" data-action="cancelDownload">取消下载</button>'
+          : "") +
+        (state.updatePhase === "available"
+          ? '<button type="button" class="btn sm" data-action="skipVersion">忽略此版本</button>' +
+            '<button type="button" class="btn sm primary" data-action="startDownload">' + svg("download", 14) + '下载新版本</button>'
+          : "") +
+        (state.updatePhase === "ready"
+          ? '<button type="button" class="btn sm" data-action="skipVersion">忽略此版本</button>' +
+            '<button type="button" class="btn sm" data-action="installOnQuit">退出后安装</button>' +
+            '<button type="button" class="btn sm primary" data-action="installNow">立即重启并更新</button>'
+          : "") +
+        (state.updatePhase === "failed" && state.updateRequiresRelease
+          ? '<button type="button" class="btn sm primary" data-action="openRelease">' + svg("ext", 14) + '打开发布页</button>'
+          : "") +
+        '<button type="button" class="btn sm' + (checkIsPrimary ? " primary" : "") + '" data-action="checkAppUpdate"' + (state.updatePhase === "checking" || state.updatePhase === "downloading" ? " disabled" : "") + '>' +
+          svg("refresh", 14) + (state.updatePhase === "checking" ? "正在检查…" : "检查更新") +
+        '</button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderCardUpdatePrefsAndMaint() {
+    return '<section class="card' + hlCls("S-07 S-10") + '"' + hlAttr("S-07 S-10") + '>' +
+      '<div class="card-head">' +
+        '<h2 class="card-heading">通道策略与维护</h2>' +
+        '<div class="action-row">' + sTag("S-10") + '</div>' +
+      '</div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">更新通道</span></div>' +
+        '<div class="setting-control">' +
+          renderSegmented("selectChannel", state.updateChannel, [
+            { value: "stable", label: "稳定版" },
+            { value: "beta", label: "体验版" }
+          ], "更新通道") +
+        '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col"><span class="setting-label">自动检查更新</span></div>' +
+        '<div class="setting-control">' + renderSwitch("toggleUpdateAuto", state.updateAutoCheck, false, "应用自动检查") + '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col">' +
+          '<span class="setting-label">版本回滚</span>' +
+          '<span class="setting-meta tnum">可用上一版本 ' + esc(state.rollbackVersion) + '</span>' +
+        '</div>' +
+        '<div class="setting-control">' +
+          '<button type="button" class="btn sm" id="btnRollback" data-action="openModal" data-val="rollback">' + svg("rotateCcw", 14) + '回滚到 ' + esc(state.rollbackVersion) + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hairline"></div>' +
+      '<div class="setting-row">' +
+        '<div class="setting-label-col">' +
+          '<span class="setting-label">更新状态重置</span>' +
+          '<span class="setting-meta">卡在检查或状态异常时可重置，保留已下载包</span>' +
+        '</div>' +
+        '<div class="setting-control">' +
+          '<button type="button" class="btn sm" id="btnResetUpdate" data-action="openModal" data-val="resetUpdate">重置更新状态</button>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderCardAboutIdentity() {
+    return '<section class="card' + hlCls("S-03 S-09") + '"' + hlAttr("S-03 S-09") + '>' +
+      '<div class="about-hero-row">' +
+        '<div class="about-brand">' +
+          '<div class="about-mark">' + svg("compass", 22) + '</div>' +
+          '<div>' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<h2 class="card-heading" style="font-size:18px;">Genshin-Go</h2>' +
+              '<span class="pill positive-restrained tnum">' + svg("check", 13) + 'v' + esc(state.appVersion) + '</span>' +
+              '<span class="pill muted">' + (state.updateChannel === "beta" ? "体验版" : "稳定版") + '</span>' +
+            '</div>' +
+            '<div class="setting-meta" style="margin-top:2px;">Windows 桌面工作台 · 本地数据仅存本机</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="action-row">' +
+          sTag("S-09") +
+          '<button type="button" class="btn sm" data-action="exportDiag">' + svg("download", 14) + '导出诊断包…</button>' +
+          '<button type="button" class="btn sm" data-action="openRelease">' + svg("ext", 14) + '发布页</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="env-grid">' +
+        '<div class="env-cell"><span class="env-k">界面语言</span><span class="env-v">简体中文</span></div>' +
+        '<div class="env-cell"><span class="env-k">默认启动页</span><span class="env-v">首页</span></div>' +
+        '<div class="env-cell"><span class="env-k">游戏资料包</span><span class="env-v">v' + esc(state.packVersion) + ' · ' + esc(state.packSource) + '</span></div>' +
+        '<div class="env-cell"><span class="env-k">当前运行权限</span><span class="env-v">' + (state.adminElevated ? "管理员权限" : "普通权限") + '</span></div>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderCardAboutLicenses() {
+    return '<section class="card' + hlCls("S-09") + '"' + hlAttr("S-09") + '>' +
+      '<div class="card-head">' +
+        '<h2 class="card-heading">开源许可与数据致谢</h2>' +
+        '<span class="pill muted tnum">' + LICENSES.length + ' 项</span>' +
+      '</div>' +
+      '<div class="license-grid">' +
+        LICENSES.map(function (item) {
+          return '<div class="license-cell">' +
+            '<div class="license-head">' +
+              '<span class="license-name" title="' + esc(item.name) + '">' + esc(item.name) + '</span>' +
+              (item.licensed
+                ? '<span class="pill positive-restrained">' + svg("check", 12) + esc(item.badge) + '</span>'
+                : '<span class="pill muted">' + esc(item.badge) + '</span>') +
+            '</div>' +
+            '<div class="license-desc">' + esc(item.desc) + '</div>' +
+          '</div>';
+        }).join("") +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderSectionGrid(secKey, isFlow) {
+    if (secKey === "general") {
+      return '<div class="grid-2">' +
+        '<div class="col-stack">' + renderCardAppearance() + renderCardWindowSize() + '</div>' +
+        '<div class="col-stack">' + renderCardStartupPerms() + '</div>' +
+      '</div>';
+    }
+    if (secKey === "storage") {
+      return '<div class="grid-2">' +
+        '<div class="col-stack">' + renderCardPack(isFlow) + renderCardImageCache() + '</div>' +
+        '<div class="col-stack">' + renderCardLocalDataAndDiag() + '</div>' +
+      '</div>';
+    }
+    if (secKey === "update") {
+      return '<div class="grid-2">' +
+        '<div class="col-stack">' + renderCardUpdateMain() + '</div>' +
+        '<div class="col-stack">' + renderCardUpdatePrefsAndMaint() + '</div>' +
+      '</div>';
+    }
+    return '<div class="col-stack">' + renderCardAboutIdentity() + renderCardAboutLicenses() + '</div>';
+  }
+
+  /* ==================== SCHEME 0: BASELINE (1:1 CURRENT) ==================== */
+  function renderBaseline() {
+    const tab = state.baselineTab;
+    const tabsHtml = '<div class="page-tabs" role="tablist" aria-label="设置页签">' +
+      BASELINE_TABS.map(function (t) {
+        const on = t.key === tab;
+        return '<button type="button" class="tab-btn" role="tab" aria-selected="' + on + '" data-action="setBaselineTab" data-val="' + t.key + '">' + esc(t.label) + '</button>';
+      }).join("") +
+    '</div>';
+
+    let body = "";
+    if (tab === "general") {
+      const currentPreset = state.savedWidth + "x" + state.savedHeight;
+      body =
+        '<section class="card' + hlCls("S-01 S-03") + '"' + hlAttr("S-01 S-03") + '>' +
+          '<div class="card-head"><h2 class="card-heading">外观与界面</h2>' + sTag("S-01") + '</div>' +
+          '<div class="setting-spine-row"><span class="spine-label">界面主题</span>' +
+            renderSegmented("setThemePref", state.themePref, [
+              { value: "system", label: "跟随系统" },
+              { value: "light", label: "浅色" },
+              { value: "dark", label: "深色" }
+            ], "界面主题") +
+          '</div>' +
+          '<div class="hairline"></div>' +
+          '<div class="setting-spine-row"><span class="spine-label">左侧导航</span>' +
+            renderSegmented("setSidebarMode", state.sidebarCollapsed ? "collapsed" : "expanded", [
+              { value: "expanded", label: "展开" },
+              { value: "collapsed", label: "仅图标" }
+            ], "左侧导航") +
+          '</div>' +
+          '<div class="hairline"></div>' +
+          '<div class="setting-spine-row"><span class="spine-label">语言</span><span style="font-size:13px;color:var(--ink);">简体中文</span>' + sTag("S-03") + '</div>' +
+        '</section>' +
+
+        '<section class="card' + hlCls("S-03 S-04 S-05") + '"' + hlAttr("S-03 S-04 S-05") + '>' +
+          '<div class="card-head"><h2 class="card-heading">启动与窗口</h2>' + sTag("S-05") + '</div>' +
+          '<div class="setting-spine-row"><span class="spine-label">启动后行为</span><span style="font-size:13px;color:var(--ink);">显示首页</span></div>' +
+          '<div class="setting-spine-row"><span class="spine-label">关闭窗口时</span>' +
+            renderSegmented("setCloseBehavior", state.closeBehavior, [
+              { value: "quit", label: "退出应用" },
+              { value: "tray", label: "最小化到托盘" }
+            ], "关闭窗口时") +
+          '</div>' +
+          '<div class="hairline"></div>' +
+          '<div class="setting-spine-row align-top">' +
+            '<span class="spine-label" style="padding-top:6px;">窗口大小</span>' +
+            '<div style="display:flex;flex-direction:column;gap:8px;flex:1;min-width:0;">' +
+              '<div>' + renderSegmented("selectWindowPreset", currentPreset, [
+                { value: "1280x720", label: "1280 × 720" },
+                { value: "1920x1280", label: "1920 × 1280" }
+              ], "窗口大小预设") + '</div>' +
+              '<div class="action-row">' +
+                '<span style="font-size:13px;color:var(--muted-ink);">自定义</span>' +
+                '<span style="font-size:13px;color:var(--muted-ink);">宽</span>' +
+                '<input type="text" class="text-input sm num" style="width:112px;" value="' + esc(state.draftWidth) + '" data-action="editWidth" aria-label="窗口宽度">' +
+                '<span style="font-size:13px;color:var(--muted-ink);">高</span>' +
+                '<input type="text" class="text-input sm num" style="width:112px;" value="' + esc(state.draftHeight) + '" data-action="editHeight" aria-label="窗口高度">' +
+                '<button type="button" class="btn sm" data-action="saveWindowSize">保存窗口大小</button>' +
+                sTag("S-04") +
+              '</div>' +
+              '<span style="font-size:13px;color:var(--muted-ink);">默认 1920 × 1280，最小 760 × 600，下次启动生效。</span>' +
+              (state.baselineWindowNotice ? '<div class="alert-banner ' + state.baselineWindowNotice.tone + '"><div class="alert-main">' + esc(state.baselineWindowNotice.message) + '</div></div>' : "") +
+            '</div>' +
+          '</div>' +
+          '<div class="hairline"></div>' +
+          '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            '<div class="setting-spine-row"><span class="spine-label">开机自启</span>' + renderSwitch("toggleLogin", state.loginEnabled, state.loginBusy, "开机自启") + '</div>' +
+            '<span style="font-size:13px;color:var(--muted-ink);">' + (state.loginEnabled ? "已开启：登录 Windows 后自动启动。" : "未开启。") + '</span>' +
+            '<div class="action-row"><button type="button" class="btn sm" data-action="refreshLogin">刷新状态</button></div>' +
+          '</div>' +
+          '<div class="hairline"></div>' +
+          '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            '<span style="font-size:14px;font-weight:500;color:var(--ink);">管理员权限</span>' +
+            '<div class="setting-spine-row"><span class="spine-label">管理员启动</span>' + renderSwitch("toggleAdmin", state.adminEnabled, false, "管理员启动") + '</div>' +
+            '<span style="font-size:13px;color:var(--muted-ink);">' + (state.adminDeclined ? "当前以普通权限运行（已取消提权）。" : (state.adminElevated ? "当前已以管理员身份运行。" : "当前以普通权限运行。")) + '</span>' +
+            '<div class="action-row"><button type="button" class="btn sm" data-action="restartAdmin"' + (!(state.adminEnabled && !state.adminElevated) ? " disabled" : "") + '>以管理员身份重启</button></div>' +
+          '</div>' +
+        '</section>' +
+
+        '<section class="card' + hlCls("S-02 S-06") + '"' + hlAttr("S-02 S-06") + '>' +
+          '<div class="card-head"><h2 class="card-heading">数据与缓存</h2><div class="action-row">' + sTag("S-02") + sTag("S-06") + '</div></div>' +
+          '<div class="setting-spine-row"><span class="spine-label">本地数据大小</span><span class="tnum" style="font-size:14px;color:var(--ink);">' + esc(state.dbSizeText) + '</span></div>' +
+          '<div class="setting-spine-row align-top"><span class="spine-label">数据目录</span><span style="font-size:13px;color:var(--ink);word-break:break-all;">' + esc(state.dataDir) + '</span></div>' +
+          '<div class="setting-spine-row align-top"><span class="spine-label">日志目录</span><span style="font-size:13px;color:var(--ink);word-break:break-all;">' + esc(state.logsDir) + '</span></div>' +
+          '<div class="action-row">' +
+            '<button type="button" class="btn sm" data-action="openDir" data-val="data">打开数据目录</button>' +
+            '<button type="button" class="btn sm" data-action="openDir" data-val="logs">打开日志文件夹</button>' +
+            '<button type="button" class="btn sm" data-action="exportDiag">导出诊断包</button>' +
+          '</div>' +
+          (state.baselineDataNotice ? '<div class="alert-banner ' + state.baselineDataNotice.tone + '"><div class="alert-main">' + esc(state.baselineDataNotice.message) + '</div></div>' : "") +
+        '</section>' +
+
+        '<section class="card' + hlCls("S-02 S-06") + '"' + hlAttr("S-02 S-06") + '>' +
+          '<button type="button" class="disclosure-trigger" data-action="toggleAdvanced">' +
+            '<span class="card-heading">高级选项</span>' + svg(state.advancedOpen ? "chevUp" : "chevDown", 16) +
+          '</button>' +
+          (state.advancedOpen
+            ? '<div style="display:flex;flex-direction:column;gap:10px;margin-top:4px;">' +
+                '<span style="font-size:13px;color:var(--muted-ink);">日志级别</span>' +
+                '<div>' + renderSegmented("setLogLevel", state.logLevel, [
+                  { value: "error", label: "错误" },
+                  { value: "warn", label: "警告" },
+                  { value: "info", label: "信息" },
+                  { value: "debug", label: "调试" }
+                ], "日志级别") + '</div>' +
+                (state.baselineAdvNotice ? '<div class="baseline-raw-msg">' + esc(state.baselineAdvNotice) + '</div>' : "") +
+                '<div class="action-row">' +
+                  '<button type="button" class="btn sm" data-action="openDir" data-val="logsAdv">打开日志文件夹</button>' +
+                  '<button type="button" class="btn sm" data-action="openModal" data-val="resetUpdate">重置更新状态</button>' +
+                '</div>' +
+              '</div>'
+            : "") +
+        '</section>';
+    } else if (tab === "update") {
+      body =
+        '<section class="card' + hlCls("S-07") + '"' + hlAttr("S-07") + '>' +
+          '<div class="card-head"><h2 class="card-heading">应用更新</h2>' + sTag("S-07") + '</div>' +
+          '<div class="tnum" style="font-size:13px;color:var(--ink);">当前版本 ' + esc(state.appVersion) + '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:6px;"><span style="font-size:13px;color:var(--muted-ink);">更新通道</span><div>' +
+            renderSegmented("selectChannel", state.updateChannel, [
+              { value: "stable", label: "稳定版" },
+              { value: "beta", label: "体验版" }
+            ], "更新通道") +
+          '</div></div>' +
+          '<div style="display:flex;align-items:center;gap:12px;"><span style="font-size:13px;color:var(--ink);">应用自动检查</span>' + renderSwitch("toggleUpdateAuto", state.updateAutoCheck, false, "应用自动检查") + '</div>' +
+          '<div class="hairline"></div>' +
+          '<div class="tnum" style="font-size:13px;color:var(--ink);">' +
+            (state.updatePhase === "ready" ? "版本 " + esc(state.updateTargetVersion) + " 已下载，重启后更新" : (state.updatePhase === "failed" ? "更新未完成" : "已是最新版本")) +
+          '</div>' +
+          (state.updatePhase === "ready"
+            ? '<div class="action-row">' +
+                '<button type="button" class="btn sm primary" data-action="installNow">立即重启并更新</button>' +
+                '<button type="button" class="btn sm" data-action="installOnQuit">退出后安装</button>' +
+                '<button type="button" class="btn sm" data-action="skipVersion">忽略此版本</button>' +
+              '</div>'
+            : "") +
+          (state.updatePhase === "failed" && state.updateRequiresRelease
+            ? '<div class="action-row"><button type="button" class="btn sm primary" data-action="openRelease">打开发布页</button></div>'
+            : "") +
+          (state.baselineUpdateNotice
+            ? '<div class="alert-banner ' + state.baselineUpdateNotice.tone + '"><div class="alert-main">' + esc(state.baselineUpdateNotice.message) + '</div></div>'
+            : "") +
+          '<div class="action-row"><button type="button" class="btn sm' + (state.updatePhase === "upToDate" ? " primary" : "") + '" data-action="checkAppUpdate">检查更新</button></div>' +
+        '</section>' +
+        '<section class="card' + hlCls("S-07") + '"' + hlAttr("S-07") + '>' +
+          '<h2 class="card-heading">版本回滚</h2>' +
+          '<div class="action-row"><button type="button" class="btn sm" data-action="openModal" data-val="rollback">回滚到 ' + esc(state.rollbackVersion) + '</button></div>' +
+        '</section>';
+    } else if (tab === "library") {
+      const pct = Math.min(100, Math.round((state.imageUsedMb / state.imageLimitMb) * 100));
+      body =
+        '<section class="card' + hlCls("S-08") + '"' + hlAttr("S-08") + '>' +
+          '<div class="card-head"><h2 class="card-heading">游戏资料包</h2>' + sTag("S-08") + '</div>' +
+          '<div class="setting-spine-row"><span class="spine-label">当前资料版本</span><span class="tnum" style="font-size:14px;">' + esc(state.packVersion) + '</span></div>' +
+          '<div class="setting-spine-row"><span class="spine-label">当前来源</span><span style="font-size:14px;">' + esc(state.packSource) + '</span></div>' +
+          '<div class="setting-spine-row"><span class="spine-label">上次检查</span><span class="tnum" style="font-size:14px;">' + esc(state.packCheckedAt) + '</span></div>' +
+          (state.packWarning ? '<div class="alert-banner warning"><div class="alert-main">' + svg("alert", 16) + '<span>' + esc(state.packWarning) + '</span></div></div>' : "") +
+          '<div style="display:flex;align-items:center;gap:12px;"><span style="font-size:13px;color:var(--ink);">资料包自动检查</span>' + renderSwitch("togglePackAuto", state.packAutoCheck, false, "资料包自动检查") + '</div>' +
+          '<div class="action-row">' +
+            '<button type="button" class="btn sm primary" data-action="refreshPack">检查更新</button>' +
+            '<button type="button" class="btn sm" data-action="openModal" data-val="resetPack">重置资料包缓存</button>' +
+          '</div>' +
+          (state.baselinePackNotice ? '<div class="alert-banner ' + state.baselinePackNotice.tone + '"><div class="alert-main">' + esc(state.baselinePackNotice.message) + '</div></div>' : "") +
+        '</section>' +
+        '<section class="card">' +
+          '<h2 class="card-heading">图片缓存</h2>' +
+          '<div class="tnum" style="font-size:14px;color:var(--ink);">已用 ' + state.imageUsedMb + ' MB / ' + state.imageLimitMb + ' MB</div>' +
+          '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;"></div></div>' +
+          '<span style="font-size:13px;color:var(--muted-ink);">缓存空间上限</span>' +
+          '<div>' + renderSegmented("setCacheLimit", String(state.imageLimitMb), [
+            { value: "128", label: "128 MB" },
+            { value: "256", label: "256 MB" },
+            { value: "512", label: "512 MB" },
+            { value: "1024", label: "1 GB" }
+          ], "缓存空间上限") + '</div>' +
+          '<div class="action-row"><button type="button" class="btn sm" data-action="clearCacheDirect">清理图片缓存</button></div>' +
+          (state.baselineCacheNotice ? '<div class="alert-banner ' + state.baselineCacheNotice.tone + '"><div class="alert-main">' + esc(state.baselineCacheNotice.message) + '</div></div>' : "") +
+        '</section>';
+    } else {
+      body =
+        '<section class="card' + hlCls("S-09") + '"' + hlAttr("S-09") + '>' +
+          '<div class="card-head"><h2 class="card-heading">Genshin-Go</h2>' + sTag("S-09") + '</div>' +
+          '<span class="tnum" style="font-size:12px;color:var(--muted-ink);">版本 ' + esc(state.appVersion) + '</span>' +
+        '</section>' +
+        '<section class="card' + hlCls("S-09") + '"' + hlAttr("S-09") + '>' +
+          '<h2 class="card-heading">开源许可与数据致谢</h2>' +
+          LICENSES.map(function (item, idx) {
+            return (idx > 0 ? '<div class="hairline"></div>' : "") +
+              '<div style="display:flex;flex-direction:column;gap:4px;">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+                  '<span style="font-size:14px;font-weight:600;color:var(--ink);">' + esc(item.name) + '</span>' +
+                  '<span class="pill ' + (item.licensed ? "baseline-bright-green" : "muted") + '">' + esc(item.badge) + '</span>' +
+                '</div>' +
+                '<span style="font-size:12px;color:var(--muted-ink);">' + esc(item.desc) + '</span>' +
+              '</div>';
+          }).join("") +
+        '</section>';
+    }
+
+    return '<div class="page-shell baseline-1120">' +
+      '<div class="page-header">' +
+        '<div class="page-title-wrap"><h1 class="page-title">系统设置</h1><span class="pill muted">现状基线 · 1120px 单栏</span></div>' +
+      '</div>' +
+      tabsHtml +
+      body +
+    '</div>';
+  }
+
+  /* ==================== SCHEME A (RECOMMENDED): LEFT RAIL + 2-COL CARDS ==================== */
+  function renderPlanA() {
+    const dirty = isWindowDirty();
+    const hasUpdateBadge = state.updatePhase === "ready" || state.updatePhase === "available";
+    const hasUpdateErr = state.updatePhase === "failed";
+
+    const railHtml = '<nav class="settings-rail' + hlCls("S-01 S-02") + '" aria-label="设置分区"' + hlAttr("S-01 S-02") + '>' +
+      SECTIONS.map(function (sec) {
+        const on = state.section === sec.key;
+        let badge = "";
+        if (sec.key === "general" && dirty) {
+          badge = '<span class="pill warning" style="font-size:11px;padding:1px 6px;">未保存</span>';
+        } else if (sec.key === "storage" && state.packHasUpdate) {
+          badge = '<span class="status-dot warning" title="资料包有新版本"></span>';
+        } else if (sec.key === "update" && hasUpdateErr) {
+          badge = '<span class="status-dot danger" title="更新异常"></span>';
+        } else if (sec.key === "update" && hasUpdateBadge) {
+          badge = '<span class="pill accent" style="font-size:11px;padding:1px 6px;">新版本</span>';
+        }
+        return '<button type="button" class="rail-btn" role="tab" aria-selected="' + on + '" data-action="setSection" data-val="' + sec.key + '">' +
+          '<div class="rail-btn-left">' +
+            svg(sec.icon, 18) +
+            '<div><div class="rail-btn-label">' + esc(sec.label) + '</div><div class="rail-btn-sub">' + esc(sec.sub) + '</div></div>' +
+          '</div>' +
+          badge +
+        '</button>';
+      }).join("") +
+      '<div class="hairline" style="margin:6px 0;"></div>' +
+      '<div class="rail-meta-box">' +
+        '<div class="rail-meta-line"><span>应用版本</span><span class="rail-meta-val">v' + esc(state.appVersion) + '</span></div>' +
+        '<div class="rail-meta-line"><span>游戏资料包</span><span class="rail-meta-val">v' + esc(state.packVersion) + '</span></div>' +
+        '<div class="rail-meta-line"><span>图片缓存</span><span class="rail-meta-val">' + state.imageUsedMb + ' / ' + state.imageLimitMb + ' MB</span></div>' +
+      '</div>' +
+    '</nav>';
+
+    const headerStatus = hasUpdateErr
+      ? '<span class="pill danger">应用更新失败</span>'
+      : (hasUpdateBadge
+          ? '<span class="pill warning"><span class="status-dot sm warning"></span>发现 v' + esc(state.updateTargetVersion) + '</span>'
+          : '<span class="pill positive-restrained tnum">' + svg("check", 13) + 'v' + esc(state.appVersion) + ' · 一切最新</span>');
+
+    return '<div class="page-shell">' +
+      '<div class="page-header">' +
+        '<div class="page-title-wrap"><h1 class="page-title">系统设置</h1>' + sTag("S-01") + '</div>' +
+        '<div class="action-row">' + headerStatus + '</div>' +
+      '</div>' +
+      '<div class="plan-a-layout">' +
+        railHtml +
+        '<div style="min-width:0;">' + renderSectionGrid(state.section) + '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ==================== SCHEME B: TOP UNDERLINE TABS + 2-COL PANELS ==================== */
+  function renderPlanB() {
+    const dirty = isWindowDirty();
+    const tabsHtml = '<div class="page-tabs' + hlCls("S-01 S-02") + '" role="tablist" aria-label="设置页签"' + hlAttr("S-01 S-02") + '>' +
+      SECTIONS.map(function (sec) {
+        const on = state.section === sec.key;
+        let dot = "";
+        if (sec.key === "general" && dirty) dot = '<span class="status-dot sm warning"></span>';
+        if (sec.key === "storage" && state.packHasUpdate) dot = '<span class="status-dot sm warning"></span>';
+        if (sec.key === "update" && (state.updatePhase === "ready" || state.updatePhase === "available")) dot = '<span class="status-dot sm accent"></span>';
+        if (sec.key === "update" && state.updatePhase === "failed") dot = '<span class="status-dot sm danger"></span>';
+        return '<button type="button" class="tab-btn" role="tab" aria-selected="' + on + '" data-action="setSection" data-val="' + sec.key + '">' +
+          '<span>' + esc(sec.label) + '</span>' + dot +
+        '</button>';
+      }).join("") +
+    '</div>';
+
+    return '<div class="page-shell">' +
+      '<div class="page-header">' +
+        '<div class="page-title-wrap"><h1 class="page-title">系统设置</h1>' + sTag("S-01") + '</div>' +
+        '<div class="action-row">' +
+          '<span class="pill positive-restrained tnum">' + svg("check", 13) + 'v' + esc(state.appVersion) + ' · 资料包 v' + esc(state.packVersion) + '</span>' +
+        '</div>' +
+      '</div>' +
+      tabsHtml +
+      renderSectionGrid(state.section) +
+    '</div>';
+  }
+
+  /* ==================== SCHEME C: SINGLE FLOWING PAGE + RIGHT ANCHOR RAIL ==================== */
+  function matchQuery(keywords) {
+    const q = state.searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return keywords.toLowerCase().indexOf(q) >= 0;
+  }
+
+  function renderPlanC() {
+    const blocks = [
+      { key: "general", title: "通用与启动", kw: "外观 主题 浅色 深色 侧栏 导航 关闭 托盘 窗口 大小 像素 1920 1280 开机 自启 管理员 权限", html: renderSectionGrid("general", true) },
+      { key: "storage", title: "存储与资料", kw: "游戏 资料包 缓存 图片 上限 清理 数据 目录 日志 级别 诊断 导出 复制", html: renderSectionGrid("storage", true) },
+      { key: "update", title: "应用更新", kw: "更新 版本 通道 稳定 体验 自动 检查 下载 回滚 重置 说明 发布", html: renderSectionGrid("update", true) },
+      { key: "about", title: "关于与致谢", kw: "关于 版本 语言 简体中文 开源 许可 致谢 MIT 环境 权限", html: renderSectionGrid("about", true) }
+    ];
+    const visible = blocks.filter(function (b) { return matchQuery(b.kw); });
+
+    const streamHtml = visible.length === 0
+      ? '<div class="card" style="align-items:center;padding:40px 24px;text-align:center;">' +
+          '<div style="font-size:15px;font-weight:600;color:var(--ink);">没有匹配的设置项</div>' +
+          '<button type="button" class="btn sm primary" data-action="clearSearch">清空筛选</button>' +
+        '</div>'
+      : visible.map(function (b) {
+          return '<div class="section-block" id="sec-' + b.key + '">' +
+            '<div class="section-block-title"><span>' + esc(b.title) + '</span></div>' +
+            b.html +
+          '</div>';
+        }).join("");
+
+    const anchorHtml = '<aside class="anchor-rail" aria-label="页面目录">' +
+      '<div class="anchor-heading">设置目录</div>' +
+      SECTIONS.map(function (sec) {
+        const on = state.planCAnchor === sec.key;
+        return '<button type="button" class="anchor-btn' + (on ? " active" : "") + '" data-action="jumpAnchor" data-val="' + sec.key + '">' +
+          '<span>' + esc(sec.label) + '</span>' +
+          (sec.key === "update" && (state.updatePhase === "ready" || state.updatePhase === "available") ? '<span class="status-dot sm accent"></span>' : "") +
+        '</button>';
+      }).join("") +
+      '<div class="hairline" style="margin:6px 0;"></div>' +
+      '<div class="anchor-heading">常用维护</div>' +
+      '<button type="button" class="anchor-btn" data-action="exportDiag"><span>导出诊断包…</span>' + svg("download", 14) + '</button>' +
+      '<button type="button" class="anchor-btn" data-action="openDir" data-val="data"><span>打开数据目录</span>' + svg("folder", 14) + '</button>' +
+    '</aside>';
+
+    return '<div class="page-shell">' +
+      '<div class="page-header">' +
+        '<div class="page-title-wrap"><h1 class="page-title">系统设置</h1>' + sTag("S-01") + '</div>' +
+        '<div class="action-row">' +
+          '<div class="search-wrap">' +
+            '<span class="search-ic" style="position:absolute;left:10px;display:inline-flex;color:var(--muted-ink);pointer-events:none;">' + svg("search", 15) + '</span>' +
+            '<input type="text" class="text-input sm" id="planCSearchInput" placeholder="筛选设置项，如“托盘”“缓存”“日志”" value="' + esc(state.searchQuery) + '" data-action="searchPlanC" aria-label="筛选设置项">' +
+            (state.searchQuery ? '<button type="button" class="search-clear" data-action="clearSearch" aria-label="清空筛选">' + svg("x", 13) + '</button>' : "") +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="plan-c-layout">' +
+        '<div class="col-stack" style="gap:24px;">' + streamHtml + '</div>' +
+        anchorHtml +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ==================== OVERLAYS: NOTIFICATION POPOVER & CONFIRM DIALOG ==================== */
+  function modalSpec(kind) {
+    if (kind === "resetPack") {
+      return {
+        title: "确认重置游戏资料包缓存？",
+        desc: "将删除本地已下载的资料包（v" + state.packVersion + "）并回退到内置资料。",
+        impacts: [
+          { tone: "warn", text: "删除已下载的游戏资料包缓存，需重新联网检查更新" },
+          { tone: "ok", text: "保留全部游戏记录、账号授权与图片缓存" }
+        ],
+        confirmLabel: "重置资料包缓存",
+        destructive: true
+      };
+    }
+    if (kind === "betaChannel") {
+      return {
+        title: "切换到体验版更新通道？",
+        desc: "体验版会更早推送新功能，可能存在未稳定项。",
+        impacts: [
+          { tone: "warn", text: "切回稳定版需等待稳定版版本号高于当前体验版" },
+          { tone: "ok", text: "遇到异常时可在「版本回滚」恢复上一版本" }
+        ],
+        confirmLabel: "切换到体验版",
+        destructive: false
+      };
+    }
+    if (kind === "rollback") {
+      return {
+        title: "确认回滚到版本 " + state.rollbackVersion + "？",
+        desc: "将用上一版本程序替换当前主程序并立即重启。",
+        impacts: [
+          { tone: "warn", text: "应用将立即退出并重启到版本 " + state.rollbackVersion },
+          { tone: "ok", text: "保留全部本地游戏记录、偏好设置与资料数据" }
+        ],
+        confirmLabel: "立即回滚",
+        destructive: true
+      };
+    }
+    if (kind === "resetUpdate") {
+      return {
+        title: "确认重置应用更新状态？",
+        desc: "将清除本地更新检查进度记录，下次启动时重新检查。",
+        impacts: [
+          { tone: "warn", text: "移除当前更新状态记录与跳过标记" },
+          { tone: "ok", text: "保留已下载安装包、日志与全部本地记录" }
+        ],
+        confirmLabel: "重置更新状态",
+        destructive: false
+      };
+    }
+    return {
+      title: "确认清理图片缓存（" + state.imageUsedMb + " MB）？",
+      desc: "将删除本地已保存的资料库与角色图标缓存以释放磁盘空间。",
+      impacts: [
+        { tone: "warn", text: "清空 " + state.imageUsedMb + " MB 本地图片缓存，后续浏览时自动重新获取" },
+        { tone: "ok", text: "不影响游戏记录、设置与离线资料包文本" }
+      ],
+      confirmLabel: "清理图片缓存",
+      destructive: true
+    };
+  }
+
+  function renderOverlays() {
+    let html = "";
+
+    // Notification Center Popover (384px, flat 1px border, <=6px radius)
+    if (state.notifOpen && state.scheme !== "baseline") {
+      const unread = state.notifications.filter(function (n) { return n.unread; }).length;
+      html += '<div class="notif-popover' + hlCls("S-06") + '" id="notifPopover" role="dialog" aria-label="通知中心"' + hlAttr("S-06") + '>' +
+        '<div class="notif-pop-head">' +
+          '<div style="display:flex;align-items:center;gap:8px;">' +
+            '<span style="font-size:14px;font-weight:600;color:var(--ink);">通知中心</span>' +
+            (unread > 0 ? '<span class="pill accent tnum">' + unread + ' 未读</span>' : '<span class="pill muted">已全部已读</span>') +
+          '</div>' +
+          '<div class="action-row">' +
+            (unread > 0 ? '<button type="button" class="btn xs ghost" data-action="markAllRead">全部已读</button>' : "") +
+            (state.notifications.length > 0 ? '<button type="button" class="btn xs ghost" data-action="clearNotifs">清空</button>' : "") +
+            '<button type="button" class="icon-btn sm" data-action="closeNotif" aria-label="关闭通知中心">' + svg("x", 15) + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="notif-pop-list">' +
+          (state.notifications.length === 0
+            ? '<div style="padding:28px 16px;text-align:center;font-size:13px;color:var(--muted-ink);">当前没有新通知</div>'
+            : state.notifications.map(function (n) {
+                const dotCls = n.tone === "positive" ? "positive" : (n.tone === "warning" ? "warning" : (n.tone === "danger" ? "danger" : "neutral"));
+                return '<div class="notif-row' + (n.unread ? " unread" : "") + '">' +
+                  '<span class="status-dot ' + dotCls + '" style="margin-top:5px;"></span>' +
+                  '<div style="flex:1;min-width:0;">' +
+                    '<div class="notif-row-title">' + esc(n.title) + '</div>' +
+                    (n.meta ? '<div class="notif-row-meta">' + esc(n.meta) + '</div>' : "") +
+                  '</div>' +
+                  '<span class="tnum" style="font-size:11px;color:var(--muted-ink);flex-shrink:0;">' + esc(n.time) + '</span>' +
+                '</div>';
+              }).join("")) +
+        '</div>' +
+      '</div>';
+    }
+
+    // Safe ConfirmDialog Modal
+    if (state.modal) {
+      const spec = modalSpec(state.modal.kind);
+      const kinds = [
+        { k: "resetPack", l: "重置资料包" },
+        { k: "clearCache", l: "清理图片缓存" },
+        { k: "rollback", l: "版本回滚" },
+        { k: "betaChannel", l: "体验版通道" },
+        { k: "resetUpdate", l: "重置更新状态" }
+      ];
+      html += '<div class="modal-backdrop" id="modalBackdrop" data-action="backdropClose">' +
+        '<div class="modal-card' + hlCls("S-10") + '" id="confirmModalCard" role="alertdialog" aria-modal="true" aria-labelledby="confirmModalTitle"' + hlAttr("S-10") + '>' +
+          '<div class="modal-switcher">' +
+            '<span style="font-size:11px;color:var(--muted-ink);align-self:center;margin-right:4px;">演示切换：</span>' +
+            kinds.map(function (item) {
+              return '<button type="button" class="btn xs' + (state.modal.kind === item.k ? " selected-surface" : "") + '" data-action="switchModalKind" data-val="' + item.k + '">' + esc(item.l) + '</button>';
+            }).join("") +
+          '</div>' +
+          '<div class="modal-head">' +
+            '<h3 class="modal-title" id="confirmModalTitle">' + esc(spec.title) + '</h3>' +
+            '<button type="button" class="icon-btn sm" data-action="closeModal" aria-label="关闭确认弹窗">' + svg("x", 16) + '</button>' +
+          '</div>' +
+          '<p class="modal-desc">' + esc(spec.desc) + '</p>' +
+          '<div class="modal-impact-list">' +
+            spec.impacts.map(function (im) {
+              return '<div class="modal-impact-item">' +
+                '<span style="color:' + (im.tone === "ok" ? "var(--positive-ink)" : "var(--warning-badge-ink)") + ';display:inline-flex;">' + svg(im.tone === "ok" ? "check" : "alert", 14) + '</span>' +
+                '<span>' + esc(im.text) + '</span>' +
+              '</div>';
+            }).join("") +
+          '</div>' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">' +
+            '<span style="font-size:11px;color:var(--muted-ink);">默认聚焦取消 · Tab 循环 · Esc 关闭</span>' +
+            '<div class="modal-actions" style="margin-top:0;">' +
+              '<button type="button" class="btn sm" id="modalCancelBtn" data-action="closeModal">取消</button>' +
+              '<button type="button" class="btn sm ' + (spec.destructive ? "danger" : "primary") + '" id="modalConfirmBtn" data-action="confirmModal">' + esc(spec.confirmLabel) + '</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    document.getElementById("ggOverlayLayer").innerHTML = html;
+
+    // Default focus on Cancel button when ConfirmDialog opens
+    if (state.modal) {
+      const cancelBtn = document.getElementById("modalCancelBtn");
+      if (cancelBtn) cancelBtn.focus();
+    }
+  }
+
+  /* ==================== MAIN RENDER ==================== */
+  function render() {
+    renderReviewBar();
+    renderTopbar();
+    renderSidebar();
+
+    const main = document.getElementById("ggMain");
+    if (state.scheme === "baseline") {
+      main.innerHTML = renderBaseline();
+    } else if (state.scheme === "planA") {
+      main.innerHTML = renderPlanA();
+    } else if (state.scheme === "planB") {
+      main.innerHTML = renderPlanB();
+    } else {
+      main.innerHTML = renderPlanC();
+    }
+
+    renderOverlays();
+  }
+
+  function closeModalAndRestoreFocus() {
+    const sel = state.lastTriggerSelector;
+    state.modal = null;
+    if (state.bizState === "modal") state.bizState = "normal";
+    render();
+    if (sel) {
+      const el = document.querySelector(sel);
+      if (el && typeof el.focus === "function") el.focus();
+    }
+    state.lastTriggerSelector = null;
+  }
+
+  function executeModalConfirm() {
+    if (!state.modal) return;
+    const kind = state.modal.kind;
+    if (kind === "resetPack") {
+      state.packSource = "内置资料";
+      state.packCanReset = false;
+      state.packHasUpdate = false;
+      state.packWarning = "";
+      pushNotif("positive", "已重置游戏资料包缓存", "当前已回退到内置资料 v" + state.packVersion);
+      state.baselinePackNotice = { tone: "accent", message: "已重置资料包缓存，当前使用内置资料。" };
+    } else if (kind === "betaChannel") {
+      state.updateChannel = "beta";
+      pushNotif("warning", "已切换到体验版更新通道", "正在按体验版通道检查更新");
+    } else if (kind === "rollback") {
+      pushNotif("neutral", "已启动版本回滚任务", "准备切换至版本 " + state.rollbackVersion);
+      state.baselineUpdateNotice = { tone: "info", message: "正在退出并回滚到 " + state.rollbackVersion + "。" };
+    } else if (kind === "resetUpdate") {
+      state.updatePhase = "upToDate";
+      state.updateFailureMsg = "";
+      state.updateRequiresRelease = false;
+      pushNotif("positive", "已重置应用更新状态", "保留已下载安装包，下次启动生效");
+      state.baselineAdvNotice = "已重置更新状态，保留 1 个已下载安装包；重启启动器后生效。";
+    } else if (kind === "clearCache") {
+      const freed = state.imageUsedMb;
+      state.imageUsedMb = 0;
+      pushNotif("positive", "已清理图片缓存", "释放 " + freed + " MB 磁盘空间");
+      state.baselineCacheNotice = { tone: "accent", message: "已清理图片缓存。" };
+    }
+    closeModalAndRestoreFocus();
+  }
+
+  /* ==================== EVENT DELEGATION ==================== */
+  document.addEventListener("click", function (e) {
+    const target = e.target.closest("[data-action]");
+    if (!target) {
+      // Click outside notification popover closes it
+      if (state.notifOpen && !e.target.closest("#notifPopover") && !e.target.closest("#btnNotifBell")) {
+        state.notifOpen = false;
+        renderOverlays();
+        renderTopbar();
+      }
+      return;
+    }
+
+    const action = target.getAttribute("data-action");
+    const val = target.getAttribute("data-val");
+
+    if (action === "backdropClose") {
+      if (e.target === target) closeModalAndRestoreFocus();
+      return;
+    }
+
+    if (action === "setScheme") {
+      state.scheme = val;
+      if (val === "baseline") state.notifOpen = false;
+      render();
+    } else if (action === "setTheme") {
+      state.theme = val;
+      state.themePref = val;
+      render();
+    } else if (action === "setThemePref") {
+      state.themePref = val;
+      if (val === "light" || val === "dark") state.theme = val;
+      pushNotif("neutral", "已切换界面主题", val === "system" ? "跟随系统外观" : (val === "dark" ? "深色模式" : "浅色模式"));
+      render();
+    } else if (action === "toggleThemeQuick") {
+      state.theme = state.theme === "dark" ? "light" : "dark";
+      state.themePref = state.theme;
+      render();
+    } else if (action === "setZoom") {
+      state.zoom = val;
+      renderReviewBar();
+      updateScale();
+    } else if (action === "setBizState") {
+      applyBizPreset(val);
+      render();
+    } else if (action === "setSection") {
+      state.section = val;
+      render();
+    } else if (action === "setBaselineTab") {
+      state.baselineTab = val;
+      render();
+    } else if (action === "jumpAnchor") {
+      state.planCAnchor = val;
+      render();
+      const el = document.getElementById("sec-" + val);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (action === "toggleSidebar") {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      render();
+    } else if (action === "setSidebarMode") {
+      state.sidebarCollapsed = val === "collapsed";
+      render();
+    } else if (action === "setCloseBehavior") {
+      state.closeBehavior = val;
+      pushNotif("neutral", "已更新关闭窗口行为", val === "tray" ? "关闭时最小化到托盘" : "关闭时直接退出应用");
+      render();
+    } else if (action === "selectWindowPreset") {
+      const parts = val.split("x");
+      state.savedWidth = Number(parts[0]);
+      state.savedHeight = Number(parts[1]);
+      state.draftWidth = String(state.savedWidth);
+      state.draftHeight = String(state.savedHeight);
+      state.windowError = "";
+      if (state.bizState === "unsaved") state.bizState = "normal";
+      pushNotif("positive", "窗口大小已保存为 " + state.savedWidth + " × " + state.savedHeight, "下次启动生效");
+      state.baselineWindowNotice = { tone: "accent", message: "窗口大小已保存为 " + state.savedWidth + " × " + state.savedHeight + "，下次启动生效。" };
+      render();
+    } else if (action === "saveWindowSize") {
+      const w = Number(state.draftWidth.trim());
+      const h = Number(state.draftHeight.trim());
+      if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0) {
+        state.windowError = "宽高需为正整数像素（例如 1920 × 1280）。";
+        state.baselineWindowNotice = { tone: "danger", message: state.windowError };
+        render();
+        return;
+      }
+      const cw = Math.max(760, Math.min(16384, w));
+      const ch = Math.max(600, Math.min(16384, h));
+      const clamped = cw !== w || ch !== h;
+      state.savedWidth = cw;
+      state.savedHeight = ch;
+      state.draftWidth = String(cw);
+      state.draftHeight = String(ch);
+      state.windowError = "";
+      if (state.bizState === "unsaved") state.bizState = "normal";
+      const msg = clamped
+        ? "已按允许范围调整为 " + cw + " × " + ch + "，下次启动生效"
+        : "窗口大小已保存为 " + cw + " × " + ch + "，下次启动生效";
+      pushNotif("positive", "已保存启动窗口尺寸", msg);
+      state.baselineWindowNotice = { tone: "accent", message: msg + "。" };
+      render();
+    } else if (action === "revertWindowSize") {
+      state.draftWidth = String(state.savedWidth);
+      state.draftHeight = String(state.savedHeight);
+      state.windowError = "";
+      if (state.bizState === "unsaved") state.bizState = "normal";
+      render();
+    } else if (action === "toggleLogin") {
+      state.loginEnabled = !state.loginEnabled;
+      pushNotif("positive", state.loginEnabled ? "已开启开机自启" : "已关闭开机自启", "Windows 登录项已同步");
+      render();
+    } else if (action === "refreshLogin") {
+      pushNotif("neutral", "已刷新 Windows 登录项状态", state.loginEnabled ? "当前状态：已开启" : "当前状态：未开启");
+      render();
+    } else if (action === "toggleAdmin") {
+      state.adminEnabled = !state.adminEnabled;
+      if (!state.adminEnabled) state.adminDeclined = false;
+      pushNotif("neutral", state.adminEnabled ? "已开启管理员启动" : "已关闭管理员启动", state.adminEnabled ? "下次启动时请求管理员权限" : "下次启动保持标准权限");
+      render();
+    } else if (action === "restartAdmin") {
+      state.adminElevated = true;
+      state.adminDeclined = false;
+      pushNotif("positive", "已以管理员身份运行", "系统提权重启模拟完成");
+      render();
+    } else if (action === "togglePackAuto") {
+      state.packAutoCheck = !state.packAutoCheck;
+      pushNotif("neutral", state.packAutoCheck ? "已开启资料包自动检查" : "已关闭资料包自动检查", "");
+      render();
+    } else if (action === "refreshPack") {
+      if (state.packHasUpdate) {
+        state.packVersion = state.packTargetVersion;
+        state.packSource = "本地缓存";
+        state.packHasUpdate = false;
+        state.packCanReset = true;
+        state.packWarning = "";
+        state.packCheckedAt = "2026-12-27 " + nowTimeText();
+        pushNotif("positive", "游戏资料包已更新至 v" + state.packVersion, "全站资料与成就目录已同步");
+        state.baselinePackNotice = { tone: "accent", message: "资料包已更新到版本 " + state.packVersion };
+      } else {
+        state.packWarning = "";
+        state.packCheckedAt = "2026-12-27 " + nowTimeText();
+        pushNotif("positive", "游戏资料包已是最新", "当前版本 v" + state.packVersion + " · " + state.packSource);
+        state.baselinePackNotice = { tone: "info", message: "当前游戏资料包已是最新版本。" };
+      }
+      render();
+    } else if (action === "setCacheLimit") {
+      state.imageLimitMb = Number(val);
+      if (state.imageUsedMb > state.imageLimitMb) state.imageUsedMb = state.imageLimitMb;
+      pushNotif("neutral", "图片缓存上限已设为 " + (state.imageLimitMb === 1024 ? "1 GB" : state.imageLimitMb + " MB"), "");
+      render();
+    } else if (action === "clearCacheDirect") {
+      const freed = state.imageUsedMb;
+      state.imageUsedMb = 0;
+      state.baselineCacheNotice = { tone: "accent", message: "已清理图片缓存（释放 " + freed + " MB）" };
+      render();
+    } else if (action === "openDir") {
+      const isData = val === "data";
+      const label = isData ? "数据目录" : "日志文件夹";
+      pushNotif("neutral", "已在文件管理器中打开" + label, isData ? state.dataDir : state.logsDir);
+      if (val === "logsAdv") {
+        state.baselineAdvNotice = "已在文件管理器中打开日志文件夹";
+      } else {
+        state.baselineDataNotice = { tone: "accent", message: "已在文件管理器中打开" + label };
+      }
+      render();
+    } else if (action === "copyPath") {
+      const pathText = val === "data" ? state.dataDir : state.logsDir;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pathText).catch(function () {});
+      }
+      pushNotif("positive", "已复制路径到剪贴板", pathText);
+      render();
+    } else if (action === "setLogLevel") {
+      state.logLevel = val;
+      const map = { error: "错误", warn: "警告", info: "信息", debug: "调试" };
+      pushNotif("neutral", "日志级别已设为「" + map[val] + "」", "仅记录至本地日志目录");
+      render();
+    } else if (action === "exportDiag") {
+      const fileName = "genshin-go-diagnostics-20261227-" + nowTimeText().replace(":", "") + "00.zip";
+      pushNotif("positive", "诊断包已保存到本机", fileName + "（仅存本机，不上传）");
+      state.baselineDataNotice = { tone: "accent", message: "诊断包已保存到 " + fileName + "（仅保存在本机）" };
+      render();
+    } else if (action === "toggleAdvanced") {
+      state.advancedOpen = !state.advancedOpen;
+      render();
+    } else if (action === "selectChannel") {
+      if (val === "beta" && state.updateChannel !== "beta") {
+        state.lastTriggerSelector = '[data-action="selectChannel"][data-val="beta"]';
+        state.modal = { kind: "betaChannel" };
+        render();
+      } else if (val === "stable" && state.updateChannel !== "stable") {
+        state.updateChannel = "stable";
+        pushNotif("neutral", "已切回稳定版更新通道", "");
+        render();
+      }
+    } else if (action === "toggleUpdateAuto") {
+      state.updateAutoCheck = !state.updateAutoCheck;
+      pushNotif("neutral", state.updateAutoCheck ? "已开启应用自动检查更新" : "已关闭应用自动检查更新", "");
+      render();
+    } else if (action === "toggleUpdateNotes") {
+      state.updateNotesExpanded = !state.updateNotesExpanded;
+      render();
+    } else if (action === "checkAppUpdate") {
+      if (state.updatePhase === "failed" || state.bizState === "error") {
+        state.updatePhase = "available";
+        state.updateFailureMsg = "";
+        state.updateRequiresRelease = false;
+        state.baselineUpdateNotice = null;
+        pushNotif("warning", "发现新版本 " + state.updateTargetVersion, "安装包 " + state.updateTotalMb + " MB");
+      } else if (state.updatePhase === "upToDate") {
+        state.updateCheckedAt = "2026-12-27 " + nowTimeText();
+        pushNotif("positive", "应用已是最新版本", "当前版本 " + state.appVersion + " · " + (state.updateChannel === "beta" ? "体验版" : "稳定版"));
+        state.baselineUpdateNotice = { tone: "accent", message: "已是最新版本。" };
+      } else {
+        state.updateCheckedAt = "2026-12-27 " + nowTimeText();
+        pushNotif("neutral", "已重新检查更新", "发现版本 " + state.updateTargetVersion);
+      }
+      render();
+    } else if (action === "startDownload") {
+      state.updatePhase = "downloading";
+      state.updateDownloadedMb = 2.4;
+      render();
+      stopDownloadTimer();
+      downloadTimer = setInterval(function () {
+        state.updateDownloadedMb = Math.min(state.updateTotalMb, state.updateDownloadedMb + 4.0);
+        if (state.updateDownloadedMb >= state.updateTotalMb) {
+          stopDownloadTimer();
+          state.updatePhase = "ready";
+          pushNotif("positive", "新版本 " + state.updateTargetVersion + " 下载完成", "可随时重启并安装更新");
+        }
+        render();
+      }, 450);
+    } else if (action === "cancelDownload") {
+      stopDownloadTimer();
+      state.updatePhase = "available";
+      pushNotif("neutral", "已取消更新下载", "已下载分片已保留");
+      render();
+    } else if (action === "skipVersion") {
+      state.updatePhase = "upToDate";
+      pushNotif("neutral", "已忽略版本 " + state.updateTargetVersion, "后续仍可手动检查更新");
+      render();
+    } else if (action === "installNow") {
+      state.appVersion = state.updateTargetVersion;
+      state.updatePhase = "upToDate";
+      state.bizState = "normal";
+      pushNotif("positive", "模拟更新完成：当前版本 v" + state.appVersion, "已保留全部本地设置与数据");
+      render();
+    } else if (action === "installOnQuit") {
+      pushNotif("neutral", "已设为退出后安装更新", "关闭启动器时将自动完成替换");
+      render();
+    } else if (action === "openRelease") {
+      pushNotif("neutral", "已在默认浏览器打开发布页", "Genshin-Go Releases");
+      render();
+    } else if (action === "openModal") {
+      state.lastTriggerSelector = target.id ? "#" + target.id : null;
+      state.modal = { kind: val };
+      render();
+    } else if (action === "switchModalKind") {
+      state.modal = { kind: val };
+      render();
+    } else if (action === "closeModal") {
+      closeModalAndRestoreFocus();
+    } else if (action === "confirmModal") {
+      executeModalConfirm();
+    } else if (action === "toggleNotif") {
+      state.notifOpen = !state.notifOpen;
+      render();
+    } else if (action === "closeNotif") {
+      state.notifOpen = false;
+      render();
+    } else if (action === "markAllRead") {
+      state.notifications.forEach(function (n) { n.unread = false; });
+      render();
+    } else if (action === "clearNotifs") {
+      state.notifications = [];
+      render();
+    } else if (action === "clearSearch") {
+      state.searchQuery = "";
+      render();
+    } else if (action === "inspectAudit" || action === "jumpAudit") {
+      state.activeAudit = val;
+      state.auditOpen = true;
+      const item = AUDITS.find(function (a) { return a.id === val; });
+      if (item && action === "jumpAudit" && item.jump) {
+        if (state.scheme === "baseline") state.scheme = item.jump.scheme;
+        if (item.jump.bizState) applyBizPreset(item.jump.bizState);
+        if (item.jump.section) {
+          state.section = item.jump.section;
+          state.planCAnchor = item.jump.section;
+        }
+        state.notifOpen = Boolean(item.jump.openNotif);
+      }
+      render();
+    } else if (action === "noopNav") {
+      pushNotif("neutral", "当前预览聚焦「系统设置」", "点击的「" + val + "」仅作侧栏外壳展示");
+      render();
+    }
+  });
+
+  document.addEventListener("input", function (e) {
+    const target = e.target;
+    const action = target.getAttribute("data-action");
+    if (action === "editWidth") {
+      state.draftWidth = target.value;
+      state.windowError = "";
+      const pos = target.selectionStart;
+      render();
+      const next = document.querySelector('[data-action="editWidth"]');
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    } else if (action === "editHeight") {
+      state.draftHeight = target.value;
+      state.windowError = "";
+      const pos = target.selectionStart;
+      render();
+      const next = document.querySelector('[data-action="editHeight"]');
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    } else if (action === "searchPlanC") {
+      state.searchQuery = target.value;
+      const pos = target.selectionStart;
+      render();
+      const next = document.getElementById("planCSearchInput");
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    }
+  });
+
+  document.addEventListener("change", function (e) {
+    const target = e.target;
+    if (target && target.getAttribute("data-action") === "changeLogLevel") {
+      state.logLevel = target.value;
+      const map = { error: "错误", warn: "警告", info: "信息", debug: "调试" };
+      pushNotif("neutral", "日志级别已设为「" + map[state.logLevel] + "」", "仅记录至本地日志目录");
+      render();
+    }
+  });
+
+  /* ==================== KEYBOARD: ESC & MODAL TAB TRAP ==================== */
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      if (state.modal) {
+        e.preventDefault();
+        closeModalAndRestoreFocus();
+        return;
+      }
+      if (state.notifOpen) {
+        e.preventDefault();
+        state.notifOpen = false;
+        render();
+        const bell = document.getElementById("btnNotifBell");
+        if (bell) bell.focus();
+        return;
+      }
+    }
+
+    if (e.key === "Tab" && state.modal) {
+      const container = document.getElementById("confirmModalCard");
+      if (!container) return;
+      const focusables = Array.prototype.slice.call(
+        container.querySelectorAll('button:not(:disabled), input:not(:disabled), [tabindex="0"]')
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (!container.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  });
+
+  document.getElementById("toggleAuditBtn").addEventListener("click", function () {
+    state.auditOpen = !state.auditOpen;
+    renderReviewBar();
+  });
+
+  document.getElementById("toggleTagsBtn").addEventListener("click", function () {
+    state.showAnnotations = !state.showAnnotations;
+    render();
+  });
+
+  /* ==================== TRUE 1920x1280 RESIZEOBSERVER SCALING ==================== */
+  const stageOuter = document.getElementById("stageOuter");
+  const stageViewport = document.getElementById("stageViewport");
+  const ggWindow = document.getElementById("ggWindow");
+  const scaleIndicator = document.getElementById("scaleIndicator");
+
+  function updateScale() {
+    const BASE_W = 1920;
+    const BASE_H = 1280;
+    let scale = 1;
+    if (state.zoom === "fit") {
+      const avail = Math.max(320, stageOuter.clientWidth - 24);
+      scale = Math.min(1, avail / BASE_W);
+      stageOuter.classList.remove("scale-100");
+    } else {
+      scale = 1;
+      stageOuter.classList.add("scale-100");
+    }
+    ggWindow.style.transform = "scale(" + scale + ")";
+    stageViewport.style.width = Math.round(BASE_W * scale) + "px";
+    stageViewport.style.height = Math.round(BASE_H * scale) + "px";
+    scaleIndicator.textContent = "画布 1920×1280 · " + Math.round(scale * 100) + "%";
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(updateScale).observe(stageOuter);
+  }
+  window.addEventListener("resize", updateScale);
+
+  render();
+  updateScale();
+})();
+</script>
+</body>
+</html>
