@@ -224,6 +224,9 @@ pub fn verify_pack(output: &Path, release_minimums: bool) -> Result<PackVerifyRe
             )));
         }
     }
+    if release_minimums {
+        validate_release_capabilities(catalog)?;
+    }
     if catalog.growth_table.is_none() {
         return Err(GenError::Pack(
             "encyclopedia-v3.json 缺少 growthTable".to_owned(),
@@ -269,10 +272,97 @@ fn write_artifact(root: &Path, name: &str, bytes: &[u8]) -> Result<(), GenError>
     std::fs::write(&path, bytes).map_err(|source| GenError::Io { path, source })
 }
 
+fn validate_release_capabilities(catalog: &EntityCatalog) -> Result<(), GenError> {
+    catalog.validate_ability_icons().map_err(|error| {
+        GenError::Pack(format!(
+            "encyclopedia-v3.json 缺少发布必需图标字段：{error}"
+        ))
+    })
+}
+
 fn encode_error(name: &str, error: &DataError) -> GenError {
     GenError::PackEncode(format!("{name}：{error}"))
 }
 
 fn decode_error(name: &str, error: &DataError) -> GenError {
     GenError::Pack(format!("{name}：{error}"))
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "fixture construction and assertions fail fast with their context"
+)]
+mod tests {
+    use super::*;
+    use genshin_data::container::GamePack;
+    use genshin_data::entities::CharacterDepots;
+
+    fn bundled_catalog() -> EntityCatalog {
+        let bytes = include_bytes!("../../../assets/encyclopedia-v3.json");
+        GamePack::<EntityCatalog>::from_bytes(bytes)
+            .expect("bundled encyclopedia pack parses")
+            .into_body()
+    }
+
+    fn single_character_mut(catalog: &mut EntityCatalog) -> &mut genshin_data::entities::Character {
+        catalog
+            .characters
+            .iter_mut()
+            .find(|character| matches!(character.skill_depots, CharacterDepots::Single(_)))
+            .expect("a single-depot character")
+    }
+
+    #[test]
+    fn release_capabilities_require_ability_icons_and_gacha_icon_names() {
+        let catalog = bundled_catalog();
+        validate_release_capabilities(&catalog).expect("bundled pack passes release capabilities");
+
+        let mut without_gacha = catalog.clone();
+        single_character_mut(&mut without_gacha)
+            .gacha_icon_name
+            .clear();
+        let error = validate_release_capabilities(&without_gacha)
+            .expect_err("missing gachaIconName must fail");
+        assert!(error.to_string().contains("gachaIconName"), "{error}");
+
+        let mut without_skill = catalog.clone();
+        if let CharacterDepots::Single(depot) =
+            &mut single_character_mut(&mut without_skill).skill_depots
+        {
+            depot.normal_attack.icon_name.clear();
+        }
+        let error = validate_release_capabilities(&without_skill)
+            .expect_err("missing combat skill iconName must fail");
+        assert!(
+            error.to_string().contains("normalAttack.iconName"),
+            "{error}"
+        );
+
+        let mut without_passive = catalog.clone();
+        if let CharacterDepots::Single(depot) =
+            &mut single_character_mut(&mut without_passive).skill_depots
+        {
+            depot.passives[0].icon_name.clear();
+        }
+        let error = validate_release_capabilities(&without_passive)
+            .expect_err("missing passive iconName must fail");
+        assert!(
+            error.to_string().contains("passives[0].iconName"),
+            "{error}"
+        );
+
+        let mut without_constellation = catalog;
+        if let CharacterDepots::Single(depot) =
+            &mut single_character_mut(&mut without_constellation).skill_depots
+        {
+            depot.constellations[0].icon_name.clear();
+        }
+        let error = validate_release_capabilities(&without_constellation)
+            .expect_err("missing constellation iconName must fail");
+        assert!(
+            error.to_string().contains("constellations[1].iconName"),
+            "{error}"
+        );
+    }
 }

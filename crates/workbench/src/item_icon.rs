@@ -150,13 +150,67 @@ pub(crate) fn official_asset_url(folder: &str, icon_name: &str) -> Option<String
     Some(format!("{ORIGIN}/{folder}/{icon_name}.png"))
 }
 
-/// Returns the official icon URL for one character skill, innate talent or
-/// constellation.
+/// One combat skill slot inside a character skill depot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AbilitySlot {
+    /// Normal attack.
+    NormalAttack,
+    /// Elemental skill.
+    ElementalSkill,
+    /// Elemental burst.
+    ElementalBurst,
+}
+
+impl AbilitySlot {
+    const fn override_key(self) -> &'static str {
+        match self {
+            Self::NormalAttack => "normalAttack",
+            Self::ElementalSkill => "elementalSkill",
+            Self::ElementalBurst => "elementalBurst",
+        }
+    }
+}
+
+/// Stable identity of one character ability, independent of pack icon names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AbilityKind {
+    /// One of the three combat skills.
+    Skill(AbilitySlot),
+    /// Innate talent by zero-based index.
+    Passive(usize),
+    /// Constellation by level 1..=6.
+    Constellation(u8),
+}
+
+/// Returns the official icon URL for one character ability with an explicit
+/// slot/index/level identity.
 ///
 /// The override tables map the character-scoped ability key to an official
-/// wiki icon. Characters without an independent ability asset fall back to
-/// their official avatar so the UI never receives a generated game-asset path
-/// that the game-record CDN does not serve.
+/// wiki icon, so an override is looked up directly by ability identity and
+/// does not depend on the pack's `iconName` field. Characters without an
+/// independent ability asset fall back to their official avatar so the UI
+/// never receives a generated game-asset path that the game-record CDN does
+/// not serve.
+pub(crate) fn ability_icon_url_by_kind(
+    data: &Data,
+    entry: EntryRef,
+    ability: AbilityKind,
+    icon_name: &str,
+    config_id: Option<&str>,
+    element: Option<&str>,
+) -> Option<String> {
+    let character = data.character(entry)?;
+    if let Some(url) = ability_override_url_for_kind(character, ability, element) {
+        return Some(url);
+    }
+    let icon_name = icon_name.trim();
+    if !is_safe_asset_name(icon_name) {
+        return None;
+    }
+    character_icon_url(data, entry, config_id)
+}
+
+/// Legacy icon-name entry point kept for callers without ability identity.
 pub(crate) fn ability_icon_url(
     data: &Data,
     entry: EntryRef,
@@ -164,13 +218,13 @@ pub(crate) fn ability_icon_url(
     config_id: Option<&str>,
     element: Option<&str>,
 ) -> Option<String> {
-    let icon_name = icon_name.trim();
-    if !is_safe_asset_name(icon_name) {
-        return None;
-    }
     let character = data.character(entry)?;
     if let Some(url) = ability_override_url(character, icon_name, element) {
         return Some(url);
+    }
+    let icon_name = icon_name.trim();
+    if !is_safe_asset_name(icon_name) {
+        return None;
     }
     character_icon_url(data, entry, config_id)
 }
@@ -180,41 +234,58 @@ fn ability_override_url(
     icon_name: &str,
     element: Option<&str>,
 ) -> Option<String> {
+    let icon_name = icon_name.trim();
+    if icon_name.is_empty() {
+        return None;
+    }
+    let (depot, _) = selected_skill_depot(character, element)?;
+    let ability = [
+        (AbilitySlot::NormalAttack, &depot.normal_attack),
+        (AbilitySlot::ElementalSkill, &depot.elemental_skill),
+        (AbilitySlot::ElementalBurst, &depot.elemental_burst),
+    ]
+    .into_iter()
+    .find_map(|(slot, skill)| {
+        (skill.icon_name.trim() == icon_name).then_some(AbilityKind::Skill(slot))
+    })
+    .or_else(|| {
+        depot
+            .passives
+            .iter()
+            .enumerate()
+            .find_map(|(index, passive)| {
+                (passive.icon_name.trim() == icon_name).then_some(AbilityKind::Passive(index))
+            })
+    })
+    .or_else(|| {
+        depot.constellations.iter().find_map(|constellation| {
+            (constellation.icon_name.trim() == icon_name)
+                .then_some(AbilityKind::Constellation(constellation.level))
+        })
+    })?;
+    ability_override_url_for_kind(character, ability, element)
+}
+
+fn ability_override_url_for_kind(
+    character: &Character,
+    ability: AbilityKind,
+    element: Option<&str>,
+) -> Option<String> {
     let (depot, element_key) = selected_skill_depot(character, element)?;
     let overrides = icon_overrides();
-    for (slot, skill) in [
-        ("normalAttack", &depot.normal_attack),
-        ("elementalSkill", &depot.elemental_skill),
-        ("elementalBurst", &depot.elemental_burst),
-    ] {
-        if skill.icon_name.trim() == icon_name {
-            let key = ability_override_key(character.key.as_str(), element_key, slot);
-            if let Some(url) = section_override_url(&overrides.skills, &key) {
-                return Some(url);
-            }
+    let (map, suffix) = match ability {
+        AbilityKind::Skill(slot) => (&overrides.skills, slot.override_key().to_owned()),
+        AbilityKind::Passive(index) => {
+            depot.passives.get(index)?;
+            (&overrides.passives, index.to_string())
         }
-    }
-    for (index, passive) in depot.passives.iter().enumerate() {
-        if passive.icon_name.trim() == icon_name {
-            let key = ability_override_key(character.key.as_str(), element_key, &index.to_string());
-            if let Some(url) = section_override_url(&overrides.passives, &key) {
-                return Some(url);
-            }
+        AbilityKind::Constellation(level) => {
+            depot.constellations.iter().find(|row| row.level == level)?;
+            (&overrides.constellations, level.to_string())
         }
-    }
-    for constellation in &depot.constellations {
-        if constellation.icon_name.trim() == icon_name {
-            let key = ability_override_key(
-                character.key.as_str(),
-                element_key,
-                &constellation.level.to_string(),
-            );
-            if let Some(url) = section_override_url(&overrides.constellations, &key) {
-                return Some(url);
-            }
-        }
-    }
-    None
+    };
+    let key = ability_override_key(character.key.as_str(), element_key, &suffix);
+    section_override_url(map, &key)
 }
 
 fn selected_skill_depot<'a>(

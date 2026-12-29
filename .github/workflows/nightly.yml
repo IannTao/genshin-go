@@ -120,6 +120,7 @@ jobs:
           $assets = @(
             @{ Url = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia-v3.json'; Name = 'encyclopedia-v3.json' },
             @{ Url = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/encyclopedia-v3.json.deflate'; Name = 'encyclopedia-v3.json.deflate' },
+            @{ Url = 'https://github.com/IannTao/genshin-go/releases/download/genshin-db/official-icon-overrides.json'; Name = 'official-icon-overrides.json' },
             @{ Url = 'https://github.com/IannTao/genshin-go/releases/download/game-data/game-data-v2.json'; Name = 'game-data-v2.json' },
             @{ Url = 'https://github.com/IannTao/genshin-go/releases/download/game-data/game-data-v2.json.deflate'; Name = 'game-data-v2.json.deflate' }
           )
@@ -134,6 +135,29 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cargo run --locked -p genshin-data-gen -- verify --dist '${{ steps.download.outputs.dist }}' --release-minimums
           if ($LASTEXITCODE -ne 0) { throw "已发布数据包校验失败（退出码 $LASTEXITCODE）" }
+      - name: Reconcile published encyclopedia assets with repo assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dist = '${{ steps.download.outputs.dist }}'
+          $pairs = @(
+            @{ Release = 'encyclopedia-v3.json'; Repo = 'assets/encyclopedia-v3.json' },
+            @{ Release = 'encyclopedia-v3.json.deflate'; Repo = 'assets/encyclopedia-v3.json.deflate' },
+            @{ Release = 'official-icon-overrides.json'; Repo = 'assets/official-icon-overrides.json' }
+          )
+          foreach ($pair in $pairs) {
+            $publishedPath = Join-Path $dist $pair.Release
+            $repoPath = Join-Path $PWD $pair.Repo
+            if (-not (Test-Path -LiteralPath $repoPath -PathType Leaf)) {
+              throw "仓库缺少待对账资产：$($pair.Repo)"
+            }
+            $published = (Get-FileHash -LiteralPath $publishedPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            $repo = (Get-FileHash -LiteralPath $repoPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($published -ne $repo) {
+              throw "已发布 $($pair.Release) 与 $($pair.Repo) 不一致（Release SHA-256 $published，仓库 $repo）；合并后请运行 ./scripts/publish-encyclopedia-v3.ps1 -Dist <dist> -Apply 重新发布"
+            }
+            Write-Host "已发布资产与仓库一致：$($pair.Release)（SHA-256 $published）"
+          }
       - name: Confirm legacy assets remain published
         shell: pwsh
         run: |

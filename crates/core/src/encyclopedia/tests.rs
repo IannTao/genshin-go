@@ -982,6 +982,149 @@ fn invalid_override_falls_back_to_bundled_without_network() -> Result<(), String
     Ok(())
 }
 
+fn strip_ability_icon_fields(value: &mut Value) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    object.remove("gachaIconName");
+    for key in ["normalAttack", "elementalSkill", "elementalBurst"] {
+        if let Some(skill) = object.get_mut(key).and_then(Value::as_object_mut) {
+            skill.remove("iconName");
+        }
+    }
+    for list_key in ["passives", "constellations"] {
+        if let Some(list) = object.get_mut(list_key).and_then(Value::as_array_mut) {
+            for entry in list {
+                if let Some(entry) = entry.as_object_mut() {
+                    entry.remove("iconName");
+                }
+            }
+        }
+    }
+    if let Some(depot) = object
+        .get_mut("skillDepots")
+        .and_then(Value::as_object_mut)
+        .and_then(|depots| depots.get_mut("depot"))
+    {
+        strip_ability_icon_fields(depot);
+        if let Some(depots) = depot.get_mut("skillDepots").and_then(Value::as_array_mut) {
+            for entry in depots {
+                if let Some(skills) = entry.get_mut("skills") {
+                    strip_ability_icon_fields(skills);
+                }
+            }
+        }
+    }
+}
+
+fn capability_less_document() -> Result<String, String> {
+    let mut value = bundled_value()?;
+    let characters = value
+        .get_mut("characters")
+        .and_then(Value::as_array_mut)
+        .ok_or("内置资料包缺少 characters")?;
+    for character in characters {
+        strip_ability_icon_fields(character);
+    }
+    String::from_utf8(resign(&value)?).map_err(|error| error.to_string())
+}
+
+#[test]
+fn old_cache_without_ability_icons_falls_back_to_bundled_and_is_discarded() -> Result<(), String> {
+    let dir = TempDir::new("capability-cache")?;
+    let document = capability_less_document()?;
+    write_cache(&dir.cache_path(), 1_000, &document)?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+
+    let data = encyclopedia.data()?;
+    assert_eq!(data.game_version(), bundled_game_version()?);
+    let status = encyclopedia.status();
+    assert_eq!(status.source, Source::Bundled);
+    assert_eq!(status.fetched_at, None);
+    let warning = status.warning.ok_or("缺少旧缓存回退告警")?;
+    assert!(warning.contains("缓存不可用"), "{warning}");
+    assert!(encyclopedia.needs_refresh_at(1_000));
+    assert!(!dir.cache_path().exists(), "旧能力缓存应被丢弃");
+    Ok(())
+}
+
+#[tokio::test]
+async fn old_cache_missing_ability_icons_is_not_adopted_on_refresh() -> Result<(), String> {
+    let dir = TempDir::new("capability-download")?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    let old = capability_less_document()?.into_bytes();
+    let transport = MemoryTransport::body(old);
+    let outcome = encyclopedia.refresh_with_transport(1_000, &transport).await;
+    let RefreshOutcome::Failed(message) = outcome else {
+        panic!("缺能力字段的下载资料包应被拒绝");
+    };
+    assert!(message.contains("能力图标字段"), "{message}");
+    assert_eq!(encyclopedia.status().source, Source::Bundled);
+    assert!(!dir.cache_path().exists());
+    Ok(())
+}
+
+#[test]
+fn cache_older_than_bundled_generated_at_falls_back_and_is_discarded() -> Result<(), String> {
+    let dir = TempDir::new("stale-cache-age")?;
+    let document = String::from_utf8(modified(|object| {
+        object.insert(
+            "generatedAt".into(),
+            Value::String("2000-01-01T00:00:00Z".into()),
+        );
+    })?)
+    .map_err(|error| error.to_string())?;
+    write_cache(&dir.cache_path(), 1_000, &document)?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    let data = encyclopedia.data()?;
+    assert_eq!(data.game_version(), bundled_game_version()?);
+    assert_eq!(encyclopedia.status().source, Source::Bundled);
+    assert_eq!(encyclopedia.status().fetched_at, None);
+    assert!(encyclopedia.needs_refresh_at(1_000));
+    assert!(!dir.cache_path().exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn download_older_than_bundled_generated_at_is_rejected() -> Result<(), String> {
+    let dir = TempDir::new("stale-download-age")?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    let older = modified(|object| {
+        object.insert(
+            "generatedAt".into(),
+            Value::String("2000-01-01T00:00:00Z".into()),
+        );
+    })?;
+    let transport = MemoryTransport::body(older);
+    let outcome = encyclopedia.refresh_with_transport(1_000, &transport).await;
+    let RefreshOutcome::Failed(message) = outcome else {
+        panic!("旧于内置资料包的下载应被拒绝");
+    };
+    assert!(message.contains("旧于内置资料包"), "{message}");
+    assert_eq!(encyclopedia.status().source, Source::Bundled);
+    assert!(!dir.cache_path().exists());
+    Ok(())
+}
+
+#[test]
+fn cache_with_newer_generated_at_is_still_used() -> Result<(), String> {
+    let dir = TempDir::new("newer-cache-age")?;
+    let document = String::from_utf8(modified(|object| {
+        object.insert(
+            "generatedAt".into(),
+            Value::String("2030-01-01T00:00:00Z".into()),
+        );
+    })?)
+    .map_err(|error| error.to_string())?;
+    write_cache(&dir.cache_path(), 1_000, &document)?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    let data = encyclopedia.data()?;
+    assert_eq!(encyclopedia.status().source, Source::Cache);
+    assert_eq!(data.generated_at(), "2030-01-01T00:00:00Z");
+    assert!(dir.cache_path().exists());
+    Ok(())
+}
+
 /// Opt-in real-network check that the release behind `DATA_URL` exists and
 /// still passes the production validation. Run it after publishing a pack:
 /// `cargo test --locked --lib published_release_asset -- --ignored`.

@@ -193,6 +193,61 @@ function verifyEncyclopedia(assetsDir, errors, notes) {
     }
   }
 
+  if (!Array.isArray(document.characters)) {
+    errors.push("encyclopedia-v3.json 缺少 characters 数组");
+  } else {
+    const missing = [];
+    const characterDepots = (character) => {
+      const depot = character?.skillDepots;
+      if (!depot || typeof depot !== "object") return [];
+      if (depot.kind === "single") return depot.depot ? [depot.depot] : [];
+      if (depot.kind === "traveler") {
+        return Array.isArray(depot.depot?.skillDepots)
+          ? depot.depot.skillDepots.map((entry) => entry?.skills)
+          : [];
+      }
+      return [];
+    };
+    for (const character of document.characters) {
+      const key = String(character?.key ?? "?");
+      if (typeof character?.gachaIconName !== "string" || character.gachaIconName.trim().length === 0) {
+        missing.push(`${key}.gachaIconName`);
+      }
+      const depots = characterDepots(character);
+      if (depots.length === 0) missing.push(`${key}.skillDepots`);
+      for (const depot of depots) {
+        if (!depot || typeof depot !== "object") {
+          missing.push(`${key}.skillDepots`);
+          continue;
+        }
+        for (const slot of ["normalAttack", "elementalSkill", "elementalBurst"]) {
+          const iconName = depot[slot]?.iconName;
+          if (typeof iconName !== "string" || iconName.trim().length === 0) {
+            missing.push(`${key}.${slot}.iconName`);
+          }
+        }
+        for (const listKey of ["passives", "constellations"]) {
+          const list = depot[listKey];
+          if (!Array.isArray(list) || list.length === 0) {
+            missing.push(`${key}.${listKey}`);
+            continue;
+          }
+          for (const [index, entry] of list.entries()) {
+            const iconName = entry?.iconName;
+            if (typeof iconName !== "string" || iconName.trim().length === 0) {
+              missing.push(`${key}.${listKey}[${index}].iconName`);
+            }
+          }
+        }
+      }
+    }
+    if (missing.length) {
+      errors.push(
+        `encyclopedia-v3.json 缺少能力/抽卡图标字段 ${missing.length} 处（如 ${missing.slice(0, 5).join(", ")}）`,
+      );
+    }
+  }
+
   if (errors.length === 0) {
     notes.push(
       `encyclopedia-v3.json（${plain.length} 字节，deflate ${deflated.length} 字节，checksum、解压字节与内容约束通过）`,
@@ -305,6 +360,22 @@ function runSelfTest() {
     version: 3,
     artifactSets: [{ key: "ExampleSet", twoPieceEffect: "攻击力提高18%。" }],
     achievements: [{ id: 1, commission: false }],
+    characters: [
+      {
+        key: "Example",
+        gachaIconName: "UI_Gacha_AvatarImg_Example",
+        skillDepots: {
+          kind: "single",
+          depot: {
+            normalAttack: { iconName: "Skill_A_01" },
+            elementalSkill: { iconName: "Skill_S_Example_01" },
+            elementalBurst: { iconName: "Skill_E_Example_01" },
+            passives: [{ iconName: "UI_Talent_Inherent_Example" }],
+            constellations: [{ level: 1, iconName: "UI_Talent_Example_1" }],
+          },
+        },
+      },
+    ],
   };
   const baseOverrides = {
     format: "genshin-go-official-icon-overrides",
@@ -500,6 +571,26 @@ function runSelfTest() {
         return writeFixture(encyclopedia);
       },
       /commission 不是布尔值/,
+    );
+
+    expectCase(
+      "角色缺少战斗技能 iconName",
+      () => {
+        const encyclopedia = structuredClone(baseEncyclopedia);
+        encyclopedia.characters[0].skillDepots.depot.normalAttack.iconName = "";
+        return writeFixture(encyclopedia);
+      },
+      /缺少能力\/抽卡图标字段/,
+    );
+
+    expectCase(
+      "角色缺少 gachaIconName",
+      () => {
+        const encyclopedia = structuredClone(baseEncyclopedia);
+        delete encyclopedia.characters[0].gachaIconName;
+        return writeFixture(encyclopedia);
+      },
+      /缺少能力\/抽卡图标字段/,
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
