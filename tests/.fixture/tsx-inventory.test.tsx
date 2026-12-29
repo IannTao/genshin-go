@@ -83,6 +83,13 @@ async function expectCardsIdle(
   }
 }
 
+async function selectOrder(app: TestApp, key: string, label: string): Promise<void> {
+  await pressWhenReady(app, "id:inventory-order");
+  await app.waitFor(`id:inventory-sort-${key}`, { timeout: 12000 });
+  await app.press(`id:inventory-sort-${key}`);
+  await app.waitFor(`id:inventory-order >> text:${label}`, { timeout: 12000 });
+}
+
 test("drives isolated fixture inventory triage settings and merged filter rules", async () => {
   const app = await openProfileApp({
     width: 1280,
@@ -207,11 +214,7 @@ test("keeps inventory cards unselected until clicked across tabs, views and filt
   await expectSingleSelection(app, "inventory-weapon-card-", 4, 0);
 
   // Sorting clears the explicit selection back to the empty state.
-  await pressWhenReady(app, "id:inventory-sort-name");
-  await app.waitUntil(
-    () => app.accessibility("id:inventory-sort-name")?.selected === true,
-    { timeout: 12000 },
-  );
+  await selectOrder(app, "name", "按名称");
   await waitForNoSelection(app, "inventory-weapon-card-", 4);
   await expectCardsIdle(app, "inventory-weapon-card-", 4);
 
@@ -295,11 +298,7 @@ test("keeps inventory cards unselected until clicked across tabs, views and filt
   await expectCardsIdle(app, "inventory-material-card-", 12);
   await pressWhenReady(app, "id:inventory-material-card-0");
   await expectSingleSelection(app, "inventory-material-card-", 12, 0);
-  await pressWhenReady(app, "id:inventory-sort-quantity");
-  await app.waitUntil(
-    () => app.accessibility("id:inventory-sort-quantity")?.selected === true,
-    { timeout: 12000 },
-  );
+  await selectOrder(app, "quantity", "按数量");
   await waitForNoSelection(app, "inventory-material-card-", 12);
   await expectCardsIdle(app, "inventory-material-card-", 12);
 }, 120000);

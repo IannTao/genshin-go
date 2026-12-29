@@ -1,5 +1,6 @@
 // Wide-desktop layout contract for the inventory artifact triage and filter views.
 import { expect, open, test } from "nsh/test";
+import { LIGHT } from "../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -24,6 +25,28 @@ function required(app: TestApp, selector: string) {
     throw new Error(`layout missing: ${selector}`);
   }
   return box;
+}
+
+function centerY(layout: { y: number; height: number }): number {
+  return layout.y + layout.height / 2;
+}
+
+function isTransparentColor(color: string | null | undefined): boolean {
+  if (!color) return true;
+  const normalized = color.toLowerCase();
+  return normalized === "transparent" || normalized.endsWith("00");
+}
+
+function expectToolbarCard(app: TestApp, selector: string) {
+  const style = app.viewStyle(selector);
+  expect(style?.backgroundColor?.toLowerCase()).toBe(`${LIGHT.card.toLowerCase()}ff`);
+  expect(
+    style?.borderColors?.every(
+      (color) => color.toLowerCase() === `${LIGHT.border.toLowerCase()}ff`,
+    ),
+  ).toBe(true);
+  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
 }
 
 test("keeps inventory artifact cards, triage rows and farm rules inside the wide content shell", async () => {
@@ -59,6 +82,10 @@ test("keeps inventory artifact cards, triage rows and farm rules inside the wide
   expect(inspector.width).toBe(360);
   expect(inspector.x).toBeGreaterThan(cards[2].x + cards[2].width - 0.5);
   expect(inspector.x + inspector.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  await app.waitFor("id:inventory-inspector-empty");
+  expect(app.shows("id:inventory-inspector-name")).toBe(false);
+  await app.press("id:inventory-artifact-card-0");
+  await app.waitFor("id:inventory-inspector-name");
   expect(required(app, "id:inventory-inspector-icon").width).toBe(64);
 
   await app.press("id:inventory-artifact-view-triage");
@@ -67,12 +94,30 @@ test("keeps inventory artifact cards, triage rows and farm rules inside the wide
   );
   const settings = required(app, "id:inventory-triage-settings");
   expect(settings.x + settings.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  expectToolbarCard(app, "id:inventory-triage-settings");
+  const triageReset = required(app, "id:inventory-triage-reset");
+  expect(triageReset.height).toBe(28);
+  expect(isTransparentColor(app.viewStyle("id:inventory-triage-reset")?.backgroundColor)).toBe(true);
+  expect(isTransparentColor(app.viewStyle("id:inventory-triage-reset")?.borderColors?.[0])).toBe(true);
+  expect(app.spanStyle("id:inventory-triage-reset >> text:恢复默认").fontSize).toBe(12);
+  expect(app.spanStyle("id:inventory-triage-reset >> text:恢复默认").fontWeight).toBe(500);
+  const triageLevel = required(app, "id:inventory-triage-level");
+  const triageLevelLabel = required(app, "id:inventory-triage-level-label");
+  expect(triageLevel.height).toBe(32);
+  expect(Math.abs(centerY(triageLevel) - centerY(triageLevelLabel))).toBeLessThanOrEqual(1);
+  expect(Math.abs(triageLevel.x - (triageLevelLabel.x + triageLevelLabel.width) - 6)).toBeLessThanOrEqual(1);
+  expect(app.shows("id:inventory-triage-level-label >> text:高等级保护阈值")).toBe(true);
+  const triageChip = required(app, "id:inventory-triage-filter-all");
+  expect(triageChip.height).toBe(28);
   const triageList = required(app, "id:inventory-triage-list");
   expect(triageList.x + triageList.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
   const triageCard = required(app, "id:inventory-triage-card-0");
   const triageRules = required(app, "id:inventory-triage-rules-0");
   expect(triageCard.x + triageCard.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
   expect(triageRules.x + triageRules.width).toBeLessThanOrEqual(triageCard.x + triageCard.width + 0.5);
+  await app.waitFor("id:inventory-inspector-empty");
+  await app.press("id:inventory-triage-card-0");
+  await app.waitFor("id:inventory-inspector-conclusion");
   expect(app.shows("id:inventory-inspector-conclusion")).toBe(true);
 
   await app.press("id:inventory-artifact-view-filters");
@@ -94,6 +139,23 @@ test("keeps inventory artifact cards, triage rows and farm rules inside the wide
   );
   const enhanceToolbar = required(app, "id:inventory-enhance-toolbar");
   expect(enhanceToolbar.x + enhanceToolbar.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
+  expectToolbarCard(app, "id:inventory-enhance-toolbar");
+  const enhanceTarget = required(app, "id:inventory-enhance-target");
+  const enhanceTargetLabel = required(app, "id:inventory-enhance-target-label");
+  expect(enhanceTarget.height).toBe(32);
+  expect(Math.abs(centerY(enhanceTarget) - centerY(enhanceTargetLabel))).toBeLessThanOrEqual(1);
+  expect(Math.abs(enhanceTarget.x - (enhanceTargetLabel.x + enhanceTargetLabel.width) - 6)).toBeLessThanOrEqual(1);
+  expect(app.shows("id:inventory-enhance-target-label >> text:目标角色")).toBe(true);
+  const enhanceSort = required(app, "id:inventory-enhance-sort");
+  const enhanceSortLabel = required(app, "id:inventory-enhance-sort-label");
+  expect(Math.abs(centerY(enhanceSort) - centerY(enhanceSortLabel))).toBeLessThanOrEqual(1);
+  expect(Math.abs(enhanceSort.x - (enhanceSortLabel.x + enhanceSortLabel.width) - 6)).toBeLessThanOrEqual(1);
+  expect(app.shows("id:inventory-enhance-sort-label >> text:排序方式")).toBe(true);
+  const enhanceRestore = required(app, "id:inventory-enhance-restore-all");
+  expect(enhanceRestore.height).toBe(28);
+  expect(isTransparentColor(app.viewStyle("id:inventory-enhance-restore-all")?.backgroundColor)).toBe(true);
+  expect(isTransparentColor(app.viewStyle("id:inventory-enhance-restore-all")?.borderColors?.[0])).toBe(true);
+  expect(app.spanStyle("id:inventory-enhance-restore-all >> text:恢复全部移出").fontSize).toBe(12);
   const enhanceList = required(app, "id:inventory-enhance-list");
   expect(enhanceList.x + enhanceList.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
   const enhanceCard = required(app, "id:inventory-enhance-card-0");

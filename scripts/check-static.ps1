@@ -760,9 +760,7 @@ try {
     # 8. 筛选工具栏共享原语门禁（#330 Phase 1）：禁止裸 PageToolbar、工具栏内堆叠
     #    CompactField 与页面自写 chip/工具栏样式。未迁移页面由下面的 allowlist 登记，
     #    Phase 2 每迁移一页即删除一条，最终清空。
-    $filterToolbarAllowlist = @{
-        'ui/inventory/InventoryPage.tsx' = 'Phase 2 B-05 背包 filter-bar 与对比/强化工具栏迁移'
-    }
+    $filterToolbarAllowlist = @{}
     $filterToolbarAllowlistFiles = @($filterToolbarAllowlist.Keys)
     foreach ($file in $tsxSources) {
         $rawContent = Get-Content -LiteralPath $file -Raw -Encoding UTF8

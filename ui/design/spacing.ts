@@ -59,6 +59,7 @@ export const TOOLBAR_CONTROL_HEIGHT = 32;
 export const TOOLBAR_CONTROL_PADDING_X = 10;
 export const TOOLBAR_SEARCH_WIDTH = 210;
 export const FILTER_BAR_SEARCH_WIDTH_220 = 220;
+export const INVENTORY_SNAPSHOT_SELECT_WIDTH = 268;
 export const TOOLBAR_VERSION_WIDTH = 128;
 export const TOOLBAR_SORT_WIDTH = 148;
 // Profile `.gg-toolbar` widths measured from the owned-character design.

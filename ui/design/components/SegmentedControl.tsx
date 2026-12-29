@@ -1,6 +1,8 @@
 import type { ViewRef } from "nsh";
 import { Text, View, reduceMotion, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { Icon, ICON_SMALL } from "./Icon";
+import { HintTooltip } from "./Tooltip";
 import { focusRing } from "./internal";
 import { RADIUS_CONTROL, RADIUS_INNER, SPACE_1, SPACE_3 } from "../spacing";
 import { p } from "../tokens";
@@ -16,10 +18,12 @@ import {
  * CARD-face thumb (1px subtle border, zero shadow). Pointer selection slides
  * the thumb over 160ms ease-out; keyboard arrow selection and reduced-motion
  * environments switch in 0ms. Roving focus, roles and states are unchanged.
+ * Options may declare an optional 16px `icon` for icon-only segmented actions
+ * (the label stays the accessible name and tooltip).
  */
 export function SegmentedControl(props: {
   label: string;
-  options: readonly { value: string; label: string; testID?: string }[];
+  options: readonly { value: string; label: string; testID?: string; icon?: string }[];
   value: string;
   onChange: (value: string) => void;
   testID?: string;
@@ -135,6 +139,9 @@ export function SegmentedControl(props: {
               checked: props.value === option.value,
               selected: props.value === option.value,
             }}
+            tooltip={
+              option.icon ? <HintTooltip label={option.label} placement="bottom" /> : undefined
+            }
             onMouseEnter={() => hovered[index].set(true)}
             onMouseLeave={() => hovered[index].set(false)}
             onPress={() => {
@@ -144,7 +151,8 @@ export function SegmentedControl(props: {
             style={{
               minHeight: 28,
               flex: props.fullWidth ? 1 : undefined,
-              justifyContent: props.fullWidth ? "center" : undefined,
+              alignItems: option.icon ? "center" : undefined,
+              justifyContent: props.fullWidth || option.icon ? "center" : undefined,
               paddingHorizontal: SPACE_3,
               paddingVertical: SPACE_1,
               borderRadius: RADIUS_INNER,
@@ -152,19 +160,31 @@ export function SegmentedControl(props: {
             }}
             focusVisibleStyle={focusRing()}
           >
-            <Text
-              style={{
-                fontSize: BODY,
-                fontWeight: props.value === option.value ? "500" : "400",
-                color:
+            {option.icon ? (
+              <Icon
+                markup={option.icon}
+                color={
                   props.value === option.value || hovered[index]()
                     ? p().ink
-                    : p().mutedInk,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {option.label}
-            </Text>
+                    : p().mutedInk
+                }
+                size={ICON_SMALL}
+              />
+            ) : (
+              <Text
+                style={{
+                  fontSize: BODY,
+                  fontWeight: props.value === option.value ? "500" : "400",
+                  color:
+                    props.value === option.value || hovered[index]()
+                      ? p().ink
+                      : p().mutedInk,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {option.label}
+              </Text>
+            )}
           </BaseButton>
         </View>
       ))}

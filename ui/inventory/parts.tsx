@@ -35,6 +35,8 @@ import {
   SPACE_2,
   SPACE_3,
   SPACE_4,
+  TOOLBAR_CONTROL_HEIGHT,
+  TOOLBAR_CONTROL_PADDING_X,
 } from "../design/spacing";
 import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../design/motion";
 import { p } from "../design/tokens";
@@ -353,7 +355,7 @@ export function SetFilterPopover(props: {
   const anchor = signal<ViewRef | null>(null);
   const selected = () =>
     props.options.find((option) => option.key === props.value) ?? null;
-  const selectedLabel = () => selected()?.label ?? "全部套装";
+  const selectedLabel = () => selected()?.label ?? "套装";
   const open = () => props.open;
   const choose = (key: string) => {
     props.onChange(key);
@@ -373,11 +375,11 @@ export function SetFilterPopover(props: {
         accessibilityState={{ expanded: open(), hasPopup: true }}
         onPress={() => props.onOpenChange(!open())}
         style={{
-          minHeight: CONTROL_HEIGHT,
-          minWidth: 132,
+          height: TOOLBAR_CONTROL_HEIGHT,
+          minWidth: 148,
           maxWidth: 240,
-          paddingHorizontal: SPACE_3,
-          paddingVertical: SPACE_2,
+          paddingHorizontal: TOOLBAR_CONTROL_PADDING_X,
+          paddingVertical: 0,
           borderRadius: RADIUS_CONTROL,
           borderWidth: 1,
           borderColor: open() ? p().focusRing : p().border,
@@ -411,7 +413,7 @@ export function SetFilterPopover(props: {
               testId="inventory-set-filter-icon"
               kind="artifact"
               rarity={selected()?.rarity ?? 5}
-              size={24}
+              size={20}
               accessibilityLabel={`${selectedLabel()} 生之花图标`}
             />
           </If>
@@ -419,7 +421,7 @@ export function SetFilterPopover(props: {
             style={{
               flexShrink: 1,
               minWidth: 0,
-              fontSize: CONTROL,
+              fontSize: META,
               fontWeight: "500",
               color: p().ink,
               fontVariant: ["tabular-nums"],

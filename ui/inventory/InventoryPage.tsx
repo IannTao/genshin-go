@@ -17,20 +17,20 @@ import {
   Button,
   Card,
   CardHeading,
-  CompactField,
   ConfirmDialog,
   DataTable,
   DisclosureSection,
   EmptyState,
+  FilterBar,
   FilterChip,
   FormRow,
   Hairline,
+  InlineField,
   LoadingNote,
   ModalDialog,
   NoticeBanner,
   PageHeader,
   PageTabs,
-  PageToolbar,
   Pagination,
   PillBadge,
   ProgressBar,
@@ -41,11 +41,16 @@ import {
   SelectControl,
   SwitchRow,
   TextInput,
+  ToolbarCard,
+  ToolbarGroup,
   type DataTableColumn,
 } from "../design/components";
+import { ICON_GRID, ICON_LOCK, ICON_TABLE } from "../design/icons";
 import { noticeTone } from "../design/components/internal";
 import {
   CONTENT_WIDE_MAX_WIDTH,
+  FILTER_BAR_SEARCH_WIDTH_220,
+  INVENTORY_SNAPSHOT_SELECT_WIDTH,
   MICRO,
   NARROW_CONTENT_WIDTH,
   OVERVIEW_ONE_COLUMN_WIDTH,
@@ -57,6 +62,7 @@ import {
   SPACE_3,
   SPACE_4,
   SPACE_7,
+  TOOLBAR_SORT_WIDTH,
 } from "../design/spacing";
 import { p } from "../design/tokens";
 import {
@@ -147,33 +153,59 @@ const ARTIFACT_VIEW_OPTIONS = [
   { value: "enhance", label: "强化推荐" },
 ] as const;
 const ITEM_VIEW_OPTIONS = [
-  { value: "grid", label: "网格" },
-  { value: "table", label: "表格" },
+  { value: "grid", label: "网格视图", icon: ICON_GRID },
+  { value: "table", label: "表格视图", icon: ICON_TABLE },
 ] as const;
 const RARITY_FILTERS = [
-  { value: "all", label: "全部" },
+  { value: "all", label: "全部星级" },
   { value: "5", label: "5 星" },
   { value: "4", label: "4 星" },
   { value: "3", label: "3 星" },
 ] as const;
 const SLOT_FILTERS = [
-  { value: "all", label: "全部" },
+  { value: "all", label: "全部位" },
   { value: "flower", label: "生之花" },
   { value: "plume", label: "死之羽" },
   { value: "sands", label: "时之沙" },
   { value: "goblet", label: "空之杯" },
   { value: "circlet", label: "理之冠" },
 ] as const;
-const LOCKED_FILTERS = [
-  { value: "all", label: "全部" },
-  { value: "locked", label: "已锁定" },
-  { value: "unlocked", label: "未锁定" },
+const WEAPON_TYPE_FILTERS = [
+  { value: "all", label: "全类型", query: "all" },
+  { value: "sword", label: "单手剑", query: "单手剑" },
+  { value: "polearm", label: "长柄武器", query: "长柄武器" },
+  { value: "bow", label: "弓", query: "弓" },
+  { value: "catalyst", label: "法器", query: "法器" },
 ] as const;
-const EQUIPPED_FILTERS = [
-  { value: "all", label: "全部" },
-  { value: "equipped", label: "已装备" },
-  { value: "unequipped", label: "未装备" },
-] as const;
+
+function orderDisplayLabel(key: string): string {
+  switch (key) {
+    case "name":
+      return "按名称";
+    case "level":
+      return "按等级";
+    case "quantity":
+      return "按数量";
+    default:
+      return "按品质";
+  }
+}
+
+function rowMatchesQuery(row: InventoryRow, rawQuery: string): boolean {
+  const query = rawQuery.trim();
+  if (query === "") return true;
+  const lowered = query.toLowerCase();
+  return (
+    row.name.toLowerCase().includes(lowered) ||
+    row.key.toLowerCase().includes(lowered) ||
+    row.typeLabel.includes(query) ||
+    "武器".includes(query) ||
+    row.subtitle.includes(query) ||
+    row.detail.includes(query) ||
+    String(row.rarity) === query ||
+    `${row.rarity}星` === query
+  );
+}
 
 function pushReceipt(
   notice: InventoryNotice,
@@ -580,121 +612,6 @@ function InventoryTableView(props: {
   );
 }
 
-function ArtifactFilterBar(props: {
-  rarity: string;
-  slot: string;
-  setKey: string;
-  locked: string;
-  equipped: string;
-  query: string;
-  options: readonly InventorySetOption[];
-  totalCount: number;
-  popoverOpen: boolean;
-  onPopoverOpen: (open: boolean) => void;
-  onRarity: (value: string) => void;
-  onSlot: (value: string) => void;
-  onSetKey: (value: string) => void;
-  onLocked: (value: string) => void;
-  onEquipped: (value: string) => void;
-  onReset: () => void;
-}) {
-  const active = () =>
-    props.rarity !== "all" ||
-    props.slot !== "all" ||
-    props.setKey !== "all" ||
-    props.locked !== "all" ||
-    props.equipped !== "all" ||
-    props.query.trim() !== "";
-  const group = (
-    label: string,
-    items: readonly { value: string; label: string }[],
-    value: string,
-    prefix: string,
-    onSelect: (next: string) => void,
-  ) => (
-    <View
-      testID={`inventory-filter-${prefix}`}
-      style={{
-        minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_1,
-      }}
-    >
-      <Text style={{ fontSize: META, color: p().mutedInk, marginRight: SPACE_1 }}>
-        {label}
-      </Text>
-      <Each of={items} key={(item) => item.value}>
-        {(item) => (
-          <FilterChip
-            testID={`inventory-filter-${prefix}-${item().value}`}
-            label={item().label}
-            selected={value === item().value}
-            onPress={() => onSelect(item().value)}
-          />
-        )}
-      </Each>
-    </View>
-  );
-  return (
-    <View
-      testID="inventory-artifact-filters"
-      style={{
-        width: "100%",
-        minWidth: 0,
-        padding: SPACE_3,
-        gap: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        backgroundColor: p().subtleCellBg,
-      }}
-    >
-      <View
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
-        {group("星级", RARITY_FILTERS, props.rarity, "rarity", props.onRarity)}
-        {group("部位", SLOT_FILTERS, props.slot, "slot", props.onSlot)}
-        {group("锁定", LOCKED_FILTERS, props.locked, "locked", props.onLocked)}
-        {group("装备", EQUIPPED_FILTERS, props.equipped, "equipped", props.onEquipped)}
-        <View
-          testID="inventory-filter-set"
-          style={{
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: SPACE_1,
-          }}
-        >
-          <Text style={{ fontSize: META, color: p().mutedInk }}>套装</Text>
-          <SetFilterPopover
-            open={props.popoverOpen}
-            onOpenChange={props.onPopoverOpen}
-            value={props.setKey}
-            options={props.options}
-            totalCount={props.totalCount}
-            onChange={props.onSetKey}
-          />
-        </View>
-        <Button
-          testID="inventory-filter-reset"
-          label="重置筛选"
-          variant="secondary"
-          disabled={!active()}
-          onPress={props.onReset}
-        />
-      </View>
-    </View>
-  );
-}
-
 function TriageCard(props: {
   row: InventoryTriageRow;
   selected: boolean;
@@ -915,16 +832,9 @@ function TriageControlBar(props: {
   };
   const total = () => Math.max(1, props.summary.find((item) => item.key === "all")?.count ?? 1);
   return (
-    <View
+    <ToolbarCard
       testID="inventory-triage-settings"
-      style={{
-        width: "100%",
-        minWidth: 0,
-        padding: SPACE_3,
-        gap: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        backgroundColor: p().subtleCellBg,
-      }}
+      style={{ flexDirection: "column", alignItems: "stretch" }}
     >
       <View
         style={{
@@ -933,56 +843,61 @@ function TriageControlBar(props: {
           flexDirection: "row",
           flexWrap: "wrap",
           alignItems: "center",
-          gap: SPACE_4,
+          justifyContent: "space-between",
+          gap: SPACE_2,
         }}
       >
-        <SwitchRow
-          compact
-          testID="inventory-triage-protect-four-star"
-          label="四星保护"
-          checked={props.settings.protectFourStar}
-          onChange={(checked) => props.onSave({ protectFourStar: checked })}
-        />
-        <SwitchRow
-          compact
-          testID="inventory-triage-protect-equipped"
-          label="已装备保护"
-          checked={props.settings.protectEquipped}
-          onChange={(checked) => props.onSave({ protectEquipped: checked })}
-        />
-        <SwitchRow
-          compact
-          testID="inventory-triage-protect-high-level"
-          label="高等级保护"
-          checked={props.settings.protectHighLevel}
-          onChange={(checked) => props.onSave({ protectHighLevel: checked })}
-        />
-        <If when={props.settings.protectHighLevel}>
-          <CompactField
-            label="高等级保护阈值"
-            testID="inventory-triage-level-field"
-            labelTestID="inventory-triage-level-label"
-          >
-            <SelectControl
+        <ToolbarGroup testID="inventory-triage-controls" style={{ gap: SPACE_4 }}>
+          <SwitchRow
+            compact
+            testID="inventory-triage-protect-four-star"
+            label="四星保护"
+            checked={props.settings.protectFourStar}
+            onChange={(checked) => props.onSave({ protectFourStar: checked })}
+          />
+          <SwitchRow
+            compact
+            testID="inventory-triage-protect-equipped"
+            label="已装备保护"
+            checked={props.settings.protectEquipped}
+            onChange={(checked) => props.onSave({ protectEquipped: checked })}
+          />
+          <SwitchRow
+            compact
+            testID="inventory-triage-protect-high-level"
+            label="高等级保护"
+            checked={props.settings.protectHighLevel}
+            onChange={(checked) => props.onSave({ protectHighLevel: checked })}
+          />
+          <If when={props.settings.protectHighLevel}>
+            <InlineField
               label="高等级保护阈值"
-              dense
-              testID="inventory-triage-level"
-              value={String(props.settings.highLevelMin)}
-              options={thresholdOptions()}
-              onChange={(value) => props.onSave({ highLevelMin: Number(value) })}
-              style={{ width: 112 }}
-            />
-          </CompactField>
-        </If>
-        <View style={{ flex: 1, minWidth: 0 }} />
-        <Button
-          testID="inventory-triage-reset"
-          label="恢复默认"
-          variant="secondary"
-          tooltip="重置整理保护规则"
-          controlRef={(node) => props.resetRef(node)}
-          onPress={props.onReset}
-        />
+              testID="inventory-triage-level-field"
+              labelTestID="inventory-triage-level-label"
+            >
+              <SelectControl
+                label="高等级保护阈值"
+                size="sm"
+                testID="inventory-triage-level"
+                value={String(props.settings.highLevelMin)}
+                options={thresholdOptions()}
+                onChange={(value) => props.onSave({ highLevelMin: Number(value) })}
+                style={{ width: 112 }}
+              />
+            </InlineField>
+          </If>
+        </ToolbarGroup>
+        <ToolbarGroup align="end" testID="inventory-triage-actions">
+          <Button
+            testID="inventory-triage-reset"
+            label="恢复默认"
+            variant="ghost"
+            size="xs"
+            tooltip="重置整理保护规则"
+            controlRef={(node) => props.resetRef(node)}
+            onPress={props.onReset}
+          />
+        </ToolbarGroup>
       </View>
       <Hairline />
       <View
@@ -1008,17 +923,7 @@ function TriageControlBar(props: {
           )}
         </Each>
       </View>
-      <View
-        testID="inventory-triage-filters"
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
+      <ToolbarGroup testID="inventory-triage-filters">
         <Each of={props.summary} key={(item) => item.key}>
           {(item) => (
             <FilterChip
@@ -1029,8 +934,8 @@ function TriageControlBar(props: {
             />
           )}
         </Each>
-      </View>
-    </View>
+      </ToolbarGroup>
+    </ToolbarCard>
   );
 }
 
@@ -1512,59 +1417,51 @@ function InventoryEnhanceView(props: {
         />
       </If>
       <If when={props.data != null && response()?.error == null}>
-        <PageToolbar testID="inventory-enhance-toolbar">
-          <CompactField
-            label="目标角色"
-            testID="inventory-enhance-target-field"
-            labelTestID="inventory-enhance-target-label"
-          >
-            <SelectControl
+        <ToolbarCard testID="inventory-enhance-toolbar">
+          <ToolbarGroup testID="inventory-enhance-toolbar-left">
+            <InlineField
               label="目标角色"
-              dense
-              testID="inventory-enhance-target"
-              menuTestID="inventory-enhance-target-menu"
-              value={props.targetId}
-              options={targetOptions()}
-              onChange={props.onTarget}
-              style={{ width: 220 }}
-              menuWidth={280}
-            />
-          </CompactField>
-          <If when={currentTarget()}>
-            <OwnerBadge
-              name={currentTarget()?.characterName ?? currentTarget()?.label ?? ""}
-              icon={currentTarget()?.icon ?? null}
-              size={24}
-              testID="inventory-enhance-target-avatar"
-            />
-          </If>
-          <CompactField
-            label="排序方式"
-            testID="inventory-enhance-sort-field"
-            labelTestID="inventory-enhance-sort-label"
-          >
-            <SegmentedControl
+              testID="inventory-enhance-target-field"
+              labelTestID="inventory-enhance-target-label"
+            >
+              <SelectControl
+                label="目标角色"
+                size="sm"
+                testID="inventory-enhance-target"
+                menuTestID="inventory-enhance-target-menu"
+                value={props.targetId}
+                options={targetOptions()}
+                onChange={props.onTarget}
+                style={{ width: 220 }}
+                menuWidth={280}
+              />
+            </InlineField>
+            <If when={currentTarget()}>
+              <OwnerBadge
+                name={currentTarget()?.characterName ?? currentTarget()?.label ?? ""}
+                icon={currentTarget()?.icon ?? null}
+                size={24}
+                testID="inventory-enhance-target-avatar"
+              />
+            </If>
+            <InlineField
               label="排序方式"
-              testID="inventory-enhance-sort"
-              value={props.sort}
-              options={[
-                { value: "expectedGain", label: "期望增分" },
-                { value: "probability", label: "提升概率" },
-              ]}
-              onChange={props.onSort}
-            />
-          </CompactField>
-          <View
-            style={{
-              flex: 1,
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "flex-end",
-              gap: SPACE_2,
-            }}
-          >
+              testID="inventory-enhance-sort-field"
+              labelTestID="inventory-enhance-sort-label"
+            >
+              <SegmentedControl
+                label="排序方式"
+                testID="inventory-enhance-sort"
+                value={props.sort}
+                options={[
+                  { value: "expectedGain", label: "期望增分" },
+                  { value: "probability", label: "提升概率" },
+                ]}
+                onChange={props.onSort}
+              />
+            </InlineField>
+          </ToolbarGroup>
+          <ToolbarGroup align="end" testID="inventory-enhance-toolbar-right">
             <Text
               testID="inventory-enhance-excluded-count"
               style={{
@@ -1578,12 +1475,13 @@ function InventoryEnhanceView(props: {
             <Button
               testID="inventory-enhance-restore-all"
               label="恢复全部移出"
-              variant="secondary"
+              variant="ghost"
+              size="xs"
               disabled={(response()?.excludedCount ?? 0) === 0}
               onPress={props.onRestore}
             />
-          </View>
-        </PageToolbar>
+          </ToolbarGroup>
+        </ToolbarCard>
         <If when={(response()?.total ?? 0) > 0}>
           <View
             testID="inventory-enhance-summary"
@@ -2109,46 +2007,50 @@ function CompareView(props: {
       </If>
       <If when={diff()?.available !== false && diff()?.enough === true}>
         <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-          <PageToolbar testID="inventory-compare-toolbar">
-            <CompactField
-              label="基准快照"
-              testID="inventory-compare-base-field"
-              labelTestID="inventory-compare-base-label"
-            >
-              <SelectControl
+          <ToolbarCard testID="inventory-compare-toolbar">
+            <ToolbarGroup testID="inventory-compare-toolbar-left">
+              <InlineField
                 label="基准快照"
-                testID="inventory-compare-base"
-                menuTestID="inventory-compare-base-menu"
-                value={baseValue()}
-                options={snapshotOptions()}
-                onChange={(value) => {
-                  const id = pickId(value);
-                  if (Number.isFinite(id)) props.onBaseId(id);
-                }}
-                style={{ width: 268 }}
-                menuWidth={360}
-              />
-            </CompactField>
-            <CompactField
-              label="对比快照"
-              testID="inventory-compare-target-field"
-              labelTestID="inventory-compare-target-label"
-            >
-              <SelectControl
+                testID="inventory-compare-base-field"
+                labelTestID="inventory-compare-base-label"
+              >
+                <SelectControl
+                  label="基准快照"
+                  size="sm"
+                  testID="inventory-compare-base"
+                  menuTestID="inventory-compare-base-menu"
+                  value={baseValue()}
+                  options={snapshotOptions()}
+                  onChange={(value) => {
+                    const id = pickId(value);
+                    if (Number.isFinite(id)) props.onBaseId(id);
+                  }}
+                  style={{ width: INVENTORY_SNAPSHOT_SELECT_WIDTH }}
+                  menuWidth={360}
+                />
+              </InlineField>
+              <InlineField
                 label="对比快照"
-                testID="inventory-compare-target"
-                menuTestID="inventory-compare-target-menu"
-                value={targetValue()}
-                options={snapshotOptions()}
-                onChange={(value) => {
-                  const id = pickId(value);
-                  if (Number.isFinite(id)) props.onTargetId(id);
-                }}
-                style={{ width: 268 }}
-                menuWidth={360}
-              />
-            </CompactField>
-          </PageToolbar>
+                testID="inventory-compare-target-field"
+                labelTestID="inventory-compare-target-label"
+              >
+                <SelectControl
+                  label="对比快照"
+                  size="sm"
+                  testID="inventory-compare-target"
+                  menuTestID="inventory-compare-target-menu"
+                  value={targetValue()}
+                  options={snapshotOptions()}
+                  onChange={(value) => {
+                    const id = pickId(value);
+                    if (Number.isFinite(id)) props.onTargetId(id);
+                  }}
+                  style={{ width: INVENTORY_SNAPSHOT_SELECT_WIDTH }}
+                  menuWidth={360}
+                />
+              </InlineField>
+            </ToolbarGroup>
+          </ToolbarCard>
           <If when={diff()?.error != null}>
             <AlertBanner tone="danger" message={diff()?.error ?? "无法对比所选快照"} />
           </If>
@@ -2742,6 +2644,7 @@ function InventoryBrowser(props: {
   rarityFilter: string;
   slotFilter: string;
   setFilter: string;
+  weaponTypeFilter: string;
   lockedFilter: string;
   equippedFilter: string;
   setPopoverOpen: boolean;
@@ -2778,6 +2681,7 @@ function InventoryBrowser(props: {
   onRarityFilter: (value: string) => void;
   onSlotFilter: (value: string) => void;
   onSetFilter: (value: string) => void;
+  onWeaponTypeFilter: (value: string) => void;
   onLockedFilter: (value: string) => void;
   onEquippedFilter: (value: string) => void;
   onSetPopoverOpen: (open: boolean) => void;
@@ -2799,16 +2703,47 @@ function InventoryBrowser(props: {
   const setOptions = () => data()?.setOptions ?? [];
   const setTotalCount = () =>
     setOptions().reduce((sum, option) => sum + option.count, 0);
+  const hasActiveFilters = () =>
+    props.query.trim() !== "" ||
+    props.rarityFilter !== "all" ||
+    props.slotFilter !== "all" ||
+    props.setFilter !== "all" ||
+    props.weaponTypeFilter !== "all" ||
+    props.lockedFilter !== "all" ||
+    props.equippedFilter !== "all";
   const masterDirection = () => (props.columns >= 4 ? "row" : "column");
   return (
     <View style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}>
-      <PageTabs
-        label="背包分类"
-        testIDPrefix="inventory-category"
-        value={props.tab}
-        options={TAB_OPTIONS}
-        onChange={props.onTab}
-      />
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: SPACE_2,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <PageTabs
+            label="背包分类"
+            testIDPrefix="inventory-category"
+            value={props.tab}
+            options={TAB_OPTIONS}
+            onChange={props.onTab}
+          />
+        </View>
+        <If when={props.tab === "artifacts"}>
+          <SegmentedControl
+            label="圣遗物视图"
+            testID="inventory-artifact-view"
+            value={props.artifactView}
+            options={ARTIFACT_VIEW_OPTIONS}
+            onChange={props.onArtifactView}
+          />
+        </If>
+      </View>
       <If when={props.tab === "compare"}>
         <CompareView
           diff={props.diff}
@@ -2821,52 +2756,148 @@ function InventoryBrowser(props: {
         />
       </If>
       <If when={props.tab !== "compare"}>
-        <PageToolbar testID="inventory-toolbar">
-          <If when={props.category === "artifacts"}>
-            <SegmentedControl
-              label="圣遗物视图"
-              testID="inventory-artifact-view"
-              value={props.artifactView}
-              options={ARTIFACT_VIEW_OPTIONS}
-              onChange={props.onArtifactView}
-            />
-          </If>
-          <If when={showList()}>
-            <SegmentedControl
-              label="背包排序"
-              testID="inventory-order"
-              value={props.order}
-              options={orders().map((option) => ({
-                value: option.key,
-                label: option.label,
-                testID: option.testId,
-              }))}
-              onChange={props.onOrder}
-            />
-            <View style={{ flex: 1, minWidth: 180, maxWidth: 320 }}>
-              <CompactField
-                label="查找背包物品"
-                testID="inventory-search-field"
-                labelTestID="inventory-search-label"
+        <If when={showList()}>
+          <FilterBar testID="inventory-toolbar">
+            <ToolbarGroup testID="inventory-toolbar-left">
+              <TextInput
+                testID="inventory-search"
+                size="sm"
+                accessibilityLabel="查找背包物品"
+                placeholder="按名称、词条或角色搜索"
+                value={props.query}
+                onChange={({ value }) => props.onQuery(value)}
+                style={{ width: FILTER_BAR_SEARCH_WIDTH_220 }}
+              />
+              <ToolbarGroup
+                testID="inventory-filter-rarity"
+                style={{ gap: SPACE_1, flexWrap: "nowrap" }}
               >
-                <TextInput
-                  testID="inventory-search"
-                  accessibilityLabel="查找背包物品"
-                  placeholder="按名称、类型或品质查找"
-                  value={props.query}
-                  onChange={({ value }) => props.onQuery(value)}
+                <Each of={RARITY_FILTERS} key={(item) => item.value}>
+                  {(item) => (
+                    <FilterChip
+                      testID={`inventory-filter-rarity-${item().value}`}
+                      label={item().label}
+                      selected={props.rarityFilter === item().value}
+                      onPress={() => props.onRarityFilter(item().value)}
+                    />
+                  )}
+                </Each>
+              </ToolbarGroup>
+              <If when={props.category === "weapons"}>
+                <ToolbarGroup
+                  testID="inventory-filter-weapon-type"
+                  style={{ gap: SPACE_1, flexWrap: "nowrap" }}
+                >
+                  <Each of={WEAPON_TYPE_FILTERS} key={(item) => item.value}>
+                    {(item) => (
+                      <FilterChip
+                        testID={`inventory-filter-weapon-type-${item().value}`}
+                        label={item().label}
+                        selected={props.weaponTypeFilter === item().value}
+                        onPress={() => props.onWeaponTypeFilter(item().value)}
+                      />
+                    )}
+                  </Each>
+                </ToolbarGroup>
+              </If>
+              <If when={props.category === "artifacts"}>
+                <ToolbarGroup
+                  testID="inventory-filter-slot"
+                  style={{ gap: SPACE_1, flexWrap: "nowrap" }}
+                >
+                  <Each of={SLOT_FILTERS} key={(item) => item.value}>
+                    {(item) => (
+                      <FilterChip
+                        testID={`inventory-filter-slot-${item().value}`}
+                        label={item().label}
+                        selected={props.slotFilter === item().value}
+                        onPress={() => props.onSlotFilter(item().value)}
+                      />
+                    )}
+                  </Each>
+                </ToolbarGroup>
+                <View
+                  testID="inventory-filter-set"
+                  style={{ minWidth: 0, flexShrink: 0 }}
+                >
+                  <SetFilterPopover
+                    open={props.setPopoverOpen}
+                    onOpenChange={props.onSetPopoverOpen}
+                    value={props.setFilter}
+                    options={setOptions()}
+                    totalCount={setTotalCount()}
+                    onChange={props.onSetFilter}
+                  />
+                </View>
+              </If>
+              <If when={props.category !== "materials"}>
+                <ToolbarGroup
+                  testID="inventory-filter-locked"
+                  style={{ gap: SPACE_1, flexWrap: "nowrap" }}
+                >
+                  <FilterChip
+                    testID="inventory-filter-locked-locked"
+                    label="已锁定"
+                    icon={ICON_LOCK}
+                    selected={props.lockedFilter === "locked"}
+                    onPress={() =>
+                      props.onLockedFilter(
+                        props.lockedFilter === "locked" ? "all" : "locked",
+                      )
+                    }
+                  />
+                </ToolbarGroup>
+                <ToolbarGroup
+                  testID="inventory-filter-equipped"
+                  style={{ gap: SPACE_1, flexWrap: "nowrap" }}
+                >
+                  <FilterChip
+                    testID="inventory-filter-equipped-equipped"
+                    label="已装备"
+                    selected={props.equippedFilter === "equipped"}
+                    onPress={() =>
+                      props.onEquippedFilter(
+                        props.equippedFilter === "equipped" ? "all" : "equipped",
+                      )
+                    }
+                  />
+                </ToolbarGroup>
+              </If>
+            </ToolbarGroup>
+            <ToolbarGroup align="end" testID="inventory-toolbar-right">
+              <If when={hasActiveFilters()}>
+                <Button
+                  testID="inventory-filter-reset"
+                  label="重置"
+                  variant="ghost"
+                  size="xs"
+                  onPress={props.onResetFilters}
                 />
-              </CompactField>
-            </View>
-            <SegmentedControl
-              label="物品视图"
-              testID="inventory-view"
-              value={props.itemView}
-              options={ITEM_VIEW_OPTIONS}
-              onChange={props.onItemView}
-            />
-          </If>
-        </PageToolbar>
+              </If>
+              <SelectControl
+                label="排序方式"
+                size="sm"
+                testID="inventory-order"
+                menuTestID="inventory-order-menu"
+                value={props.order}
+                options={orders().map((option) => ({
+                  value: option.key,
+                  label: orderDisplayLabel(option.key),
+                  testID: option.testId,
+                }))}
+                onChange={props.onOrder}
+                style={{ width: TOOLBAR_SORT_WIDTH }}
+              />
+              <SegmentedControl
+                label="物品视图"
+                testID="inventory-view"
+                value={props.itemView}
+                options={ITEM_VIEW_OPTIONS}
+                onChange={props.onItemView}
+              />
+            </ToolbarGroup>
+          </FilterBar>
+        </If>
 
         <If when={data()?.categoryRecordsMissing || data()?.missingText != null}>
           <Text style={{ fontSize: CONTROL, color: p().ink }}>
@@ -2999,27 +3030,6 @@ function InventoryBrowser(props: {
             testID="inventory-master"
             style={{ flex: 1, minWidth: 0, width: "100%", gap: SPACE_3 }}
           >
-            <If when={props.category === "artifacts" && props.artifactView === "all"}>
-              <ArtifactFilterBar
-                rarity={props.rarityFilter}
-                slot={props.slotFilter}
-                setKey={props.setFilter}
-                locked={props.lockedFilter}
-                equipped={props.equippedFilter}
-                query={props.query}
-                options={setOptions()}
-                totalCount={setTotalCount()}
-                popoverOpen={props.setPopoverOpen}
-                onPopoverOpen={props.onSetPopoverOpen}
-                onRarity={props.onRarityFilter}
-                onSlot={props.onSlotFilter}
-                onSetKey={props.onSetFilter}
-                onLocked={props.onLockedFilter}
-                onEquipped={props.onEquippedFilter}
-                onReset={props.onResetFilters}
-              />
-            </If>
-
             <If when={props.category === "artifacts" && props.artifactView === "triage"}>
               <InventoryTriageView
                 data={props.triageData}
@@ -3228,6 +3238,10 @@ export function InventoryPage(props: InventoryPageProps) {
     props.uid();
     return "all";
   });
+  const weaponTypeFilter = linkedSignal(() => {
+    props.uid();
+    return "all";
+  });
   const lockedFilter = linkedSignal(() => {
     props.uid();
     return "all";
@@ -3345,6 +3359,7 @@ export function InventoryPage(props: InventoryPageProps) {
     rarityFilter();
     slotFilter();
     setFilter();
+    weaponTypeFilter();
     lockedFilter();
     equippedFilter();
     triageFilter();
@@ -3367,7 +3382,7 @@ export function InventoryPage(props: InventoryPageProps) {
     if (!props.active()) return null;
     props.uid();
     revision();
-    return browseInventory({
+    const request = {
       category: category(),
       order: order(),
       query: query(),
@@ -3380,7 +3395,64 @@ export function InventoryPage(props: InventoryPageProps) {
       set: setFilter(),
       locked: lockedFilter(),
       equipped: equippedFilter(),
-    });
+    };
+    if (category() === "weapons" && weaponTypeFilter() !== "all") {
+      const typeLabel =
+        WEAPON_TYPE_FILTERS.find((item) => item.value === weaponTypeFilter())?.query ??
+        weaponTypeFilter();
+      const collected: InventoryRow[] = [];
+      let first: InventoryBrowseResponse | null = null;
+      let currentPage = 0;
+      let pageCount = 1;
+      do {
+        const response = browseInventory({
+          ...request,
+          query: typeLabel,
+          page: currentPage,
+          pageSize: 60,
+        });
+        if (!response.available) return response;
+        if (first == null) first = response;
+        collected.push(
+          ...(response.rows ?? []).filter((row) => row.typeLabel === typeLabel),
+        );
+        pageCount = Math.max(1, response.pageCount ?? 1);
+        currentPage += 1;
+      } while (currentPage < pageCount && currentPage < 20);
+      if (first == null) return null;
+      const needle = query().trim();
+      const filtered =
+        needle === ""
+          ? collected
+          : collected.filter((row) => rowMatchesQuery(row, needle));
+      const total = filtered.length;
+      const localPageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+      const safePage = Math.min(page(), localPageCount - 1);
+      const start = safePage * PAGE_SIZE;
+      const rows = filtered.slice(start, start + PAGE_SIZE).map((row, offset) => ({
+        ...row,
+        position: start + offset,
+      }));
+      const orderName =
+        (first.orders ?? []).find((option) => option.key === order())?.label ??
+        orderDisplayLabel(order()).replace(/^按/, "");
+      const title = first.categoryLabel ?? "武器";
+      return {
+        ...first,
+        rows,
+        total,
+        page: safePage,
+        pageCount: localPageCount,
+        summary:
+          total === 0
+            ? null
+            : `${title} · 共 ${total} 项 · 第 ${safePage + 1}/${localPageCount} 页 · ${orderName}`,
+        emptyKind: total === 0 ? "no-match" : null,
+        emptyTitle: total === 0 ? `没有符合条件的${title}` : null,
+        emptyMessage: null,
+      };
+    }
+    return browseInventory(request);
   });
 
   const diffData = computed<InventoryDiffResponse | null>(() => {
@@ -3508,6 +3580,9 @@ export function InventoryPage(props: InventoryPageProps) {
       setFilter.set("all");
       lockedFilter.set("all");
       equippedFilter.set("all");
+    }
+    if (next !== "weapons") {
+      weaponTypeFilter.set("all");
     }
     if (next === "materials") {
       if (order() === "level") order.set("rarity");
@@ -3841,6 +3916,7 @@ export function InventoryPage(props: InventoryPageProps) {
     rarityFilter.set("all");
     slotFilter.set("all");
     setFilter.set("all");
+    weaponTypeFilter.set("all");
     lockedFilter.set("all");
     equippedFilter.set("all");
     query.set("");
@@ -4141,6 +4217,7 @@ export function InventoryPage(props: InventoryPageProps) {
                             rarityFilter={rarityFilter()}
                             slotFilter={slotFilter()}
                             setFilter={setFilter()}
+                            weaponTypeFilter={weaponTypeFilter()}
                             lockedFilter={lockedFilter()}
                             equippedFilter={equippedFilter()}
                             setPopoverOpen={setPopoverOpen()}
@@ -4208,6 +4285,11 @@ export function InventoryPage(props: InventoryPageProps) {
                             onSetFilter={(value) => {
                               setFilter.set(value);
                               page.set(0);
+                            }}
+                            onWeaponTypeFilter={(value) => {
+                              weaponTypeFilter.set(value);
+                              page.set(0);
+                              setPopoverOpen.set(false);
                             }}
                             onLockedFilter={(value) => {
                               lockedFilter.set(value);
