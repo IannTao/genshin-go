@@ -2538,6 +2538,28 @@ pub(crate) fn format_bytes(bytes: u64) -> String {
     }
 }
 
+#[cfg(all(test, target_os = "windows"))]
+pub(super) fn unique_test_directory(prefix: &str) -> Result<PathBuf, String> {
+    static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    for _ in 0..64 {
+        let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "{prefix}-{}-{nanos}-{sequence}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Err(format!("无法创建唯一测试临时目录：{prefix}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

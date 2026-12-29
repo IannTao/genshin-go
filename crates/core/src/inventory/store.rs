@@ -1059,6 +1059,53 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn decode_counter_is_isolated_per_thread() -> Result<(), Box<dyn std::error::Error>> {
+        use std::sync::{Arc, Barrier};
+
+        let db = TempDb::open("genshin-go-inventory-decode-counter")?;
+        let captured = Inventory {
+            weapons: Vec::new(),
+            artifacts: Vec::new(),
+            materials: BTreeMap::from([("Mora".into(), 7)]),
+        };
+        save_captured_inventory(&db, "123456789", &captured, 1_760_000_000_000)?;
+        let id = list(&db, "123456789")?
+            .first()
+            .ok_or("missing seeded snapshot")?
+            .id;
+        reset_inventory_decode_count();
+
+        let read_done = Arc::new(Barrier::new(2));
+        let main_checked = Arc::new(Barrier::new(2));
+        let worker_db = (*db).clone();
+        let worker_read_done = Arc::clone(&read_done);
+        let worker_main_checked = Arc::clone(&main_checked);
+        let worker = std::thread::spawn(move || -> Result<usize, String> {
+            reset_inventory_decode_count();
+            let _ = read(&worker_db, "123456789", id)?;
+            let count = inventory_decode_count();
+            worker_read_done.wait();
+            worker_main_checked.wait();
+            Ok(count)
+        });
+
+        read_done.wait();
+        assert_eq!(
+            inventory_decode_count(),
+            0,
+            "another thread's inventory decode must not pollute this thread's counter"
+        );
+        let _ = read(&db, "123456789", id)?;
+        assert_eq!(inventory_decode_count(), 1);
+        main_checked.wait();
+        let worker_count = worker
+            .join()
+            .map_err(|_| "decode counter worker panicked")??;
+        assert_eq!(worker_count, 1);
+        Ok(())
+    }
+
     fn imported_archive(
         uid: &str,
         captured_at: &str,

@@ -24,6 +24,12 @@
     （nextest 在本仓库进程开销更慢），sccache 通过 -UseSccache 显式启用，lld-link
     不自动启用（切换链接器会改变 Cargo 指纹导致热 target 重建），CI 行为不变。
 
+    实际执行阶段的调用会按仓库根路径 hash 获取当前用户会话级命名互斥锁，同一 worktree
+    同一时间只允许一个 check-windows 门禁运行；默认立即失败并提示已有门禁在跑，可用
+    -LockWaitSeconds 设置有限等待。锁在 try/finally 与异常路径释放；-SelfTest、
+    -LockSelfTest、-Changed -PlanOnly 与内部 NshWorker 子进程不加锁，避免自测嵌套或并行
+    NSH 子进程互锁。
+
 .PARAMETER OnlyNsh
     只跑 NSH 根项目与隔离夹具的检查及测试，跳过 Rust 与脚本阶段。
 
@@ -64,7 +70,16 @@
     构建或测试。
 
 .PARAMETER SelfTest
-    只运行 -Changed 改动面分类的离线自测并退出，供脚本门禁回归使用。
+    只运行 -Changed 改动面分类与互斥锁的离线自测并退出，供脚本门禁回归使用。
+
+.PARAMETER LockWaitSeconds
+    执行阶段获取互斥锁的最长等待秒数（非负整数）。默认 0：发现同仓库已有门禁在跑时
+    立即明确报错退出；设为正数时最多等待指定秒数，超时仍报错退出。不影响 -SelfTest、
+    -LockSelfTest 与 -Changed -PlanOnly。
+
+.PARAMETER LockSelfTest
+    只运行跨进程命名互斥锁行为的离线自测（子进程持锁时快速失败、释放后可获取），
+    不执行构建或测试。
 
 .PARAMETER UseSccache
     显式启用本机已安装的 sccache 作为 RUSTC_WRAPPER；未安装时给出安装提示并失败。
@@ -85,6 +100,8 @@ param(
     [string]$BaseRef,
     [switch]$PlanOnly,
     [switch]$SelfTest,
+    [int]$LockWaitSeconds = 0,
+    [switch]$LockSelfTest,
     [switch]$UseSccache,
     [string]$NshWorker
 )
@@ -111,6 +128,9 @@ if (-not $Changed -and -not [string]::IsNullOrWhiteSpace($BaseRef)) {
 }
 if (-not $Changed -and $PlanOnly) {
     throw '参数 -PlanOnly 只能与 -Changed 同用'
+}
+if ($LockWaitSeconds -lt 0) {
+    throw '参数 -LockWaitSeconds 不能为负数'
 }
 
 # Keep Chinese check output and `gh` JSON readable in Windows terminals.
@@ -248,6 +268,138 @@ function Get-CheckChangePlan([string]$RequestedBase) {
     }
 }
 
+function Get-CheckWindowsLockName {
+    $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+    $normalized = $root.TrimEnd('\', '/').ToLowerInvariant()
+    $bytes = [Text.Encoding]::UTF8.GetBytes($normalized)
+    $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 16).ToLowerInvariant()
+    return "GenshinGo.CheckWindows.$hash"
+}
+
+function Enter-CheckWindowsLock {
+    param(
+        [string]$Name,
+        [int]$WaitSeconds
+    )
+    $mutex = [Threading.Mutex]::new($false, $Name)
+    try {
+        $acquired = $false
+        try {
+            $acquired = $mutex.WaitOne([TimeSpan]::FromSeconds($WaitSeconds))
+        } catch [Threading.AbandonedMutexException] {
+            Write-Host "检测到上次异常退出遗留的门禁互斥锁，已接管：$Name"
+            $acquired = $true
+        }
+        if (-not $acquired) {
+            $hint = if ($WaitSeconds -gt 0) {
+                "等待 $WaitSeconds 秒后仍被占用"
+            } else {
+                '已立即失败；可用 -LockWaitSeconds 等待现有门禁结束'
+            }
+            throw "同一仓库已有 check-windows 门禁在运行（互斥锁 $Name 被占用，$hint）。请等待其结束或确认无其他 worker 在运行后重试。"
+        }
+        return $mutex
+    } catch {
+        try { $mutex.Dispose() } catch {}
+        throw
+    }
+}
+
+function Exit-CheckWindowsLock {
+    param($Mutex)
+    if ($null -eq $Mutex) { return }
+    try { $Mutex.ReleaseMutex() } catch {}
+    try { $Mutex.Dispose() } catch {}
+}
+
+function Invoke-CheckWindowsLockSelfTest {
+    $name = 'GenshinGo.CheckWindows.SelfTest.' + [guid]::NewGuid().ToString('N')
+    $childScript = @"
+`$mutex = [Threading.Mutex]::new(`$false, '$name')
+try {
+    if (-not `$mutex.WaitOne(5000)) { [Console]::Error.WriteLine('child lock timeout'); exit 3 }
+    [Console]::Out.WriteLine('LOCKED')
+    [Console]::Out.Flush()
+    [void][Console]::In.ReadLine()
+} finally {
+    try { `$mutex.ReleaseMutex() } catch {}
+    try { `$mutex.Dispose() } catch {}
+}
+"@
+    $pwshPath = (Get-Process -Id $PID).Path
+    if ([string]::IsNullOrWhiteSpace($pwshPath)) { $pwshPath = 'pwsh' }
+    $psi = [Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $pwshPath
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $psi.ArgumentList.Add('-NoProfile')
+    $psi.ArgumentList.Add('-NonInteractive')
+    $psi.ArgumentList.Add('-Command')
+    $psi.ArgumentList.Add($childScript)
+    $child = [Diagnostics.Process]::Start($psi)
+    if ($null -eq $child) { throw '互斥锁自测失败：无法启动持锁子进程' }
+    try {
+        $readTask = $child.StandardOutput.ReadLineAsync()
+        if (-not $readTask.Wait(10000)) {
+            throw '互斥锁自测失败：持锁子进程未在 10 秒内就绪'
+        }
+        if ($readTask.Result -ne 'LOCKED') {
+            $err = $child.StandardError.ReadToEnd()
+            throw "互斥锁自测失败：持锁子进程输出异常（$($readTask.Result) / $err）"
+        }
+        $probe = [Threading.Mutex]::new($false, $name)
+        try {
+            $acquired = $probe.WaitOne(0)
+            if ($acquired) {
+                $probe.ReleaseMutex()
+                throw '互斥锁自测失败：持锁子进程持有时仍能获取互斥锁'
+            }
+        } finally {
+            $probe.Dispose()
+        }
+        $threw = $false
+        $message = ''
+        try {
+            $null = Enter-CheckWindowsLock -Name $name -WaitSeconds 0
+        } catch {
+            $threw = $true
+            $message = $_.Exception.Message
+        }
+        if (-not $threw -or $message -notmatch '已有 check-windows 门禁在运行') {
+            throw "互斥锁自测失败：占用时 Enter-CheckWindowsLock 未明确失败（$message）"
+        }
+        $child.StandardInput.WriteLine('release')
+        $child.StandardInput.Flush()
+        if (-not $child.WaitForExit(10000)) {
+            throw '互斥锁自测失败：持锁子进程未在释放信号后退出'
+        }
+        if ($child.ExitCode -ne 0) {
+            $err = $child.StandardError.ReadToEnd()
+            throw "互斥锁自测失败：持锁子进程退出码 $($child.ExitCode)（$err）"
+        }
+        $lock = Enter-CheckWindowsLock -Name $name -WaitSeconds 0
+        Exit-CheckWindowsLock -Mutex $lock
+        $lockAgain = Enter-CheckWindowsLock -Name $name -WaitSeconds 0
+        Exit-CheckWindowsLock -Mutex $lockAgain
+        $expectedName = Get-CheckWindowsLockName
+        if ($expectedName -notmatch '^GenshinGo\.CheckWindows\.[0-9a-f]{16}$') {
+            throw "互斥锁自测失败：锁名格式异常（$expectedName）"
+        }
+        Write-Host "check-windows.ps1 互斥锁自测通过：$name（跨进程占用快速失败、释放后可重新获取；仓库锁名 $expectedName）"
+    } finally {
+        try {
+            if ($null -ne $child -and -not $child.HasExited) {
+                $child.Kill($true)
+                [void]$child.WaitForExit(5000)
+            }
+        } catch {}
+        try { $child.Dispose() } catch {}
+    }
+}
+
 function Invoke-CheckWindowsSelfTest {
     $cases = @(
         @{ Name = '纯文档'; Paths = @('README.md', 'docs/performance/sccache.md', 'AGENTS.md'); Expected = 'DocsScripts' },
@@ -273,6 +425,12 @@ function Invoke-CheckWindowsSelfTest {
     }
     if ($failed) { throw 'check-windows.ps1 -Changed 范围分类自测失败' }
     Write-Host 'check-windows.ps1 -Changed 范围分类自测通过'
+    Invoke-CheckWindowsLockSelfTest
+}
+
+if ($LockSelfTest) {
+    Invoke-CheckWindowsLockSelfTest
+    exit 0
 }
 
 if ($SelfTest) {
@@ -336,6 +494,14 @@ $optionalTools = [ordered]@{
     RustLld      = Find-RustLld
     CargoNextest = Resolve-OptionalExecutable @('cargo-nextest', 'cargo-nextest.exe')
 }
+
+$lockName = Get-CheckWindowsLockName
+$checkWindowsLock = $null
+if (-not $PlanOnly) {
+    $checkWindowsLock = Enter-CheckWindowsLock -Name $lockName -WaitSeconds $LockWaitSeconds
+    Write-Host "已获取门禁互斥锁：$lockName（-LockWaitSeconds=$LockWaitSeconds）"
+}
+try {
 
 $overallClock = [Diagnostics.Stopwatch]::StartNew()
 $stageResults = [Collections.Generic.List[object]]::new()
@@ -1001,6 +1167,11 @@ try {
             ./scripts/check-windows.ps1 -SelfTest
             if ($LASTEXITCODE -ne 0) { throw "check-windows 增量范围分类离线自测失败（退出码 $LASTEXITCODE）" }
         }
+        Invoke-TimedStage -Name '资料包发布脚本离线自测' -Body {
+            Write-Host '资料包发布脚本仓库资产组装离线自测'
+            ./scripts/publish-encyclopedia-v3.ps1 -SelfTest
+            if ($LASTEXITCODE -ne 0) { throw "资料包发布脚本仓库资产组装离线自测失败（退出码 $LASTEXITCODE）" }
+        }
     }
 
     if ($Fast) {
@@ -1350,5 +1521,11 @@ try {
     }
     if (-not $suppressStageSummary) {
         Write-StageSummary
+    }
+}
+} finally {
+    if ($null -ne $checkWindowsLock) {
+        Exit-CheckWindowsLock -Mutex $checkWindowsLock
+        $checkWindowsLock = $null
     }
 }

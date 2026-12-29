@@ -820,6 +820,12 @@ mod tests {
         transfer: FixtureTransfer,
     }
 
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
     impl Fixture {
         fn clean(self) -> Result<(), String> {
             fs::remove_dir_all(&self.root).map_err(io_error)
@@ -914,12 +920,7 @@ mod tests {
     }
 
     fn fixture() -> Result<Fixture, String> {
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("genshin-go-verify-test-{seed}"));
-        fs::create_dir(&root).map_err(io_error)?;
+        let root = super::super::unique_test_directory("genshin-go-verify-test")?;
         let game = root.join("Genshin Impact Game");
         fs::create_dir_all(game.join("YuanShen_Data/Chinese")).map_err(io_error)?;
         fs::write(game.join("config.ini"), CONFIG).map_err(io_error)?;
@@ -1479,17 +1480,13 @@ mod tests {
         assert!(crate::game_install::runtime::probe_writable(
             &std::env::temp_dir()
         ));
-        let not_a_directory = std::env::temp_dir().join(format!(
-            "genshin-go-probe-file-{}",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |span| span.as_nanos())
-        ));
+        let probe_dir = super::super::unique_test_directory("genshin-go-probe-file")?;
+        let not_a_directory = probe_dir.join("file");
         fs::write(&not_a_directory, b"x").map_err(io_error)?;
         assert!(!crate::game_install::runtime::probe_writable(
             &not_a_directory
         ));
-        fs::remove_file(&not_a_directory).map_err(io_error)?;
+        fs::remove_dir_all(&probe_dir).map_err(io_error)?;
         Ok(())
     }
 }

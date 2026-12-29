@@ -569,7 +569,6 @@ mod tests {
             Mutex,
             atomic::{AtomicUsize, Ordering},
         },
-        time::SystemTime,
     };
 
     const OLD_EXE: &[u8] = b"old-exe-virtual-content";
@@ -889,17 +888,7 @@ mod tests {
         reason = "one fixture builds the complete official response set"
     )]
     fn fixture(bundle_size: Option<u64>) -> Result<Fixture, String> {
-        static FIXTURE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
-        let sequence = FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "genshin-go-preload-test-{}-{seed}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&root).map_err(io_error)?;
+        let root = super::super::unique_test_directory("genshin-go-preload-test")?;
         // On CI `temp_dir()` is the 8.3 short form (`RUNNER~1`), while the app
         // stores canonical paths (`runneradmin`). Canonicalising once makes the
         // fixture and every journal comparison agree; `normalize_directory` is

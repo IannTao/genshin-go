@@ -240,21 +240,40 @@ fn replace_file(from: &Path, to: &Path) -> Result<(), String> {
 
     let from: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
     let to: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
-    #[expect(
-        unsafe_code,
-        reason = "Windows atomically replaces the file using two live UTF-16 paths"
-    )]
-    unsafe {
-        MoveFileExW(
-            PCWSTR(from.as_ptr()),
-            PCWSTR(to.as_ptr()),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
+    let mut attempt = 0_u32;
+    loop {
+        #[expect(
+            unsafe_code,
+            reason = "Windows atomically replaces the file using two live UTF-16 paths"
+        )]
+        let result = unsafe {
+            MoveFileExW(
+                PCWSTR(from.as_ptr()),
+                PCWSTR(to.as_ptr()),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        match result {
+            Ok(()) => return Ok(()),
+            Err(error) if attempt < 9 && is_transient_replace_error(&error) => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(u64::from(attempt) * 2));
+            }
+            Err(error) => {
+                log::warn!("替换目标文件失败：{error}");
+                return Err("无法写入目标文件，请检查目录权限或磁盘空间后重试。".to_owned());
+            }
+        }
     }
-    .map_err(|error| {
-        log::warn!("替换目标文件失败：{error}");
-        "无法写入目标文件，请检查目录权限或磁盘空间后重试。".to_owned()
-    })
+}
+
+#[cfg(target_os = "windows")]
+fn is_transient_replace_error(error: &windows::core::Error) -> bool {
+    let raw = error.code().0.cast_unsigned();
+    // Windows Defender, Search Indexer, or backup filters can briefly hold a
+    // freshly written file, so MoveFileExW reports access denied or a sharing
+    // violation until the scan releases its handle.
+    raw == 0x8007_0005 || raw == 0x8007_0020
 }
 
 #[cfg(not(target_os = "windows"))]

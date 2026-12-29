@@ -918,7 +918,6 @@ mod tests {
         future::Future,
         pin::Pin,
         sync::atomic::{AtomicUsize, Ordering},
-        time::SystemTime,
     };
 
     fn patch_build() -> Result<sophon::PatchBuild, String> {
@@ -1141,17 +1140,7 @@ mod tests {
         reason = "one fixture builds the complete official response set"
     )]
     fn update_fixture() -> Result<UpdateFixture, String> {
-        static FIXTURE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
-        let sequence = FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "genshin-go-update-test-{}-{seed}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&root).map_err(io_error)?;
+        let root = super::super::unique_test_directory("genshin-go-update-test")?;
         // On CI `temp_dir()` is the 8.3 short form (`RUNNER~1`), while the app
         // stores canonical paths (`runneradmin`). Canonicalising once makes the
         // fixture and every journal comparison agree; `normalize_directory` is

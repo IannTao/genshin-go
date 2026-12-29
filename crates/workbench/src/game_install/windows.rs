@@ -781,12 +781,7 @@ mod tests {
         reason = "one fixture covers pause, a failed default save, and a retry after publishing"
     )]
     fn retries_default_save_after_publishing_without_redownloading() -> Result<(), String> {
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("genshin-go-install-test-{seed}"));
-        fs::create_dir(&root).map_err(io_error)?;
+        let root = super::super::unique_test_directory("genshin-go-install-test")?;
         let app_data = AppDataDir::new(&root)?;
         let settings_path = app_data.settings_path();
         let settings = crate::settings::Settings::open(&settings_path);
@@ -914,12 +909,7 @@ mod tests {
 
     #[test]
     fn rejects_a_journal_with_a_relative_parent() -> Result<(), String> {
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("genshin-go-journal-{seed}"));
-        fs::create_dir(&root).map_err(io_error)?;
+        let root = super::super::unique_test_directory("genshin-go-journal")?;
         let app_data = AppDataDir::new(&root)?;
         fs::write(
             app_data.install_journal_path(),
@@ -1058,11 +1048,7 @@ mod tests {
         partial_bytes: Option<&[u8]>,
         served: impl IntoIterator<Item = (String, Vec<u8>)>,
     ) -> Result<(Result<bool, String>, AssetRun), String> {
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("genshin-go-resume-{seed}"));
+        let root = super::super::unique_test_directory("genshin-go-resume")?;
         let stage = root.join("stage");
         let game = stage.join("game");
         fs::create_dir_all(&game).map_err(io_error)?;
@@ -1179,12 +1165,7 @@ mod tests {
 
     #[test]
     fn refuses_a_competing_install_that_holds_the_journal_lock() -> Result<(), String> {
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("genshin-go-lock-{seed}"));
-        fs::create_dir(&root).map_err(io_error)?;
+        let root = super::super::unique_test_directory("genshin-go-lock")?;
         let app_data = AppDataDir::new(root.join("profile"))?;
         let journal = app_data.install_journal_path();
         let directory = journal.parent().ok_or("安装任务缺少父目录")?;
@@ -1218,12 +1199,7 @@ mod tests {
 
     #[test]
     fn an_install_directory_is_reserved_by_its_own_marker() -> Result<(), String> {
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("genshin-go-marker-{seed}"));
-        fs::create_dir(&root).map_err(io_error)?;
+        let root = super::super::unique_test_directory("genshin-go-marker")?;
         let job = Job::new(&root)?;
         let destination = job.destination();
         fs::create_dir(&destination).map_err(io_error)?;
