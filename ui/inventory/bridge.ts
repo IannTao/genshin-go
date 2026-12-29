@@ -23,6 +23,7 @@ export interface InventoryBrowseRequest {
   query: string;
   page: number;
   pageSize?: number;
+  /** Snapshot history index (0 = latest snapshot covering the category), not item selection. */
   selectedIndex: number;
   historyPage: number;
   rarity?: number | null;
@@ -77,6 +78,7 @@ export function cancelInventorySync(): { message?: InventoryNotice | null } {
 }
 
 export interface InventoryTriageRequest {
+  /** Snapshot history index, not item selection. */
   selectedIndex: number;
   view: "triage" | "filters";
   filter: string;
@@ -90,6 +92,7 @@ export function loadInventoryTriage(
 }
 
 export interface InventoryEnhanceRequest {
+  /** Snapshot history index, not item selection. */
   selectedIndex: number;
   targetId: string;
   sort: "expectedGain" | "probability";

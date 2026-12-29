@@ -3183,6 +3183,8 @@ export function InventoryPage(props: InventoryPageProps) {
     if (current < 1500) return 2;
     return 3;
   });
+  // Snapshot history selector (0 = latest snapshot covering the category), not
+  // the selected inventory item. It never drives card/row selection styling.
   const selectedIndex = linkedSignal(() => {
     props.uid();
     return 0;
@@ -3338,6 +3340,7 @@ export function InventoryPage(props: InventoryPageProps) {
     category();
     artifactView();
     query();
+    order();
     page();
     rarityFilter();
     slotFilter();
@@ -3346,8 +3349,13 @@ export function InventoryPage(props: InventoryPageProps) {
     equippedFilter();
     triageFilter();
     triagePage();
+    triageRevision();
     enhanceTarget();
+    enhanceSort();
     enhancePage();
+    enhanceExcluded();
+    selectedIndex();
+    revision();
     return null;
   });
   const importToggleRef: Array<ViewRef | null> = [];
@@ -3859,23 +3867,26 @@ export function InventoryPage(props: InventoryPageProps) {
     };
   };
 
+  // Explicit item selection only. Inspector preview never falls back to list[0]
+  // so filtering, paging, sorting, tabs and snapshot refreshes all land on the
+  // unselected empty state instead of highlighting the first row.
   const selectedMainRow = computed<InventoryRow | null>(() => {
     const list = data()?.rows ?? [];
-    if (list.length === 0) return null;
     const wanted = selectedItemIndex();
-    return list.find((row) => row.index === wanted) ?? list[0] ?? null;
+    if (wanted == null) return null;
+    return list.find((row) => row.index === wanted) ?? null;
   });
   const selectedTriageRow = computed<InventoryTriageRow | null>(() => {
     const list = triageData()?.triage?.rows ?? [];
-    if (list.length === 0) return null;
     const wanted = selectedItemIndex();
-    return list.find((row) => row.index === wanted) ?? list[0] ?? null;
+    if (wanted == null) return null;
+    return list.find((row) => row.index === wanted) ?? null;
   });
   const selectedEnhanceRow = computed<InventoryEnhanceRow | null>(() => {
     const list = enhanceData()?.rows ?? [];
-    if (list.length === 0) return null;
     const wanted = selectedItemIndex();
-    return list.find((row) => row.index === wanted) ?? list[0] ?? null;
+    if (wanted == null) return null;
+    return list.find((row) => row.index === wanted) ?? null;
   });
 
   const inspectorItem = computed<InventoryInspectorItem | null>(() => {
@@ -4154,6 +4165,7 @@ export function InventoryPage(props: InventoryPageProps) {
                             onHistoryPage={(next) => historyPage.set(next)}
                             onSelectHistory={(index) => {
                               selectedIndex.set(index);
+                              selectedItemIndex.set(null);
                               page.set(0);
                               triagePage.set(0);
                               triageData.set(null);

@@ -1707,7 +1707,7 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
   await app.press("id:inventory-category-artifacts");
   await app.waitUntil(() => app.shows("id:inventory-list"));
   expect(app.shows("id:inventory-inspector")).toBe(true);
-  expect(app.shows("id:inventory-inspector-icon")).toBe(true);
+  expect(app.shows("id:inventory-inspector-empty")).toBe(true);
 
   await app.press("id:inventory-view-table");
   await app.waitFor("id:inventory-table");
@@ -1718,6 +1718,9 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
   await app.type("inventory-search", "绝缘");
   await app.waitUntil(() => app.texts().some((text) => text.includes("绝缘之旗印")));
   expect(app.shows("id:inventory-artifact-card-0 >> text:绝缘之旗印")).toBe(true);
+  await app.press("id:inventory-artifact-card-0");
+  await app.waitUntil(() => app.shows("id:inventory-inspector-icon"));
+  expect(app.shows("id:inventory-inspector-icon")).toBe(true);
   expect(app.shows("id:inventory-inspector-substats >> text:暴击率")).toBe(true);
   expect(app.shows("id:inventory-inspector-substats >> text:6.6%")).toBe(true);
   await app.clear("inventory-search");
@@ -1746,6 +1749,8 @@ windowsTest("shows artifact tier details, triage suggestions, settings persisten
   await app.waitUntil(() =>
     app.texts().some((text) => text.includes("整理清单 · 共 8 件")),
   );
+  await app.press("id:inventory-triage-card-0");
+  await app.waitUntil(() => app.shows("id:inventory-inspector-conclusion"));
   expect(app.texts()).toContain("初始 4 词条");
   expect(app.texts()).toContain("初始 3 词条");
   expect(app.texts().some((text) => text.includes("成长 3 次"))).toBe(true);

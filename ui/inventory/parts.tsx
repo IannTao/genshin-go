@@ -641,8 +641,8 @@ export function ItemInspector(props: {
       <If
         when={item()}
         else={
-          <Text style={{ fontSize: BODY, color: p().mutedInk }}>
-            尚未选择物品
+          <Text testID="inventory-inspector-empty" style={{ fontSize: BODY, color: p().mutedInk }}>
+            选择任意物品查看详情
           </Text>
         }
       >
