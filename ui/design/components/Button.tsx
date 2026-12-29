@@ -5,9 +5,18 @@ import { Button as BaseButton } from "nsh/base";
 import { HintTooltip } from "./Tooltip";
 import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
-import { CONTROL_HEIGHT, RADIUS_CAPSULE, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_4 } from "../spacing";
+import {
+  BUTTON_XS_HEIGHT,
+  BUTTON_XS_PADDING_X,
+  CONTROL_HEIGHT,
+  RADIUS_CAPSULE,
+  RADIUS_CONTROL,
+  SPACE_1,
+  SPACE_2,
+  SPACE_4,
+} from "../spacing";
 import { p } from "../tokens";
-import { CONTROL } from "../typography";
+import { CONTROL, META } from "../typography";
 import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 export type ButtonVariant =
@@ -81,6 +90,7 @@ function buttonColors(variant: ButtonVariant) {
 /**
  * Standard 36px desktop button with six semantic variants: primary, soft-fill
  * secondary, bordered outline, ghost, solid danger and quiet dangerQuiet.
+ * `size="xs"` renders the 28px / 12px compact action used for toolbar resets.
  * Loading locks the measured width while showing a spinning 16px indicator,
  * blocks repeated presses and exposes `busy`; embedded icons use 16px and all
  * states stay flat with no shadows.
@@ -90,6 +100,7 @@ export function Button(props: {
   icon?: string;
   trailingIcon?: string;
   variant?: ButtonVariant;
+  size?: "md" | "xs";
   loading?: boolean;
   disabled?: boolean;
   selected?: boolean;
@@ -104,6 +115,7 @@ export function Button(props: {
 }) {
   const measuredWidth = signal(0);
   const isBusy = () => props.loading === true;
+  const isXs = () => props.size === "xs";
   const colors = () => buttonColors(props.variant ?? "secondary");
   const accessibilityState = () => {
     if (props.expanded === undefined && !isBusy()) return undefined;
@@ -153,9 +165,10 @@ export function Button(props: {
       }}
       style={[
         {
-          minHeight: CONTROL_HEIGHT,
-          paddingHorizontal: SPACE_4,
-          paddingVertical: SPACE_2,
+          minHeight: isXs() ? BUTTON_XS_HEIGHT : CONTROL_HEIGHT,
+          height: isXs() ? BUTTON_XS_HEIGHT : undefined,
+          paddingHorizontal: isXs() ? BUTTON_XS_PADDING_X : SPACE_4,
+          paddingVertical: isXs() ? 0 : SPACE_2,
           borderRadius: RADIUS_CONTROL,
           borderWidth: 1,
           borderColor: colors().border,
@@ -163,7 +176,7 @@ export function Button(props: {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
-          gap: SPACE_2,
+          gap: isXs() ? SPACE_1 : SPACE_2,
           transitionProperty: "background-color, border-color, transform",
           transitionDuration: reduceMotion() ? MOTION_NONE_MS : MOTION_HOVER_MS,
         },
@@ -184,12 +197,16 @@ export function Button(props: {
     >
       {isBusy() ? spinner : null}
       {!isBusy() && props.icon ? (
-        <Icon markup={props.icon} color={colors().text} size={ICON_SMALL} />
+        <Icon
+          markup={props.icon}
+          color={colors().text}
+          size={isXs() ? 14 : ICON_SMALL}
+        />
       ) : null}
       {props.label ? (
         <Text
           style={{
-            fontSize: CONTROL,
+            fontSize: isXs() ? META : CONTROL,
             fontWeight: "500",
             color: colors().text,
             fontVariant: ["tabular-nums"],
@@ -201,7 +218,11 @@ export function Button(props: {
         props.children
       )}
       {props.trailingIcon ? (
-        <Icon markup={props.trailingIcon} color={colors().text} size={ICON_SMALL} />
+        <Icon
+          markup={props.trailingIcon}
+          color={colors().text}
+          size={isXs() ? 14 : ICON_SMALL}
+        />
       ) : null}
     </BaseButton>
   );

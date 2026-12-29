@@ -2374,8 +2374,8 @@ windowsTest("browses the achievement catalog by name, description, ID, version, 
   await app.press("id:achievement-reset-filters");
   await app.waitUntil(() => app.shows("id:achievement-reset-filters") === false);
   expect(app.shows("id:achievement-status-filter-all")).toBe(true);
-  expect(app.shows("id:achievement-sort-select >> text:目录序")).toBe(true);
-  expect(app.shows("id:achievement-version-select >> text:全部版本")).toBe(true);
+  expect(app.shows("id:achievement-sort-select >> text:默认目录序")).toBe(true);
+  expect(app.shows("id:achievement-version-select >> text:全部版本 (53)")).toBe(true);
 }, 60000);
 
 windowsTest("filters structured commission tasks, stacks hidden and version filters, and resets in one step", async () => {

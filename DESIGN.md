@@ -175,7 +175,7 @@
 4. **列表条目三层视觉层级**：列表行、成就条目与结构化记录严禁标题/描述/元信息同字号同字重扁平堆砌，须明确区分：① `item_title`（`14px` `SemiBold` `INK`）+ 语义徽标 → ② `muted_text`（`13px` `MUTED_INK`）→ ③ `meta_text`（`12px` `MUTED_INK` `.tabular_nums()`）。
 5. **去复读与克制提示**：左侧导航已具名的页面不写复读标题的页头副标题；无动作或一切就绪的空闲态直接返回 `None`，禁止渲染「暂无操作结果」「默认目录已载入」等占位提示框。
 6. **字重分层（仅 `600 / 500 / 400` 三档）**：禁止回潮 `700` 或更重字重。`600`（SemiBold）用于页面/卡片/详情/列表条目标题、强调型主数值与关键状态；`500`（Medium）用于按钮、页签、筛选芯片、导航选中项、分节小标题与字段标签；`400`（Regular）用于正文、描述、元信息、未选中选项与 `30px` 页标题。
-7. **可见字段标签与 `LABEL_SPINE`**：搜索框、路径输入、窗口尺寸与插件数值等表单控件必须有可见字段标签（`FormRow` 或 `ui/design/components.tsx` 登记的紧凑标签行 `CompactField`），不得只依赖 `placeholder` 或 `accessibilityLabel`；标签列统一使用 [ui/design/spacing.ts](ui/design/spacing.ts) 的 `LABEL_SPINE = 96px`（配合 `SPACE_3 = 12px` 列间距），窄窗可换行但不隐藏标签。`CompactField` 是唯一登记的紧凑例外：仅用于工具栏与高密度内联行无法容纳 96px 标签脊的搜索/路径/条件输入，可见 `12px` 标签位于输入上方且与输入 `accessibilityLabel` 一致。
+7. **可见字段标签与 `LABEL_SPINE`**：搜索框、路径输入、窗口尺寸与插件数值等表单控件必须有可见字段标签（`FormRow`、筛选工具栏内的 `InlineField` 或高密度非工具栏行的 `CompactField`），不得只依赖 `placeholder` 或 `accessibilityLabel`；标签列统一使用 [ui/design/spacing.ts](ui/design/spacing.ts) 的 `LABEL_SPINE = 96px`（配合 `SPACE_3 = 12px` 列间距），窄窗可换行但不隐藏标签。筛选工具栏内一律使用 `InlineField`：可见 `12px`/`500` 标签与控件同一行、垂直居中、间距 `6px`（`INLINE_FIELD_GAP`），与控件 `accessibilityLabel` 一致；`CompactField` 仅保留给非工具栏的高密度内联行，仍是“可见 `12px` 标签位于输入上方”的登记例外。
 
 ### 字体族、行高与 Windows DPI 缩放
 
@@ -277,10 +277,10 @@ ui/ (全部 TSX/TS 界面源码)
   ├── design/components/            按组件拆分的单文件原语：Icon / Button / IconButton / Card / Avatar /
   │                                 CardHeading / BodyText / StatusDot / StatusStrip / PillBadge / RarityBadge /
   │                                 RarityIcon / AlertBanner / NoticeBanner / ToastStack / Popover / ProgressBar / DisclosureSection / SegmentedControl /
-  │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / PropertyRow / CompactField / TextInput /
+  │                                 ToggleSwitch / SwitchRow / Pagination / FormRow / PropertyRow / CompactField / InlineField / TextInput /
   │                                 ModalDialog / EmptyState /
   │                                 ConfirmDialog / ContentDialog / FilterChip / SelectableButton / QuietLink /
-  │                                 PageHeader / PageToolbar / PageTabs / SelectControl / Hairline / StepIndicator /
+  │                                 PageHeader / PageToolbar / ToolbarCard / FilterBar / ToolbarGroup / PageTabs / SelectControl / Hairline / StepIndicator /
   │                                 Checkbox / StatusChip / CountBadge / DataTable / SubtleCell 与共享私有辅助 internal.ts
   ├── home / game / account / plugins / wishes / profile / encyclopedia / achievements / inventory
   └── shell/notifications.tsx       全局通知栏与顶栏通知中心 API
@@ -316,16 +316,16 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 
 | 语义角色 | 权威原语（`ui/design/components.tsx` 与 `ui/design/icons.ts`） | 使用约束 |
 |---|---|---|
-| 页面容器与页头 | `PageHeader` / `PageToolbar` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 统一 30px 页面标题 + 右侧操作行（`PageHeader`）、筛选/搜索/次级操作工具栏（`PageToolbar`）与锁定精细下划线指示条（无轨道框、`0ms` 即时切换）的 `PageTabs`；窄窗内容保留 4px 网格内边距 |
+| 页面容器与页头 | `PageHeader` / `ToolbarCard` / `FilterBar` / `ToolbarGroup` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 统一 30px 页面标题 + 右侧操作行（`PageHeader`）、设计稿 `toolbar-card` 卡片筛选工具栏（`ToolbarCard` 内边距 `10px 14px`、`gap 10px`，或背包 `FilterBar` 内边距 `10px 12px`、`gap 8px`；统一 `CARD` 底 + `1px BORDER` + `6px` 圆角）、左右 `ToolbarGroup`（`space-between`，`align="end"` 用 `margin-left:auto` 贴右、窄屏整体换行）与锁定精细下划线指示条（无轨道框、`0ms` 即时切换）的 `PageTabs`；`PageToolbar` 仅作为未迁移页面的历史兼容行，新页面与已迁移页面禁止裸用；窄窗内容保留 4px 网格内边距 |
 | 主操作按钮 | `Button variant="primary"`（`ui/design/components.tsx`） | **同一视口/同一决策组最多 1 个**；使用 `primary` 变体自动匹配主色前景（禁止页面手写主色背景）；可带 `icon` 前置或 `trailingIcon` 后置图标（展开/折叠箭头） |
-| 次操作按钮 | `Button variant="secondary"`（柔填）/ `outline`（描边）/ `ghost` | 辅助动作、取消、切换与跳转直接使用；`secondary` 为 `SUBTLE_BADGE_BG` 柔填底 + `SUBTLE_CELL_BORDER` `1px` 结构边线，悬停过渡到 `SECONDARY_HOVER_BG` + `BORDER`（双主题常态底色与 `CARD` ≥ `1.20:1`），与 `outline`（`CARD` 原底 + `1px BORDER`）及 `ghost`（透明无边）三档明确区分；带边界的同级动作优先 `outline`，图标按钮用 `IconButton` 并带 `label` + `tooltip`；`loading` 锁定测量宽度并提供 `busy` 语义 |
+| 次操作按钮 | `Button variant="secondary"`（柔填）/ `outline`（描边）/ `ghost` + `size="xs"` | 辅助动作、取消、切换与跳转直接使用；`secondary` 为 `SUBTLE_BADGE_BG` 柔填底 + `SUBTLE_CELL_BORDER` `1px` 结构边线，悬停过渡到 `SECONDARY_HOVER_BG` + `BORDER`（双主题常态底色与 `CARD` ≥ `1.20:1`），与 `outline`（`CARD` 原底 + `1px BORDER`）及 `ghost`（透明无边）三档明确区分；**筛选工具栏内的「重置/清空筛选」统一用 `Button variant="ghost" size="xs"`**（高 `28px`、左右内边距 `10px`、`12px`/`500` 文字，`BUTTON_XS_HEIGHT` / `BUTTON_XS_PADDING_X`）；带边界的同级动作优先 `outline`，图标按钮用 `IconButton` 并带 `label` + `tooltip`；`loading` 锁定测量宽度并提供 `busy` 语义 |
 | 危险确认按钮 | `ConfirmDialog destructive` / `Button variant="danger"` | 不可逆删除/移除确认的主危险操作（禁止页面手写危险底色） |
 | 纯图标与内联图标 | `IconButton` / `Icon` + `ICON_*`（`ui/design/icons.ts`） | 图标 `16/20/24px`；SVG 必须 `stroke-width="2"`，禁止 Unicode 伪图标 |
 | 高危确认弹窗 | `ConfirmDialog` | 默认焦点在取消、Tab 在取消/确认间循环、Enter/Esc 默认取消、关闭归还触发按钮焦点 |
 | 内容弹窗 | `ContentDialog` / `ModalDialog` | 焦点陷阱、Esc 安全关闭与可滚动内容；业务页不再手写重复弹窗骨架 |
-| 分段单选切换 | `SegmentedControl` / `SelectControl` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中，支持分组标题与右侧 `14px` 选中勾，展开时箭头 `180°` 旋转（守卫 `reduceMotion()`）；`dense` 变体统一为 `28px` 行内设置触发器（共享 subtle cell 表面） |
-| 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片 28px 紧凑高度、三组筛选可按标签列 + 芯片行压缩行高；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级带边界操作优先使用 `Button variant="outline"`；步骤流程用 `StepIndicator`，复选用 `Checkbox` |
-| 表单行与字段标签 | `FormRow` / `CompactField` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；`CompactField` 仅用于工具栏/内联行的登记紧凑例外（可见标签在输入上方）；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
+| 分段单选切换 | `SegmentedControl` / `SelectControl` / `TextInput` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中，支持分组标题与右侧 `14px` 选中勾，展开时箭头 `180°` 旋转（守卫 `reduceMotion()`）；`dense` 变体统一为 `28px` 行内设置触发器（共享 subtle cell 表面），**筛选工具栏内选择器与搜索框统一 `size="sm"`**（高 `32px`、`12px` 文字，`TOOLBAR_CONTROL_HEIGHT` / `TOOLBAR_CONTROL_PADDING_X`），宽度消费 `TOOLBAR_VERSION_WIDTH`（版本 `128px`）、`TOOLBAR_SORT_WIDTH`（排序 `148px`）、`TOOLBAR_SEARCH_WIDTH`（搜索 `210px`）等 token，窄窗允许收缩不溢出 |
+| 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片对齐设计 `.chip`：高 `28px`、左右内边距 `10px`、圆角 `6px`、`12px`/`500` 文字、`gap 5px`、`1px BORDER`，支持可选 `icon`（`14px`，与文字同色），未选中 `BODY_INK` + `CARD`，选中 `navActiveBg` + `navActiveInk`（悬停保持选中底），禁止页面再手写 chip 样式或 `.chip` 替代物；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级带边界操作优先使用 `Button variant="outline"`；步骤流程用 `StepIndicator`，复选用 `Checkbox` |
+| 表单行与字段标签 | `FormRow` / `InlineField` / `CompactField` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；**筛选工具栏内使用 `InlineField`**（`12px`/`500` 可见标签与控件同一行、垂直居中、`gap 6px` = `INLINE_FIELD_GAP`）；`CompactField` 仅保留给非工具栏的高密度内联行（可见标签在输入上方）；禁止在 `PageToolbar`/`ToolbarCard`/`FilterBar` 内使用堆叠 `CompactField`；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
 | 常规/可点击卡片与空态 | `Card` / `SubtleCell` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认承载 `CARD` + `BORDER` 卡片表面与 `SPACE_4` 内边距，`nested` 承载无边框 `SUBTLE_CELL_BG` 卡内分组，`onPress` 复用共享可点击卡片的悬停/按压/焦点环；卡内无框平面分组与指标格统一用 `SubtleCell`（无边框、无投影、可选 `label`/`value` 指标对与平面点击态）；业务页不得自绘 `borderWidth + borderRadius + card` 卡片壳；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
 | 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠；标题条为 `CARD` 面 + 悬停描边提亮，左箭头 `90°` 旋转（守卫 `reduceMotion()`），内容经 `Collapsible(reveal, SPRING_DISCLOSURE)` 平滑推动下方内容，`summary` 以右对齐等宽计数徽标呈现 |
 | 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`，首行 `32px` 对齐并支持尾部紧凑操作钮（`actionLabel` / `onAction`），正向提示（`accent`）保持 `CARD` 中性底 + `1px BORDER` + 仅绿色图标；桥接 `{ tone, message }` 通知统一经 `NoticeBanner` 映射，业务页不再复制 tone 适配器；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，支持前置图标、清空按钮与 `invalid` 错误描边态，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
@@ -336,6 +336,13 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 | 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；翻页条统一置于列表底部（列表顶部最多保留只读计数/状态文本）；页码按钮用 `pageWindow` 显示首页、尾页与当前页邻页，`<=7` 页全列、长页以省略号折叠，当前页以 `navActiveBg` / `navActiveInk` 表面和 `aria-current="page"` 标识；760 窄窗自动换行且按钮不压缩，保持既有 `testId` 契约与新增 `{testID}-page-{n}` 页码 `testId` |
 | 轻量状态徽章与进度原语 | `PillBadge` / `StatusChip` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性/分段进度条统一封装于共享原语，业务页禁止自造胶囊形状；`PillBadge` / `StatusChip` 统一 `24px` 高与 `tabular-nums`，正向状态仅图标着绿、待核验为虚线边 + 虚环图标；`ProgressBar` 支持顶部标签与读数行、`thin` 4px、告警/危险态和 `segments` 分段；`RarityIcon` 以双主题 `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` 绘制 1–5 星扁平图标槽位（尺寸常量 `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`，占位与真实图片共用同底色，必带可访问标签），`ability` 模式改用高对比 `ABILITY_ICON_BG/BORDER/INK` 承载透明底白色线稿能力图标，角色/武器/圣遗物/物品图标统一复用 |
 | 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `Hairline` 提供 `1px BORDER` 水平/垂直发丝分隔线（更新设置与状态操作、列表行间等）；统一开关尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面 |
+
+### 筛选工具栏原语与迁移门禁（#330 Phase 1）
+
+- **原语组合**：筛选工具栏统一写为 `ToolbarCard`（成就/已拥有角色）或 `FilterBar`（背包紧凑变体）→ 左 `ToolbarGroup`（状态分段、筛选芯片、内联字段）+ 右 `ToolbarGroup align="end"`（搜索、`Button variant="ghost" size="xs"` 重置、只读摘要/批量动作）。`ToolbarCard` 负责卡片底、`1px BORDER`、`6px` 圆角与内边距 `10px 14px`（`FilterBar` 为 `10px 12px`）；`ToolbarGroup` 内子项 `align-items:center`、`gap 8px`，右侧组以 `margin-left:auto` 贴右，整体窄屏换行但不产生孤立第二行芯片。
+- **文本与控件规格**：工具栏内标签使用 `InlineField` `12px`/`500`/`MUTED_INK`；选择器与输入框使用共享 `size="sm"`（`32px` 高 / `12px` 字）；芯片使用共享 `FilterChip`（可选 `icon`）；重置使用 `Button ghost xs`。设计稿中的 `10/12/14/5/6px` 测量值集中在 [ui/design/spacing.ts](ui/design/spacing.ts) 的 `TOOLBAR_*` / `FILTER_BAR_*` / `CHIP_*` / `BUTTON_XS_*` / `INLINE_FIELD_GAP` token，业务页不得再写字面量。
+- **静态门禁与 allowlist**：`scripts/check-static.ps1` 规则 8 禁止业务页继续裸用 `PageToolbar`、工具栏块内堆叠 `CompactField`、以及页面自写 `*Toolbar*` / `*FilterBar*` / `*Chip*` 组件或 `chipStyle`/`toolbarStyle` 样式；未迁移页面按文件登记在脚本内的 Phase 1 allowlist，Phase 2 每完成一页即删除一条，最终清空。现有逐页审计、共享原语缺口与 Phase 2 批次见 [docs/design/filter-toolbar-audit.md](docs/design/filter-toolbar-audit.md)。
+- **契约与黄金截图**：共享原语契约在 `tests/.fixture/tsx-toolbar-primitives.test.tsx`，成就页 1920×1280 几何与文案契约在 `.windows/achievements-redesign.test.tsx`；成就页 1920×1280 浅/深黄金基线位于 `tests/screenshots/golden/achievements/`，用 `./scripts/check-ui-golden.ps1`（封装 `capture-ui.ps1 -Seeded -Page achievements -CompareBaseline`，另支持 `-UpdateBaseline` 与 `-MaskRegion x,y,w,h`）重复执行像素/区域 diff。
 
 ### 高频复合模式规范与待收敛原语
 

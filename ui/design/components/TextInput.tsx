@@ -5,9 +5,18 @@ import { HintTooltip } from "./Tooltip";
 import { ICON_DISMISS } from "../icons";
 import { Icon, ICON_SMALL } from "./Icon";
 import { focusRing } from "./internal";
-import { CONTROL_HEIGHT, MICRO, RADIUS_CONTROL, RADIUS_INNER, SPACE_2, SPACE_3 } from "../spacing";
+import {
+  CONTROL_HEIGHT,
+  MICRO,
+  RADIUS_CONTROL,
+  RADIUS_INNER,
+  SPACE_2,
+  SPACE_3,
+  TOOLBAR_CONTROL_HEIGHT,
+  TOOLBAR_CONTROL_PADDING_X,
+} from "../spacing";
 import { p } from "../tokens";
-import { BODY, CONTROL } from "../typography";
+import { BODY, CONTROL, META } from "../typography";
 import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../motion";
 
 const DENSE_HEIGHT = 28;
@@ -18,7 +27,8 @@ const CLEAR_SIDE = 22;
  * `FOCUS_RING` drawn around the field shell on keyboard focus. Optional
  * leading icons, a compact clear button and the `invalid` error boundary stay
  * inside the flat shell with no shadow. `dense` is the unified 28px compact
- * variant; everything else uses the standard 36px control height.
+ * variant, `size="sm"` is the 32px/12px toolbar control; everything else uses
+ * the standard 36px control height.
  */
 export function TextInput(props: {
   testID?: string;
@@ -31,11 +41,13 @@ export function TextInput(props: {
   invalid?: boolean;
   icon?: string;
   dense?: boolean;
+  size?: "md" | "sm";
   controlRef?: (node: InputRef | null) => void;
   style?: StyleProp<ViewStyle>;
 }) {
   const inputRef: Array<InputRef | null> = [];
   const dense = () => props.dense === true;
+  const small = () => !dense() && props.size === "sm";
   const invalid = () => props.invalid === true;
   const clearSide = () => (dense() ? 20 : CLEAR_SIDE);
   return (
@@ -46,11 +58,19 @@ export function TextInput(props: {
         {
           width: "100%",
           minWidth: 0,
-          height: dense() ? DENSE_HEIGHT : CONTROL_HEIGHT,
+          height: dense()
+            ? DENSE_HEIGHT
+            : small()
+              ? TOOLBAR_CONTROL_HEIGHT
+              : CONTROL_HEIGHT,
           flexDirection: "row",
           alignItems: "center",
           gap: SPACE_2,
-          paddingHorizontal: dense() ? SPACE_2 : SPACE_3,
+          paddingHorizontal: dense()
+            ? SPACE_2
+            : small()
+              ? TOOLBAR_CONTROL_PADDING_X
+              : SPACE_3,
           borderRadius: RADIUS_CONTROL,
           borderWidth: 1,
           borderColor: invalid() ? p().dangerInk : p().border,
@@ -91,7 +111,7 @@ export function TextInput(props: {
           borderWidth: 0,
           backgroundColor: "transparent",
           color: p().ink,
-          fontSize: dense() ? BODY : CONTROL,
+          fontSize: small() ? META : dense() ? BODY : CONTROL,
           placeholderColor: p().mutedInk,
           caretColor: p().ink,
         }}

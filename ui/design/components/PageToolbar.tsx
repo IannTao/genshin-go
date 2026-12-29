@@ -2,7 +2,11 @@ import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { View } from "nsh";
 import { SPACE_2 } from "../spacing";
 
-/** Shared horizontal toolbar row for filters, search and secondary page actions. */
+/**
+ * Legacy bare horizontal toolbar row kept for not-yet-migrated pages. New and
+ * migrated filter toolbars compose `ToolbarCard` / `FilterBar` with
+ * `ToolbarGroup`, `InlineField` and shared `FilterChip` / `Button size="xs"`.
+ */
 export function PageToolbar(props: {
   testID?: string;
   style?: StyleProp<ViewStyle>;

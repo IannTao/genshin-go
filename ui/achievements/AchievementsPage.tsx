@@ -9,20 +9,21 @@ import {
   AlertBanner,
   Button,
   Card,
-  CompactField,
   ConfirmDialog,
   EmptyState,
   FilterChip,
   FormRow,
   Hairline,
+  InlineField,
   ModalDialog,
   PageHeader,
-  PageToolbar,
   Pagination,
   SegmentedControl,
   SelectControl,
   SubtleCell,
   TextInput,
+  ToolbarCard,
+  ToolbarGroup,
 } from "../design/components";
 import {
   CONTENT_WIDE_MAX_WIDTH,
@@ -31,8 +32,11 @@ import {
   SPACE_2,
   SPACE_3,
   SPACE_7,
+  TOOLBAR_SEARCH_WIDTH,
+  TOOLBAR_SORT_WIDTH,
+  TOOLBAR_VERSION_WIDTH,
 } from "../design/spacing";
-import { ICON_HEART } from "../design/icons";
+import { ICON_COMMISSION, ICON_EYE_OFF, ICON_HEART } from "../design/icons";
 import { p } from "../design/tokens";
 import { BODY, META } from "../design/typography";
 import {
@@ -103,7 +107,7 @@ const PAGE_SIZE = 30;
 const INLINE_DRAWER_MIN_WIDTH = 1304;
 
 const SORT_OPTIONS = [
-  { value: "catalog", label: "目录序" },
+  { value: "catalog", label: "默认目录序" },
   { value: "incomplete", label: "未完成优先" },
   { value: "rewardDesc", label: "原石从高到低" },
   { value: "versionDesc", label: "版本从新到旧" },
@@ -578,13 +582,16 @@ export function AchievementsPage(props: AchievementsPageProps) {
     }));
   };
 
-  const versionOptions = () => [
-    { value: "all", label: "全部版本" },
-    ...(data()?.filters?.versions ?? []).map((item) => ({
-      value: item.value,
-      label: item.label,
-    })),
-  ];
+  const versionOptions = () => {
+    const versions = data()?.filters?.versions ?? [];
+    return [
+      { value: "all", label: `全部版本 (${versions.length})` },
+      ...versions.map((item) => ({
+        value: item.value,
+        label: item.label,
+      })),
+    ];
+  };
 
   const headerMeta = () => {
     const catalog = data()?.catalog;
@@ -811,107 +818,112 @@ export function AchievementsPage(props: AchievementsPageProps) {
                 >
                   <KpiStrip overview={currentOverview} />
 
-                  <PageToolbar
-                    testID="achievement-toolbar"
-                    style={{ alignItems: "flex-end" }}
-                  >
-                    <SegmentedControl
-                      label="完成状态筛选"
-                      testID="achievement-status-filter"
-                      options={STATUS_OPTIONS}
-                      value={statusValue()}
-                      onChange={setStatus}
-                    />
-                    <FilterChip
-                      testID="achievement-hide-filter"
-                      label="仅隐藏"
-                      accessibilityLabel="仅隐藏成就"
-                      selected={currentFilters()?.hiddenOnly ?? false}
-                      onPress={() =>
-                        changeFilter((current) => ({
-                          ...current,
-                          hiddenOnly: !current.hiddenOnly,
-                        }))
-                      }
-                    />
-                    <FilterChip
-                      testID="achievement-commission-filter"
-                      label="仅委托任务"
-                      selected={currentFilters()?.commissionOnly ?? false}
-                      onPress={() =>
-                        changeFilter((current) => ({
-                          ...current,
-                          commissionOnly: !current.commissionOnly,
-                        }))
-                      }
-                    />
-                    <CompactField
-                      label="版本"
-                      testID="achievement-version-field"
-                      labelTestID="achievement-version-label"
-                    >
-                      <SelectControl
-                        label="版本筛选"
-                        testID="achievement-version-select"
-                        value={currentFilters()?.version ?? "all"}
-                        options={versionOptions()}
-                        onChange={(value) =>
+                  <ToolbarCard testID="achievement-toolbar">
+                    <ToolbarGroup testID="achievement-toolbar-left">
+                      <SegmentedControl
+                        label="完成状态筛选"
+                        testID="achievement-status-filter"
+                        options={STATUS_OPTIONS}
+                        value={statusValue()}
+                        onChange={setStatus}
+                      />
+                      <FilterChip
+                        testID="achievement-hide-filter"
+                        label="仅隐藏"
+                        accessibilityLabel="仅隐藏成就"
+                        icon={ICON_EYE_OFF}
+                        selected={currentFilters()?.hiddenOnly ?? false}
+                        onPress={() =>
                           changeFilter((current) => ({
                             ...current,
-                            version: value === "all" ? null : value,
+                            hiddenOnly: !current.hiddenOnly,
                           }))
                         }
-                        style={{ width: 128 }}
                       />
-                    </CompactField>
-                    <CompactField
-                      label="排序"
-                      testID="achievement-sort-field"
-                      labelTestID="achievement-sort-label"
-                    >
-                      <SelectControl
-                        label="成就排序"
-                        testID="achievement-sort-select"
-                        value={currentFilters()?.sort ?? "catalog"}
-                        options={SORT_OPTIONS}
-                        onChange={(value) =>
+                      <FilterChip
+                        testID="achievement-commission-filter"
+                        label="仅委托任务"
+                        icon={ICON_COMMISSION}
+                        selected={currentFilters()?.commissionOnly ?? false}
+                        onPress={() =>
                           changeFilter((current) => ({
                             ...current,
-                            sort: value as FilterState["sort"],
+                            commissionOnly: !current.commissionOnly,
                           }))
                         }
-                        style={{ width: 148 }}
                       />
-                    </CompactField>
-                    <View style={{ flex: 1, minWidth: 0 }} />
-                    <CompactField
-                      label="搜索成就"
-                      testID="achievement-search-field"
-                      labelTestID="achievement-search-label"
-                      style={{ width: 220, maxWidth: 280 }}
-                    >
-                      <TextInput
-                        testID="achievement-search"
-                        accessibilityLabel="搜索成就"
-                        placeholder="搜索成就名称或描述"
-                        value={query()}
-                        onChange={({ value }) => {
-                          query.set(value);
-                          resetPaging();
-                          clearSelection();
-                        }}
-                        style={{ width: "100%" }}
-                      />
-                    </CompactField>
-                    <If when={hasActiveFilters()}>
-                      <Button
-                        testID="achievement-reset-filters"
-                        label="重置"
-                        variant="secondary"
-                        onPress={resetAllFilters}
-                      />
-                    </If>
-                  </PageToolbar>
+                      <InlineField
+                        label="版本"
+                        testID="achievement-version-field"
+                        labelTestID="achievement-version-label"
+                      >
+                        <SelectControl
+                          label="版本筛选"
+                          size="sm"
+                          testID="achievement-version-select"
+                          value={currentFilters()?.version ?? "all"}
+                          options={versionOptions()}
+                          onChange={(value) =>
+                            changeFilter((current) => ({
+                              ...current,
+                              version: value === "all" ? null : value,
+                            }))
+                          }
+                          style={{ width: TOOLBAR_VERSION_WIDTH }}
+                        />
+                      </InlineField>
+                      <InlineField
+                        label="排序"
+                        testID="achievement-sort-field"
+                        labelTestID="achievement-sort-label"
+                      >
+                        <SelectControl
+                          label="成就排序"
+                          size="sm"
+                          testID="achievement-sort-select"
+                          value={currentFilters()?.sort ?? "catalog"}
+                          options={SORT_OPTIONS}
+                          onChange={(value) =>
+                            changeFilter((current) => ({
+                              ...current,
+                              sort: value as FilterState["sort"],
+                            }))
+                          }
+                          style={{ width: TOOLBAR_SORT_WIDTH }}
+                        />
+                      </InlineField>
+                    </ToolbarGroup>
+                    <ToolbarGroup align="end" testID="achievement-toolbar-right">
+                      <InlineField
+                        label="搜索"
+                        testID="achievement-search-field"
+                        labelTestID="achievement-search-label"
+                      >
+                        <TextInput
+                          testID="achievement-search"
+                          size="sm"
+                          accessibilityLabel="搜索"
+                          placeholder="名称、描述或编号"
+                          value={query()}
+                          onChange={({ value }) => {
+                            query.set(value);
+                            resetPaging();
+                            clearSelection();
+                          }}
+                          style={{ width: TOOLBAR_SEARCH_WIDTH }}
+                        />
+                      </InlineField>
+                      <If when={hasActiveFilters()}>
+                        <Button
+                          testID="achievement-reset-filters"
+                          label="重置"
+                          variant="ghost"
+                          size="xs"
+                          onPress={resetAllFilters}
+                        />
+                      </If>
+                    </ToolbarGroup>
+                  </ToolbarCard>
 
                   <Card
                     testID="achievement-list-card"
