@@ -1,6 +1,7 @@
 # 筛选 / 工具栏逐页审计矩阵（#330 Phase 1）
 
 - **基线**：`origin/main` 36a6a79；Phase 1 同时修复成就页实例 #328。
+- **设计稿入库**：上述设计稿均已纳入 `docs/design/` 版本库跟踪，fresh worktree 可直接读取；`inventory-uiux-review-v3.html` 的 `renderFilterStrip` 武器类型 chips 已同步补齐「双手剑」（全类型/单手剑/双手剑/长柄武器/弓/法器 共 6 项）。
 - **审计范围**：所有使用 `PageToolbar` / `CompactField` / `FilterChip`、或自写 filter bar / toolbar / chip 的页面与子视图。设计稿依据：`docs/design/achievements-uiux-review-v2.html`（AC-06）、`docs/design/inventory-uiux-review-v3.html`（B-05）、`docs/design/encyclopedia-uiux-review-v1.html`（E-02）、`docs/design/wishes-uiux-review-v3.html`（W-06）、`docs/design/profile-uiux-review-v3.html`（`.gg-toolbar`）、`docs/design/game-uiux-plan-a-v2.html`、`docs/design/account-uiux-plan-b-v5.html`、`docs/design/plugins-uiux-review-v3.html`、`docs/design/settings-uiux-review-v1.html`。
 - **设计稿统一规范**（各页共同基线）：
   - 筛选工具栏是卡片条：`CARD` 底 + `1px BORDER` + `6px` 圆角；成就/角色内边距 `10px 14px`、`gap 10px`，背包 `.filter-bar` 内边距 `10px 12px`、`gap 8px`；左右两组 `space-between`，右组 `margin-left:auto`，窄屏合理换行且不出现孤立第二行芯片。

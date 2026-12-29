@@ -1,6 +1,6 @@
 # 高保真 HTML 设计稿
 
-Genshin-Go 各模块的 UI/UX 高保真交互预览稿。本目录只收录定稿与历史预览文件（均与原始文件字节一致），不替代规范文档；具体规范与验收标准以仓库根目录 [DESIGN.md](../../DESIGN.md) 为唯一权威。
+Genshin-Go 各模块的 UI/UX 高保真交互预览稿。本目录只收录定稿与历史预览文件（均已随仓库纳入版本库跟踪；除 `inventory-uiux-review-v3.html` 武器类型筛选补齐「双手剑」笔误外，与原始文件字节一致），不替代规范文档；具体规范与验收标准以仓库根目录 [DESIGN.md](../../DESIGN.md) 为唯一权威。
 
 ## 打开方式
 
@@ -49,7 +49,7 @@ node docs/design/tools/bundle-inline.mjs docs/design/sample-home.html <output.ht
 ### 两档协作方式
 
 - **新页面 / 大改版**：引用 `shared/gg-tokens.css`、`shared/gg-review.css`、`shared/gg-shell.js`、`shared/gg-review.js`，页面只保留结构模板与业务数据（目标 `< 35 KB`）；用页内审阅工具收集批注与轻调参，再导出 Markdown 修改清单交付；需要单文件分发时用 `bundle-inline.mjs` 生成副本并保留校验 PASS。
-- **小微调局部补丁**：不重构公共底座、不复制 150 KB 单文件外壳，直接在目标页面最小范围内修改对应结构/文案/样式，或把审阅面板导出的 Markdown 清单作为局部补丁依据；若调整涉及公共令牌或壳层行为，才修改 `shared/` 并回归 `sample-home.html`。顶层 13 份已定稿单文件与 `archive/` 历史稿保持原字节不变。
+- **小微调局部补丁**：不重构公共底座、不复制 150 KB 单文件外壳，直接在目标页面最小范围内修改对应结构/文案/样式，或把审阅面板导出的 Markdown 清单作为局部补丁依据；若调整涉及公共令牌或壳层行为，才修改 `shared/` 并回归 `sample-home.html`。顶层 13 份已定稿单文件、`sample-home.html` 样板、`shared/`、`tools/` 与 `archive/` 历史稿均已纳入 git 跟踪（除上述 `inventory-uiux-review-v3.html` 笔误修正外保持原字节不变）。
 
 ## 最新定稿一览
 

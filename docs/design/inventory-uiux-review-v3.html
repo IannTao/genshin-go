@@ -2804,7 +2804,7 @@ function renderFilterStrip(scheme) {
       ` : ""}
       ${state.tab === "weapons" ? `
         <div style="display:inline-flex;gap:4px;align-items:center">
-          ${[["all","全类型"],["单手剑","单手剑"],["长柄武器","长柄武器"],["弓","弓"],["法器","法器"]].map(([v,l]) => `<button type="button" class="chip" aria-pressed="${state.weaponTypeFilter === v}" data-filter-wtype="${v}">${l}</button>`).join("")}
+          ${[["all","全类型"],["单手剑","单手剑"],["双手剑","双手剑"],["长柄武器","长柄武器"],["弓","弓"],["法器","法器"]].map(([v,l]) => `<button type="button" class="chip" aria-pressed="${state.weaponTypeFilter === v}" data-filter-wtype="${v}">${l}</button>`).join("")}
         </div>
       ` : ""}
       ${state.tab === "artifacts" ? renderArtifactSetSelect(false) : ""}
