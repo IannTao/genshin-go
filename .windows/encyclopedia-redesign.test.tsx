@@ -11,6 +11,16 @@ function resolvedColor(hex: string): string {
   return `${hex.toLowerCase()}ff`;
 }
 
+function centerY(layout: { y: number; height: number }): number {
+  return layout.y + layout.height / 2;
+}
+
+function isTransparentColor(color: string | null | undefined): boolean {
+  if (!color) return true;
+  const normalized = color.toLowerCase();
+  return normalized === "transparent" || normalized.endsWith("00");
+}
+
 function channelLuminance(hex: string): number {
   const value = hex.replace("#", "");
   const channels = [0, 2, 4].map((index) => {
@@ -94,14 +104,85 @@ test("keeps encyclopedia wide master-detail, full-width expansion and illustrate
   }
   const filterBar = required(app, "id:encyclopedia-filter-bar");
   expect(filterBar.width).toBeGreaterThan(1200);
-  expect(app.shows("id:encyclopedia-tab-indicator-characters")).toBe(true);
-  const searchInput = required(app, "id:encyclopedia-search");
-  const elementFilter = required(app, "id:encyclopedia-filter-element");
+  expect(app.shows("id:encyclopedia-filter-row")).toBe(true);
+  // E-02 toolbar card contract: CARD surface, 1px BORDER, 6px radius,
+  // 10px 14px padding, left/right groups with the trailing group pinned right.
+  const filterBarStyle = app.viewStyle("id:encyclopedia-filter-bar");
+  expect(filterBarStyle?.backgroundColor?.toLowerCase()).toBe(resolvedColor(LIGHT.card));
   expect(
-    Math.abs(
-      searchInput.y + searchInput.height - (elementFilter.y + elementFilter.height),
+    filterBarStyle?.borderColors?.every(
+      (color) => color.toLowerCase() === resolvedColor(LIGHT.border),
     ),
-  ).toBeLessThanOrEqual(1);
+  ).toBe(true);
+  expect(filterBarStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(filterBarStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+  const filterLeft = required(app, "id:encyclopedia-filter-left");
+  const filterRight = required(app, "id:encyclopedia-filter-right");
+  expect(Math.abs(filterLeft.x - filterBar.x - 15)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(filterBar.x + filterBar.width - (filterRight.x + filterRight.width) - 15),
+  ).toBeLessThanOrEqual(2);
+  expect(Math.abs(filterLeft.y - filterBar.y - 11)).toBeLessThanOrEqual(2);
+  expect(filterRight.x).toBeGreaterThan(filterLeft.x + filterLeft.width);
+  expect(Math.abs(centerY(filterLeft) - centerY(filterRight))).toBeLessThanOrEqual(2);
+
+  // Search is an inline sm field: 32px high, 220px wide, 12px/500 label on
+  // the same center line with a 6px gap and design placeholder copy.
+  const searchShell = required(app, "id:encyclopedia-search-shell");
+  const searchLabel = required(app, "id:encyclopedia-search-label");
+  expect(searchShell.height).toBe(32);
+  expect(Math.abs(searchShell.width - 220)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(centerY(searchLabel) - centerY(searchShell))).toBeLessThanOrEqual(1);
+  expect(Math.abs(searchShell.x - (searchLabel.x + searchLabel.width) - 6)).toBeLessThanOrEqual(
+    1,
+  );
+  const searchLabelStyle = app.spanStyle("id:encyclopedia-search-label >> text:搜索资料");
+  expect(searchLabelStyle.fontSize).toBe(12);
+  expect(searchLabelStyle.fontWeight).toBe(500);
+  expect(searchLabelStyle.color.toLowerCase()).toBe(resolvedColor(LIGHT.mutedInk));
+  expect(app.shows("text:全局搜索名称、效果、版本…")).toBe(true);
+
+  // Filter/sort triggers use the 32px sm control; labels sit inline with 6px gap.
+  const weaponSelect = required(app, "id:encyclopedia-filter-weapon");
+  const raritySelect = required(app, "id:encyclopedia-filter-rarity");
+  const sortSelect = required(app, "id:encyclopedia-sort");
+  expect(weaponSelect.height).toBe(32);
+  expect(raritySelect.height).toBe(32);
+  expect(sortSelect.height).toBe(32);
+  expect(Math.abs(sortSelect.width - 148)).toBeLessThanOrEqual(1.5);
+  for (const [labelId, label, control] of [
+    ["encyclopedia-filter-weapon-label", "武器", weaponSelect],
+    ["encyclopedia-filter-rarity-label", "星级", raritySelect],
+    ["encyclopedia-sort-label", "排序", sortSelect],
+  ] as const) {
+    const labelBox = required(app, `id:${labelId}`);
+    expect(app.shows(`id:${labelId} >> text:${label}`)).toBe(true);
+    expect(Math.abs(centerY(labelBox) - centerY(control))).toBeLessThanOrEqual(1);
+    expect(Math.abs(control.x - (labelBox.x + labelBox.width) - 6)).toBeLessThanOrEqual(1);
+  }
+
+  // Single-row 1920x1280 alignment: every control shares one center line.
+  const elementFilter = required(app, "id:encyclopedia-filter-element");
+  const elementPyro = required(app, "id:encyclopedia-filter-element-pyro");
+  const viewSwitch = required(app, "id:encyclopedia-view");
+  expect(elementPyro.width).toBe(28);
+  expect(elementPyro.height).toBe(28);
+  const elementStyle = app.viewStyle("id:encyclopedia-filter-element-pyro");
+  expect(elementStyle?.backgroundColor?.toLowerCase()).toBe(resolvedColor(LIGHT.card));
+  expect(elementStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+  for (const control of [
+    searchShell,
+    weaponSelect,
+    raritySelect,
+    sortSelect,
+    elementFilter,
+    viewSwitch,
+    filterRight,
+  ]) {
+    expect(Math.abs(centerY(control) - centerY(elementFilter))).toBeLessThanOrEqual(2);
+  }
+  expect(Math.abs(centerY(elementPyro) - centerY(raritySelect))).toBeLessThanOrEqual(2);
+  expect(app.shows("id:encyclopedia-tab-indicator-characters")).toBe(true);
 
   // 60/40 master-detail on one row and 3 columns in the wide grid.
   const master = required(app, "id:encyclopedia-master");
@@ -185,6 +266,34 @@ test("keeps encyclopedia wide master-detail, full-width expansion and illustrate
   expect(app.shows("id:encyclopedia-only-owned")).toBe(false);
   expect(app.shows("id:encyclopedia-only-completed")).toBe(false);
 
+  // Filter stacking and reset: element + weapon + rarity stack on the summary;
+  // the reset action is a 28px transparent xs ghost button aligned on the row.
+  await app.press("id:encyclopedia-filter-element-pyro");
+  await app.press("id:encyclopedia-filter-weapon");
+  await app.waitFor("id:encyclopedia-filter-weapon-menu");
+  await app.press("id:encyclopedia-filter-weapon-长柄武器");
+  await app.press("id:encyclopedia-filter-rarity");
+  await app.waitFor("id:encyclopedia-filter-rarity-menu");
+  await app.press("id:encyclopedia-filter-rarity-5");
+  expect(app.shows("id:encyclopedia-filter-summary >> text:已筛选 3 项")).toBe(true);
+  const reset = required(app, "id:encyclopedia-filter-clear");
+  expect(reset.height).toBe(28);
+  expect(isTransparentColor(app.viewStyle("id:encyclopedia-filter-clear")?.backgroundColor)).toBe(
+    true,
+  );
+  expect(
+    isTransparentColor(app.viewStyle("id:encyclopedia-filter-clear")?.borderColors?.[0]),
+  ).toBe(true);
+  const resetLabel = app.spanStyle("id:encyclopedia-filter-clear >> text:重置筛选");
+  expect(resetLabel.fontSize).toBe(12);
+  expect(resetLabel.fontWeight).toBe(500);
+  expect(resetLabel.color.toLowerCase()).toBe(resolvedColor(LIGHT.ink));
+  expect(Math.abs(centerY(reset) - centerY(searchShell))).toBeLessThanOrEqual(2);
+  await app.press("id:encyclopedia-filter-clear");
+  expect(app.shows("id:encyclopedia-filter-summary")).toBe(false);
+  expect(app.accessibility("id:encyclopedia-filter-element-pyro")?.selected).toBe(false);
+  expect(app.shows("id:encyclopedia-filter-clear")).toBe(false);
+
   // Weapons never show element filters and switch initial / ascension appearance.
   await app.press("id:encyclopedia-tab-weapons");
   expect(app.shows("id:encyclopedia-filter-element")).toBe(false);
@@ -212,6 +321,12 @@ test("keeps encyclopedia wide master-detail, full-width expansion and illustrate
   await app.press("id:encyclopedia-tab-artifacts");
   expect(app.shows("id:encyclopedia-filter-element")).toBe(false);
   expect(app.shows("id:encyclopedia-filter-set")).toBe(true);
+  const setTrigger = required(app, "id:encyclopedia-filter-set");
+  expect(setTrigger.height).toBe(32);
+  expect(setTrigger.width).toBeGreaterThanOrEqual(196);
+  const setLabel = required(app, "id:encyclopedia-filter-set-label");
+  expect(app.shows("id:encyclopedia-filter-set-label >> text:套装")).toBe(true);
+  expect(Math.abs(centerY(setLabel) - centerY(setTrigger))).toBeLessThanOrEqual(1);
   await app.press("id:encyclopedia-filter-set");
   await app.waitFor("id:encyclopedia-set-popover");
   expect(app.shows("id:encyclopedia-set-option-all >> text:全部套装")).toBe(true);
@@ -321,9 +436,23 @@ test("keeps encyclopedia wide master-detail, full-width expansion and illustrate
   expect(app.viewStyle("id:encyclopedia-card-characters-qiqi")?.backgroundColor?.toLowerCase()).not.toBe(
     resolvedColor(LIGHT.card),
   );
+  // Toolbar card and element controls follow the dark theme tokens.
+  const darkFilterBarStyle = app.viewStyle("id:encyclopedia-filter-bar");
+  expect(darkFilterBarStyle?.backgroundColor?.toLowerCase()).toBe(resolvedColor(DARK.card));
+  expect(
+    darkFilterBarStyle?.borderColors?.every(
+      (color) => color.toLowerCase() === resolvedColor(DARK.border),
+    ),
+  ).toBe(true);
+  expect(
+    app.viewStyle("id:encyclopedia-filter-element-pyro")?.backgroundColor?.toLowerCase(),
+  ).toBe(resolvedColor(DARK.card));
   await app.setColorScheme("light");
   await app.wait(120);
   expect(app.viewStyle("id:encyclopedia-detail-panel")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.card),
+  );
+  expect(app.viewStyle("id:encyclopedia-filter-bar")?.backgroundColor?.toLowerCase()).toBe(
     resolvedColor(LIGHT.card),
   );
 }, 90000);

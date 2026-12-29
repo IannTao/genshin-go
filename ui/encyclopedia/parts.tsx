@@ -224,54 +224,6 @@ export function SplitColumns(props: {
   );
 }
 
-export function PlainChip(props: { label: string; testID?: string | null }) {
-  return (
-    <View
-      testID={props.testID ?? undefined}
-      style={{
-        paddingHorizontal: SPACE_2,
-        paddingVertical: SPACE_1,
-        borderRadius: RADIUS_CONTROL,
-        backgroundColor: p().subtleCellBg,
-      }}
-    >
-      <Text style={{ fontSize: META, color: p().mutedInk }}>{props.label}</Text>
-    </View>
-  );
-}
-
-export function LinkChip(props: {
-  label: string;
-  testID?: string | null;
-  onPress: () => void;
-}) {
-  return (
-    <BaseButton
-      testID={props.testID ?? undefined}
-      accessibilityLabel={props.label}
-      onPress={props.onPress}
-      style={{
-        minHeight: 28,
-        paddingHorizontal: SPACE_2,
-        paddingVertical: SPACE_1,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
-        transitionProperty: "background-color",
-        transitionDuration: motionMs(MOTION_HOVER_MS),
-      }}
-      hoverStyle={{ backgroundColor: p().controlHoverBg }}
-      activeStyle={{ backgroundColor: p().buttonPressBg }}
-      focusVisibleStyle={focusRing()}
-    >
-      <Text style={{ fontSize: META, fontWeight: "500", color: p().ink }}>
-        {props.label}
-      </Text>
-    </BaseButton>
-  );
-}
-
 /** Renders one projected chip (linked or plain) with a rarity-tinted icon slot. */
 export function ChipItem(props: {
   chip: ChipRef;

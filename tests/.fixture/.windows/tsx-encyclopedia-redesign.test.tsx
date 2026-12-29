@@ -3,6 +3,31 @@
 // owned/completed filter chips, and roster/growth quick actions that land on
 // the requested profile tab.
 import { expect, open, test } from "nsh/test";
+import { DARK, LIGHT } from "../../../ui/design/tokens";
+
+type TestApp = Awaited<ReturnType<typeof open>>;
+
+function resolvedColor(hex: string): string {
+  return `${hex.toLowerCase()}ff`;
+}
+
+function required(app: TestApp, selector: string) {
+  const box = app.layout(selector);
+  if (!box) {
+    throw new Error(`encyclopedia layout missing: ${selector}`);
+  }
+  return box;
+}
+
+function centerY(layout: { y: number; height: number }): number {
+  return layout.y + layout.height / 2;
+}
+
+function isTransparentColor(color: string | null | undefined): boolean {
+  if (!color) return true;
+  const normalized = color.toLowerCase();
+  return normalized === "transparent" || normalized.endsWith("00");
+}
 
 test(
   "projects fixture UID ownership badges, owned filters and profile quick actions",
@@ -19,6 +44,29 @@ test(
     expect(app.shows("id:encyclopedia-only-owned")).toBe(true);
     expect(app.shows("id:encyclopedia-only-completed")).toBe(false);
     expect(app.shows("id:encyclopedia-owned-characters-qiqi")).toBe(false);
+
+    // The owned/completed chip follows the shared `.chip` spec (28px, 12px/500,
+    // check icon) inside the toolbar card and stays on the single row.
+    expect(app.viewStyle("id:encyclopedia-filter-bar")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.card),
+    );
+    const ownedChip = required(app, "id:encyclopedia-only-owned");
+    expect(ownedChip.height).toBe(28);
+    expect(app.viewStyle("id:encyclopedia-only-owned")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.card),
+    );
+    expect(app.viewStyle("id:encyclopedia-only-owned")?.cornerRadii?.every((radius) => radius === 6)).toBe(
+      true,
+    );
+    const ownedLabel = app.spanStyle("id:encyclopedia-only-owned >> text:仅看已拥有");
+    expect(ownedLabel.fontSize).toBe(12);
+    expect(ownedLabel.fontWeight).toBe(500);
+    expect(ownedLabel.color.toLowerCase()).toBe(resolvedColor(LIGHT.bodyInk));
+    const ownedIcon = required(app, "id:encyclopedia-only-owned-icon");
+    expect(Math.abs(ownedIcon.width - 14)).toBeLessThanOrEqual(1);
+    expect(Math.abs(ownedIcon.height - 14)).toBeLessThanOrEqual(1);
+    const fixtureSearchShell = required(app, "id:encyclopedia-search-shell");
+    expect(Math.abs(centerY(ownedChip) - centerY(fixtureSearchShell))).toBeLessThanOrEqual(2);
 
     // Character detail: level/constellation banner and quick actions.
     await app.type("encyclopedia-search", "旅行者");
@@ -56,8 +104,26 @@ test(
     expect(app.shows("id:encyclopedia-owned-characters-amber >> text:Lv.60 · 2命")).toBe(
       true,
     );
+    expect(app.viewStyle("id:encyclopedia-only-owned")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.navActiveBg),
+    );
+    expect(
+      app.spanStyle("id:encyclopedia-only-owned >> text:仅看已拥有").color.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.navActiveInk));
+    const ownedReset = required(app, "id:encyclopedia-filter-clear");
+    expect(ownedReset.height).toBe(28);
+    expect(
+      isTransparentColor(app.viewStyle("id:encyclopedia-filter-clear")?.backgroundColor),
+    ).toBe(true);
+    expect(
+      app.spanStyle("id:encyclopedia-filter-clear >> text:重置筛选").fontSize,
+    ).toBe(12);
+    expect(
+      Math.abs(centerY(ownedReset) - centerY(ownedChip)),
+    ).toBeLessThanOrEqual(2);
     await app.press("id:encyclopedia-only-owned");
     await app.waitFor("id:encyclopedia-card-characters-qiqi");
+    expect(app.shows("id:encyclopedia-filter-clear")).toBe(false);
 
     // Weapon detail: stack count ownership label and the same panel shortcuts.
     await app.press("id:encyclopedia-tab-weapons");
@@ -84,11 +150,44 @@ test(
     await app.press("id:encyclopedia-tab-achievements");
     await app.waitFor("id:encyclopedia-only-completed");
     expect(app.shows("id:encyclopedia-only-owned")).toBe(false);
+    const completedChip = required(app, "id:encyclopedia-only-completed");
+    expect(completedChip.height).toBe(28);
+    expect(app.shows("id:encyclopedia-only-completed-icon")).toBe(true);
+    const completedLabel = app.spanStyle(
+      "id:encyclopedia-only-completed >> text:仅看已完成",
+    );
+    expect(completedLabel.fontSize).toBe(12);
+    expect(completedLabel.fontWeight).toBe(500);
+    expect(completedLabel.color.toLowerCase()).toBe(resolvedColor(LIGHT.bodyInk));
     await app.press("id:encyclopedia-only-completed");
     await app.waitFor("id:encyclopedia-empty");
     expect(app.accessibility("id:encyclopedia-only-completed")?.selected).toBe(true);
+    expect(app.viewStyle("id:encyclopedia-only-completed")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.navActiveBg),
+    );
+    expect(
+      app.spanStyle("id:encyclopedia-only-completed >> text:仅看已完成").color.toLowerCase(),
+    ).toBe(resolvedColor(LIGHT.navActiveInk));
     await app.press("id:encyclopedia-only-completed");
     await app.waitFor("id:encyclopedia-list");
+
+    // Both the toolbar card and the completed chip repaint on theme switch.
+    await app.setColorScheme("dark");
+    await app.wait(120);
+    expect(app.viewStyle("id:encyclopedia-filter-bar")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(DARK.card),
+    );
+    expect(app.viewStyle("id:encyclopedia-only-completed")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(DARK.card),
+    );
+    expect(
+      app.spanStyle("id:encyclopedia-only-completed >> text:仅看已完成").color.toLowerCase(),
+    ).toBe(resolvedColor(DARK.bodyInk));
+    await app.setColorScheme("light");
+    await app.wait(120);
+    expect(app.viewStyle("id:encyclopedia-only-completed")?.backgroundColor?.toLowerCase()).toBe(
+      resolvedColor(LIGHT.card),
+    );
   },
   90000,
 );

@@ -9,7 +9,6 @@ import {
   AlertBanner,
   Button,
   Card,
-  CompactField,
   ConfirmDialog,
   DataTable,
   EmptyState,
@@ -17,9 +16,9 @@ import {
   Hairline,
   Icon,
   IconButton,
+  InlineField,
   PageHeader,
   PageTabs,
-  PageToolbar,
   Pagination,
   PillBadge,
   Popover,
@@ -27,6 +26,8 @@ import {
   SegmentedControl,
   SelectControl,
   TextInput,
+  ToolbarCard,
+  ToolbarGroup,
   focusRing,
   type DataTableColumn,
 } from "../design/components";
@@ -46,6 +47,7 @@ import {
 } from "../design/icons";
 import {
   CONTENT_WIDE_MAX_WIDTH,
+  FILTER_BAR_SEARCH_WIDTH_220,
   MICRO,
   NARROW_CONTENT_WIDTH,
   RADIUS_CONTROL,
@@ -54,6 +56,10 @@ import {
   SPACE_2,
   SPACE_3,
   SPACE_7,
+  TOOLBAR_CARD_GAP,
+  TOOLBAR_CONTROL_HEIGHT,
+  TOOLBAR_CONTROL_PADDING_X,
+  TOOLBAR_SORT_WIDTH,
 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
@@ -500,6 +506,14 @@ function SetFilterPopover(props: {
         expanded={open()}
         trailingIcon={ICON_CHEVRON_DOWN}
         onPress={() => open.update((current) => !current)}
+        style={{
+          minWidth: 196,
+          minHeight: TOOLBAR_CONTROL_HEIGHT,
+          height: TOOLBAR_CONTROL_HEIGHT,
+          paddingHorizontal: TOOLBAR_CONTROL_PADDING_X,
+          paddingVertical: 0,
+          gap: SPACE_2,
+        }}
       >
         <View
           style={{
@@ -525,7 +539,7 @@ function SetFilterPopover(props: {
           <Text
             style={{
               minWidth: 0,
-              fontSize: CONTROL,
+              fontSize: META,
               fontWeight: "500",
               color: p().ink,
               fontVariant: ["tabular-nums"],
@@ -1361,13 +1375,24 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
   );
 
   const renderFilters = () => (
-    <View
-      testID="encyclopedia-filter-bar"
-      style={{ width: "100%", minWidth: 0 }}
-    >
-      <PageToolbar testID="encyclopedia-filter-row" style={{ alignItems: "flex-end" }}>
-        <View style={{ width: 220, maxWidth: "100%", minWidth: 140 }}>
-          <CompactField
+    <ToolbarCard testID="encyclopedia-filter-bar" style={{ alignItems: "center" }}>
+      <View
+        testID="encyclopedia-filter-row"
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: TOOLBAR_CARD_GAP,
+        }}
+      >
+        <ToolbarGroup
+          testID="encyclopedia-filter-left"
+          style={{ maxWidth: "100%" }}
+        >
+          <InlineField
             label="搜索资料"
             testID="encyclopedia-search-field"
             labelTestID="encyclopedia-search-label"
@@ -1375,8 +1400,9 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
             <TextInput
               testID="encyclopedia-search"
               clearTestID="encyclopedia-search-clear"
+              size="sm"
               accessibilityLabel="搜索资料"
-              placeholder="搜索名称、称号、效果或版本号"
+              placeholder="全局搜索名称、效果、版本…"
               value={props.browse.query()}
               controlRef={(node) => searchRef.set(node)}
               onClear={clearSearch}
@@ -1386,128 +1412,161 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                 searchCategory.set(null);
                 props.onClearSelection();
               }}
+              style={{ width: FILTER_BAR_SEARCH_WIDTH_220 }}
             />
-          </CompactField>
-        </View>
-        <If when={browseData() != null}>
-          <Each of={filterGroups()} key={(group) => group.field}>
-            {(group, index) => {
-              const spec = group();
-              const field = spec.field;
-              if (field === "element") {
+          </InlineField>
+          <If when={browseData() != null}>
+            <Each of={filterGroups()} key={(group) => group.field}>
+              {(group, index) => {
+                const spec = group();
+                const field = spec.field;
+                if (field === "element") {
+                  return (
+                    <View
+                      testID={spec.testId}
+                      style={{
+                        minWidth: 0,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: SPACE_1,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <Each of={ELEMENT_ORDER} key={(item) => item.key}>
+                        {(item) => (
+                          <IconButton
+                            icon={item().icon}
+                            label={item().label}
+                            tooltip={item().label}
+                            variant="outline"
+                            testID={`encyclopedia-filter-element-${item().key}`}
+                            selected={filterValue(field) === item().label}
+                            size={28}
+                            onPress={() =>
+                              setFilter(
+                                field,
+                                filterValue(field) === item().label
+                                  ? undefined
+                                  : item().label,
+                              )
+                            }
+                          />
+                        )}
+                      </Each>
+                    </View>
+                  );
+                }
+                if (field === "set") {
+                  return (
+                    <InlineField
+                      label={spec.label}
+                      testID={`${spec.testId}-field`}
+                      labelTestID={`${spec.testId}-label`}
+                    >
+                      <SetFilterPopover
+                        options={spec.options}
+                        value={filterValue(field)}
+                        onChange={(value) => setFilter(field, value)}
+                      />
+                    </InlineField>
+                  );
+                }
                 return (
-                  <View
-                    testID={spec.testId}
-                    style={{
-                      minWidth: 0,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: SPACE_1,
-                      flexWrap: "wrap",
-                    }}
+                  <InlineField
+                    label={spec.label}
+                    testID={`${spec.testId}-field`}
+                    labelTestID={`${spec.testId}-label`}
                   >
-                    <Each of={ELEMENT_ORDER} key={(item) => item.key}>
-                      {(item) => (
-                        <IconButton
-                          icon={item().icon}
-                          label={item().label}
-                          tooltip={item().label}
-                          testID={`encyclopedia-filter-element-${item().key}`}
-                          selected={filterValue(field) === item().label}
-                          size={32}
-                          onPress={() =>
-                            setFilter(
-                              field,
-                              filterValue(field) === item().label
-                                ? undefined
-                                : item().label,
-                            )
-                          }
-                        />
-                      )}
-                    </Each>
-                  </View>
+                    <SelectControl
+                      label={spec.label}
+                      testID={spec.testId}
+                      menuTestID={`${spec.testId}-menu`}
+                      size="sm"
+                      value={filterValue(field) ?? ""}
+                      options={[
+                        { value: "", label: `全部${spec.label}` },
+                        ...spec.options.map((option) => ({
+                          value: option.value,
+                          label: option.label,
+                        })),
+                      ]}
+                      onChange={(value) =>
+                        setFilter(field, value.length > 0 ? value : undefined)
+                      }
+                      style={{ width: TOOLBAR_SORT_WIDTH }}
+                    />
+                  </InlineField>
                 );
-              }
-              if (field === "set") {
-                return (
-                  <SetFilterPopover
-                    options={spec.options}
-                    value={filterValue(field)}
-                    onChange={(value) => setFilter(field, value)}
-                  />
-                );
-              }
-              return (
-                <SelectControl
-                  label={spec.label}
-                  testID={spec.testId}
-                  menuTestID={`${spec.testId}-menu`}
-                  dense
-                  value={filterValue(field) ?? ""}
-                  options={[
-                    { value: "", label: `全部${spec.label}` },
-                    ...spec.options.map((option) => ({
-                      value: option.value,
-                      label: option.label,
-                    })),
-                  ]}
-                  onChange={(value) =>
-                    setFilter(field, value.length > 0 ? value : undefined)
-                  }
-                />
-              );
-            }}
-          </Each>
-          <SelectControl
-            label="排序"
-            testID="encyclopedia-sort"
-            menuTestID="encyclopedia-sort-menu"
-            dense
-            value={props.browse.sort()}
-            options={SORT_OPTIONS}
-            onChange={(value) => {
-              props.browse.sort.set(value as EncyclopediaSort);
-              props.browse.page.set(0);
-              props.onClearSelection();
-            }}
-          />
-          <View style={{ minWidth: 0, flexShrink: 0 }}>
-            <SegmentedControl
-              label="浏览视图"
-              testID="encyclopedia-view"
-              value={props.browse.view()}
-              options={VIEW_OPTIONS}
-              onChange={(value) => props.browse.view.set(value as EncyclopediaView)}
-            />
-          </View>
-          <If when={hasOwnedFilter()}>
-            <FilterChip
-              label="仅看已拥有"
-              testID="encyclopedia-only-owned"
-              selected={props.browse.filters().owned === true}
-              onPress={toggleOwnedFilter}
-            />
+              }}
+            </Each>
+            <If when={hasOwnedFilter()}>
+              <FilterChip
+                label="仅看已拥有"
+                icon={ICON_CHECK}
+                testID="encyclopedia-only-owned"
+                selected={props.browse.filters().owned === true}
+                onPress={toggleOwnedFilter}
+              />
+            </If>
+            <If when={hasCompletedFilter()}>
+              <FilterChip
+                label="仅看已完成"
+                icon={ICON_CHECK}
+                testID="encyclopedia-only-completed"
+                selected={props.browse.filters().completed === true}
+                onPress={toggleCompletedFilter}
+              />
+            </If>
+            <If when={filtersActive()}>
+              <Button
+                label="重置筛选"
+                variant="ghost"
+                size="xs"
+                testID="encyclopedia-filter-clear"
+                onPress={clearFilters}
+              />
+            </If>
           </If>
-          <If when={hasCompletedFilter()}>
-            <FilterChip
-              label="仅看已完成"
-              testID="encyclopedia-only-completed"
-              selected={props.browse.filters().completed === true}
-              onPress={toggleCompletedFilter}
-            />
+        </ToolbarGroup>
+        <ToolbarGroup
+          align="end"
+          testID="encyclopedia-filter-right"
+          style={{ maxWidth: "100%" }}
+        >
+          <If when={browseData() != null}>
+            <InlineField
+              label="排序"
+              testID="encyclopedia-sort-field"
+              labelTestID="encyclopedia-sort-label"
+            >
+              <SelectControl
+                label="排序"
+                testID="encyclopedia-sort"
+                menuTestID="encyclopedia-sort-menu"
+                size="sm"
+                value={props.browse.sort()}
+                options={SORT_OPTIONS}
+                onChange={(value) => {
+                  props.browse.sort.set(value as EncyclopediaSort);
+                  props.browse.page.set(0);
+                  props.onClearSelection();
+                }}
+                style={{ width: TOOLBAR_SORT_WIDTH }}
+              />
+            </InlineField>
+            <View style={{ minWidth: 0, flexShrink: 0 }}>
+              <SegmentedControl
+                label="浏览视图"
+                testID="encyclopedia-view"
+                value={props.browse.view()}
+                options={VIEW_OPTIONS}
+                onChange={(value) => props.browse.view.set(value as EncyclopediaView)}
+              />
+            </View>
           </If>
-          <If when={filtersActive()}>
-            <Button
-              label="重置筛选"
-              variant="secondary"
-              testID="encyclopedia-filter-clear"
-              onPress={clearFilters}
-            />
-          </If>
-        </If>
-      </PageToolbar>
-    </View>
+        </ToolbarGroup>
+      </View>
+    </ToolbarCard>
   );
 
   return (
