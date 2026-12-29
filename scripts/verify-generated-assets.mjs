@@ -173,6 +173,8 @@ function verifyEncyclopedia(assetsDir, errors, notes) {
   } else {
     const missing = [];
     let badType = 0;
+    const commissionById = new Map();
+    const commissionTrue = [];
     for (const achievement of document.achievements) {
       if (
         !achievement ||
@@ -182,6 +184,9 @@ function verifyEncyclopedia(assetsDir, errors, notes) {
         missing.push(String(achievement?.id ?? "?"));
       } else if (typeof achievement.commission !== "boolean") {
         badType++;
+      } else {
+        commissionById.set(achievement.id, achievement.commission);
+        if (achievement.commission) commissionTrue.push(achievement.id);
       }
     }
     if (missing.length) {
@@ -191,6 +196,28 @@ function verifyEncyclopedia(assetsDir, errors, notes) {
     }
     if (badType > 0) {
       errors.push(`encyclopedia-v3.json 有 ${badType} 条成就 commission 不是布尔值`);
+    }
+    if (missing.length === 0 && badType === 0) {
+      if (commissionTrue.length !== 81) {
+        errors.push(
+          `encyclopedia-v3.json 委托成就应为 81 条，实际 ${commissionTrue.length} 条`,
+        );
+      }
+      for (const id of [84054, 84501, 84584]) {
+        if (commissionById.get(id) !== true) {
+          errors.push(`encyclopedia-v3.json 成就 ${id} 必须标记为委托`);
+        }
+      }
+      for (const id of [80126, 80141, 80159, 81213, 84015, 84053, 84055, 84585]) {
+        if (commissionById.get(id) === true) {
+          errors.push(`encyclopedia-v3.json 成就 ${id} 不应标记为委托`);
+        }
+      }
+      for (const id of commissionTrue) {
+        if (id !== 84054 && !(id >= 84501 && id <= 84584)) {
+          errors.push(`encyclopedia-v3.json 成就 ${id} 不在委托成就 ID 表内，不应标记为委托`);
+        }
+      }
     }
   }
 
@@ -390,11 +417,25 @@ function storedRawDeflate(plain) {
 
 function runSelfTest() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gg-generated-assets-selftest-"));
+  const commissionTrueIds = [
+    84054,
+    ...Array.from({ length: 84 }, (_, index) => 84501 + index).filter(
+      (id) => ![84511, 84517, 84521, 84577].includes(id),
+    ),
+  ];
+  const baseAchievements = [
+    ...commissionTrueIds.map((id) => ({ id, commission: true })),
+    ...[80126, 80141, 80159, 81213, 84015, 84053, 84055].map((id) => ({
+      id,
+      commission: false,
+    })),
+    { id: 1, commission: false },
+  ];
   const baseEncyclopedia = {
     format: "genshin-go-encyclopedia",
     version: 3,
     artifactSets: [{ key: "ExampleSet", twoPieceEffect: "攻击力提高18%。" }],
-    achievements: [{ id: 1, commission: false }],
+    achievements: baseAchievements,
     characters: [
       {
         key: "Example",
@@ -629,6 +670,26 @@ function runSelfTest() {
         return writeFixture(encyclopedia);
       },
       /commission 不是布尔值/,
+    );
+
+    expectCase(
+      "委托成就数量不足",
+      () => {
+        const encyclopedia = structuredClone(baseEncyclopedia);
+        encyclopedia.achievements.find((entry) => entry.id === 84054).commission = false;
+        return writeFixture(encyclopedia);
+      },
+      /委托成就应为 81 条/,
+    );
+
+    expectCase(
+      "错误标记非委托成就为 true",
+      () => {
+        const encyclopedia = structuredClone(baseEncyclopedia);
+        encyclopedia.achievements.find((entry) => entry.id === 80126).commission = true;
+        return writeFixture(encyclopedia);
+      },
+      /80126 不应标记为委托/,
     );
 
     expectCase(

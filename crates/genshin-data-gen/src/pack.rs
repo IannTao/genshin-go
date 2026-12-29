@@ -272,12 +272,78 @@ fn write_artifact(root: &Path, name: &str, bytes: &[u8]) -> Result<(), GenError>
     std::fs::write(&path, bytes).map_err(|source| GenError::Io { path, source })
 }
 
+/// Release gates for the explicit achievement commission metadata.
+const RELEASE_COMMISSION_COUNT: usize = 81;
+const REQUIRED_COMMISSION_TRUE: &[u32] = &[84_054, 84_501, 84_584];
+const REQUIRED_NON_COMMISSION: &[u32] = &[
+    80_126, 80_141, 80_159, 81_213, 84_015, 84_053, 84_055, 84_585,
+];
+
 fn validate_release_capabilities(catalog: &EntityCatalog) -> Result<(), GenError> {
     catalog.validate_ability_icons().map_err(|error| {
         GenError::Pack(format!(
             "encyclopedia-v3.json 缺少发布必需图标字段：{error}"
         ))
-    })
+    })?;
+    catalog
+        .validate_achievement_commissions()
+        .map_err(|error| {
+            GenError::Pack(format!(
+                "encyclopedia-v3.json 缺少发布必需成就委托字段：{error}"
+            ))
+        })?;
+    validate_release_commission_metadata(catalog)
+}
+
+fn validate_release_commission_metadata(catalog: &EntityCatalog) -> Result<(), GenError> {
+    let achievements: BTreeMap<u32, &genshin_data::entities::Achievement> = catalog
+        .achievements
+        .iter()
+        .map(|achievement| (achievement.id.get(), achievement))
+        .collect();
+    let true_count = achievements
+        .values()
+        .filter(|achievement| achievement.commission)
+        .count();
+    let mut issues = Vec::new();
+    if true_count != RELEASE_COMMISSION_COUNT {
+        issues.push(format!(
+            "委托成就应为 {RELEASE_COMMISSION_COUNT} 条，实际 {true_count} 条"
+        ));
+    }
+    for id in REQUIRED_COMMISSION_TRUE {
+        match achievements.get(id) {
+            Some(achievement) if achievement.commission => {}
+            Some(_) => issues.push(format!("成就 {id} 必须标记为委托")),
+            None => issues.push(format!("缺少必需的委托成就 {id}")),
+        }
+    }
+    for id in REQUIRED_NON_COMMISSION {
+        if achievements
+            .get(id)
+            .is_some_and(|achievement| achievement.commission)
+        {
+            issues.push(format!("成就 {id} 不应标记为委托"));
+        }
+    }
+    for achievement in catalog
+        .achievements
+        .iter()
+        .filter(|achievement| achievement.commission)
+    {
+        let id = achievement.id.get();
+        if id != 84_054 && !(84_501..=84_584).contains(&id) {
+            issues.push(format!("成就 {id} 不在委托成就 ID 表内，不应标记为委托"));
+        }
+    }
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(GenError::Pack(format!(
+            "encyclopedia-v3.json 成就委托元数据校验失败：{}",
+            issues.join("；")
+        )))
+    }
 }
 
 fn encode_error(name: &str, error: &DataError) -> GenError {
@@ -295,8 +361,28 @@ fn decode_error(name: &str, error: &DataError) -> GenError {
 )]
 mod tests {
     use super::*;
-    use genshin_data::container::GamePack;
-    use genshin_data::entities::CharacterDepots;
+    use genshin_data::container::{GamePack, checksum_hex};
+    use genshin_data::entities::{Achievement, CharacterDepots};
+    use serde_json::Value;
+
+    fn resign(mut value: Value) -> Vec<u8> {
+        let object = value.as_object_mut().expect("pack is an object");
+        object.remove("checksum");
+        let payload = serde_json::to_vec(&value).expect("serializes pack");
+        let checksum = checksum_hex(&payload);
+        let mut signed = payload;
+        signed.pop();
+        signed.extend_from_slice(format!(",\"checksum\":\"{checksum}\"}}").as_bytes());
+        signed
+    }
+
+    fn achievement_mut(catalog: &mut EntityCatalog, id: u32) -> &mut Achievement {
+        catalog
+            .achievements
+            .iter_mut()
+            .find(|achievement| achievement.id.get() == id)
+            .expect("fixture achievement")
+    }
 
     fn bundled_catalog() -> EntityCatalog {
         let bytes = include_bytes!("../../../assets/encyclopedia-v3.json");
@@ -364,5 +450,65 @@ mod tests {
             error.to_string().contains("constellations[1].iconName"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn release_capabilities_require_commission_field_and_exact_metadata() {
+        let catalog = bundled_catalog();
+        validate_release_capabilities(&catalog).expect("bundled pack passes commission gates");
+
+        let mut value: Value =
+            serde_json::from_slice(include_bytes!("../../../assets/encyclopedia-v3.json"))
+                .expect("bundled pack is JSON");
+        let achievements = value
+            .get_mut("achievements")
+            .and_then(Value::as_array_mut)
+            .expect("bundled pack has achievements");
+        let commission = achievements
+            .iter_mut()
+            .find(|achievement| achievement.get("id") == Some(&Value::from(84_054_u64)))
+            .and_then(Value::as_object_mut)
+            .expect("bundled pack contains 84054");
+        assert_eq!(
+            commission.remove("commission"),
+            Some(Value::Bool(true)),
+            "84054 is a commission"
+        );
+        let without_field = resign(value);
+        let error = GamePack::<EntityCatalog>::from_bytes(&without_field)
+            .expect_err("missing commission field must fail typed pack parsing");
+        assert!(
+            matches!(
+                &error,
+                genshin_data::error::DataError::MissingField { field } if field == "commission"
+            ),
+            "{error}"
+        );
+
+        let mut too_few = catalog.clone();
+        achievement_mut(&mut too_few, 84_501).commission = false;
+        let error = validate_release_capabilities(&too_few)
+            .expect_err("fewer than 81 commission achievements must fail");
+        assert!(error.to_string().contains("81"), "{error}");
+
+        let mut missing_required = catalog.clone();
+        achievement_mut(&mut missing_required, 84_054).commission = false;
+        let error = validate_release_capabilities(&missing_required)
+            .expect_err("missing 84054 commission must fail");
+        assert!(error.to_string().contains("84054"), "{error}");
+
+        let mut wrong_true = catalog.clone();
+        achievement_mut(&mut wrong_true, 80_126).commission = true;
+        let error = validate_release_capabilities(&wrong_true)
+            .expect_err("description false positive must not be marked commission");
+        assert!(error.to_string().contains("80126"), "{error}");
+
+        let mut wrong_with_same_count = catalog;
+        achievement_mut(&mut wrong_with_same_count, 84_054).commission = false;
+        achievement_mut(&mut wrong_with_same_count, 84_015).commission = true;
+        let error = validate_release_capabilities(&wrong_with_same_count)
+            .expect_err("swapped commission flag must fail even with 81 true entries");
+        assert!(error.to_string().contains("84054"), "{error}");
+        assert!(error.to_string().contains("84015"), "{error}");
     }
 }

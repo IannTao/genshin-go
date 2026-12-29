@@ -1029,6 +1029,146 @@ fn capability_less_document() -> Result<String, String> {
     String::from_utf8(resign(&value)?).map_err(|error| error.to_string())
 }
 
+fn commission_less_document() -> Result<String, String> {
+    let mut value = bundled_value()?;
+    let achievements = value
+        .get_mut("achievements")
+        .and_then(Value::as_array_mut)
+        .ok_or("内置资料包缺少 achievements")?;
+    let mut removed = 0_usize;
+    for achievement in achievements {
+        if let Some(object) = achievement.as_object_mut()
+            && object.remove("commission").is_some()
+        {
+            removed += 1;
+        }
+    }
+    if removed == 0 {
+        return Err("内置资料包没有可移除的 commission 字段".to_owned());
+    }
+    String::from_utf8(resign(&value)?).map_err(|error| error.to_string())
+}
+
+fn no_commission_flags_document() -> Result<String, String> {
+    let mut value = bundled_value()?;
+    let achievements = value
+        .get_mut("achievements")
+        .and_then(Value::as_array_mut)
+        .ok_or("内置资料包缺少 achievements")?;
+    let mut flipped = 0_usize;
+    for achievement in achievements {
+        if let Some(object) = achievement.as_object_mut() {
+            if object.get("commission") == Some(&Value::Bool(true)) {
+                flipped += 1;
+            }
+            object.insert("commission".into(), Value::Bool(false));
+        }
+    }
+    if flipped != 81 {
+        return Err(format!("内置资料包应有 81 条委托成就，实际 {flipped}"));
+    }
+    String::from_utf8(resign(&value)?).map_err(|error| error.to_string())
+}
+
+#[test]
+fn old_cache_without_commission_field_falls_back_to_bundled_and_is_discarded() -> Result<(), String>
+{
+    let dir = TempDir::new("commission-cache")?;
+    let document = commission_less_document()?;
+    let Err(error) =
+        genshin_data::container::GamePack::<genshin_data::entities::EntityCatalog>::from_bytes(
+            document.as_bytes(),
+        )
+    else {
+        return Err("缺 commission 字段的旧包不应通过类型解析".into());
+    };
+    assert!(
+        matches!(
+            error,
+            genshin_data::error::DataError::MissingField { ref field } if field == "commission"
+        ),
+        "{error}"
+    );
+    write_cache(&dir.cache_path(), 1_000, &document)?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+
+    let data = encyclopedia.data()?;
+    assert_eq!(data.game_version(), bundled_game_version()?);
+    let status = encyclopedia.status();
+    assert_eq!(status.source, Source::Bundled);
+    assert_eq!(status.fetched_at, None);
+    let warning = status.warning.ok_or("缺少旧缓存回退告警")?;
+    assert!(warning.contains("缓存不可用"), "{warning}");
+    assert!(warning.contains("内置资料包"), "{warning}");
+    assert!(encyclopedia.needs_refresh_at(1_000));
+    assert!(
+        !dir.cache_path().exists(),
+        "缺 commission 字段的旧缓存应被丢弃"
+    );
+
+    let commission_count = data
+        .catalog()
+        .achievements
+        .iter()
+        .filter(|achievement| achievement.commission)
+        .count();
+    assert_eq!(commission_count, 81);
+    Ok(())
+}
+
+#[test]
+fn cache_without_any_commission_flags_falls_back_to_bundled_and_is_discarded() -> Result<(), String>
+{
+    let dir = TempDir::new("commission-capability-cache")?;
+    let document = no_commission_flags_document()?;
+    write_cache(&dir.cache_path(), 1_000, &document)?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+
+    let data = encyclopedia.data()?;
+    assert_eq!(data.game_version(), bundled_game_version()?);
+    let status = encyclopedia.status();
+    assert_eq!(status.source, Source::Bundled);
+    assert_eq!(status.fetched_at, None);
+    let warning = status.warning.ok_or("缺少能力回退告警")?;
+    assert!(warning.contains("成就委托字段"), "{warning}");
+    assert!(encyclopedia.needs_refresh_at(1_000));
+    assert!(!dir.cache_path().exists(), "无委托能力的缓存应被丢弃");
+    Ok(())
+}
+
+#[test]
+fn old_override_without_commission_field_falls_back_to_bundled_without_network()
+-> Result<(), String> {
+    let dir = TempDir::new("commission-override")?;
+    fs::write(dir.fixture_path(), commission_less_document()?)
+        .map_err(|error| error.to_string())?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(Some(dir.fixture_path())))?;
+    assert_eq!(encyclopedia.data()?.game_version(), bundled_game_version()?);
+    let status = encyclopedia.status();
+    assert_eq!(status.source, Source::Bundled);
+    assert!(!encyclopedia.needs_refresh_at(1_000));
+    let warning = status.warning.ok_or("缺少覆盖告警")?;
+    assert!(warning.contains("自定义游戏资料包不可用"), "{warning}");
+    assert!(warning.contains("内置资料包"), "{warning}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn old_cache_missing_commission_field_is_not_adopted_on_refresh() -> Result<(), String> {
+    let dir = TempDir::new("commission-download")?;
+    let encyclopedia = Encyclopedia::open_with(dir.cache_path(), Ok(None))?;
+    let old = commission_less_document()?.into_bytes();
+    let transport = MemoryTransport::body(old);
+    let outcome = encyclopedia.refresh_with_transport(1_000, &transport).await;
+    let RefreshOutcome::Failed(message) = outcome else {
+        panic!("缺 commission 字段的下载资料包应被拒绝");
+    };
+    assert!(message.contains("资料包"), "{message}");
+    assert_eq!(encyclopedia.status().source, Source::Bundled);
+    assert!(!dir.cache_path().exists());
+    Ok(())
+}
+
 #[test]
 fn old_cache_without_ability_icons_falls_back_to_bundled_and_is_discarded() -> Result<(), String> {
     let dir = TempDir::new("capability-cache")?;
