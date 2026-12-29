@@ -7,7 +7,8 @@ param(
     [switch]$Foreground,
     [double]$MaxDiffRatio = 0.001,
     [int]$PixelTolerance = 8,
-    [string[]]$MaskRegion = @()
+    [string[]]$MaskRegion = @(),
+    [switch]$Exact
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -84,6 +85,8 @@ $captureArgs = @{
     MaxDiffRatio  = $MaxDiffRatio
     PixelTolerance = $PixelTolerance
     MaskRegion    = $MaskRegion
+    State         = @('default')
+    Exact         = $Exact
 }
 if ($UpdateBaseline) {
     $captureArgs.UpdateBaseline = $true

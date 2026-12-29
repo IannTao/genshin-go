@@ -54,6 +54,7 @@
 - **Profile `.gg-btn.is-sm`**：`Button` 新增 `size="sm"`（`28px` 高 / `10px` 横内边距 / `13px`/`500` 字，token `BUTTON_SM_HEIGHT` / `BUTTON_SM_PADDING_X`），与既有 `size="xs"`（`28px`/`12px` 工具栏重置档）区分且保持 `md`/`xs` 不回归；Batch 4 使用。
 - **黄金截图入口**：`scripts/check-ui-golden.ps1` 默认自动枚举 `tests/screenshots/golden/<page>/<page>-{light,dark}.png`，支持 `-Page <page[,page]>` / `-Page all`、`-UpdateBaseline` 与 `-MaskRegion`；Batch 1-4 仅需提交对应页面基线目录即可接入，不再改入口脚本。
 - **契约与文档**：`tests/.fixture/tsx-toolbar-primitives.test.tsx` 与 `ToolbarPrimitivesProbe.tsx` 已覆盖 pill 几何/字重/边/选中/悬停/禁用、`220px` 搜索宽度与 `Button size="sm"`；`docs/design/screenshots/README.md` 与 `DESIGN.md` 同步用法。
+- **截图状态矩阵与真实图片回放（复盘改进项 C）**：`scripts/capture-ui.ps1` 新增 `-State default|all|<state-id>` 状态矩阵（默认整页仍为 `<page>-light/dark.png`，状态截图为 `<page>-<state>-light/dark.png`）、手动时钟冻结 JS 时间与关闭自动更新检查；补齐成就筛选/空态、背包材料/筛选激活、游戏校验/会话筛选、账号新建 UID 表单、通知中心同步浮层、首页 760 窄窗与 #323 风控降级态。`-ReplayImages` / `-ImageReplayDir` 按 `GENSHIN_GO_IMAGE_CACHE_ORIGIN` 回环机制按需回放真实官方图片（默认占位图离线不变）。完整状态清单、黄金遮罩/容差与 UIUX 证据要求见 `docs/design/screenshots/README.md`。
 
 ### Phase 2 批次（建议并行子票）
 

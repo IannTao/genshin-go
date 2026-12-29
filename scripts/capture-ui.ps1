@@ -11,7 +11,11 @@ param(
     [switch]$UpdateBaseline,
     [double]$MaxDiffRatio = 0.001,
     [int]$PixelTolerance = 8,
-    [string[]]$MaskRegion = @()
+    [string[]]$MaskRegion = @(),
+    [string[]]$State = @(),
+    [switch]$Exact,
+    [switch]$ReplayImages,
+    [string]$ImageReplayDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,6 +52,22 @@ $pageMaxWidth = @{
 $pageAliases = @{
     playtime  = 'game'
     community = 'account'
+}
+# Optional state matrix flows. Each state writes
+# <out>/<page>/<page>-<state>-<light|dark>.png; the default state keeps the
+# legacy <out>/<page>/<page>-<light|dark>.png paths.
+$stateCatalog = [ordered]@{
+    'achievements-filter-active' = @{ page = 'achievements'; driver = 'root' }
+    'achievements-empty'         = @{ page = 'achievements'; driver = 'root' }
+    'inventory-materials'        = @{ page = 'inventory';    driver = 'root' }
+    'inventory-filter-active'    = @{ page = 'inventory';    driver = 'root' }
+    'game-verify-filter-active'  = @{ page = 'game';         driver = 'fixture' }
+    'game-session-filter-week'   = @{ page = 'game';         driver = 'root' }
+    'game-session-filter-cross'  = @{ page = 'game';         driver = 'root' }
+    'account-create-form'        = @{ page = 'account';      driver = 'root' }
+    'home-narrow'                = @{ page = 'home';         driver = 'root'; width = 760; height = 600 }
+    'home-risk-degraded'         = @{ page = 'home';         driver = 'fixture' }
+    'home-notification-sync'     = @{ page = 'home';         driver = 'fixture' }
 }
 # Optional dynamic-region masks per page/variant ("x,y,w,h"). The seeded
 # achievements page is fully deterministic and needs none today; the map lets
@@ -95,24 +115,27 @@ foreach ($region in $MaskRegion) {
 
 $selectedKeys = [Collections.Generic.List[string]]::new()
 foreach ($item in $Page) {
-    $key = $item.Trim().ToLowerInvariant()
-    if ($pageAliases.ContainsKey($key)) {
-        $key = $pageAliases[$key]
-    }
-    if ($key -eq 'all') {
-        foreach ($allKey in $pageCatalog.Keys) {
-            if (-not $selectedKeys.Contains($allKey)) {
-                $selectedKeys.Add($allKey)
-            }
+    foreach ($rawToken in ($item -split ',')) {
+        $key = $rawToken.Trim().ToLowerInvariant()
+        if (-not $key) { continue }
+        if ($pageAliases.ContainsKey($key)) {
+            $key = $pageAliases[$key]
         }
-        continue
-    }
-    if (-not $pageCatalog.Contains($key)) {
-        $valid = ($pageCatalog.Keys -join ', ')
-        throw "未知页面标识 '$item'；可选值：$valid, all"
-    }
-    if (-not $selectedKeys.Contains($key)) {
-        $selectedKeys.Add($key)
+        if ($key -eq 'all') {
+            foreach ($allKey in $pageCatalog.Keys) {
+                if (-not $selectedKeys.Contains($allKey)) {
+                    $selectedKeys.Add($allKey)
+                }
+            }
+            continue
+        }
+        if (-not $pageCatalog.Contains($key)) {
+            $valid = ($pageCatalog.Keys -join ', ')
+            throw "未知页面标识 '$item'；可选值：$valid, all"
+        }
+        if (-not $selectedKeys.Contains($key)) {
+            $selectedKeys.Add($key)
+        }
     }
 }
 if ($selectedKeys.Count -eq 0) {
@@ -120,6 +143,65 @@ if ($selectedKeys.Count -eq 0) {
 }
 if ($Width -le 0 -or $Height -le 0) {
     throw '截图视口宽高必须为正整数'
+}
+
+$stateTokens = [Collections.Generic.List[string]]::new()
+foreach ($item in $State) {
+    foreach ($token in ($item -split ',')) {
+        $normalized = $token.Trim().ToLowerInvariant()
+        if ($normalized -and -not $stateTokens.Contains($normalized)) {
+            $stateTokens.Add($normalized)
+        }
+    }
+}
+$stateExplicit = $stateTokens.Count -gt 0
+# Omitted -State keeps legacy unseeded default-page capture; with -Seeded it
+# expands to the full state matrix so `-Seeded -Page all` stays complete.
+$stateAll = if ($stateExplicit) { $stateTokens.Contains('all') } else { [bool]$Seeded }
+$includeDefault = -not $stateExplicit -or $stateAll -or $stateTokens.Contains('default')
+$includeLegacyStates = $stateAll
+$selectedNewStates = [Collections.Generic.List[hashtable]]::new()
+$stateSelection = {
+    param([string]$stateId)
+    $entry = $stateCatalog[$stateId]
+    if (-not $selectedKeys.Contains($entry.page)) {
+        throw "状态 '$stateId' 属于页面 '$($entry.page)'，请将该页面加入 -Page"
+    }
+    $selectedNewStates.Add(@{
+        id     = $stateId
+        page   = $entry.page
+        driver = $entry.driver
+        width  = if ($entry.ContainsKey('width')) { [int]$entry.width } else { $Width }
+        height = if ($entry.ContainsKey('height')) { [int]$entry.height } else { $Height }
+    })
+}
+if ($stateAll) {
+    foreach ($stateId in $stateCatalog.Keys) {
+        if ($selectedKeys.Contains($stateCatalog[$stateId].page)) {
+            & $stateSelection $stateId
+        }
+    }
+} else {
+    foreach ($token in $stateTokens) {
+        if ($token -eq 'all' -or $token -eq 'default') { continue }
+        if (-not $stateCatalog.Contains($token)) {
+            $validStates = ($stateCatalog.Keys -join ', ')
+            throw "未知状态标识 '$token'；可选值：$validStates, default, all"
+        }
+        & $stateSelection $token
+    }
+}
+if (-not $includeDefault -and $selectedNewStates.Count -eq 0) {
+    throw '至少需要捕获默认页面或一个状态'
+}
+if ($selectedNewStates.Count -gt 0 -and -not $Seeded) {
+    throw '状态截图（-State）需要 -Seeded 隔离夹具数据；仅拍默认整页请用 -State default 或省略 -Seeded 下的 -State'
+}
+if (($UpdateBaseline -or $CompareBaseline) -and -not $includeDefault) {
+    throw 'CompareBaseline/UpdateBaseline 需要默认页面截图（不要只选择状态）'
+}
+if (($UpdateBaseline -or $CompareBaseline) -and ($ReplayImages -or -not [string]::IsNullOrWhiteSpace($ImageReplayDir))) {
+    throw '真实图片回放仅用于人工目视核验，不能与 CompareBaseline/UpdateBaseline 同时使用'
 }
 
 if (-not (Get-Command nsh -ErrorAction SilentlyContinue)) {
@@ -254,8 +336,10 @@ public static class GenshinGoImageDiff
 if (-not ('GenshinGoImageLoopback' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -266,12 +350,25 @@ public sealed class GenshinGoImageLoopback : IDisposable
     private readonly Thread thread;
     private volatile bool running = true;
     private readonly byte[] png;
+    private readonly string replayDir;
+    private readonly bool allowDownload;
+    private readonly HttpClient http;
+    private readonly Dictionary<string, string> routes = new Dictionary<string, string>(StringComparer.Ordinal);
 
     public string BaseUrl { get; private set; }
 
-    public GenshinGoImageLoopback(byte[] png)
+    public GenshinGoImageLoopback(byte[] png, string replayDir, bool allowDownload)
     {
         this.png = png;
+        this.replayDir = string.IsNullOrWhiteSpace(replayDir) ? null : replayDir;
+        this.allowDownload = allowDownload && this.replayDir != null;
+        if (this.allowDownload)
+        {
+            this.http = new HttpClient();
+            this.http.Timeout = TimeSpan.FromSeconds(20);
+            this.http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Genshin-Go capture replay");
+            this.http.DefaultRequestHeaders.TryAddWithoutValidation("Referer", "https://wiki.hoyolab.com/");
+        }
         this.listener = new TcpListener(IPAddress.Loopback, 0);
         this.listener.Start();
         int port = ((IPEndPoint)this.listener.LocalEndpoint).Port;
@@ -279,6 +376,19 @@ public sealed class GenshinGoImageLoopback : IDisposable
         this.thread = new Thread(this.AcceptLoop);
         this.thread.IsBackground = true;
         this.thread.Start();
+    }
+
+    public void SetRoutes(string[] paths, string[] urls)
+    {
+        if (paths == null || urls == null) { return; }
+        int count = Math.Min(paths.Length, urls.Length);
+        for (int i = 0; i < count; i++)
+        {
+            if (!string.IsNullOrEmpty(paths[i]) && !string.IsNullOrEmpty(urls[i]))
+            {
+                routes[paths[i]] = urls[i];
+            }
+        }
     }
 
     private void AcceptLoop()
@@ -289,6 +399,112 @@ public sealed class GenshinGoImageLoopback : IDisposable
             try { client = listener.AcceptTcpClient(); }
             catch { break; }
             ThreadPool.QueueUserWorkItem(delegate { Handle(client); });
+        }
+    }
+
+    private static bool IsKnownImage(byte[] bytes)
+    {
+        if (bytes == null || bytes.Length < 12) { return false; }
+        bool png = bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4e && bytes[3] == 0x47;
+        bool jpeg = bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff;
+        bool gif = bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F';
+        bool webp = bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F'
+            && bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P';
+        return png || jpeg || gif || webp;
+    }
+
+    private static string ContentTypeFor(byte[] bytes)
+    {
+        if (bytes == null || bytes.Length < 12) { return "image/png"; }
+        if (bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) { return "image/jpeg"; }
+        if (bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F') { return "image/gif"; }
+        if (bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F'
+            && bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P')
+        {
+            return "image/webp";
+        }
+        return "image/png";
+    }
+
+    private string LocalPath(string decodedPath)
+    {
+        if (string.IsNullOrEmpty(replayDir) || string.IsNullOrEmpty(decodedPath)) { return null; }
+        try
+        {
+            string relative = decodedPath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+            string root = Path.GetFullPath(replayDir);
+            string prefix = root.EndsWith(Path.DirectorySeparatorChar.ToString()) ? root : root + Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(Path.Combine(root, relative));
+            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { return null; }
+            return full;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private string ResolveOfficialUrl(string rawPath, string decodedPath)
+    {
+        string mapped;
+        if (routes.TryGetValue(decodedPath, out mapped)) { return mapped; }
+        if (routes.TryGetValue(rawPath, out mapped)) { return mapped; }
+        if (rawPath.StartsWith("/game_record/genshin/", StringComparison.Ordinal))
+        {
+            return "https://upload-os-bbs.mihoyo.com" + rawPath;
+        }
+        if (rawPath.StartsWith("/hoyowiki/picture/", StringComparison.Ordinal))
+        {
+            return "https://bbs.hoyolab.com" + rawPath;
+        }
+        if (rawPath.StartsWith("/hoyolab-wiki/", StringComparison.Ordinal))
+        {
+            return "https://upload-static.hoyoverse.com" + rawPath;
+        }
+        if (rawPath.StartsWith("/character_icon/", StringComparison.Ordinal)
+            || rawPath.StartsWith("/equip/", StringComparison.Ordinal)
+            || rawPath.StartsWith("/monster_icon/", StringComparison.Ordinal)
+            || rawPath.StartsWith("/achievement_icon/", StringComparison.Ordinal))
+        {
+            return "https://upload-os-bbs.mihoyo.com/game_record/genshin" + rawPath;
+        }
+        return null;
+    }
+
+    private byte[] LoadReplayImage(string rawPath, string decodedPath)
+    {
+        string local = LocalPath(decodedPath);
+        if (local == null) { return null; }
+        try
+        {
+            if (File.Exists(local))
+            {
+                byte[] existing = File.ReadAllBytes(local);
+                if (existing.Length > 0) { return existing; }
+            }
+        }
+        catch
+        {
+        }
+        if (!allowDownload || http == null) { return null; }
+        string url = ResolveOfficialUrl(rawPath, decodedPath);
+        if (string.IsNullOrEmpty(url)) { return null; }
+        try
+        {
+            using (HttpResponseMessage response = http.GetAsync(url).GetAwaiter().GetResult())
+            {
+                if (!response.IsSuccessStatusCode) { return null; }
+                byte[] bytes = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+                if (!IsKnownImage(bytes)) { return null; }
+                string directory = Path.GetDirectoryName(local);
+                if (!string.IsNullOrEmpty(directory)) { Directory.CreateDirectory(directory); }
+                File.WriteAllBytes(local, bytes);
+                return bytes;
+            }
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -314,12 +530,29 @@ public sealed class GenshinGoImageLoopback : IDisposable
                 if (lines.Length == 0) { return; }
                 string[] first = lines[0].Split(' ');
                 if (first.Length < 2) { return; }
-                string path = first[1].Split('?')[0].ToLowerInvariant();
-                bool isImage = path.EndsWith(".png") || path.EndsWith(".jpg") || path.EndsWith(".jpeg") || path.EndsWith(".webp") || path.EndsWith(".gif");
+                string rawPath = first[1].Split('?')[0];
+                string decodedPath = rawPath;
+                try { decodedPath = Uri.UnescapeDataString(rawPath); } catch { }
+                string lower = decodedPath.ToLowerInvariant();
+                bool isImage = lower.EndsWith(".png") || lower.EndsWith(".jpg") || lower.EndsWith(".jpeg") || lower.EndsWith(".webp") || lower.EndsWith(".gif");
                 int status = isImage ? 200 : 404;
                 string reason = isImage ? "OK" : "Not Found";
-                byte[] body = isImage ? png : new byte[0];
-                string header = "HTTP/1.1 " + status + " " + reason + "\r\nContent-Type: image/png\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n";
+                byte[] body = new byte[0];
+                string contentType = "image/png";
+                if (isImage)
+                {
+                    byte[] replay = LoadReplayImage(rawPath, decodedPath);
+                    if (replay != null && replay.Length > 0)
+                    {
+                        body = replay;
+                        contentType = ContentTypeFor(body);
+                    }
+                    else
+                    {
+                        body = png;
+                    }
+                }
+                string header = "HTTP/1.1 " + status + " " + reason + "\r\nContent-Type: " + contentType + "\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n";
                 byte[] headerBytes = Encoding.ASCII.GetBytes(header);
                 stream.Write(headerBytes, 0, headerBytes.Length);
                 if (body.Length > 0) { stream.Write(body, 0, body.Length); }
@@ -340,9 +573,41 @@ public sealed class GenshinGoImageLoopback : IDisposable
         running = false;
         try { listener.Stop(); } catch { }
         try { thread.Join(1000); } catch { }
+        try { if (http != null) { http.Dispose(); } } catch { }
     }
 }
 '@
+}
+
+$repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$tempRoot = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName)
+$pluginCatalog = Join-Path $repoRoot 'tests' 'data' 'plugin-catalog.json'
+$gameData = Join-Path $repoRoot 'assets' 'game-data-v2.json'
+$encyclopedia = Join-Path $repoRoot 'assets' 'encyclopedia-v3.json'
+$captureFixture = Join-Path $repoRoot 'crates' 'core' 'src' 'capture' 'testdata' 'login_handshake.json'
+
+foreach ($required in @($pluginCatalog, $gameData, $encyclopedia, $captureFixture)) {
+    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+        throw "缺少离线夹具文件：$required"
+    }
+}
+
+$resolvedReplayDir = ''
+if ($ReplayImages -or -not [string]::IsNullOrWhiteSpace($ImageReplayDir)) {
+    $resolvedReplayDir = if (-not [string]::IsNullOrWhiteSpace($ImageReplayDir)) {
+        if ([IO.Path]::IsPathRooted($ImageReplayDir)) {
+            [IO.Path]::GetFullPath($ImageReplayDir)
+        } else {
+            [IO.Path]::GetFullPath((Join-Path $repoRoot $ImageReplayDir))
+        }
+    } else {
+        Join-Path $tempRoot 'genshin-go-image-replay'
+    }
+    if ($ReplayImages) {
+        New-Item -ItemType Directory -Path $resolvedReplayDir -Force | Out-Null
+    } elseif (-not (Test-Path -LiteralPath $resolvedReplayDir -PathType Container)) {
+        throw "ImageReplayDir 不存在：$resolvedReplayDir"
+    }
 }
 
 $fixtureIconBitmap = [System.Drawing.Bitmap]::new(64, 64)
@@ -369,18 +634,32 @@ try {
 } finally {
     $fixtureIconBitmap.Dispose()
 }
-$imageServer = [GenshinGoImageLoopback]::new($fixtureImageBytes)
-
-$repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$pluginCatalog = Join-Path $repoRoot 'tests' 'data' 'plugin-catalog.json'
-$gameData = Join-Path $repoRoot 'assets' 'game-data-v2.json'
-$encyclopedia = Join-Path $repoRoot 'assets' 'encyclopedia-v3.json'
-$captureFixture = Join-Path $repoRoot 'crates' 'core' 'src' 'capture' 'testdata' 'login_handshake.json'
-
-foreach ($required in @($pluginCatalog, $gameData, $encyclopedia, $captureFixture)) {
-    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
-        throw "缺少离线夹具文件：$required"
+$imageServer = [GenshinGoImageLoopback]::new($fixtureImageBytes, $resolvedReplayDir, $ReplayImages.IsPresent)
+if ($ReplayImages) {
+    $officialOverrides = Join-Path $repoRoot 'assets' 'official-icon-overrides.json'
+    if (-not (Test-Path -LiteralPath $officialOverrides -PathType Leaf)) {
+        throw "缺少官方图标映射文件：$officialOverrides"
     }
+    $overrideDocument = Get-Content -LiteralPath $officialOverrides -Raw -Encoding UTF8 | ConvertFrom-Json
+    $routePaths = [Collections.Generic.List[string]]::new()
+    $routeUrls = [Collections.Generic.List[string]]::new()
+    $routeSeen = @{}
+    foreach ($section in $overrideDocument.PSObject.Properties) {
+        if ($section.Value -isnot [pscustomobject]) { continue }
+        foreach ($mapping in $section.Value.PSObject.Properties) {
+            $url = $mapping.Value
+            if ($url -isnot [string] -or $url -notmatch '^https://') { continue }
+            $parsed = $null
+            if (-not [Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$parsed)) { continue }
+            $decodedPath = [Uri]::UnescapeDataString($parsed.AbsolutePath)
+            if (-not $routeSeen.ContainsKey($decodedPath)) {
+                $routeSeen[$decodedPath] = $true
+                $routePaths.Add($decodedPath)
+                $routeUrls.Add($url)
+            }
+        }
+    }
+    $imageServer.SetRoutes($routePaths.ToArray(), $routeUrls.ToArray())
 }
 
 $resolvedOutRoot = if ([IO.Path]::IsPathRooted($OutDir)) {
@@ -396,26 +675,47 @@ $resolvedBaselineRoot = if ([IO.Path]::IsPathRooted($BaselineRoot)) {
 
 $targets = [Collections.Generic.List[hashtable]]::new()
 $generatedShots = [Collections.Generic.List[hashtable]]::new()
+$relativePageDirs = @{}
 foreach ($key in $selectedKeys) {
     $pageDir = Join-Path $resolvedOutRoot $key
     New-Item -ItemType Directory -Path $pageDir -Force | Out-Null
     $relDir = [IO.Path]::GetRelativePath($repoRoot, $pageDir).Replace('\', '/')
-    $targets.Add(@{
-        key = $key
-        nav = "id:$($pageCatalog[$key])"
-        dir = $relDir
-        maxWidth = $pageMaxWidth[$key]
-    })
+    $relativePageDirs[$key] = $relDir
+    if ($includeDefault) {
+        $targets.Add(@{
+            key = $key
+            nav = "id:$($pageCatalog[$key])"
+            dir = $relDir
+            maxWidth = $pageMaxWidth[$key]
+        })
+        foreach ($variant in @('light', 'dark')) {
+            $generatedShots.Add(@{
+                id       = $key
+                page     = $key
+                variant  = $variant
+                path     = (Join-Path $pageDir "$key-$variant.png")
+                width    = $Width
+                height   = $Height
+                baseline = $true
+            })
+        }
+    }
+}
+foreach ($stateEntry in $selectedNewStates) {
+    $pageDir = Join-Path $resolvedOutRoot $stateEntry.page
     foreach ($variant in @('light', 'dark')) {
         $generatedShots.Add(@{
-            key     = $key
-            variant = $variant
-            path    = (Join-Path $pageDir "$key-$variant.png")
+            id       = $stateEntry.id
+            page     = $stateEntry.page
+            variant  = $variant
+            path     = (Join-Path $pageDir "$($stateEntry.id)-$variant.png")
+            width    = $stateEntry.width
+            height   = $stateEntry.height
+            baseline = $false
         })
     }
 }
 
-$tempRoot = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName)
 $testData = Join-Path $tempRoot ('genshin-go-shots-' + [guid]::NewGuid())
 $createdDirectory = New-Item -ItemType Directory -Path $testData
 
@@ -428,12 +728,14 @@ $previousEncyclopediaUrl = $env:GENSHIN_GO_ENCYCLOPEDIA_URL
 $previousEncyclopediaAutoRefresh = $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH
 $previousImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
+$previousAppUpdateAutoCheck = $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK
 
 $runId = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $tempTestName = "_capture_ui_$runId.test.tsx"
 $tempTestPath = Join-Path $repoRoot $tempTestName
 $targetsJson = ConvertTo-Json -InputObject @($targets) -Compress
 $seededJs = if ($Seeded) { 'true' } else { 'false' }
+$includeLegacyJs = if ($includeLegacyStates) { 'true' } else { 'false' }
 
 $tsx = @"
 import { open, test } from "nsh/test";
@@ -442,9 +744,10 @@ test("capture ui wide dual-theme screenshots", async () => {
   // Open the production TSX application entry (nsh.json has no Rust root, so
   // "." is App.tsx): the native BridgeHost performs the Ready handshake before
   // AppShell mounts, and the viewport resizes that visible window for screenshots.
-  const app = await open(".", { width: $Width, height: $Height, colorScheme: "light" });
+  const app = await open(".", { width: $Width, height: $Height, colorScheme: "light", clock: { time: new Date(2026, 11, 29, 12, 34, 56).getTime() } });
   const targets: Array<{ key: string; nav: string; dir: string; maxWidth: number }> = $targetsJson;
   const seeded = $seededJs;
+  const legacyStates = $includeLegacyJs;
   for (const target of targets) {
     await app.setViewport($Width, $Height);
     await app.setColorScheme("light");
@@ -537,6 +840,11 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.waitFor("id:achievement-collection-74-icon-image", { timeout: 15000 });
       await app.waitFor("id:achievement-kpi-earned-value-icon-image", { timeout: 15000 });
       await app.waitFor("id:achievement-row-reward-icon-80001-image", { timeout: 15000 });
+      for (let collectionId = 0; collectionId < 160; collectionId += 1) {
+        if (app.shows("id:achievement-collection-" + collectionId + "-icon-placeholder")) {
+          await app.waitFor("id:achievement-collection-" + collectionId + "-icon-image", { timeout: 15000 });
+        }
+      }
     }
     if (seeded && target.key === "profile") {
       // 资料库跨页深链回归会停留在角色详情；单独截 profile 时先退回名册。
@@ -550,13 +858,14 @@ test("capture ui wide dual-theme screenshots", async () => {
       }
     }
 
+    await app.wait(40);
     await app.screenshot(target.dir + "/" + target.key + "-light.png");
 
     await app.setColorScheme("dark");
     await app.wait(120);
     await app.screenshot(target.dir + "/" + target.key + "-dark.png");
 
-    if (seeded && target.key === "encyclopedia") {
+    if (legacyStates && seeded && target.key === "encyclopedia") {
       await app.setColorScheme("light");
       await app.wait(120);
       await app.screenshot(target.dir + "/encyclopedia-characters-light.png");
@@ -758,7 +1067,7 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.wait(120);
     }
 
-    if (seeded && target.key === "profile") {
+    if (legacyStates && seeded && target.key === "profile") {
       await app.setColorScheme("light");
       await app.wait(120);
       await app.press("id:roster-character-open-KamisatoAyaka-Cryo");
@@ -862,7 +1171,7 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.wait(120);
     }
 
-    if (seeded && target.key === "inventory") {
+    if (legacyStates && seeded && target.key === "inventory") {
       await app.setColorScheme("light");
       await app.wait(120);
       await app.press("id:inventory-category-artifacts");
@@ -948,7 +1257,7 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.wait(120);
     }
 
-    if (seeded && target.key === "plugins") {
+    if (legacyStates && seeded && target.key === "plugins") {
       await app.setColorScheme("light");
       await app.wait(120);
       await app.press("id:plugin-row-GenshinGoAgent");
@@ -1058,10 +1367,71 @@ test("capture ui wide dual-theme screenshots", async () => {
 }, 300000);
 "@
 
+$rootStates = @($selectedNewStates | Where-Object { $_.driver -eq 'root' })
+$fixtureStates = @($selectedNewStates | Where-Object { $_.driver -eq 'fixture' })
+$rootStateTestName = "_capture_ui_states_$runId.test.tsx"
+$rootStateTestPath = Join-Path $repoRoot $rootStateTestName
+$rootStateTestContent = ''
+if ($rootStates.Count -gt 0) {
+    $rootLines = [Collections.Generic.List[string]]::new()
+    $rootLines.Add('import { open, test } from "nsh/test";')
+    $rootLines.Add('import { CAPTURE_FIXED_TIME, runRootState } from "./tests/.fixture/capture-states";')
+    $rootLines.Add('')
+    foreach ($stateEntry in $rootStates) {
+        $statePage = [string]$stateEntry.page
+        if (-not $relativePageDirs.ContainsKey($statePage)) {
+            throw "状态 $($stateEntry.id) 缺少输出目录映射：$statePage"
+        }
+        $stateDir = [string]$relativePageDirs[$statePage]
+        $rootLines.Add(@"
+test("capture root state $($stateEntry.id)", async () => {
+  const app = await open(".", { width: $($stateEntry.width), height: $($stateEntry.height), colorScheme: "light", clock: { time: CAPTURE_FIXED_TIME } });
+  await app.setViewport($($stateEntry.width), $($stateEntry.height));
+  await runRootState(app, "$($stateEntry.id)", "$stateDir", "$($stateEntry.id)");
+}, 180000);
+"@)
+    }
+    $rootStateTestContent = ($rootLines -join "`r`n")
+}
+
+$fixtureDir = Join-Path $repoRoot 'tests' '.fixture'
+$fixtureStateTestName = "_capture_fixture_states_$runId.test.tsx"
+$fixtureStateTestPath = Join-Path $fixtureDir $fixtureStateTestName
+$fixtureStateTestContent = ''
+if ($fixtureStates.Count -gt 0) {
+    $fixtureLines = [Collections.Generic.List[string]]::new()
+    $fixtureLines.Add('import { open, test } from "nsh/test";')
+    $fixtureLines.Add('import { CAPTURE_FIXED_TIME, runFixtureState } from "./capture-states";')
+    $fixtureLines.Add('')
+    foreach ($stateEntry in $fixtureStates) {
+        $statePage = [string]$stateEntry.page
+        if (-not $relativePageDirs.ContainsKey($statePage)) {
+            throw "状态 $($stateEntry.id) 缺少输出目录映射：$statePage"
+        }
+        $stateDir = [IO.Path]::GetRelativePath($fixtureDir, (Join-Path $resolvedOutRoot $statePage)).Replace('\', '/')
+        $fixtureLines.Add(@"
+test("capture fixture state $($stateEntry.id)", async () => {
+  const app = await open("./CaptureFixtureApp.tsx", { width: $($stateEntry.width), height: $($stateEntry.height), colorScheme: "light", clock: { time: CAPTURE_FIXED_TIME } });
+  await app.setViewport($($stateEntry.width), $($stateEntry.height));
+  await runFixtureState(app, "$($stateEntry.id)", "$stateDir", "$($stateEntry.id)");
+}, 180000);
+"@)
+    }
+    $fixtureStateTestContent = ($fixtureLines -join "`r`n")
+}
+
 Push-Location $repoRoot
 try {
     $utf8NoBom = [Text.UTF8Encoding]::new($false)
-    [IO.File]::WriteAllText($tempTestPath, $tsx, $utf8NoBom)
+    if ($targets.Count -gt 0) {
+        [IO.File]::WriteAllText($tempTestPath, $tsx, $utf8NoBom)
+    }
+    if ($rootStateTestContent) {
+        [IO.File]::WriteAllText($rootStateTestPath, $rootStateTestContent, $utf8NoBom)
+    }
+    if ($fixtureStateTestContent) {
+        [IO.File]::WriteAllText($fixtureStateTestPath, $fixtureStateTestContent, $utf8NoBom)
+    }
 
     $isolatedRoaming = Join-Path $createdDirectory.FullName 'roaming'
     New-Item -ItemType Directory -Path $isolatedRoaming -Force | Out-Null
@@ -1074,6 +1444,7 @@ try {
     $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = 'off'
     $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $imageServer.BaseUrl
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $captureFixture
+    $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
 
     if ($Seeded) {
         & cargo run --locked -p genshin-go-workbench --example seed_ui_fixture -- $createdDirectory.FullName
@@ -1082,17 +1453,56 @@ try {
         }
     }
 
-    $nshArgs = @('test', $tempTestName, '--target', 'windows')
+    $nshArgs = @('test')
     if ($Foreground) {
         $nshArgs += '--foreground'
     }
-    & nsh @nshArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "nsh test 截图失败（退出码 $LASTEXITCODE）"
+    if ($targets.Count -gt 0) {
+        & nsh @($nshArgs + @($tempTestName, '--target', 'windows'))
+        if ($LASTEXITCODE -ne 0) {
+            throw "nsh test 截图失败（退出码 $LASTEXITCODE）"
+        }
+    }
+    if ($rootStateTestContent) {
+        & nsh @($nshArgs + @($rootStateTestName, '--target', 'windows'))
+        if ($LASTEXITCODE -ne 0) {
+            throw "nsh test 状态截图失败（退出码 $LASTEXITCODE）"
+        }
+    }
+    if ($fixtureStateTestContent) {
+        $previousFixtureCargoTarget = $env:CARGO_TARGET_DIR
+        $previousFixtureCapture = $env:GENSHIN_GO_CAPTURE_FIXTURE
+        $fixtureOwnTarget = Join-Path $repoRoot 'tests' '.fixture' 'target'
+        Push-Location $fixtureDir
+        try {
+            if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR) -and -not (Test-Path -LiteralPath $fixtureOwnTarget -PathType Container)) {
+                $env:CARGO_TARGET_DIR = Join-Path $repoRoot 'target'
+            }
+            # Fixture states exercise the built-in capture mock via
+            # DesktopHost::start_capture; the root fixture env would bypass it.
+            Remove-Item Env:GENSHIN_GO_CAPTURE_FIXTURE -ErrorAction SilentlyContinue
+            & nsh @($nshArgs + @($fixtureStateTestName, '--target', 'windows'))
+            if ($LASTEXITCODE -ne 0) {
+                throw "nsh test 夹具状态截图失败（退出码 $LASTEXITCODE）"
+            }
+        } finally {
+            if ($null -eq $previousFixtureCargoTarget) {
+                Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+            } else {
+                $env:CARGO_TARGET_DIR = $previousFixtureCargoTarget
+            }
+            if ($null -eq $previousFixtureCapture) {
+                Remove-Item Env:GENSHIN_GO_CAPTURE_FIXTURE -ErrorAction SilentlyContinue
+            } else {
+                $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousFixtureCapture
+            }
+            Pop-Location
+        }
     }
 
     Add-Type -AssemblyName System.Drawing
-    $lumaByPage = @{}
+    $lumaByShot = @{}
+    $lumaOrder = [Collections.Generic.List[string]]::new()
 
     Write-Host "已生成 UI 宽屏双主题截图（$Width x $Height）："
     foreach ($shot in $generatedShots) {
@@ -1109,13 +1519,15 @@ try {
         try {
             $imgW = $bmp.Width
             $imgH = $bmp.Height
-            if ($imgW -lt $Width -or $imgH -lt $Height) {
-                throw "截图尺寸无效：$png ($imgW x $imgH，小于预期 $Width x $Height 点)"
+            $expectedWidth = [int]$shot.width
+            $expectedHeight = [int]$shot.height
+            if ($imgW -lt $expectedWidth -or $imgH -lt $expectedHeight) {
+                throw "截图尺寸无效：$png ($imgW x $imgH，小于预期 $expectedWidth x $expectedHeight 点)"
             }
-            $expectedRatio = $Width / $Height
+            $expectedRatio = $expectedWidth / $expectedHeight
             $actualRatio = $imgW / $imgH
             if ([Math]::Abs($actualRatio - $expectedRatio) -gt 0.005) {
-                throw "截图宽高比不符合 $Width x $Height：$png ($imgW x $imgH)"
+                throw "截图宽高比不符合 $expectedWidth x $expectedHeight：$png ($imgW x $imgH)"
             }
             $nonBlack = 0
             $lumaSum = 0.0
@@ -1140,27 +1552,29 @@ try {
             $bmp.Dispose()
         }
 
-        if (-not $lumaByPage.ContainsKey($shot.key)) {
-            $lumaByPage[$shot.key] = @{}
+        if (-not $lumaByShot.ContainsKey($shot.id)) {
+            $lumaByShot[$shot.id] = @{}
+            $lumaOrder.Add($shot.id)
         }
-        $lumaByPage[$shot.key][$shot.variant] = $meanLuma
+        $lumaByShot[$shot.id][$shot.variant] = $meanLuma
         Write-Host ("  {0} ({1} bytes, {2}x{3}, meanLuma={4:F1})" -f $png, $size, $imgW, $imgH, $meanLuma)
     }
 
-    foreach ($key in $selectedKeys) {
-        $lightLuma = $lumaByPage[$key]['light']
-        $darkLuma = $lumaByPage[$key]['dark']
+    foreach ($shotId in $lumaOrder) {
+        $lightLuma = $lumaByShot[$shotId]['light']
+        $darkLuma = $lumaByShot[$shotId]['dark']
         if ($lightLuma -le $darkLuma) {
-            throw ("页面 '$key' 浅色/深色主题亮度异常：light={0:F1} <= dark={1:F1}" -f $lightLuma, $darkLuma)
+            throw ("页面 '$shotId' 浅色/深色主题亮度异常：light={0:F1} <= dark={1:F1}" -f $lightLuma, $darkLuma)
         }
     }
 
     if ($UpdateBaseline -or $CompareBaseline) {
         $baselineViolations = [Collections.Generic.List[string]]::new()
         Write-Host "黄金截图基线处理（基线根：$resolvedBaselineRoot，像素容差 $PixelTolerance，最大差异比例 $($MaxDiffRatio.ToString('P3'))）："
-        foreach ($shot in $generatedShots) {
-            $baselineDir = Join-Path $resolvedBaselineRoot $shot.key
-            $baselinePath = Join-Path $baselineDir "$($shot.key)-$($shot.variant).png"
+        foreach ($shot in @($generatedShots | Where-Object { $_.baseline })) {
+            $baselinePage = $shot.page
+            $baselineDir = Join-Path $resolvedBaselineRoot $baselinePage
+            $baselinePath = Join-Path $baselineDir "$baselinePage-$($shot.variant).png"
             if ($UpdateBaseline) {
                 New-Item -ItemType Directory -Path $baselineDir -Force | Out-Null
                 Copy-Item -LiteralPath $shot.path -Destination $baselinePath -Force
@@ -1172,8 +1586,8 @@ try {
                 continue
             }
             $maskRegions = @()
-            if ($goldenMasks.ContainsKey($shot.key) -and $goldenMasks[$shot.key].ContainsKey($shot.variant)) {
-                $maskRegions += @($goldenMasks[$shot.key][$shot.variant])
+            if ($goldenMasks.ContainsKey($baselinePage) -and $goldenMasks[$baselinePage].ContainsKey($shot.variant)) {
+                $maskRegions += @($goldenMasks[$baselinePage][$shot.variant])
             }
             if ($MaskRegion.Count -gt 0) {
                 $maskRegions += @($MaskRegion)
@@ -1182,12 +1596,14 @@ try {
             try {
                 $diff = [GenshinGoImageDiff]::Compare($shot.path, $baselinePath, $PixelTolerance, $maskSpec)
             } catch {
-                $baselineViolations.Add("基线对比异常 $($shot.key)/$($shot.variant)：$($_.Exception.Message)")
+                $baselineViolations.Add("基线对比异常 $baselinePage/$($shot.variant)：$($_.Exception.Message)")
                 continue
             }
-            Write-Host ("  {0}/{1}: 差异像素 {2}/{3} ({4:P3})，包围盒 {5},{6}-{7},{8}" -f $shot.key, $shot.variant, $diff.DiffPixels, $diff.ComparedPixels, $diff.DiffRatio, $diff.MinX, $diff.MinY, $diff.MaxX, $diff.MaxY)
+            Write-Host ("  {0}/{1}: 差异像素 {2}/{3} ({4:P3})，包围盒 {5},{6}-{7},{8}" -f $baselinePage, $shot.variant, $diff.DiffPixels, $diff.ComparedPixels, $diff.DiffRatio, $diff.MinX, $diff.MinY, $diff.MaxX, $diff.MaxY)
             if ($diff.DiffRatio -gt $MaxDiffRatio) {
-                $baselineViolations.Add(("页面 '$($shot.key)' $($shot.variant) 与黄金基线差异过大：{0}/{1} 像素（{2:P3} > {3:P3}），包围盒 {4},{5}-{6},{7}" -f $diff.DiffPixels, $diff.ComparedPixels, $diff.DiffRatio, $MaxDiffRatio, $diff.MinX, $diff.MinY, $diff.MaxX, $diff.MaxY))
+                $baselineViolations.Add(("页面 '$baselinePage' $($shot.variant) 与黄金基线差异过大：{0}/{1} 像素（{2:P3} > {3:P3}），包围盒 {4},{5}-{6},{7}" -f $diff.DiffPixels, $diff.ComparedPixels, $diff.DiffRatio, $MaxDiffRatio, $diff.MinX, $diff.MinY, $diff.MaxX, $diff.MaxY))
+            } elseif ($Exact -and $diff.DiffPixels -gt 0) {
+                $baselineViolations.Add(("页面 '$baselinePage' $($shot.variant) 未达到精确 diff 0：{0}/{1} 像素，包围盒 {2},{3}-{4},{5}" -f $diff.DiffPixels, $diff.ComparedPixels, $diff.MinX, $diff.MinY, $diff.MaxX, $diff.MaxY))
             }
         }
         if ($baselineViolations.Count -gt 0) {
@@ -1198,8 +1614,10 @@ try {
     }
 } finally {
     Pop-Location
-    if (Test-Path -LiteralPath $tempTestPath) {
-        Remove-Item -LiteralPath $tempTestPath -Force
+    foreach ($cleanupPath in @($tempTestPath, $rootStateTestPath, $fixtureStateTestPath)) {
+        if ($cleanupPath -and (Test-Path -LiteralPath $cleanupPath)) {
+            Remove-Item -LiteralPath $cleanupPath -Force
+        }
     }
     $env:GENSHIN_GO_DATA_DIR = $previousDataDir
     $env:APPDATA = $previousAppData
@@ -1210,6 +1628,7 @@ try {
     $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH = $previousEncyclopediaAutoRefresh
     $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousImageCacheOrigin
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
+    $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = $previousAppUpdateAutoCheck
     if ($null -ne $imageServer) {
         $imageServer.Dispose()
     }
