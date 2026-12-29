@@ -1709,6 +1709,52 @@ impl EntityCatalog {
         Ok(())
     }
 
+    /// Requires the ability and gacha icon names consumed by client icon
+    /// resolution to be present on every character.
+    pub fn validate_ability_icons(&self) -> Result<(), DataError> {
+        for character in &self.characters {
+            let key = character.key.as_str();
+            if character.gacha_icon_name.trim().is_empty() {
+                return Err(DataError::MissingField {
+                    field: format!("character.{key}.gachaIconName"),
+                });
+            }
+            for depot in character.skill_depots() {
+                for (slot, skill) in [
+                    ("normalAttack", &depot.normal_attack),
+                    ("elementalSkill", &depot.elemental_skill),
+                    ("elementalBurst", &depot.elemental_burst),
+                ] {
+                    if skill.icon_name.trim().is_empty() {
+                        return Err(DataError::MissingField {
+                            field: format!("character.{key}.skillDepots.{slot}.iconName"),
+                        });
+                    }
+                }
+                for (index, passive) in depot.passives.iter().enumerate() {
+                    if passive.icon_name.trim().is_empty() {
+                        return Err(DataError::MissingField {
+                            field: format!(
+                                "character.{key}.skillDepots.passives[{index}].iconName"
+                            ),
+                        });
+                    }
+                }
+                for constellation in &depot.constellations {
+                    if constellation.icon_name.trim().is_empty() {
+                        return Err(DataError::MissingField {
+                            field: format!(
+                                "character.{key}.skillDepots.constellations[{}].iconName",
+                                constellation.level
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Projects this catalog into the plain records consumed by the index builder.
     pub fn to_index_source(&self) -> Result<IndexSource, DataError> {
         self.validate()?;

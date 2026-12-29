@@ -1001,6 +1001,18 @@ async fn loopback_real_image_contract_covers_nahida_icon_kinds_and_overrides() -
         json!({ "kind": "skill", "key": "Nahida", "slot": "elementalBurst", "element": "Dendro", "configId": "10000073", "rarity": 5 }),
         json!({ "kind": "passive", "key": "Nahida", "element": "Dendro", "configId": "10000073", "index": "0", "rarity": 5 }),
         json!({ "kind": "constellation", "key": "Nahida", "element": "Dendro", "configId": "10000073", "index": "1", "rarity": 5 }),
+        json!({ "kind": "skill", "key": "Amber", "slot": "normalAttack", "element": "Pyro", "configId": "10000021", "rarity": 4 }),
+        json!({ "kind": "skill", "key": "Amber", "slot": "elementalSkill", "element": "Pyro", "configId": "10000021", "rarity": 4 }),
+        json!({ "kind": "skill", "key": "Amber", "slot": "elementalBurst", "element": "Pyro", "configId": "10000021", "rarity": 4 }),
+        json!({ "kind": "passive", "key": "Amber", "element": "Pyro", "configId": "10000021", "index": "0", "rarity": 4 }),
+        json!({ "kind": "passive", "key": "Amber", "element": "Pyro", "configId": "10000021", "index": "1", "rarity": 4 }),
+        json!({ "kind": "passive", "key": "Amber", "element": "Pyro", "configId": "10000021", "index": "2", "rarity": 4 }),
+        json!({ "kind": "constellation", "key": "Amber", "element": "Pyro", "configId": "10000021", "index": "1", "rarity": 4 }),
+        json!({ "kind": "constellation", "key": "Amber", "element": "Pyro", "configId": "10000021", "index": "2", "rarity": 4 }),
+        json!({ "kind": "constellation", "key": "Amber", "element": "Pyro", "configId": "10000021", "index": "3", "rarity": 4 }),
+        json!({ "kind": "constellation", "key": "Amber", "element": "Pyro", "configId": "10000021", "index": "4", "rarity": 4 }),
+        json!({ "kind": "constellation", "key": "Amber", "element": "Pyro", "configId": "10000021", "index": "5", "rarity": 4 }),
+        json!({ "kind": "constellation", "key": "Amber", "element": "Pyro", "configId": "10000021", "index": "6", "rarity": 4 }),
         json!({ "kind": "passive", "key": "RaidenShogun", "element": "Electro", "configId": "10000052", "index": "2", "rarity": 5 }),
     ];
     let mut urls = Vec::new();
@@ -1168,6 +1180,225 @@ async fn loopback_real_image_contract_covers_nahida_icon_kinds_and_overrides() -
         assert!(
             recorded.iter().any(|path| path == parsed.path()),
             "loopback server did not receive {url} (recorded {recorded:?})"
+        );
+    }
+    server.abort();
+    Ok(())
+}
+
+fn strip_old_pack_icon_fields(value: &mut serde_json::Value) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    object.remove("gachaIconName");
+    for key in ["normalAttack", "elementalSkill", "elementalBurst"] {
+        if let Some(skill) = object.get_mut(key).and_then(|item| item.as_object_mut()) {
+            skill.remove("iconName");
+        }
+    }
+    for list_key in ["passives", "constellations"] {
+        if let Some(list) = object
+            .get_mut(list_key)
+            .and_then(|item| item.as_array_mut())
+        {
+            for entry in list {
+                if let Some(entry) = entry.as_object_mut() {
+                    entry.remove("iconName");
+                }
+            }
+        }
+    }
+    if let Some(depot) = object
+        .get_mut("skillDepots")
+        .and_then(|item| item.as_object_mut())
+        .and_then(|depots| depots.get_mut("depot"))
+    {
+        strip_old_pack_icon_fields(depot);
+        if let Some(depots) = depot
+            .get_mut("skillDepots")
+            .and_then(|item| item.as_array_mut())
+        {
+            for entry in depots {
+                if let Some(skills) = entry.get_mut("skills") {
+                    strip_old_pack_icon_fields(skills);
+                }
+            }
+        }
+    }
+}
+
+fn old_cache_pack_data() -> Result<Data, String> {
+    use sha2::{Digest, Sha256};
+
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&bundled_bytes()?).map_err(|error| error.to_string())?;
+    let characters = value
+        .get_mut("characters")
+        .and_then(|item| item.as_array_mut())
+        .ok_or("bundled pack lacks characters")?;
+    for character in characters {
+        strip_old_pack_icon_fields(character);
+    }
+    let object = value.as_object_mut().ok_or("pack must be an object")?;
+    object.remove("checksum");
+    let payload = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
+    let checksum = crate::hex::encode_lower(&Sha256::digest(&payload));
+    let mut signed = payload;
+    signed.pop();
+    signed.extend_from_slice(format!(",\"checksum\":\"{checksum}\"}}").as_bytes());
+    Data::parse(&signed)
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the old-pack loopback contract walks Amber and Nahida abilities through real PNG responses"
+)]
+async fn old_cache_pack_ability_overrides_still_resolve_and_cache_real_images() -> Result<(), String>
+{
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use std::sync::{Arc, Mutex};
+
+    let temp = TempDb::with_uids("profile-icon-old-pack", &[UID_A])?;
+    let data = old_cache_pack_data()?;
+    let png = STANDARD
+        .decode(crate::daily_note_fixture_images::AVATARS[0])
+        .map_err(|error| error.to_string())?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|error| error.to_string())?;
+    let address = listener.local_addr().map_err(|error| error.to_string())?;
+    let requested = Arc::new(Mutex::new(Vec::<String>::new()));
+    let requested_for_server = Arc::clone(&requested);
+    let payload = png.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let payload = payload.clone();
+            let requested = Arc::clone(&requested_for_server);
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                loop {
+                    let read = match tokio::io::AsyncReadExt::read(&mut socket, &mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(read) => read,
+                    };
+                    request.extend_from_slice(&chunk[..read]);
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let head = String::from_utf8_lossy(&request);
+                if let Some(path) = head.split_whitespace().nth(1)
+                    && let Ok(mut log) = requested.lock()
+                {
+                    log.push(path.to_owned());
+                }
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, header.as_bytes()).await;
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, &payload).await;
+                let _ = tokio::io::AsyncWriteExt::shutdown(&mut socket).await;
+            });
+        }
+    });
+    let origin = format!("http://{address}");
+    let cache = ImageCache::open_loopback_for_test(&temp.app_data().image_cache_dir(), &origin)
+        .ok_or("loopback cache should open")?;
+
+    let mut requests = Vec::new();
+    for (key, element, config_id, rarity) in [
+        ("Amber", "Pyro", "10000021", 4),
+        ("Nahida", "Dendro", "10000073", 5),
+    ] {
+        let entry = data
+            .by_good_key(key)
+            .ok_or_else(|| format!("missing {key} entry"))?;
+        let avatar = crate::item_icon::character_icon_url(&data, entry, Some(config_id))
+            .ok_or_else(|| format!("missing {key} avatar"))?;
+        for slot in ["normalAttack", "elementalSkill", "elementalBurst"] {
+            requests.push((
+                json!({
+                    "kind": "skill",
+                    "key": key,
+                    "slot": slot,
+                    "element": element,
+                    "configId": config_id,
+                    "rarity": rarity,
+                }),
+                avatar.clone(),
+            ));
+        }
+        for index in ["0", "1", "2"] {
+            requests.push((
+                json!({
+                    "kind": "passive",
+                    "key": key,
+                    "element": element,
+                    "configId": config_id,
+                    "index": index,
+                    "rarity": rarity,
+                }),
+                avatar.clone(),
+            ));
+        }
+        for index in ["1", "2", "3", "4", "5", "6"] {
+            requests.push((
+                json!({
+                    "kind": "constellation",
+                    "key": key,
+                    "element": element,
+                    "configId": config_id,
+                    "index": index,
+                    "rarity": rarity,
+                }),
+                avatar.clone(),
+            ));
+        }
+    }
+    for (request, avatar) in &requests {
+        let (url, _) = resolve_profile_icon_asset(&data, request)
+            .ok_or_else(|| format!("unresolved old-pack icon request {request}"))?;
+        assert!(
+            crate::item_icon::trusted_https_url(&url).is_some(),
+            "{request} => {url}"
+        );
+        assert_ne!(
+            &url, avatar,
+            "{request} must use the official ability override"
+        );
+        assert!(!url.contains("/equip/"), "{request} => {url}");
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            cache.load(
+                &url,
+                crate::image_cache::Placeholder::new(ImageCategory::Character),
+            ),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        let path = outcome
+            .cached_path()
+            .ok_or_else(|| format!("{request} => {url} did not cache"))?;
+        assert_eq!(std::fs::read(path).map_err(|error| error.to_string())?, png);
+    }
+    let recorded = requested
+        .lock()
+        .map_err(|_| "request log poisoned".to_owned())?
+        .clone();
+    for (request, avatar) in &requests {
+        let (url, _) = resolve_profile_icon_asset(&data, request)
+            .ok_or_else(|| format!("unresolved old-pack icon request {request}"))?;
+        assert_ne!(&url, avatar);
+        let parsed = url::Url::parse(&url).map_err(|error| error.to_string())?;
+        assert!(
+            recorded.iter().any(|path| path == parsed.path()),
+            "loopback server did not receive {url}"
         );
     }
     server.abort();

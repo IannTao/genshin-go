@@ -3408,17 +3408,28 @@ fn resolve_profile_icon_asset(data: &Data, request: &Value) -> Option<(String, P
             (url, placeholder)
         }
         "skill" | "passive" | "constellation" => {
+            use crate::item_icon::{AbilityKind, AbilitySlot};
+
             let key = request.get("key").and_then(Value::as_str)?;
             let entry =
                 crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Characters, key)?;
             let character = data.character(entry)?;
             let element = request.get("element").and_then(Value::as_str);
             let depot = data_skill_depot(character, element)?;
-            let icon_name = match kind {
+            let (ability, icon_name) = match kind {
                 "skill" => match request.get("slot").and_then(Value::as_str) {
-                    Some("normalAttack") => depot.normal_attack.icon_name.as_str(),
-                    Some("elementalSkill") => depot.elemental_skill.icon_name.as_str(),
-                    Some("elementalBurst") => depot.elemental_burst.icon_name.as_str(),
+                    Some("normalAttack") => (
+                        AbilityKind::Skill(AbilitySlot::NormalAttack),
+                        depot.normal_attack.icon_name.as_str(),
+                    ),
+                    Some("elementalSkill") => (
+                        AbilityKind::Skill(AbilitySlot::ElementalSkill),
+                        depot.elemental_skill.icon_name.as_str(),
+                    ),
+                    Some("elementalBurst") => (
+                        AbilityKind::Skill(AbilitySlot::ElementalBurst),
+                        depot.elemental_burst.icon_name.as_str(),
+                    ),
                     _ => return None,
                 },
                 "passive" => {
@@ -3426,7 +3437,8 @@ fn resolve_profile_icon_asset(data: &Data, request: &Value) -> Option<(String, P
                         .get("index")
                         .and_then(Value::as_str)
                         .and_then(|value| value.parse::<usize>().ok())?;
-                    depot.passives.get(index)?.icon_name.as_str()
+                    let passive = depot.passives.get(index)?;
+                    (AbilityKind::Passive(index), passive.icon_name.as_str())
                 }
                 _ => {
                     let level = request.get("level").and_then(Value::as_u64).or_else(|| {
@@ -3437,17 +3449,18 @@ fn resolve_profile_icon_asset(data: &Data, request: &Value) -> Option<(String, P
                         })
                     })?;
                     let level = u8::try_from(level).ok()?;
-                    depot
-                        .constellations
-                        .iter()
-                        .find(|row| row.level == level)?
-                        .icon_name
-                        .as_str()
+                    let constellation =
+                        depot.constellations.iter().find(|row| row.level == level)?;
+                    (
+                        AbilityKind::Constellation(level),
+                        constellation.icon_name.as_str(),
+                    )
                 }
             };
-            let url = crate::item_icon::ability_icon_url(
+            let url = crate::item_icon::ability_icon_url_by_kind(
                 data,
                 entry,
+                ability,
                 icon_name,
                 request.get("configId").and_then(Value::as_str),
                 element,
@@ -5173,9 +5186,10 @@ mod tests {
             "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Ayaka.png"
         );
         assert!(!gacha.contains("UI_Gacha_AvatarImg_"));
-        let skill = crate::item_icon::ability_icon_url(
+        let skill = crate::item_icon::ability_icon_url_by_kind(
             &data,
             entry,
+            crate::item_icon::AbilityKind::Skill(crate::item_icon::AbilitySlot::ElementalSkill),
             &depot.elemental_skill.icon_name,
             Some("10000002"),
             Some("Cryo"),
@@ -5183,18 +5197,20 @@ mod tests {
         .ok_or("missing skill icon url")?;
         assert!(crate::item_icon::trusted_https_url(&skill).is_some());
         assert!(!skill.contains("/equip/"));
-        let passive = crate::item_icon::ability_icon_url(
+        let passive = crate::item_icon::ability_icon_url_by_kind(
             &data,
             entry,
+            crate::item_icon::AbilityKind::Passive(0),
             &depot.passives[0].icon_name,
             Some("10000002"),
             Some("Cryo"),
         )
         .ok_or("missing passive icon url")?;
         assert!(crate::item_icon::trusted_https_url(&passive).is_some());
-        let constellation = crate::item_icon::ability_icon_url(
+        let constellation = crate::item_icon::ability_icon_url_by_kind(
             &data,
             entry,
+            crate::item_icon::AbilityKind::Constellation(1),
             &depot.constellations[0].icon_name,
             Some("10000002"),
             Some("Cryo"),

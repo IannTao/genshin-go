@@ -29,6 +29,12 @@ pub trait Format {
 
     /// Returns the game version recorded in one parsed payload.
     fn version(data: &Self::Data) -> &str;
+
+    /// Rejects a candidate document that must not replace the bundled
+    /// baseline, such as an older generation timestamp.
+    fn validate_against_baseline(_data: &Self::Data, _baseline: &Self::Data) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Player-facing names used in fallback warnings.
@@ -296,6 +302,8 @@ impl<F: Format> Store<F> {
         let text = std::str::from_utf8(document)
             .map_err(|error| Error::Invalid(format!("下载内容不是有效 UTF-8：{error}")))?;
         let data = F::parse(text.as_bytes()).map_err(Error::Invalid)?;
+        let baseline = self.baseline().map_err(Error::Baseline)?;
+        F::validate_against_baseline(&data, baseline.as_ref()).map_err(Error::Invalid)?;
         self.write_cache(now, text)?;
         Ok(Arc::new(data))
     }

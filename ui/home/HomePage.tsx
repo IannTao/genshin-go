@@ -415,8 +415,9 @@ function LaunchBar(props: {
                 />
               }
               style={{
-                flex: 1,
+                flexShrink: 1,
                 minWidth: 0,
+                maxWidth: 560,
                 fontSize: META,
                 color:
                   hasPath() && !directoryReady() ? p().dangerInk : p().mutedInk,
@@ -431,6 +432,7 @@ function LaunchBar(props: {
               <QuietLink
                 testID="home-directory-change"
                 label="更改"
+                size="inline"
                 onPress={() => props.onNavigate("game")}
               />
             </If>

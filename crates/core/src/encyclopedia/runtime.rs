@@ -127,11 +127,37 @@ impl Format for PackFormat {
     type Data = Data;
 
     fn parse(bytes: &[u8]) -> Result<Data, String> {
-        Data::parse(bytes)
+        let data = Data::parse(bytes)?;
+        data.catalog()
+            .validate_ability_icons()
+            .map_err(|error| format!("游戏资料包缺少必需的能力图标字段：{error}"))?;
+        Ok(data)
     }
 
     fn version(data: &Data) -> &str {
         data.game_version()
+    }
+
+    fn validate_against_baseline(data: &Data, baseline: &Data) -> Result<(), String> {
+        if data.generated_at() < baseline.generated_at() {
+            return Err(format!(
+                "下载的游戏资料包旧于内置资料包（{} < {}）",
+                data.generated_at(),
+                baseline.generated_at()
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn discard_cache_file(resource: &Store<PackFormat>) {
+    match fs::remove_file(resource.cache_path()) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => log::warn!(
+            "无法删除失效的游戏资料包缓存 {}：{error}",
+            resource.cache_path().display()
+        ),
     }
 }
 
@@ -146,23 +172,39 @@ impl Pending {
                 warning: None,
             }),
             Self::Cache => match resource.read_cache() {
-                Ok(Some(cached)) => Ok(Loaded {
-                    data: cached.data,
-                    source: Source::Cache,
-                    warning: None,
-                }),
+                Ok(Some(cached)) => {
+                    let baseline = resource.baseline()?;
+                    if PackFormat::validate_against_baseline(&cached.data, &baseline).is_err() {
+                        discard_cache_file(resource);
+                        return Ok(Loaded {
+                            data: baseline,
+                            source: Source::Bundled,
+                            warning: Some(
+                                "本地游戏资料包缓存旧于内置资料包；已使用内置资料包".into(),
+                            ),
+                        });
+                    }
+                    Ok(Loaded {
+                        data: cached.data,
+                        source: Source::Cache,
+                        warning: None,
+                    })
+                }
                 Ok(None) => Ok(Loaded {
                     data: resource.baseline()?,
                     source: Source::Bundled,
                     warning: Some("本地游戏资料包缓存已不存在；已使用内置资料包".into()),
                 }),
-                Err(error) => Ok(Loaded {
-                    data: resource.baseline()?,
-                    source: Source::Bundled,
-                    warning: Some(format!(
-                        "本地游戏资料包缓存不可用：{error}；已使用内置资料包"
-                    )),
-                }),
+                Err(error) => {
+                    discard_cache_file(resource);
+                    Ok(Loaded {
+                        data: resource.baseline()?,
+                        source: Source::Bundled,
+                        warning: Some(format!(
+                            "本地游戏资料包缓存不可用：{error}；已使用内置资料包"
+                        )),
+                    })
+                }
             },
         }
     }
@@ -209,6 +251,9 @@ impl Encyclopedia {
                 .data
                 .game_version()
                 .clone_into(&mut status.game_version);
+            if !matches!(loaded.source, Source::Cache | Source::Downloaded) {
+                status.fetched_at = None;
+            }
             if loaded.warning.is_some() {
                 status.warning = loaded.warning;
             }
