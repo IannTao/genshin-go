@@ -34,9 +34,9 @@ export const NAV_ITEM_HEIGHT = 40;
 export const LABEL_SPINE = 96;
 
 // Measured filter-toolbar primitives from the high-fidelity design contracts
-// (`toolbar-card`, `filter-bar`, `.chip`, `.compact-field` inline). They stay
-// named here so the 4px grid lint does not treat the design-mandated 5/6/10/14
-// measurements as ad-hoc literals.
+// (`toolbar-card`, `filter-bar`, `.chip`, `.gg-pill-btn`, `.gg-btn.is-sm`,
+// `.compact-field` inline). They stay named here so the 4px grid lint does not
+// treat the design-mandated 5/6/10/13/14 measurements as ad-hoc literals.
 export const TOOLBAR_CARD_PADDING_Y = 10;
 export const TOOLBAR_CARD_PADDING_X = 14;
 export const TOOLBAR_CARD_GAP = 10;
@@ -49,13 +49,19 @@ export const CHIP_HEIGHT = 28;
 export const CHIP_PADDING_X = 10;
 export const CHIP_GAP = 5;
 export const CHIP_ICON_SIZE = 14;
+export const TOOLBAR_PILL_HEIGHT = 28;
+export const TOOLBAR_PILL_PADDING_X = 10;
+export const TOOLBAR_PILL_GAP = 4;
 export const TOOLBAR_CONTROL_HEIGHT = 32;
 export const TOOLBAR_CONTROL_PADDING_X = 10;
 export const TOOLBAR_SEARCH_WIDTH = 210;
+export const FILTER_BAR_SEARCH_WIDTH_220 = 220;
 export const TOOLBAR_VERSION_WIDTH = 128;
 export const TOOLBAR_SORT_WIDTH = 148;
 export const BUTTON_XS_HEIGHT = 28;
 export const BUTTON_XS_PADDING_X = 10;
+export const BUTTON_SM_HEIGHT = 28;
+export const BUTTON_SM_PADDING_X = 10;
 
 export function isSpacingStep(value: number): boolean {
   return value === 0 || value === HAIRLINE || value === MICRO || value % SPACE_1 === 0;

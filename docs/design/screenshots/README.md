@@ -51,9 +51,13 @@
 已迁移筛选工具栏的页面将 1920×1280 浅/深截图基线提交到 `tests/screenshots/golden/<page>/<page>-<light|dark>.png`（当前：成就管理 `achievements/`，由固定 `seed_ui_fixture` 数据生成）。运行：
 
 ```powershell
+# 自动枚举 tests/screenshots/golden/ 下所有成对基线目录（当前为 achievements）：
 ./scripts/check-ui-golden.ps1
+# 仅检查指定页面（逗号或空格分隔，all 等同全部基线目录）：
+./scripts/check-ui-golden.ps1 -Page achievements
+./scripts/check-ui-golden.ps1 -Page achievements,inventory
 # 重新生成基线（仅在有意变更设计后）：
-./scripts/check-ui-golden.ps1 -UpdateBaseline
+./scripts/check-ui-golden.ps1 -UpdateBaseline -Page achievements
 ```
 
-封装脚本调用 `scripts/capture-ui.ps1 -Seeded -Page achievements -CompareBaseline`，对全图像素做带容差对比（默认单通道容差 8、最大差异比例 0.1%），支持 `-MaskRegion "x,y,w,h"` 屏蔽动态区域；差异超阈值时列出差异像素数、比例与包围盒并失败。完整审计与逐页批次见 `docs/design/filter-toolbar-audit.md`。
+封装脚本自动枚举基线根目录下包含成对 `<page>-light.png` / `<page>-dark.png` 的子目录；缺半对基线或 `-Page` 指定的页面没有基线时会直接报错。默认对枚举出的全部页面调用 `scripts/capture-ui.ps1 -Seeded -Page <pages> -CompareBaseline`，对全图像素做带容差对比（默认单通道容差 8、最大差异比例 0.1%），支持 `-MaskRegion "x,y,w,h"` 屏蔽动态区域；差异超阈值时列出差异像素数、比例与包围盒并失败。后续 Batch 1-4 只需提交新的 `tests/screenshots/golden/<page>/` 基线目录（并用 `-UpdateBaseline -Page <page>` 生成），无需修改入口脚本。完整审计与逐页批次见 `docs/design/filter-toolbar-audit.md`。

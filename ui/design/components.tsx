@@ -44,6 +44,7 @@ export type { NoticeValue } from "./components/NoticeBanner";
 export { ProgressBar } from "./components/ProgressBar";
 export { DisclosureSection } from "./components/DisclosureSection";
 export { FilterChip } from "./components/FilterChip";
+export type { FilterChipVariant } from "./components/FilterChip";
 export { SelectableButton } from "./components/SelectableButton";
 export { QuietLink } from "./components/QuietLink";
 export { SegmentedControl } from "./components/SegmentedControl";

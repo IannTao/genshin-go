@@ -1,7 +1,16 @@
-// Headless TSX contract for the shared filter-toolbar primitives introduced by
-// issue 330 Phase 1: ToolbarCard/FilterBar/ToolbarGroup, InlineField, FilterChip
-// `.chip` spec with optional icon, and the xs ghost toolbar reset button.
+// Headless TSX contract for the shared filter-toolbar primitives from issue
+// 330 Phase 1 + Phase 2 Batch 0: ToolbarCard/FilterBar/ToolbarGroup,
+// InlineField, FilterChip `.chip` + `.gg-pill-btn` variants, Button sm/xs
+// sizes, the B-05 220px filter-bar search token and the xs ghost reset button.
 import { expect, open, test } from "nsh/test";
+import {
+  BUTTON_SM_HEIGHT,
+  BUTTON_SM_PADDING_X,
+  FILTER_BAR_SEARCH_WIDTH_220,
+  TOOLBAR_PILL_GAP,
+  TOOLBAR_PILL_HEIGHT,
+  TOOLBAR_PILL_PADDING_X,
+} from "../../ui/design/spacing";
 import { LIGHT } from "../../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
@@ -67,8 +76,9 @@ test("shared filter-toolbar primitives keep the design contract", async () => {
   expect(chipLabel.fontWeight).toBe(500);
   expect(chipLabel.color.toLowerCase()).toBe(resolvedColor(LIGHT.bodyInk));
   const chipIcon = required(app, "id:probe-chip-icon");
-  expect(chipIcon.width).toBe(14);
-  expect(chipIcon.height).toBe(14);
+  // Layout coordinates snap to the Windows device grid, so tolerate <1px.
+  expect(Math.abs(chipIcon.width - 14)).toBeLessThanOrEqual(0.8);
+  expect(Math.abs(chipIcon.height - 14)).toBeLessThanOrEqual(0.8);
   expect(app.shows("id:probe-chip-icon")).toBe(true);
 
   const selectedChip = required(app, "id:probe-chip-selected");
@@ -133,6 +143,101 @@ test("shared filter-toolbar primitives keep the design contract", async () => {
   expect(Math.abs(barLeft.x - bar.x - 13)).toBeLessThanOrEqual(1.5);
   expect(Math.abs(bar.y + bar.height - (barRight.y + barRight.height) - 10)).toBeLessThanOrEqual(1.5);
   expect(barRight.x).toBeGreaterThan(barLeft.x + barLeft.width);
+
+  // Phase 2 Batch 0 tokens stay pinned to the design measurements.
+  expect(TOOLBAR_PILL_HEIGHT).toBe(28);
+  expect(TOOLBAR_PILL_PADDING_X).toBe(10);
+  expect(TOOLBAR_PILL_GAP).toBe(4);
+  expect(FILTER_BAR_SEARCH_WIDTH_220).toBe(220);
+  expect(BUTTON_SM_HEIGHT).toBe(28);
+  expect(BUTTON_SM_PADDING_X).toBe(10);
+
+  // W-06 `.gg-pill-btn`: 28px transparent pill, 10px horizontal padding, 6px
+  // radius, 1px transparent border, 13px/400 mutedInk label, 4px gap and a 14px
+  // optional icon; hover is navHoverBg + ink.
+  const pill = required(app, "id:probe-pill");
+  expect(pill.height).toBe(28);
+  const pillStyle = app.viewStyle("id:probe-pill");
+  expect(isTransparentColor(pillStyle?.backgroundColor)).toBe(true);
+  expect(isTransparentColor(pillStyle?.borderColors?.[0])).toBe(true);
+  expect(pillStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(pillStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+  const pillLabel = app.spanStyle("id:probe-pill >> text:全部");
+  expect(pillLabel.fontSize).toBe(13);
+  expect(pillLabel.fontWeight).toBe(400);
+  expect(pillLabel.color.toLowerCase()).toBe(resolvedColor(LIGHT.mutedInk));
+  const pillIcon = required(app, "id:probe-pill-icon");
+  expect(Math.abs(pillIcon.width - 14)).toBeLessThanOrEqual(0.8);
+  expect(Math.abs(pillIcon.height - 14)).toBeLessThanOrEqual(0.8);
+  expect(Math.abs(pillIcon.x - pill.x - 11)).toBeLessThanOrEqual(1.5);
+  const pillText = required(app, "id:probe-pill >> text:全部");
+  expect(Math.abs(pillText.x - (pillIcon.x + pillIcon.width) - 4)).toBeLessThanOrEqual(1.5);
+
+  // Selected pill keeps navActiveBg/navActiveInk, reveals the 1px border and
+  // lifts the label weight to 500.
+  const selectedPill = required(app, "id:probe-pill-selected");
+  expect(selectedPill.height).toBe(28);
+  const selectedPillStyle = app.viewStyle("id:probe-pill-selected");
+  expect(selectedPillStyle?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.navActiveBg),
+  );
+  expect(
+    selectedPillStyle?.borderColors?.every(
+      (color) => color.toLowerCase() === resolvedColor(LIGHT.border),
+    ),
+  ).toBe(true);
+  expect(selectedPillStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(selectedPillStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+  const selectedPillLabel = app.spanStyle("id:probe-pill-selected >> text:5星");
+  expect(selectedPillLabel.fontSize).toBe(13);
+  expect(selectedPillLabel.fontWeight).toBe(500);
+  expect(selectedPillLabel.color.toLowerCase()).toBe(resolvedColor(LIGHT.navActiveInk));
+
+  // Pill disabled state blocks interaction and lowers opacity like shared controls.
+  const disabledPill = required(app, "id:probe-pill-disabled");
+  expect(disabledPill.height).toBe(28);
+  expect(app.accessibility("id:probe-pill-disabled")?.disabled).toBe(true);
+  expect(app.viewStyle("id:probe-pill-disabled")?.opacity).toBe(0.5);
+
+  // Hover on a non-selected pill switches surface to navHoverBg and label ink.
+  await app.hover("id:probe-pill");
+  await app.wait(40);
+  expect(app.viewStyle("id:probe-pill")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.navHoverBg),
+  );
+  expect(app.spanStyle("id:probe-pill >> text:全部").color.toLowerCase()).toBe(
+    resolvedColor(LIGHT.ink),
+  );
+  // Hover on a selected pill keeps the selected surface and ink.
+  await app.hover("id:probe-pill-selected");
+  await app.wait(40);
+  expect(app.viewStyle("id:probe-pill-selected")?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(LIGHT.navActiveBg),
+  );
+  expect(
+    app.spanStyle("id:probe-pill-selected >> text:5星").color.toLowerCase(),
+  ).toBe(resolvedColor(LIGHT.navActiveInk));
+
+  // Profile `.gg-btn.is-sm`: 28px height, 10px horizontal padding, 13px/500
+  // label; existing xs reset contract above stays 12px.
+  const smButton = required(app, "id:probe-button-sm");
+  expect(smButton.height).toBe(28);
+  const smLabel = app.spanStyle("id:probe-button-sm >> text:应用");
+  expect(smLabel.fontSize).toBe(13);
+  expect(smLabel.fontWeight).toBe(500);
+  const smText = required(app, "id:probe-button-sm >> text:应用");
+  expect(Math.abs(smText.x - smButton.x - 11)).toBeLessThanOrEqual(1.5);
+
+  // B-05 `.filter-bar` search consumes the 220px token on a 32px sm input.
+  const filterSearchLabel = required(app, "id:probe-filter-search-label");
+  const filterSearchShell = required(app, "id:probe-filter-search-shell");
+  expect(Math.abs(filterSearchShell.width - 220)).toBeLessThanOrEqual(1.5);
+  expect(filterSearchShell.height).toBe(32);
+  expect(Math.abs(centerY(filterSearchLabel) - centerY(filterSearchShell))).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(filterSearchShell.x - (filterSearchLabel.x + filterSearchLabel.width) - 6),
+  ).toBeLessThanOrEqual(1);
+  expect(app.shows("text:按名称、词条或角色搜索")).toBe(true);
 
   // Legacy stacked CompactField stays intact for non-toolbar dense rows.
   const stackedLabel = required(app, "id:probe-compact-label");
