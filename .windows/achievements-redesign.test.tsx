@@ -50,6 +50,16 @@ function requireLayout(app: TestApp, testID: string) {
   return layout;
 }
 
+function centerY(layout: { y: number; height: number }): number {
+  return layout.y + layout.height / 2;
+}
+
+function isTransparentColor(color: string | null | undefined): boolean {
+  if (!color) return true;
+  const normalized = color.toLowerCase();
+  return normalized === "transparent" || normalized.endsWith("00");
+}
+
 function expectInsideMain(app: TestApp, testID: string) {
   const main = requireLayout(app, "id:achievement-main");
   const rect = requireLayout(app, testID);
@@ -153,6 +163,83 @@ test("keeps the achievements Plan A v2 redesign contracts in a real Windows wind
   );
   expect(collectionScroll.height).toBeGreaterThan(240);
   expect(search.width).toBeLessThanOrEqual(300.5);
+
+  // AC-06 single-row toolbar-card contract: card surface/border/radius/padding,
+  // left/right groups, no wrapped chip row and inline label/control alignment.
+  const toolbarStyle = app.viewStyle("id:achievement-toolbar");
+  expect(toolbarStyle?.backgroundColor?.toLowerCase()).toBe(
+    `${LIGHT.card.toLowerCase()}ff`,
+  );
+  expect(
+    toolbarStyle?.borderColors?.every(
+      (color) => color.toLowerCase() === `${LIGHT.border.toLowerCase()}ff`,
+    ),
+  ).toBe(true);
+  expect(toolbarStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+  const toolbarLeft = requireLayout(app, "id:achievement-toolbar-left");
+  const toolbarRight = requireLayout(app, "id:achievement-toolbar-right");
+  expect(Math.abs(toolbarLeft.x - toolbar.x - 15)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(toolbar.x + toolbar.width - (toolbarRight.x + toolbarRight.width) - 15),
+  ).toBeLessThanOrEqual(2);
+  expect(Math.abs(toolbarLeft.y - toolbar.y - 11)).toBeLessThanOrEqual(2);
+  expect(toolbarRight.x).toBeGreaterThan(toolbarLeft.x + toolbarLeft.width);
+
+  const statusFilter = requireLayout(app, "id:achievement-status-filter");
+  const hideChip = requireLayout(app, "id:achievement-hide-filter");
+  const commissionChip = requireLayout(app, "id:achievement-commission-filter");
+  const versionSelect = requireLayout(app, "id:achievement-version-select");
+  const sortSelect = requireLayout(app, "id:achievement-sort-select");
+  const searchShell = requireLayout(app, "id:achievement-search-shell");
+  expect(hideChip.height).toBe(28);
+  expect(commissionChip.height).toBe(28);
+  expect(versionSelect.height).toBe(32);
+  expect(sortSelect.height).toBe(32);
+  expect(searchShell.height).toBe(32);
+  expect(versionSelect.width).toBe(128);
+  expect(sortSelect.width).toBe(148);
+  expect(Math.abs(searchShell.width - 210)).toBeLessThanOrEqual(1.5);
+  const toolbarRow = [
+    statusFilter,
+    hideChip,
+    commissionChip,
+    versionSelect,
+    sortSelect,
+    searchShell,
+  ];
+  for (const control of toolbarRow) {
+    expect(Math.abs(centerY(control) - centerY(statusFilter))).toBeLessThanOrEqual(2);
+  }
+  expect(Math.abs(hideChip.y - commissionChip.y)).toBeLessThanOrEqual(1);
+  expect(app.shows("id:achievement-hide-filter-icon")).toBe(true);
+  expect(app.shows("id:achievement-commission-filter-icon")).toBe(true);
+  expect(
+    Math.abs(requireLayout(app, "id:achievement-hide-filter-icon").width - 14),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(requireLayout(app, "id:achievement-commission-filter-icon").height - 14),
+  ).toBeLessThanOrEqual(1);
+  expect(app.spanStyle("id:achievement-hide-filter >> text:仅隐藏").fontSize).toBe(12);
+  expect(app.spanStyle("id:achievement-hide-filter >> text:仅隐藏").fontWeight).toBe(500);
+
+  const versionLabel = requireLayout(app, "id:achievement-version-label");
+  const sortLabel = requireLayout(app, "id:achievement-sort-label");
+  const searchLabel = requireLayout(app, "id:achievement-search-label");
+  for (const [label, control] of [
+    [versionLabel, versionSelect],
+    [sortLabel, sortSelect],
+    [searchLabel, searchShell],
+  ] as const) {
+    expect(Math.abs(centerY(label) - centerY(control))).toBeLessThanOrEqual(1);
+    expect(Math.abs(control.x - (label.x + label.width) - 6)).toBeLessThanOrEqual(1);
+  }
+  expect(app.shows("id:achievement-version-label >> text:版本")).toBe(true);
+  expect(app.shows("id:achievement-sort-label >> text:排序")).toBe(true);
+  expect(app.shows("id:achievement-search-label >> text:搜索")).toBe(true);
+  expect(app.shows("id:achievement-sort-select >> text:默认目录序")).toBe(true);
+  expect(app.shows("id:achievement-version-select >> text:全部版本 (53)")).toBe(true);
+  expect(app.shows("text:名称、描述或编号")).toBe(true);
+
   expect(app.shows("id:achievement-collection-0")).toBe(true);
   expect(app.shows("id:achievement-collection-74")).toBe(true);
   expect(app.shows("id:achievement-collection-all")).toBe(true);
@@ -170,6 +257,27 @@ test("keeps the achievements Plan A v2 redesign contracts in a real Windows wind
   expect(app.shows("id:achievement-list-summary >> text:显示 81 项")).toBe(true);
   expect(app.accessibility("id:achievement-filtered-remaining")?.name).toBe("原石 405");
   expect(app.shows("id:achievement-reset-filters")).toBe(true);
+  expect(app.viewStyle("id:achievement-commission-filter")?.backgroundColor?.toLowerCase()).toBe(
+    `${LIGHT.navActiveBg.toLowerCase()}ff`,
+  );
+  expect(
+    app.spanStyle("id:achievement-commission-filter >> text:仅委托任务").color.toLowerCase(),
+  ).toBe(`${LIGHT.navActiveInk.toLowerCase()}ff`);
+  const reset = requireLayout(app, "id:achievement-reset-filters");
+  expect(reset.height).toBe(28);
+  expect(isTransparentColor(app.viewStyle("id:achievement-reset-filters")?.backgroundColor)).toBe(
+    true,
+  );
+  expect(isTransparentColor(app.viewStyle("id:achievement-reset-filters")?.borderColors?.[0])).toBe(
+    true,
+  );
+  expect(app.spanStyle("id:achievement-reset-filters >> text:重置").fontSize).toBe(12);
+  expect(app.spanStyle("id:achievement-reset-filters >> text:重置").fontWeight).toBe(500);
+  expect(Math.abs(centerY(requireLayout(app, "id:achievement-search-shell")) - centerY(requireLayout(app, "id:achievement-reset-filters")))).toBeLessThanOrEqual(2);
+  await app.press("id:achievement-hide-filter");
+  expect(app.shows("id:achievement-list-summary >> text:显示 69 项")).toBe(true);
+  await app.press("id:achievement-hide-filter");
+  expect(app.shows("id:achievement-list-summary >> text:显示 81 项")).toBe(true);
   await app.type("achievement-search", "委托");
   expect(app.shows("id:achievement-list-summary >> text:显示 1 项")).toBe(true);
   expect(app.shows("id:achievement-row-commission-84503 >> text:委托任务")).toBe(true);
@@ -183,6 +291,18 @@ test("keeps the achievements Plan A v2 redesign contracts in a real Windows wind
   await app.press("id:achievement-detail-close");
   await app.waitFor("id:achievement-detail-drawer", { state: "gone" });
   expect(app.shows("id:achievement-detail-backdrop")).toBe(false);
+  await app.clear("achievement-search");
+  await app.type("achievement-search", "84054");
+  expect(app.shows("id:achievement-list-summary >> text:显示 1 项")).toBe(true);
+  expect(app.shows("id:achievement-row-84054")).toBe(true);
+  await app.clear("achievement-search");
+  await app.type("achievement-search", "84501");
+  expect(app.shows("id:achievement-list-summary >> text:显示 1 项")).toBe(true);
+  expect(app.shows("id:achievement-row-84501")).toBe(true);
+  await app.clear("achievement-search");
+  await app.type("achievement-search", "80126");
+  expect(app.shows("id:achievement-list-summary >> text:显示 0 项")).toBe(true);
+  expect(app.shows("id:achievement-empty-results")).toBe(true);
   await app.press("id:achievement-reset-filters");
   await app.waitUntil(() => app.shows("id:achievement-reset-filters") === false);
   expect(app.accessibility("id:achievement-commission-filter")?.selected).toBe(false);

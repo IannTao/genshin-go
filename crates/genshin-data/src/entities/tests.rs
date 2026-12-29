@@ -748,7 +748,7 @@ fn achievement_and_group_round_trip() {
     assert_eq!(achievement.stage_ids, vec![860_001, 860_002]);
     assert_eq!(achievement.stage.number, 1);
     assert!(achievement.commission);
-    let legacy: Achievement = serde_json::from_value(serde_json::json!({
+    let legacy = serde_json::from_value::<Achievement>(serde_json::json!({
         "id": 860_001,
         "name": "旧数据",
         "title": "旧数据",
@@ -763,8 +763,8 @@ fn achievement_and_group_round_trip() {
         "iconName": "",
         "iconUrl": null
     }))
-    .expect("legacy achievement without commission parses");
-    assert!(!legacy.commission);
+    .expect_err("legacy achievement without commission must be rejected");
+    assert!(legacy.to_string().contains("commission"), "{legacy}");
 
     let group = achievement_group();
     round_trip(&group);
@@ -772,6 +772,19 @@ fn achievement_and_group_round_trip() {
         group.reward.as_ref().map(|reward| reward.id.get()),
         Some(210_072)
     );
+}
+
+#[test]
+fn catalog_rejects_achievements_without_any_commission_flag() {
+    let mut catalog = catalog();
+    catalog
+        .validate_achievement_commissions()
+        .expect("sample catalog carries commission metadata");
+    catalog.achievements[0].commission = false;
+    let error = catalog
+        .validate_achievement_commissions()
+        .expect_err("all-false commission metadata must fail capability validation");
+    assert!(error.to_string().contains("commission"), "{error}");
 }
 
 #[test]

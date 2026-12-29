@@ -5,7 +5,13 @@ param(
     [int]$Width = 1920,
     [int]$Height = 1280,
     [switch]$Seeded,
-    [switch]$Foreground
+    [switch]$Foreground,
+    [string]$BaselineRoot = 'tests/screenshots/golden',
+    [switch]$CompareBaseline,
+    [switch]$UpdateBaseline,
+    [double]$MaxDiffRatio = 0.001,
+    [int]$PixelTolerance = 8,
+    [string[]]$MaskRegion = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,6 +49,31 @@ $pageAliases = @{
     playtime  = 'game'
     community = 'account'
 }
+# Optional dynamic-region masks per page/variant ("x,y,w,h"). The seeded
+# achievements page is fully deterministic and needs none today; the map lets
+# future baselines mask clock or relative-time regions without weakening the
+# toolbar area.
+$goldenMasks = @{
+    achievements = @{
+        light = @()
+        dark = @()
+    }
+}
+
+if ($CompareBaseline -and $UpdateBaseline) {
+    throw 'CompareBaseline 与 UpdateBaseline 不能同时使用'
+}
+if ($MaxDiffRatio -lt 0 -or $MaxDiffRatio -gt 1) {
+    throw 'MaxDiffRatio 必须在 0..1 之间'
+}
+if ($PixelTolerance -lt 0) {
+    throw 'PixelTolerance 不能为负数'
+}
+foreach ($region in $MaskRegion) {
+    if ($region -notmatch '^\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*$') {
+        throw "MaskRegion 格式应为 x,y,w,h：$region"
+    }
+}
 
 $selectedKeys = [Collections.Generic.List[string]]::new()
 foreach ($item in $Page) {
@@ -78,6 +109,130 @@ if (-not (Get-Command nsh -ErrorAction SilentlyContinue)) {
 }
 
 Add-Type -AssemblyName System.Drawing
+if (-not ('GenshinGoImageDiff' -as [type])) {
+    $loadedAssemblies = @{}
+    [AppDomain]::CurrentDomain.GetAssemblies() | ForEach-Object {
+        $assemblyName = $_.GetName().Name
+        if ($_.Location -and -not $loadedAssemblies.ContainsKey($assemblyName)) {
+            $loadedAssemblies[$assemblyName] = $_.Location
+        }
+    }
+    $drawingReferences = @(
+        'System.Drawing.Common',
+        'System.Drawing.Primitives',
+        'System.Private.Windows.GdiPlus',
+        'System.Private.Windows.Core',
+        'System.Runtime',
+        'System.Runtime.InteropServices'
+    ) | ForEach-Object { $loadedAssemblies[$_] } | Where-Object { $_ }
+    Add-Type -ReferencedAssemblies $drawingReferences -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+public sealed class GenshinGoImageDiffResult
+{
+    public int Width;
+    public int Height;
+    public long DiffPixels;
+    public long ComparedPixels;
+    public double DiffRatio;
+    public int MinX = -1;
+    public int MinY = -1;
+    public int MaxX = -1;
+    public int MaxY = -1;
+}
+
+public static class GenshinGoImageDiff
+{
+    public static GenshinGoImageDiffResult Compare(string candidatePath, string baselinePath, int channelTolerance, string maskSpec)
+    {
+        using (Bitmap candidate = new Bitmap(candidatePath))
+        using (Bitmap baseline = new Bitmap(baselinePath))
+        {
+            if (candidate.Width != baseline.Width || candidate.Height != baseline.Height)
+            {
+                throw new InvalidOperationException(
+                    "尺寸不一致：candidate " + candidate.Width + "x" + candidate.Height +
+                    " vs baseline " + baseline.Width + "x" + baseline.Height);
+            }
+            int width = candidate.Width;
+            int height = candidate.Height;
+            Rectangle full = new Rectangle(0, 0, width, height);
+            BitmapData dataA = candidate.LockBits(full, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            BitmapData dataB = baseline.LockBits(full, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int strideA = Math.Abs(dataA.Stride);
+                int strideB = Math.Abs(dataB.Stride);
+                byte[] bytesA = new byte[strideA * height];
+                byte[] bytesB = new byte[strideB * height];
+                Marshal.Copy(dataA.Scan0, bytesA, 0, bytesA.Length);
+                Marshal.Copy(dataB.Scan0, bytesB, 0, bytesB.Length);
+
+                bool[] masked = new bool[width * height];
+                if (!string.IsNullOrWhiteSpace(maskSpec))
+                {
+                    foreach (string raw in maskSpec.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string[] parts = raw.Split(',');
+                        if (parts.Length != 4) { throw new InvalidOperationException("掩码格式应为 x,y,w,h：" + raw); }
+                        int mx = int.Parse(parts[0].Trim());
+                        int my = int.Parse(parts[1].Trim());
+                        int mw = int.Parse(parts[2].Trim());
+                        int mh = int.Parse(parts[3].Trim());
+                        for (int y = Math.Max(0, my); y < Math.Min(height, my + mh); y++)
+                        {
+                            for (int x = Math.Max(0, mx); x < Math.Min(width, mx + mw); x++)
+                            {
+                                masked[y * width + x] = true;
+                            }
+                        }
+                    }
+                }
+
+                GenshinGoImageDiffResult result = new GenshinGoImageDiffResult { Width = width, Height = height };
+                long compared = 0;
+                long differs = 0;
+                for (int y = 0; y < height; y++)
+                {
+                    int rowA = y * strideA;
+                    int rowB = y * strideB;
+                    for (int x = 0; x < width; x++)
+                    {
+                        if (masked[y * width + x]) { continue; }
+                        compared++;
+                        int ia = rowA + x * 4;
+                        int ib = rowB + x * 4;
+                        int deltaB = Math.Abs(bytesA[ia] - bytesB[ib]);
+                        int deltaG = Math.Abs(bytesA[ia + 1] - bytesB[ib + 1]);
+                        int deltaR = Math.Abs(bytesA[ia + 2] - bytesB[ib + 2]);
+                        if (deltaB > channelTolerance || deltaG > channelTolerance || deltaR > channelTolerance)
+                        {
+                            differs++;
+                            if (result.MinX < 0 || x < result.MinX) { result.MinX = x; }
+                            if (result.MinY < 0 || y < result.MinY) { result.MinY = y; }
+                            if (x > result.MaxX) { result.MaxX = x; }
+                            if (y > result.MaxY) { result.MaxY = y; }
+                        }
+                    }
+                }
+                result.ComparedPixels = compared;
+                result.DiffPixels = differs;
+                result.DiffRatio = compared > 0 ? (double)differs / compared : 0.0;
+                return result;
+            }
+            finally
+            {
+                candidate.UnlockBits(dataA);
+                baseline.UnlockBits(dataB);
+            }
+        }
+    }
+}
+'@
+}
 if (-not ('GenshinGoImageLoopback' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -214,6 +369,11 @@ $resolvedOutRoot = if ([IO.Path]::IsPathRooted($OutDir)) {
     [IO.Path]::GetFullPath($OutDir)
 } else {
     [IO.Path]::GetFullPath((Join-Path $repoRoot $OutDir))
+}
+$resolvedBaselineRoot = if ([IO.Path]::IsPathRooted($BaselineRoot)) {
+    [IO.Path]::GetFullPath($BaselineRoot)
+} else {
+    [IO.Path]::GetFullPath((Join-Path $repoRoot $BaselineRoot))
 }
 
 $targets = [Collections.Generic.List[hashtable]]::new()
@@ -353,6 +513,12 @@ test("capture ui wide dual-theme screenshots", async () => {
       if (!app.shows("id:achievement-collection-sidebar") || app.shows("id:achievement-collection-switch")) {
         throw new Error("achievements: wide desktop must keep the collection sidebar and hide the narrow selector");
       }
+      // Wait for the async achievement icons to resolve before capturing so
+      // the golden baseline never races placeholder vs loaded image frames.
+      await app.waitFor("id:achievement-collection-0-icon-image", { timeout: 15000 });
+      await app.waitFor("id:achievement-collection-74-icon-image", { timeout: 15000 });
+      await app.waitFor("id:achievement-kpi-earned-value-icon-image", { timeout: 15000 });
+      await app.waitFor("id:achievement-row-reward-icon-80001-image", { timeout: 15000 });
     }
     if (seeded && target.key === "profile") {
       await app.waitFor("id:roster-character-icon-KamisatoAyaka-Cryo-image", { timeout: 15000 });
@@ -964,6 +1130,48 @@ try {
         if ($lightLuma -le $darkLuma) {
             throw ("页面 '$key' 浅色/深色主题亮度异常：light={0:F1} <= dark={1:F1}" -f $lightLuma, $darkLuma)
         }
+    }
+
+    if ($UpdateBaseline -or $CompareBaseline) {
+        $baselineViolations = [Collections.Generic.List[string]]::new()
+        Write-Host "黄金截图基线处理（基线根：$resolvedBaselineRoot，像素容差 $PixelTolerance，最大差异比例 $($MaxDiffRatio.ToString('P3'))）："
+        foreach ($shot in $generatedShots) {
+            $baselineDir = Join-Path $resolvedBaselineRoot $shot.key
+            $baselinePath = Join-Path $baselineDir "$($shot.key)-$($shot.variant).png"
+            if ($UpdateBaseline) {
+                New-Item -ItemType Directory -Path $baselineDir -Force | Out-Null
+                Copy-Item -LiteralPath $shot.path -Destination $baselinePath -Force
+                Write-Host "  已更新基线：$baselinePath"
+                continue
+            }
+            if (-not (Test-Path -LiteralPath $baselinePath -PathType Leaf)) {
+                $baselineViolations.Add("缺少黄金基线截图：$baselinePath")
+                continue
+            }
+            $maskRegions = @()
+            if ($goldenMasks.ContainsKey($shot.key) -and $goldenMasks[$shot.key].ContainsKey($shot.variant)) {
+                $maskRegions += @($goldenMasks[$shot.key][$shot.variant])
+            }
+            if ($MaskRegion.Count -gt 0) {
+                $maskRegions += @($MaskRegion)
+            }
+            $maskSpec = ($maskRegions -join ';')
+            try {
+                $diff = [GenshinGoImageDiff]::Compare($shot.path, $baselinePath, $PixelTolerance, $maskSpec)
+            } catch {
+                $baselineViolations.Add("基线对比异常 $($shot.key)/$($shot.variant)：$($_.Exception.Message)")
+                continue
+            }
+            Write-Host ("  {0}/{1}: 差异像素 {2}/{3} ({4:P3})，包围盒 {5},{6}-{7},{8}" -f $shot.key, $shot.variant, $diff.DiffPixels, $diff.ComparedPixels, $diff.DiffRatio, $diff.MinX, $diff.MinY, $diff.MaxX, $diff.MaxY)
+            if ($diff.DiffRatio -gt $MaxDiffRatio) {
+                $baselineViolations.Add(("页面 '$($shot.key)' $($shot.variant) 与黄金基线差异过大：{0}/{1} 像素（{2:P3} > {3:P3}），包围盒 {4},{5}-{6},{7}" -f $diff.DiffPixels, $diff.ComparedPixels, $diff.DiffRatio, $MaxDiffRatio, $diff.MinX, $diff.MinY, $diff.MaxX, $diff.MaxY))
+            }
+        }
+        if ($baselineViolations.Count -gt 0) {
+            $baselineViolations | ForEach-Object { Write-Host "  $_" }
+            throw "黄金截图基线对比失败（$($baselineViolations.Count) 项）"
+        }
+        Write-Host '黄金截图基线对比通过'
     }
 } finally {
     Pop-Location

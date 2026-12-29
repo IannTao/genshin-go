@@ -214,17 +214,27 @@ test("covers high-saturation, syncing, missing lixing, degraded cache and receip
   await app.waitFor("id:launcher-page-title >> text:账号管理");
   await openHomePage(app);
 
-  // Risk-control verification keeps cached data and shows a single warning.
+  // Risk-control verification keeps the timestamped cache, explains the
+  // account risk-control path and offers re-binding instead of only a code.
   await openDailyControls(app);
   await app.press("id:fixture-daily-note-risk");
   await app.press("id:home-note-retry");
   await app.waitFor("id:home-note-degraded", { timeout: 12000 });
+  await waitForText(app, "米游社账号触发风控或需要安全验证");
+  await waitForText(app, "米游社 App");
+  await waitForText(app, "重新绑定设备");
+  expect(app.texts().some((line) => /缓存 · \d{2}:\d{2}/.test(line))).toBe(true);
+  expect(app.shows("id:home-note-renew >> text:重新绑定")).toBe(true);
+  expect(app.shows("id:home-note-retry >> text:重试刷新")).toBe(true);
   await openNotificationCenter(app);
   await app.waitFor("id:notification-daily-note");
-  await waitForText(app, "实时便签需要安全验证");
+  await waitForText(app, "实时便签账号被风控");
+  await waitForText(app, "已保留");
   await closeNotificationCenter(app);
   expect(countAlerts(app.accessibility("id:home-daily-note-card"))).toBeLessThanOrEqual(1);
   expect(app.shows("id:home-note-home-coin >> text:780/2400")).toBe(true);
+  expect(app.shows("id:home-note-resin >> text:18")).toBe(true);
+  expect(app.shows("id:home-note-lixing-period >> text:8/8")).toBe(true);
 
   // Risk success returns to the normal state and updates the cache.
   await openDailyControls(app);

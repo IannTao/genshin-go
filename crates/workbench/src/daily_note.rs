@@ -171,6 +171,8 @@ pub(crate) struct HomeDailyNoteSnapshot {
     pub can_retry: bool,
     /// Whether the renewal route to account management is available.
     pub can_renew: bool,
+    /// Label for the account recovery action, when available.
+    pub renew_label: String,
     /// Resin main metric.
     pub resin: DailyNoteResinSnapshot,
     /// Expedition row.
@@ -393,12 +395,12 @@ fn failure_receipt(
     let cached_hm = cached.map(|snapshot| format_hm(snapshot.fetched_at));
     match failure {
         DailyNoteFailure::Verification => (
-            "实时便签需要安全验证".into(),
+            "实时便签账号被风控".into(),
             match cached_hm.as_deref() {
-                Some(hm) if hm != "—" => {
-                    format!("米游社返回安全验证校验，已保留 {hm} 同步快照；验证完成后可重试刷新。")
-                }
-                _ => "米游社要求安全验证，请完成验证后重试刷新。".into(),
+                Some(hm) if hm != "—" => format!(
+                    "米游社账号触发风控或需要安全验证，已保留 {hm} 同步快照；请在米游社 App 打开实时便签完成验证或重新绑定设备后重试。"
+                ),
+                _ => "米游社账号触发风控或需要安全验证，请在米游社 App 打开实时便签完成验证或重新绑定设备后重试。".into(),
             },
         ),
         DailyNoteFailure::Authorization => (
@@ -467,8 +469,14 @@ fn project_daily_note(account_bound: bool, state: &DailyNoteState) -> HomeDailyN
     if let Some(failure) = state.failure.as_ref() {
         let hm = cached_hm.clone();
         let (notice_text, tone) = match (failure, snapshot.is_some()) {
-            (DailyNoteFailure::Authorization | DailyNoteFailure::Verification, true) => (
-                format!("米游社要求安全验证或授权已过期，当前显示 {hm} 缓存快照。"),
+            (DailyNoteFailure::Verification, true) => (
+                format!(
+                    "米游社账号触发风控或需要安全验证，当前显示 {hm} 缓存快照；请在米游社 App 打开实时便签完成验证或重新绑定设备后重试。"
+                ),
+                "warning",
+            ),
+            (DailyNoteFailure::Authorization, true) => (
+                format!("米游社授权已过期，当前显示 {hm} 缓存快照；请前往账号管理重新扫码续期。"),
                 "warning",
             ),
             (_, true) => (
@@ -480,7 +488,7 @@ fn project_daily_note(account_bound: bool, state: &DailyNoteState) -> HomeDailyN
                 "warning",
             ),
             (DailyNoteFailure::Verification, false) => (
-                "米游社要求安全验证，请前往米游社完成验证后重试。".to_owned(),
+                "米游社账号触发风控或需要安全验证，请在米游社 App 打开实时便签完成验证或重新绑定设备后重试。".to_owned(),
                 "warning",
             ),
             (_, false) => (failure.player_message(), "warning"),
@@ -501,6 +509,11 @@ fn project_daily_note(account_bound: bool, state: &DailyNoteState) -> HomeDailyN
             failure,
             DailyNoteFailure::Authorization | DailyNoteFailure::Verification
         );
+        projected.renew_label = match failure {
+            DailyNoteFailure::Verification => "重新绑定".into(),
+            DailyNoteFailure::Authorization => "前往续期".into(),
+            _ => String::new(),
+        };
     } else if state.refreshing {
         projected.state = "alert".into();
         projected.badge_label = "同步中…".into();
@@ -1088,10 +1101,14 @@ mod tests {
             .as_ref()
             .unwrap_or_else(|| panic!("missing degraded notice"));
         assert!(notice.message.contains("缓存快照"));
+        assert!(notice.message.contains("风控"));
+        assert!(notice.message.contains("米游社 App"));
+        assert!(notice.message.contains(&cached_hm));
         assert_eq!(degraded.lixing.period_text, "8/8");
         assert_eq!(degraded.lixing.week_text, "5/5");
         assert!(degraded.can_retry);
         assert!(degraded.can_renew);
+        assert_eq!(degraded.renew_label, "重新绑定");
         assert_eq!(degraded.commission.value_text, "已完成 4/4");
         assert_eq!(
             degraded.detail.transformer_sub,
@@ -1099,6 +1116,16 @@ mod tests {
         );
 
         state.failure = Some(DailyNoteFailure::Authorization);
+        let expired = project_daily_note(true, &state);
+        assert_eq!(expired.state, "degraded");
+        assert_eq!(expired.renew_label, "前往续期");
+        assert!(
+            expired
+                .degraded_notice
+                .as_ref()
+                .is_some_and(|notice| notice.message.contains("授权已过期"))
+        );
+
         state.cached = None;
         let no_cache = project_daily_note(true, &state);
         assert_eq!(no_cache.state, "degraded");
@@ -1109,6 +1136,18 @@ mod tests {
         assert!(no_cache.degraded_notice.is_some());
         assert_eq!(no_cache.detail.weekly_boss_text, "—");
         assert_eq!(no_cache.detail.transformer_text, "—");
+
+        state.failure = Some(DailyNoteFailure::Verification);
+        let verification = project_daily_note(true, &state);
+        let notice = verification
+            .degraded_notice
+            .as_ref()
+            .unwrap_or_else(|| panic!("missing verified degraded notice"));
+        assert!(notice.message.contains("风控"));
+        assert!(notice.message.contains("重新绑定设备"));
+        assert!(verification.can_retry);
+        assert!(verification.can_renew);
+        assert_eq!(verification.renew_label, "重新绑定");
     }
 
     #[test]
@@ -1127,8 +1166,12 @@ mod tests {
             .receipt
             .as_ref()
             .unwrap_or_else(|| panic!("missing failure receipt"));
-        assert_eq!(receipt.title, "实时便签需要安全验证");
+        assert_eq!(receipt.title, "实时便签账号被风控");
         assert!(receipt.message.contains("同步快照"));
+        assert!(receipt.message.contains("风控"));
+        assert!(receipt.message.contains("米游社 App"));
+        assert!(receipt.message.contains("重新绑定设备"));
+        assert!(receipt.message.contains(&format_hm(cached.fetched_at)));
 
         let mut next = sample_snapshot();
         next.current_resin = Some(19);
@@ -1162,5 +1205,24 @@ mod tests {
             .unwrap_or_else(|| panic!("missing receipt"));
         assert_eq!(receipt.title, "实时便签刷新超时");
         assert!(receipt.message.contains("已保留"));
+    }
+
+    #[test]
+    fn risk_control_without_cache_explains_account_recovery_steps() {
+        let mut state = DailyNoteState::default();
+        state.apply_failure(DailyNoteFailure::Verification);
+        assert!(state.cached.is_none());
+        let receipt = state
+            .receipt
+            .as_ref()
+            .unwrap_or_else(|| panic!("missing receipt"));
+        assert_eq!(receipt.title, "实时便签账号被风控");
+        assert!(receipt.message.contains("米游社 App"));
+        assert!(receipt.message.contains("打开实时便签"));
+        assert!(receipt.message.contains("重新绑定设备"));
+        let projected = project_daily_note(true, &state);
+        assert_eq!(projected.state, "degraded");
+        assert_eq!(projected.badge_label, "同步失败");
+        assert_eq!(projected.renew_label, "重新绑定");
     }
 }

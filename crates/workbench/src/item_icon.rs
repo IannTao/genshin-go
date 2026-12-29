@@ -319,21 +319,22 @@ fn ability_override_key(key: &str, element_key: Option<&str>, suffix: &str) -> S
     }
 }
 
-/// Returns the official CDN URL for one character's gacha splash illustration.
+/// Returns the official splash illustration URL for one character's gacha art.
 ///
-/// No independent gacha splash asset is served by the game-record CDN, so the
-/// generated override table or the character's official avatar is used as the
-/// verified fallback.
+/// Gacha overrides come exclusively from the official `HoYoWiki` character page
+/// `header_img_url` (validated by the generator as a real image distinct from
+/// the avatar). The game-record CDN does not serve gacha splash assets, so
+/// there is intentionally no avatar fallback: characters without a verified
+/// splash (for example Traveler or an uncollected entry) return `None` and the
+/// detail portrait renders its explicit placeholder state instead of
+/// misrepresenting an avatar as splash art.
 pub(crate) fn gacha_icon_url(
     data: &Data,
     entry: EntryRef,
-    config_id: Option<&str>,
+    _config_id: Option<&str>,
 ) -> Option<String> {
     let character = data.character(entry)?;
-    if let Some(url) = section_override_url(&icon_overrides().gacha, character.key.as_str()) {
-        return Some(url);
-    }
-    character_icon_url(data, entry, config_id)
+    section_override_url(&icon_overrides().gacha, character.key.as_str())
 }
 
 /// Returns the official CDN URL for one typed encyclopedia entry.

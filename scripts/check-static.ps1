@@ -103,6 +103,54 @@ function Get-HoistedThemeStyleViolations([string]$content) {
     return $violations
 }
 
+function Get-FilterToolbarViolations([string]$file, [string]$content, [string[]]$Allowlist) {
+    $violations = [Collections.Generic.List[string]]::new()
+    if ([string]::IsNullOrEmpty($content)) { return $violations }
+    if ($file -notmatch '^ui/') { return $violations }
+    if ($file -eq 'ui/design/components.tsx' -or $file -match '^ui/design/components/') { return $violations }
+    if ($Allowlist -contains $file) { return $violations }
+    $lines = @($content -split "`r?`n")
+    $toolbarTag = $null
+    $toolbarDepth = 0
+    for ($idx = 0; $idx -lt $lines.Count; $idx++) {
+        $line = $lines[$idx]
+        $lineNo = $idx + 1
+        $trimmed = $line.Trim()
+        if ($trimmed.StartsWith('//') -or $trimmed.StartsWith('*')) { continue }
+        if ($line -match '<\s*(PageToolbar|ToolbarCard|FilterBar)\b') {
+            $openTag = $Matches[1]
+            if ($openTag -eq 'PageToolbar') {
+                $violations.Add("${file}:${lineNo}: 业务页面禁止继续使用裸 PageToolbar，请改用共享 ToolbarCard/FilterBar 并按左右 ToolbarGroup 分组（未迁移页面在 check-static.ps1 的 #330 Phase 1 allowlist 中登记）")
+            }
+            if ($line -notmatch '/>\s*$') {
+                $toolbarTag = $openTag
+                $toolbarDepth = 1
+            }
+        } elseif ($toolbarTag -and $line -match "<\s*$([regex]::Escape($toolbarTag))\b") {
+            $toolbarDepth++
+        }
+        if ($toolbarTag -and $line -match '<\s*CompactField\b') {
+            $violations.Add("${file}:${lineNo}: 工具栏内禁止使用堆叠 CompactField，请改用共享 InlineField 保持 label 与控件同行")
+        }
+        if ($toolbarTag -and $line -match '</\s*([A-Za-z0-9_]+)\s*>') {
+            if ($Matches[1] -eq $toolbarTag) {
+                $toolbarDepth--
+                if ($toolbarDepth -le 0) {
+                    $toolbarTag = $null
+                    $toolbarDepth = 0
+                }
+            }
+        }
+        if ($line -match '\bfunction\s+([A-Za-z0-9_]*(?:Toolbar|FilterBar|FilterChip|Chip))\s*\(') {
+            $violations.Add("${file}:${lineNo}: 禁止页面自写 chip/工具栏组件 $($Matches[1])，请组合共享 FilterChip/ToolbarCard/ToolbarGroup/InlineField")
+        }
+        if ($line -match '\b(?:const|let)\s+([A-Za-z0-9_]*(?:chip|toolbar)[A-Za-z0-9_]*Style)\s*(?::[^=]+)?=') {
+            $violations.Add("${file}:${lineNo}: 禁止页面自写 chip/工具栏样式 $($Matches[1])，请使用共享 FilterChip/ToolbarCard 原语")
+        }
+    }
+    return $violations
+}
+
 if ($SelfTest) {
     $selftestCases = @(
         @{ Line = '"下一步：前往账号管理创建 UID。"'; Hit = $true; Name = '教程式下一步' },
@@ -228,9 +276,91 @@ const col: DataTableColumn<Row> = {
             $failed = $true
         }
     }
+    $toolbarSelftestCases = @(
+        @{
+            Name = '禁止业务页面继续使用裸 PageToolbar'
+            Expected = 1
+            File = 'ui/example/Page.tsx'
+            Allow = @()
+            Code = @'
+<PageToolbar testID="legacy">
+  <Text>旧工具栏</Text>
+</PageToolbar>
+'@
+        },
+        @{
+            Name = '禁止工具栏内堆叠 CompactField'
+            Expected = 1
+            File = 'ui/example/Page.tsx'
+            Allow = @()
+            Code = @'
+<ToolbarCard>
+  <CompactField label="搜索">
+    <TextInput accessibilityLabel="搜索" value="" onChange={() => {}} />
+  </CompactField>
+</ToolbarCard>
+'@
+        },
+        @{
+            Name = '工具栏内使用 InlineField 与 ToolbarCard 应放行'
+            Expected = 0
+            File = 'ui/example/Page.tsx'
+            Allow = @()
+            Code = @'
+<ToolbarCard>
+  <ToolbarGroup>
+    <InlineField label="搜索">
+      <TextInput accessibilityLabel="搜索" value="" onChange={() => {}} />
+    </InlineField>
+  </ToolbarGroup>
+</ToolbarCard>
+'@
+        },
+        @{
+            Name = 'allowlist 中未迁移页面暂时放行'
+            Expected = 0
+            File = 'ui/example/Legacy.tsx'
+            Allow = @('ui/example/Legacy.tsx')
+            Code = @'
+<PageToolbar>
+  <CompactField label="搜索">
+    <TextInput accessibilityLabel="搜索" value="" onChange={() => {}} />
+  </CompactField>
+</PageToolbar>
+'@
+        },
+        @{
+            Name = '禁止页面自写工具栏组件'
+            Expected = 1
+            File = 'ui/example/Page.tsx'
+            Allow = @()
+            Code = @'
+function LocalToolbar() {
+  return <View />;
+}
+'@
+        },
+        @{
+            Name = '禁止页面自写 chip 样式常量'
+            Expected = 1
+            File = 'ui/example/Page.tsx'
+            Allow = @()
+            Code = @'
+const chipStyle = { height: 28 };
+'@
+        }
+    )
+    foreach ($case in $toolbarSelftestCases) {
+        $count = @(Get-FilterToolbarViolations $case.File $case.Code $case.Allow).Count
+        if ($count -ne $case.Expected) {
+            Write-Host "自测失败（$($case.Name)）：期望 $($case.Expected) 处，实际 $count 处"
+            $failed = $true
+        }
+    }
     if ($failed) { throw 'UI 文案与主题样式提升规则自测失败' }
     Write-Host 'UI 文案反注释性/反实现泄露规则自测通过'
     Write-Host 'UI 主题样式提升对象规则自测通过'
+    Write-Host 'UI 筛选工具栏共享原语规则自测通过'
     $assetSelfTest = Join-Path $PSScriptRoot 'verify-generated-assets.mjs'
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
         throw '未找到 node（生成资产校验自测依赖 node）'
@@ -624,6 +754,26 @@ try {
                     $tsxViolations.Add("${file}:$($idx + 1): TSX SVG 图标必须使用 stroke-width=""2""")
                 }
             }
+        }
+    }
+
+    # 8. 筛选工具栏共享原语门禁（#330 Phase 1）：禁止裸 PageToolbar、工具栏内堆叠
+    #    CompactField 与页面自写 chip/工具栏样式。未迁移页面由下面的 allowlist 登记，
+    #    Phase 2 每迁移一页即删除一条，最终清空。
+    $filterToolbarAllowlist = @{
+        'ui/encyclopedia/EncyclopediaPage.tsx' = 'Phase 2 E-02 筛选行迁移 ToolbarCard/InlineField'
+        'ui/inventory/InventoryPage.tsx' = 'Phase 2 B-05 背包 filter-bar 与对比/强化工具栏迁移'
+        'ui/wishes/WishesPage.tsx' = 'Phase 2 W-06 祈愿明细单行工具栏迁移'
+        'ui/profile/GrowthPanel.tsx' = 'Phase 2 已拥有角色 .gg-toolbar 迁移'
+        'ui/profile/parts.tsx' = 'Phase 2 ProfileToolbar/Group/Field 收拢为共享 ToolbarCard/InlineField'
+        'ui/encyclopedia/parts.tsx' = 'Phase 2 百科内容 chip 评估收拢到共享原语'
+        'ui/shell/notification-center.tsx' = 'Phase 2 通知中心本地 chip 评估收拢到共享原语'
+    }
+    $filterToolbarAllowlistFiles = @($filterToolbarAllowlist.Keys)
+    foreach ($file in $tsxSources) {
+        $rawContent = Get-Content -LiteralPath $file -Raw -Encoding UTF8
+        foreach ($message in @(Get-FilterToolbarViolations $file $rawContent $filterToolbarAllowlistFiles)) {
+            $tsxViolations.Add($message)
         }
     }
 

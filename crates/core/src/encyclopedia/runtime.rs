@@ -131,6 +131,9 @@ impl Format for PackFormat {
         data.catalog()
             .validate_ability_icons()
             .map_err(|error| format!("游戏资料包缺少必需的能力图标字段：{error}"))?;
+        data.catalog()
+            .validate_achievement_commissions()
+            .map_err(|error| format!("游戏资料包缺少必需的成就委托字段：{error}"))?;
         Ok(data)
     }
 

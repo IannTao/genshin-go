@@ -145,8 +145,17 @@ struct Stage {
 }
 
 impl Catalog {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one catalog projection keeps categories, entries, versions and capability checks together"
+    )]
     fn from_encyclopedia(data: &Data) -> Result<Self, String> {
         let catalog = data.catalog();
+        catalog
+            .validate_achievement_commissions()
+            .map_err(|error| {
+                format!("当前游戏资料包缺少成就委托标记，无法筛选委托任务：{error}")
+            })?;
         let materials = catalog
             .materials
             .iter()
@@ -1512,12 +1521,88 @@ impl AchievementsBridge {
 )]
 mod tests {
     use super::*;
+    use crate::encyclopedia::Encyclopedia;
+    use crate::local_db::TempDb;
+    use nsh_core::prelude::signal;
+
+    const UID: &str = "123450329";
 
     fn fixture_entries() -> Entries {
         let bytes = crate::encyclopedia::bundled_bytes().expect("bundled pack bytes");
         let data = Data::parse(&bytes).expect("bundled pack parses");
         let catalog = Rc::new(Catalog::from_encyclopedia(&data).expect("catalog builds"));
         Entries::new(catalog, Vec::new())
+    }
+
+    fn bundled_json() -> Value {
+        serde_json::from_slice(&crate::encyclopedia::bundled_bytes().expect("bundled pack bytes"))
+            .expect("bundled pack is JSON")
+    }
+
+    fn resign(mut value: Value) -> Vec<u8> {
+        use sha2::{Digest, Sha256};
+
+        let object = value.as_object_mut().expect("pack is an object");
+        object.remove("checksum");
+        let payload = serde_json::to_vec(&value).expect("serializes pack");
+        let checksum = crate::hex::encode_lower(&Sha256::digest(&payload));
+        let mut signed = payload;
+        signed.pop();
+        signed.extend_from_slice(format!(",\"checksum\":\"{checksum}\"}}").as_bytes());
+        signed
+    }
+
+    fn with_browse_bridge<T>(
+        temp: &TempDb,
+        test: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let encyclopedia = Encyclopedia::open(temp.app_data())?;
+        let database = (*temp).clone();
+        let (owner, result) = nsh_core::element::create_root(|| {
+            install(BridgeServices {
+                db: Ok(database),
+                revision: signal(0),
+                encyclopedia: Some(encyclopedia),
+                image_cache: None,
+            });
+            let result = test();
+            BRIDGE.with(|slot| *slot.borrow_mut() = None);
+            result
+        });
+        owner.dispose();
+        result
+    }
+
+    fn browse(filters: &Value, query: &str, page: u64) -> Value {
+        AchievementsBridge::browse(json!({
+            "filters": filters,
+            "query": query,
+            "page": page,
+            "pageSize": 60,
+        }))
+    }
+
+    fn browse_row_ids(response: &Value) -> Vec<u32> {
+        response["groups"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|group| group["rows"].as_array().into_iter().flatten())
+            .filter_map(|row| row["id"].as_u64())
+            .filter_map(|id| u32::try_from(id).ok())
+            .collect()
+    }
+
+    fn browse_all_row_ids(filters: &Value, query: &str) -> Vec<u32> {
+        let first = browse(filters, query, 0);
+        let pages = first["page"]["pageCount"].as_u64().unwrap_or(0);
+        let mut ids = browse_row_ids(&first);
+        for page in 1..pages {
+            ids.extend(browse_row_ids(&browse(filters, query, page)));
+        }
+        ids
     }
 
     #[test]
@@ -1748,5 +1833,186 @@ mod tests {
                 .all(|pair| compare_versions(&pair[0], &pair[1]) != std::cmp::Ordering::Less),
             "versions should be descending"
         );
+    }
+
+    #[test]
+    fn commission_browse_pages_return_81_expected_rows_and_exclude_false_positives()
+    -> Result<(), String> {
+        let temp = TempDb::with_uids("genshin-go-achievements-commission-pages", &[UID])?;
+        with_browse_bridge(&temp, || {
+            let filters = json!({
+                "category": "all",
+                "commissionOnly": true,
+                "hiddenOnly": false,
+                "sort": "catalog"
+            });
+            let first = AchievementsBridge::browse(json!({
+                "filters": filters,
+                "page": 0,
+                "pageSize": 30
+            }));
+            assert_eq!(first["available"], true);
+            assert_eq!(first["filters"]["commissionOnly"], true);
+            assert_eq!(first["filtered"]["total"], 81);
+            assert_eq!(first["filters"]["counts"]["total"], 81);
+            assert_eq!(first["listStats"]["total"], 81);
+            assert_eq!(first["page"]["totalGroups"], 81);
+            assert_eq!(first["page"]["pageCount"], 3);
+            assert_eq!(first["groups"].as_array().map(Vec::len), Some(30));
+
+            let mut ids = Vec::new();
+            for page in 0..3_u64 {
+                let response = AchievementsBridge::browse(json!({
+                    "filters": filters,
+                    "page": page,
+                    "pageSize": 30
+                }));
+                let groups = response["groups"].as_array().expect("page groups");
+                assert_eq!(groups.len(), if page < 2 { 30 } else { 21 });
+                for group in groups {
+                    for row in group["rows"].as_array().expect("group rows") {
+                        assert_eq!(row["commission"], true);
+                    }
+                }
+                ids.extend(browse_row_ids(&response));
+            }
+            assert_eq!(ids.len(), 81);
+            assert_eq!(ids.iter().copied().collect::<BTreeSet<_>>().len(), 81);
+            for id in [84_054, 84_501, 84_584] {
+                assert!(ids.contains(&id), "missing commission achievement {id}");
+            }
+            for id in [
+                80_126, 80_141, 80_159, 81_213, 84_015, 84_053, 84_055, 84_585,
+            ] {
+                assert!(
+                    !ids.contains(&id),
+                    "false positive {id} leaked into commission rows"
+                );
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn commission_browse_stacks_status_version_hidden_and_search() -> Result<(), String> {
+        let temp = TempDb::with_uids("genshin-go-achievements-commission-stack", &[UID])?;
+        store::set_completion(&temp, UID, 84_503, true)?;
+        with_browse_bridge(&temp, || {
+            let completed = browse(&json!({ "commissionOnly": true, "completed": true }), "", 0);
+            assert_eq!(completed["filtered"]["total"], 1);
+            assert_eq!(browse_row_ids(&completed), vec![84_503]);
+
+            let incomplete = browse(
+                &json!({ "commissionOnly": true, "completed": false }),
+                "",
+                0,
+            );
+            assert_eq!(incomplete["filtered"]["total"], 80);
+            let incomplete_ids =
+                browse_all_row_ids(&json!({ "commissionOnly": true, "completed": false }), "");
+            assert_eq!(incomplete_ids.len(), 80);
+            assert!(!incomplete_ids.contains(&84_503));
+
+            let hidden_filters = json!({ "commissionOnly": true, "hiddenOnly": true });
+            let hidden = browse(&hidden_filters, "", 0);
+            assert_eq!(hidden["filtered"]["total"], 69);
+            assert!(
+                hidden["groups"]
+                    .as_array()
+                    .expect("hidden groups")
+                    .iter()
+                    .flat_map(|group| group["rows"].as_array().into_iter().flatten())
+                    .all(|row| row["commission"] == true && row["hidden"] == true)
+            );
+            let hidden_ids = browse_all_row_ids(&hidden_filters, "");
+            assert_eq!(hidden_ids.len(), 69);
+            assert!(hidden_ids.contains(&84_054));
+            assert!(hidden_ids.contains(&84_584));
+            assert!(!hidden_ids.contains(&84_501));
+
+            let version = browse(&json!({ "commissionOnly": true, "version": "1.0" }), "", 0);
+            assert_eq!(version["filtered"]["total"], 24);
+            assert!(
+                version["groups"]
+                    .as_array()
+                    .expect("version groups")
+                    .iter()
+                    .flat_map(|group| group["rows"].as_array().into_iter().flatten())
+                    .all(|row| row["version"] == "1.0")
+            );
+            let version_ids =
+                browse_all_row_ids(&json!({ "commissionOnly": true, "version": "1.0" }), "");
+            assert_eq!(version_ids.len(), 24);
+            assert!(version_ids.contains(&84_503));
+            assert!(!version_ids.contains(&84_054));
+
+            let searched = browse(&json!({ "commissionOnly": true }), "委托", 0);
+            assert_eq!(searched["filtered"]["total"], 1);
+            assert_eq!(browse_row_ids(&searched), vec![84_503]);
+
+            let by_id = browse(&json!({ "commissionOnly": true }), "84054", 0);
+            assert_eq!(by_id["filtered"]["total"], 1);
+            assert_eq!(browse_row_ids(&by_id), vec![84_054]);
+
+            let false_positive = browse(&json!({ "commissionOnly": true }), "80126", 0);
+            assert_eq!(false_positive["filtered"]["total"], 0);
+            assert_eq!(false_positive["page"]["hasGroups"], false);
+            assert_eq!(browse_row_ids(&false_positive), Vec::<u32>::new());
+
+            let combined = browse(
+                &json!({
+                    "commissionOnly": true,
+                    "completed": true,
+                    "version": "1.0"
+                }),
+                "追求极致",
+                0,
+            );
+            assert_eq!(combined["filtered"]["total"], 1);
+            assert_eq!(browse_row_ids(&combined), vec![84_503]);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn missing_or_all_false_commission_metadata_fails_explicitly() {
+        let mut missing = bundled_json();
+        let achievements = missing["achievements"]
+            .as_array_mut()
+            .expect("achievements array");
+        let commission = achievements
+            .iter_mut()
+            .find(|entry| entry["id"] == 84_054)
+            .and_then(Value::as_object_mut)
+            .expect("achievement 84054");
+        assert_eq!(commission.remove("commission"), Some(Value::Bool(true)));
+        let error = Data::parse(&resign(missing))
+            .err()
+            .expect("missing commission field must be rejected");
+        assert!(
+            !error.is_empty(),
+            "missing commission error should be explicit"
+        );
+
+        let mut all_false = bundled_json();
+        let mut flipped = 0_usize;
+        for achievement in all_false["achievements"]
+            .as_array_mut()
+            .expect("achievements array")
+        {
+            let object = achievement.as_object_mut().expect("achievement object");
+            if object.get("commission") == Some(&Value::Bool(true)) {
+                flipped += 1;
+            }
+            object.insert("commission".into(), Value::Bool(false));
+        }
+        assert_eq!(flipped, 81);
+        let data = Data::parse(&resign(all_false))
+            .expect("field is present, so typed parsing still succeeds");
+        let error = Catalog::from_encyclopedia(&data)
+            .err()
+            .expect("all-false catalog must fail capability check");
+        assert!(error.contains("委托标记"), "{error}");
+        assert!(error.contains("commission"), "{error}");
     }
 }

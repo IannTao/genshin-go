@@ -229,9 +229,20 @@ pub fn retcode(value: &Value) -> Result<i64, Failure> {
     value["retcode"].as_i64().ok_or(Failure::MissingCode)
 }
 
+/// Reports whether a `MiYouShe` retcode requires risk-control verification.
+pub const fn is_verification_code(code: i64) -> bool {
+    matches!(code, 1034 | 5003 | 10035 | 10041)
+}
+
+/// Reports whether a `MiYouShe` retcode means the saved authorization expired.
+pub const fn is_authorization_code(code: i64) -> bool {
+    matches!(code, -100 | 10001)
+}
+
 /// Reads the risk-control marker carried by a reply, if the service raised one.
 fn risk_code(value: &Value) -> Option<i64> {
     let data = &value["data"];
+    let gt_result = &data["gt_result"];
     let marker = |field: &Value| -> Option<i64> {
         if let Some(code) = field.as_i64() {
             return (code != 0).then_some(code);
@@ -244,8 +255,15 @@ fn risk_code(value: &Value) -> Option<i64> {
     marker(&data["risk_code"])
         .or_else(|| marker(&value["risk_code"]))
         .or_else(|| marker(&data["is_risk"]))
+        .or_else(|| marker(&gt_result["risk_code"]))
+        .or_else(|| marker(&gt_result["is_risk"]))
+        .or_else(|| marker(&gt_result["captcha"]))
+        .or_else(|| marker(&gt_result["gt"]))
+        .or_else(|| marker(&gt_result["challenge"]))
         .or_else(|| marker(&data["captcha"]))
         .or_else(|| marker(&value["captcha"]))
+        .or_else(|| marker(&data["gt"]))
+        .or_else(|| marker(&data["challenge"]))
 }
 
 /// Reports whether a reply carries a risk-control or captcha marker.
@@ -257,14 +275,22 @@ pub fn has_risk_marker(value: &Value) -> bool {
 pub fn classify(value: &Value) -> Result<Outcome, Failure> {
     let code = retcode(value)?;
     if let Some(risk) = risk_code(value) {
-        return Err(Failure::Verification(risk));
+        let reported = if is_verification_code(code) {
+            code
+        } else {
+            risk
+        };
+        return Err(Failure::Verification(reported));
     }
     let message = value["message"].as_str().unwrap_or_default();
-    let verification = message.contains("验证码") || message.contains("人机验证");
+    let verification = message.contains("验证码")
+        || message.contains("人机验证")
+        || message.contains("安全验证")
+        || message.contains("风控");
     Ok(match code {
         0 => Outcome::Success,
-        -100 => return Err(Failure::Authorization),
-        1034 => return Err(Failure::Verification(1034)),
+        code if is_authorization_code(code) => return Err(Failure::Authorization),
+        code if is_verification_code(code) => return Err(Failure::Verification(code)),
         code if verification => return Err(Failure::Verification(code)),
         code => Outcome::Rejected(code),
     })
@@ -311,8 +337,40 @@ mod tests {
             Err(Failure::Authorization)
         );
         assert_eq!(
+            classify(&json!({"retcode": 10001, "message": "Please login"})),
+            Err(Failure::Authorization)
+        );
+        assert_eq!(
             classify(&json!({"retcode": 1034})),
             Err(Failure::Verification(1034))
+        );
+        assert_eq!(
+            classify(&json!({"retcode": 5003, "message": "", "data": null})),
+            Err(Failure::Verification(5003))
+        );
+        assert_eq!(
+            classify(&json!({"retcode": 10035, "message": "", "data": null})),
+            Err(Failure::Verification(10035))
+        );
+        assert_eq!(
+            classify(&json!({"retcode": 10041, "message": "", "data": null})),
+            Err(Failure::Verification(10041))
+        );
+        assert_eq!(
+            classify(&json!({
+                "retcode": 1034,
+                "message": "验证码校验失败",
+                "data": {
+                    "gt": "captcha-gt",
+                    "challenge": "captcha-challenge",
+                    "new_captcha": 1
+                }
+            })),
+            Err(Failure::Verification(1034))
+        );
+        assert_eq!(
+            classify(&json!({"retcode": 5003, "data": {"risk_code": 1034}})),
+            Err(Failure::Verification(5003))
         );
         assert_eq!(
             classify(&json!({"retcode": -1, "message": "请完成验证码"})),
@@ -323,9 +381,37 @@ mod tests {
             Err(Failure::Verification(-1))
         );
         assert_eq!(
+            classify(&json!({"retcode": -1, "message": "账号存在风控"})),
+            Err(Failure::Verification(-1))
+        );
+        assert_eq!(
             classify(&json!({"retcode": -1, "message": "当前人数过多"})),
             Ok(Outcome::Rejected(-1))
         );
+        assert_eq!(
+            classify(&json!({"retcode": 10102, "message": "Data is not public"})),
+            Ok(Outcome::Rejected(10102))
+        );
+        assert_eq!(
+            classify(&json!({"retcode": 10101, "message": "too many accounts"})),
+            Ok(Outcome::Rejected(10101))
+        );
+        assert_eq!(
+            classify(&json!({"retcode": -110, "message": "visit too frequently"})),
+            Ok(Outcome::Rejected(-110))
+        );
+        assert_eq!(
+            classify(&json!({"retcode": 1028, "message": "visit too frequently"})),
+            Ok(Outcome::Rejected(1028))
+        );
+        assert!(is_verification_code(5003));
+        assert!(is_verification_code(10035));
+        assert!(is_verification_code(10041));
+        assert!(is_verification_code(1034));
+        assert!(!is_verification_code(-5003));
+        assert!(is_authorization_code(-100));
+        assert!(is_authorization_code(10001));
+        assert!(!is_authorization_code(-10001));
         assert_eq!(classify(&json!({"data": null})), Err(Failure::MissingCode));
     }
 
@@ -344,6 +430,24 @@ mod tests {
         );
         assert_eq!(
             classify(&json!({"retcode": 0, "data": {"is_risk": true}})),
+            Err(Failure::Verification(1034))
+        );
+        assert!(has_risk_marker(&json!({
+            "data": {
+                "gt_result": {
+                    "success": 1,
+                    "gt": "captcha-gt",
+                    "challenge": "captcha-challenge",
+                    "new_captcha": 1,
+                    "risk_code": 1034
+                }
+            }
+        })));
+        assert_eq!(
+            classify(&json!({
+                "retcode": 0,
+                "data": {"gt_result": {"risk_code": 1034, "gt": "captcha-gt"}}
+            })),
             Err(Failure::Verification(1034))
         );
     }

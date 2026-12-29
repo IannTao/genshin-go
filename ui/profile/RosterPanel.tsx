@@ -617,11 +617,11 @@ function RosterCardButton(props: {
     >
       <View style={{ width: 84, height: 96, flexShrink: 0, position: "relative" }}>
         <ProfileIcon
-          icon={() => card().gachaIcon}
+          icon={() => card().icon ?? card().gachaIcon}
           testId={card().testIdIcon}
           width={84}
           height={96}
-          accessibilityLabel={iconLabel(card().name, card().gachaIcon)}
+          accessibilityLabel={iconLabel(card().name, card().icon ?? card().gachaIcon)}
         />
         <View
           testID={`roster-level-${card().key}-${card().elementKey}`}
@@ -849,11 +849,7 @@ function DetailAvatarButton(props: {
       focusVisibleStyle={focusRing()}
     >
       <ProfileAvatar
-        icon={() =>
-          selected()
-            ? (card().icon ?? card().gachaIcon)
-            : (card().gachaIcon ?? card().icon)
-        }
+        icon={() => card().icon ?? card().gachaIcon}
         size={44}
         selected={selected()}
         testID={`detail-avatar-image-${card().identity}`}

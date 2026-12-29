@@ -1524,7 +1524,6 @@ pub struct Achievement {
     /// Whether the achievement is hidden until unlocked.
     pub hidden: bool,
     /// Whether the achievement is a daily commission achievement.
-    #[serde(default)]
     pub commission: bool,
     /// Stage definition.
     pub stage: AchievementStage,
@@ -1751,6 +1750,17 @@ impl EntityCatalog {
                     }
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Requires the commission metadata consumed by the achievements filter to
+    /// be authored instead of silently defaulting every achievement to `false`.
+    pub fn validate_achievement_commissions(&self) -> Result<(), DataError> {
+        if !self.achievements.is_empty() && !self.achievements.iter().any(|item| item.commission) {
+            return Err(DataError::MissingField {
+                field: "achievements[].commission".to_owned(),
+            });
         }
         Ok(())
     }

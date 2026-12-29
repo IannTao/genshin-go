@@ -747,7 +747,7 @@ fn preset_checklist_and_editor_project_statuses_owner_main_stat_and_automation()
         assert_eq!(card["characterIdentity"], "1001");
         assert_eq!(card["characterKey"], "Traveler");
         assert_eq!(card["characterName"], "旅行者");
-        assert_eq!(card["characterIcon"]["kind"], "gacha");
+        assert_eq!(card["characterIcon"]["kind"], "character");
         assert!(
             card["setSummary"]
                 .as_str()
@@ -793,7 +793,7 @@ fn preset_checklist_and_editor_project_statuses_owner_main_stat_and_automation()
         let editor = &created["detail"]["presets"]["editor"];
         assert_eq!(editor["title"], "新建圣遗物预设 · 旅行者");
         assert_eq!(editor["characterName"], "旅行者");
-        assert_eq!(editor["characterIcon"]["kind"], "gacha");
+        assert_eq!(editor["characterIcon"]["kind"], "character");
         assert_eq!(editor["activeSlotKey"], "flower");
         assert_eq!(editor["activeSlotLabel"], "生之花");
         assert_eq!(editor["slots"][0]["active"], true);
@@ -982,6 +982,8 @@ async fn loopback_real_image_contract_covers_nahida_icon_kinds_and_overrides() -
     let requests = [
         json!({ "kind": "character", "key": "Nahida", "configId": "10000073", "rarity": 5 }),
         json!({ "kind": "gacha", "key": "Nahida", "configId": "10000073", "rarity": 5 }),
+        json!({ "kind": "gacha", "key": "Amber", "configId": "10000021", "rarity": 4 }),
+        json!({ "kind": "gacha", "key": "Furina", "configId": "10000089", "rarity": 5 }),
         json!({ "kind": "weapon", "key": "SplendorOfTranquilWaters", "rarity": 5 }),
         json!({ "kind": "weapon", "key": "DullBlade", "rarity": 3 }),
         json!({ "kind": "artifact", "setKey": "GoldenTroupe", "slot": "flower", "rarity": 5 }),
@@ -1054,10 +1056,48 @@ async fn loopback_real_image_contract_covers_nahida_icon_kinds_and_overrides() -
         "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Nahida.png"
     );
     let nahida_gacha = find("gacha", "")?;
-    assert_eq!(
+    assert_ne!(
         nahida_gacha, nahida_avatar,
-        "Nahida gacha falls back to her official avatar"
+        "Nahida detail splash must not be her avatar"
     );
+    assert_eq!(
+        nahida_gacha,
+        "https://upload-static.hoyoverse.com/hoyolab-wiki/2022/11/01/47826599/6e1e5196da96bd65e549abe7fa861915_3411839031089085040.png",
+        "Nahida detail splash must come from the official HoYoWiki character page"
+    );
+    assert!(!nahida_gacha.contains("/character_icon/"));
+    assert!(!nahida_gacha.contains("UI_AvatarIcon_"));
+    assert!(!nahida_gacha.contains("UI_Gacha_AvatarImg_"));
+    for key in ["Amber", "Furina"] {
+        let gacha = urls
+            .iter()
+            .find(|(request, _)| request["kind"] == "gacha" && request["key"] == key)
+            .map(|(_, url)| url.clone())
+            .ok_or_else(|| format!("missing {key} gacha result"))?;
+        let expected = if key == "Amber" {
+            "https://bbs.hoyolab.com/hoyowiki/picture/character/%E5%AE%89%E6%9F%8F/avatar.png"
+        } else {
+            "https://upload-static.hoyoverse.com/hoyolab-wiki/2023/11/09/169177528/091538e3a538397a6f6a97725a293802_4677310585144326289.png"
+        };
+        assert_eq!(gacha, expected, "{key} official splash source");
+        let entry = data
+            .by_good_key(key)
+            .ok_or_else(|| format!("missing {key} entry"))?;
+        let config_id = if key == "Amber" {
+            Some("10000021")
+        } else {
+            Some("10000089")
+        };
+        let avatar = crate::item_icon::character_icon_url(&data, entry, config_id)
+            .ok_or_else(|| format!("missing {key} avatar"))?;
+        assert_ne!(gacha, avatar, "{key} splash must not equal avatar");
+        assert!(!gacha.contains("/character_icon/"), "{key} => {gacha}");
+        assert!(!gacha.contains("UI_AvatarIcon_"), "{key} => {gacha}");
+        assert!(
+            crate::item_icon::trusted_https_url(&gacha).is_some(),
+            "{key} => {gacha}"
+        );
+    }
     let weapon_override = urls
         .iter()
         .find(|(request, _)| {

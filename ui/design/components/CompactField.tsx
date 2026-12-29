@@ -6,9 +6,10 @@ import { META } from "../typography";
 
 /**
  * Registered compact label row exception to the 96px `FormRow` label spine:
- * used only inside toolbars and dense inline rows whose width cannot spare a
- * label column. The visible label sits directly above the control and the
- * control's `accessibilityLabel` matches it.
+ * used for dense non-toolbar rows whose width cannot spare a label column. The
+ * visible label sits directly above the control and the control's
+ * `accessibilityLabel` matches it. Filter toolbars must use `InlineField`
+ * instead so the label and control share one line.
  */
 export function CompactField(props: {
   label: string;

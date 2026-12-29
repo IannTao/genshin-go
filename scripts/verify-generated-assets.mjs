@@ -3,7 +3,8 @@
 // - assets/encyclopedia-v3.json + .deflate: raw-deflate byte equality,
 //   sealed trailing SHA-256 checksum, and content invariants.
 // - assets/official-icon-overrides.json: JSON shape, HTTPS trusted hosts and
-//   supported image extensions matching crates/workbench/src/image_cache.rs.
+//   supported image extensions matching crates/workbench/src/image_cache.rs;
+//   gacha overrides must never equal any character avatar/icon URL.
 //
 // Usage:
 //   node scripts/verify-generated-assets.mjs
@@ -172,6 +173,8 @@ function verifyEncyclopedia(assetsDir, errors, notes) {
   } else {
     const missing = [];
     let badType = 0;
+    const commissionById = new Map();
+    const commissionTrue = [];
     for (const achievement of document.achievements) {
       if (
         !achievement ||
@@ -181,6 +184,9 @@ function verifyEncyclopedia(assetsDir, errors, notes) {
         missing.push(String(achievement?.id ?? "?"));
       } else if (typeof achievement.commission !== "boolean") {
         badType++;
+      } else {
+        commissionById.set(achievement.id, achievement.commission);
+        if (achievement.commission) commissionTrue.push(achievement.id);
       }
     }
     if (missing.length) {
@@ -190,6 +196,28 @@ function verifyEncyclopedia(assetsDir, errors, notes) {
     }
     if (badType > 0) {
       errors.push(`encyclopedia-v3.json 有 ${badType} 条成就 commission 不是布尔值`);
+    }
+    if (missing.length === 0 && badType === 0) {
+      if (commissionTrue.length !== 81) {
+        errors.push(
+          `encyclopedia-v3.json 委托成就应为 81 条，实际 ${commissionTrue.length} 条`,
+        );
+      }
+      for (const id of [84054, 84501, 84584]) {
+        if (commissionById.get(id) !== true) {
+          errors.push(`encyclopedia-v3.json 成就 ${id} 必须标记为委托`);
+        }
+      }
+      for (const id of [80126, 80141, 80159, 81213, 84015, 84053, 84055, 84585]) {
+        if (commissionById.get(id) === true) {
+          errors.push(`encyclopedia-v3.json 成就 ${id} 不应标记为委托`);
+        }
+      }
+      for (const id of commissionTrue) {
+        if (id !== 84054 && !(id >= 84501 && id <= 84584)) {
+          errors.push(`encyclopedia-v3.json 成就 ${id} 不在委托成就 ID 表内，不应标记为委托`);
+        }
+      }
     }
   }
 
@@ -320,8 +348,42 @@ function verifyOverrides(assetsDir, errors, notes) {
       }
     }
   }
+
+  // Gacha splash art must be the official splash illustration, never the
+  // character avatar/icon URL (either the official game-record CDN avatar or
+  // an official HoYoWiki character icon override).
+  if (document.gacha && typeof document.gacha === "object" && !Array.isArray(document.gacha)) {
+    const avatarUrls = new Set();
+    if (document.characters && typeof document.characters === "object" && !Array.isArray(document.characters)) {
+      for (const url of Object.values(document.characters)) {
+        if (typeof url === "string" && url.trim()) avatarUrls.add(url.trim());
+      }
+    }
+    try {
+      const encyclopedia = JSON.parse(
+        fs.readFileSync(path.join(assetsDir, "encyclopedia-v3.json"), "utf8"),
+      );
+      for (const character of encyclopedia?.characters ?? []) {
+        if (typeof character?.iconUrl === "string" && character.iconUrl.trim()) {
+          avatarUrls.add(character.iconUrl.trim());
+        }
+        if (typeof character?.iconName === "string" && character.iconName.trim()) {
+          avatarUrls.add(
+            `https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/${character.iconName.trim()}.png`,
+          );
+        }
+      }
+    } catch {
+      // Encyclopedia readability is reported by verifyEncyclopedia; skip the extra audit here.
+    }
+    for (const [key, url] of Object.entries(document.gacha)) {
+      if (typeof url === "string" && avatarUrls.has(url.trim())) {
+        errors.push(`official-icon-overrides.json gacha/${key} 不得等于角色头像/角色图标 URL：${url}`);
+      }
+    }
+  }
   if (errors.length === 0) {
-    notes.push(`official-icon-overrides.json（${entries} 条覆盖 URL 均为官方信任主机 HTTPS 图片）`);
+    notes.push(`official-icon-overrides.json（${entries} 条覆盖 URL 均为官方信任主机 HTTPS 图片，gacha 均非头像）`);
   }
 }
 
@@ -355,11 +417,25 @@ function storedRawDeflate(plain) {
 
 function runSelfTest() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gg-generated-assets-selftest-"));
+  const commissionTrueIds = [
+    84054,
+    ...Array.from({ length: 84 }, (_, index) => 84501 + index).filter(
+      (id) => ![84511, 84517, 84521, 84577].includes(id),
+    ),
+  ];
+  const baseAchievements = [
+    ...commissionTrueIds.map((id) => ({ id, commission: true })),
+    ...[80126, 80141, 80159, 81213, 84015, 84053, 84055].map((id) => ({
+      id,
+      commission: false,
+    })),
+    { id: 1, commission: false },
+  ];
   const baseEncyclopedia = {
     format: "genshin-go-encyclopedia",
     version: 3,
     artifactSets: [{ key: "ExampleSet", twoPieceEffect: "攻击力提高18%。" }],
-    achievements: [{ id: 1, commission: false }],
+    achievements: baseAchievements,
     characters: [
       {
         key: "Example",
@@ -544,6 +620,29 @@ function runSelfTest() {
     );
 
     expectCase(
+      "gacha 覆盖等于角色头像覆盖",
+      () => {
+        const overrides = structuredClone(baseOverrides);
+        overrides.gacha.Example = overrides.characters.Example;
+        return writeFixture(null, overrides);
+      },
+      /gacha\/Example 不得等于角色头像\/角色图标 URL/,
+    );
+
+    expectCase(
+      "gacha 覆盖等于 game-record 默认头像",
+      () => {
+        const encyclopedia = structuredClone(baseEncyclopedia);
+        encyclopedia.characters[0].iconName = "UI_AvatarIcon_Example";
+        const overrides = structuredClone(baseOverrides);
+        overrides.gacha.Example =
+          "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Example.png";
+        return writeFixture(encyclopedia, overrides);
+      },
+      /gacha\/Example 不得等于角色头像\/角色图标 URL/,
+    );
+
+    expectCase(
       "圣遗物 twoPieceEffect 含还圣奥迹获得脏数据",
       () => {
         const encyclopedia = structuredClone(baseEncyclopedia);
@@ -571,6 +670,26 @@ function runSelfTest() {
         return writeFixture(encyclopedia);
       },
       /commission 不是布尔值/,
+    );
+
+    expectCase(
+      "委托成就数量不足",
+      () => {
+        const encyclopedia = structuredClone(baseEncyclopedia);
+        encyclopedia.achievements.find((entry) => entry.id === 84054).commission = false;
+        return writeFixture(encyclopedia);
+      },
+      /委托成就应为 81 条/,
+    );
+
+    expectCase(
+      "错误标记非委托成就为 true",
+      () => {
+        const encyclopedia = structuredClone(baseEncyclopedia);
+        encyclopedia.achievements.find((entry) => entry.id === 80126).commission = true;
+        return writeFixture(encyclopedia);
+      },
+      /80126 不应标记为委托/,
     );
 
     expectCase(

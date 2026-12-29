@@ -3285,10 +3285,15 @@ mod tests {
         assert_eq!(checked, 12, "3 skills + 3 passives + 6 constellations");
         let gacha = crate::item_icon::gacha_icon_url(&data, nahida_entry, Some("10000073"))
             .expect("Nahida gacha icon");
-        assert_eq!(
-            gacha,
-            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Nahida.png"
+        let avatar = crate::item_icon::character_icon_url(&data, nahida_entry, Some("10000073"))
+            .expect("Nahida avatar icon");
+        assert_ne!(gacha, avatar);
+        assert!(
+            crate::item_icon::trusted_https_url(&gacha).is_some(),
+            "{gacha}"
         );
+        assert!(!gacha.contains("/character_icon/"));
+        assert!(!gacha.contains("UI_AvatarIcon_"));
         assert!(!gacha.contains("UI_Gacha_AvatarImg_"));
 
         let traveler = entry(&data, Category::Characters, "aether");

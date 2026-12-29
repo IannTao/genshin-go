@@ -121,8 +121,9 @@ export function ProfileIcon(props: {
 
 /**
  * Tall flexible portrait art slot for the character detail hero column.
- * Reuses the shared official gacha/avatar cache and keeps a rarity-tinted
- * placeholder only while the real image is unavailable.
+ * Displays the official gacha splash illustration (transparent art contained
+ * and aligned to the bottom over the rarity-tinted backdrop) and keeps the
+ * explicit placeholder state when no verified splash illustration exists.
  */
 export function ProfilePortrait(props: {
   icon: () => IconRef | null;

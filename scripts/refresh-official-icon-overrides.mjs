@@ -9,11 +9,19 @@
 // ImageCache trusted suffixes (hoyoverse.com / hoyolab.com); no whitelist is
 // relaxed.
 //
-// Refreshes are safe by default: an existing verified override is never cleared
-// just because the wiki lookup or URL probe failed this run. New or changed
-// wiki URLs are probed for HTTP 200 image/* before they replace anything, and
-// unresolved entries are counted and logged. The file is written atomically
-// only after the whole refresh succeeds.
+// Gacha entries are official character splash illustrations taken from each
+// HoYoWiki character page's `header_img_url` (never the avatar/icon URL). Every
+// gacha URL is validated on each run: non-empty HTTPS on a trusted host, HTTP
+// 200 GET with image/* content type, a real PNG/JPEG/WebP magic header, and not
+// equal to that character's avatar or wiki icon URL. Characters without a
+// valid splash (including Traveler, which has no single page) are recorded as
+// gaps and omitted; no avatar or hand-written URL is ever substituted.
+//
+// For all other sections refreshes are safe by default: an existing verified
+// override is never cleared just because the wiki lookup or URL probe failed
+// this run. New or changed wiki URLs are probed for HTTP 200 image/* before
+// they replace anything, and unresolved entries are counted and logged. The
+// file is written atomically only after the whole refresh succeeds.
 //
 //   node scripts/refresh-official-icon-overrides.mjs
 //
@@ -327,6 +335,113 @@ async function probeMany(urls) {
     }
   }
   await Promise.all(Array.from({ length: 12 }, worker));
+  return results;
+}
+
+function imageMagic(bytes) {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'png';
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'jpeg';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'webp';
+  }
+  return null;
+}
+
+async function probeGachaSplash(url) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://wiki.hoyolab.com/' },
+        signal: AbortSignal.timeout(30000),
+      });
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (response.status !== 200) {
+        await response.body?.cancel().catch(() => {});
+        return { ok: false, status: response.status, contentType, reason: 'HTTP status is not 200' };
+      }
+      if (!contentType.startsWith('image/')) {
+        await response.body?.cancel().catch(() => {});
+        return { ok: false, status: response.status, contentType, reason: 'content-type is not image/*' };
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const format = imageMagic(bytes);
+      if (!format) {
+        return { ok: false, status: response.status, contentType, reason: 'response bytes lack PNG/JPEG/WebP magic' };
+      }
+      return { ok: true, status: response.status, contentType, format, bytes: bytes.length };
+    } catch (error) {
+      if (attempt === 0) {
+        await sleep(250);
+        continue;
+      }
+      return { ok: false, status: 'ERR', contentType: '', reason: `request failed: ${error.message}` };
+    }
+  }
+  return { ok: false, status: 'ERR', contentType: '', reason: 'request failed' };
+}
+
+const gachaValidationCachePath = cacheDir ? path.join(cacheDir, 'gacha-validation-cache.json') : null;
+let gachaValidationCache = {};
+if (gachaValidationCachePath && fs.existsSync(gachaValidationCachePath)) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(gachaValidationCachePath, 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) gachaValidationCache = parsed;
+  } catch {
+    // Corrupt cache entries are simply ignored and re-probed.
+  }
+}
+
+async function validateGachaSplashes(urls) {
+  const unique = [...new Set(urls)];
+  const results = new Map();
+  let index = 0;
+  let dirty = false;
+  async function worker() {
+    while (index < unique.length) {
+      const url = unique[index++];
+      const cached = gachaValidationCache[url];
+      if (cached && cached.ok) {
+        results.set(url, cached);
+        continue;
+      }
+      const result = await probeGachaSplash(url);
+      results.set(url, result);
+      if (result.ok) {
+        gachaValidationCache[url] = result;
+        dirty = true;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker));
+  if (dirty && gachaValidationCachePath) {
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(gachaValidationCachePath, JSON.stringify(gachaValidationCache));
+  }
   return results;
 }
 
@@ -714,28 +829,60 @@ function wikiPageFor(character, element) {
   return wiki ? wikiCharacterIcons[String(wiki.entry_page_id)] : null;
 }
 
-const missingCharacterKeys = new Set(
-  missingCore.filter((item) => item.cat === 'char').map((item) => item.key),
-);
+function characterAvatarUrls(character) {
+  const urls = new Set();
+  const add = (value) => {
+    const clean = cleanUrl(value);
+    if (clean && isAllowedIconUrl(clean)) urls.add(clean);
+  };
+  add(character.iconUrl);
+  if (nonEmpty(character.iconName)) add(`${ORIGIN}/character_icon/${character.iconName}.png`);
+  add(resolved.characters[character.key]);
+  add(existing.characters[character.key]);
+  const page = wikiPageFor(character, null);
+  if (page?.icon_url) add(page.icon_url);
+  return urls;
+}
+
+const characterAvatars = new Map();
 for (const character of enc.characters) {
-  if (character.key === 'Traveler') continue;
-  let url = null;
-  if (nonEmpty(character.iconUrl)) {
-    url = character.iconUrl;
-  } else if (nonEmpty(resolved.characters[character.key])) {
-    url = resolved.characters[character.key];
-  } else if (!missingCharacterKeys.has(character.key) && nonEmpty(character.iconName)) {
-    url = `${ORIGIN}/character_icon/${character.iconName}.png`;
-  }
-  if (!url) {
-    const page = wikiPageFor(character, null);
-    url = page?.icon_url || null;
-  }
-  if (!url) {
-    gaps.push({ context: `gacha ${character.name}`, key: character.key });
+  characterAvatars.set(character.key, characterAvatarUrls(character));
+  if (character.key === 'Traveler') {
+    gaps.push({
+      context: 'gacha Traveler',
+      key: character.key,
+      reason: 'Traveler has no single HoYoWiki splash entry; gacha stays unavailable',
+    });
     continue;
   }
-  put('gacha', character.key, url, `gacha ${character.name}`);
+  const page = wikiPageFor(character, null);
+  if (!page) {
+    gaps.push({
+      context: `gacha ${character.name}`,
+      key: character.key,
+      reason: 'missing HoYoWiki character page for gacha splash',
+    });
+    continue;
+  }
+  const splash = nonEmpty(page.header_img_url) ? cleanUrl(page.header_img_url) : null;
+  if (!splash) {
+    gaps.push({
+      context: `gacha ${character.name}`,
+      key: character.key,
+      reason: 'HoYoWiki character page has no header_img_url',
+    });
+    continue;
+  }
+  if (characterAvatars.get(character.key).has(splash)) {
+    gaps.push({
+      context: `gacha ${character.name}`,
+      key: character.key,
+      url: splash,
+      reason: 'HoYoWiki header_img_url equals the character avatar URL',
+    });
+    continue;
+  }
+  put('gacha', character.key, splash, `gacha ${character.name}`);
 }
 
 function matchTalentEntry(list, name) {
@@ -796,6 +943,9 @@ for (const character of enc.characters) {
 const merged = Object.fromEntries(SECTIONS.map((section) => [section, {}]));
 const removedBeforeProbe = [];
 for (const section of SECTIONS) {
+  // Gacha rows are never carried over: each must be re-derived from the wiki
+  // character page header_img_url and pass full splash validation this run.
+  if (section === 'gacha') continue;
   for (const [key, url] of Object.entries(existing[section])) {
     if (!overrideKeyStillRelevant(section, key)) {
       removedBeforeProbe.push({ section, key, reason: 'key no longer matches a pack entry missing an icon URL' });
@@ -812,6 +962,7 @@ for (const section of SECTIONS) {
 
 const pending = [];
 for (const section of SECTIONS) {
+  if (section === 'gacha') continue;
   for (const [key, url] of Object.entries(resolved[section])) {
     if (!overrideKeyStillRelevant(section, key)) {
       gaps.push({ context: `${section}/${key}`, key, reason: 'resolved URL does not map to a pack entry missing an icon URL' });
@@ -840,11 +991,44 @@ for (const item of pending) {
   });
 }
 
+// Every gacha entry in the final document must be a distinct official splash
+// image: not an avatar URL and backed by HTTP 200 image/* bytes with a valid
+// PNG/JPEG/WebP magic header.
+const gachaCandidates = [];
+for (const [key, url] of Object.entries(resolved.gacha)) {
+  const character = packCharacters.get(key);
+  if (!character) continue;
+  if (!overrideKeyStillRelevant('gacha', key)) {
+    gaps.push({ context: `gacha ${character.name}`, key, reason: 'gacha URL does not map to a non-Traveler character with iconName' });
+    continue;
+  }
+  const avatars = characterAvatars.get(key) || new Set();
+  if (avatars.has(url)) {
+    gaps.push({ context: `gacha ${character.name}`, key, url, reason: 'gacha URL equals the character avatar URL' });
+    continue;
+  }
+  gachaCandidates.push({ key, url, name: character.name });
+}
+const gachaProbes = await validateGachaSplashes(gachaCandidates.map((item) => item.url));
+for (const item of gachaCandidates) {
+  const probe = gachaProbes.get(item.url);
+  if (probe?.ok) {
+    merged.gacha[item.key] = item.url;
+    continue;
+  }
+  gaps.push({
+    context: `gacha ${item.name}`,
+    key: item.key,
+    url: item.url,
+    reason: `gacha splash validation failed (${probe?.status ?? 'ERR'} ${probe?.contentType || 'unknown content-type'}: ${probe?.reason || 'unknown error'})`,
+  });
+}
+
 const sortMap = (map) => Object.fromEntries(Object.keys(map).sort().map((key) => [key, map[key]]));
 const document = {
   format: 'genshin-go-official-icon-overrides',
   version: 2,
-  source: 'Official HoYoWiki (wiki.hoyolab.com / sg-wiki-api.hoyolab.com) icons, used only when the official game-record CDN lacks that asset. Talent and constellation icons come from character wiki pages; gacha entries fall back to the verified official avatar because no independent splash asset is served. All URLs stay within the existing ImageCache trusted hosts.',
+  source: 'Official HoYoWiki (wiki.hoyolab.com / sg-wiki-api.hoyolab.com) icons, used only when the official game-record CDN lacks that asset. Talent and constellation icons come from character wiki pages; gacha entries are official character splash illustrations from each HoYoWiki character page header_img_url, verified as distinct from avatar icons and as real HTTP 200 PNG/JPEG/WebP images (characters without a verified splash are omitted, never replaced by an avatar). All URLs stay within the existing ImageCache trusted hosts.',
   characters: sortMap(merged.characters),
   weapons: sortMap(merged.weapons),
   artifactSets: sortMap(merged.artifactSets),
@@ -897,7 +1081,7 @@ for (const gap of gaps) {
   else if (context.startsWith('artifact') || context.startsWith('artifactSets/')) gapCounts.artifactSets++;
   else if (context.startsWith('material')) gapCounts.materials++;
   else if (context.startsWith('achievementGroup') || context.startsWith('achievementGroups/')) gapCounts.achievementGroups++;
-  else if (context.startsWith('gacha ')) gapCounts.gacha++;
+  else if (context.startsWith('gacha ') || context.startsWith('gacha/')) gapCounts.gacha++;
   else if (context.startsWith('skill ')) gapCounts.skills++;
   else if (context.startsWith('passive ')) gapCounts.passives++;
   else if (context.startsWith('constellation ')) gapCounts.constellations++;
@@ -926,6 +1110,8 @@ if (reportPath) {
 console.log('wrote', outputPath, counts);
 console.log(`changes added=${changes.added} updated=${changes.updated} retained=${changes.retained} removed=${changes.removed}`);
 console.log(`validated new/changed URLs: ${pending.length} ok=${pending.length - probeFailures.length} failed=${probeFailures.length}`);
+const gachaOk = Object.keys(merged.gacha).length;
+console.log(`validated gacha splashes: candidates=${gachaCandidates.length} ok=${gachaOk} rejected=${gachaCandidates.length - gachaOk}`);
 for (const failure of probeFailures) {
   console.log('  probe-failed', JSON.stringify(failure));
 }

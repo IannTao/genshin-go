@@ -13,6 +13,8 @@ import {
   SPACE_1,
   SPACE_2,
   SPACE_3,
+  TOOLBAR_CONTROL_HEIGHT,
+  TOOLBAR_CONTROL_PADDING_X,
 } from "../spacing";
 import { p } from "../tokens";
 import { BODY, CONTROL, EYEBROW, META } from "../typography";
@@ -36,7 +38,8 @@ const DENSE_HEIGHT = 28;
  * navigable with ArrowUp/ArrowDown/Home/End, activated with Enter/Space, and
  * Escape or selection closes the menu and restores focus to the trigger.
  * `dense` matches the unified 28px inline setting control used inside plugin
- * setting rows; `style` only adjusts layout constraints such as trigger width.
+ * setting rows, `size="sm"` is the 32px/12px toolbar trigger; `style` only
+ * adjusts layout constraints such as trigger width.
  * Options may declare a `group` title; the selected row shows the 14px check
  * and the chevron rotates 180 degrees while open (skipped with reduced motion).
  */
@@ -53,6 +56,7 @@ export function SelectControl(props: {
   }[];
   onChange: (value: string) => void;
   dense?: boolean;
+  size?: "md" | "sm";
   style?: StyleProp<ViewStyle>;
   menuWidth?: number;
 }) {
@@ -79,6 +83,7 @@ export function SelectControl(props: {
         },
   );
   const dense = () => props.dense === true;
+  const small = () => !dense() && props.size === "sm";
   const current = () => props.options.find((item) => item.value === props.value)?.label ?? props.value;
   const selectedIndex = () => {
     const index = props.options.findIndex((item) => item.value === props.value);
@@ -219,9 +224,18 @@ export function SelectControl(props: {
         }}
         style={[
           {
-            minHeight: dense() ? DENSE_HEIGHT : CONTROL_HEIGHT,
-            minWidth: dense() ? 0 : 112,
-            paddingLeft: dense() ? SPACE_2 : SPACE_3,
+            minHeight: dense()
+              ? DENSE_HEIGHT
+              : small()
+                ? TOOLBAR_CONTROL_HEIGHT
+                : CONTROL_HEIGHT,
+            height: small() ? TOOLBAR_CONTROL_HEIGHT : undefined,
+            minWidth: dense() || small() ? 0 : 112,
+            paddingLeft: dense()
+              ? SPACE_2
+              : small()
+                ? TOOLBAR_CONTROL_PADDING_X
+                : SPACE_3,
             paddingRight: SPACE_2,
             flexDirection: "row",
             alignItems: "center",
@@ -251,7 +265,7 @@ export function SelectControl(props: {
           style={{
             flex: 1,
             minWidth: 0,
-            fontSize: dense() ? BODY : CONTROL,
+            fontSize: small() ? META : dense() ? BODY : CONTROL,
             fontWeight: dense() ? "400" : "500",
             color: p().ink,
             fontVariant: ["tabular-nums"],

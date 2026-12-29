@@ -398,10 +398,26 @@ mod tests {
             Err(GameRecordFailure::Authorization)
         );
 
+        let expired = MemoryTransport::new(vec![Ok(
+            json!({"retcode": 10001, "message": "Please login"}),
+        )]);
+        assert_eq!(
+            fetch_overview(&expired, sample_request()).await,
+            Err(GameRecordFailure::Authorization)
+        );
+
         let risk =
             MemoryTransport::new(vec![Ok(json!({"retcode": 0, "data": {"risk_code": 1034}}))]);
         assert_eq!(
             fetch_overview(&risk, sample_request()).await,
+            Err(GameRecordFailure::Verification)
+        );
+
+        let risk_5003 = MemoryTransport::new(vec![Ok(
+            json!({"retcode": 5003, "message": "", "data": null}),
+        )]);
+        assert_eq!(
+            fetch_overview(&risk_5003, sample_request()).await,
             Err(GameRecordFailure::Verification)
         );
 
