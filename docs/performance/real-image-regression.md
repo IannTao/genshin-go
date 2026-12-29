@@ -5,7 +5,8 @@
 ## 真实出图契约
 
 - `ImageCache` 的 loopback 模式（`GENSHIN_GO_IMAGE_CACHE_ORIGIN` 或隔离夹具显式覆写）会把**受信官方 HTTPS 图片 URL** 按路径镜像到本地回环源：缓存键仍是原始官方 URL，生产模式仍只允许官方 HTTPS 白名单主机；非受信主机和 `http` 官方地址仍返回 `origin_rejected`。
-- 隔离夹具 `crates/workbench/src/fixture/profile_images.rs` 启动本地回环 HTTP 服务，返回真实不透明 PNG，并记录每个 `<status> <path>`；`ProfileHost` 的契约夹具为纳西妲（头像/抽卡立绘、3 技能、3 固有天赋、6 命座、武器与五部位圣遗物 override）与安柏（武器/圣遗物 `equip` 路径），直接图标请求覆盖物品 override/equip 路径。
+- 隔离夹具 `crates/workbench/src/fixture/profile_images.rs` 启动本地回环 HTTP 服务，返回真实不透明 PNG，并记录每个 `<status> <path>`；`ProfileHost` 的契约夹具为纳西妲（头像、官方抽卡立绘、3 技能、3 固有天赋、6 命座、武器与五部位圣遗物 override）与安柏（武器/圣遗物 `equip` 路径），直接图标请求覆盖物品 override/equip 路径。
+- 角色详情大图（`ProfilePortrait` / `detail().gachaIcon`）只使用官方抽卡立绘：`assets/official-icon-overrides.json` 的 `gacha` 段来自 HoYoWiki 人物志条目页 `header_img_url`，生成脚本逐条校验 HTTPS、受信主机、HTTP 200、`image/*`、PNG/JPEG/WebP 魔数且不等于角色头像；Rust `gacha_icon_url` 不再回落到头像，缺失立绘（如旅行者或未收录角色）返回 `None` 并显示明确占位/缺失状态。`verify-generated-assets.mjs` 与 Rust 测试同时拦截 `gacha` 等于头像的回归。
 - 结构化状态保持可区分：未解析引用返回 `missing:unresolved`，回环 404 返回 `failed:not_found`，不可达来源返回 `failed:offline`；失败时 UI 仍显示占位图而不是假成功。
 
 回归入口：

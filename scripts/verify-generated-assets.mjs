@@ -3,7 +3,8 @@
 // - assets/encyclopedia-v3.json + .deflate: raw-deflate byte equality,
 //   sealed trailing SHA-256 checksum, and content invariants.
 // - assets/official-icon-overrides.json: JSON shape, HTTPS trusted hosts and
-//   supported image extensions matching crates/workbench/src/image_cache.rs.
+//   supported image extensions matching crates/workbench/src/image_cache.rs;
+//   gacha overrides must never equal any character avatar/icon URL.
 //
 // Usage:
 //   node scripts/verify-generated-assets.mjs
@@ -320,8 +321,42 @@ function verifyOverrides(assetsDir, errors, notes) {
       }
     }
   }
+
+  // Gacha splash art must be the official splash illustration, never the
+  // character avatar/icon URL (either the official game-record CDN avatar or
+  // an official HoYoWiki character icon override).
+  if (document.gacha && typeof document.gacha === "object" && !Array.isArray(document.gacha)) {
+    const avatarUrls = new Set();
+    if (document.characters && typeof document.characters === "object" && !Array.isArray(document.characters)) {
+      for (const url of Object.values(document.characters)) {
+        if (typeof url === "string" && url.trim()) avatarUrls.add(url.trim());
+      }
+    }
+    try {
+      const encyclopedia = JSON.parse(
+        fs.readFileSync(path.join(assetsDir, "encyclopedia-v3.json"), "utf8"),
+      );
+      for (const character of encyclopedia?.characters ?? []) {
+        if (typeof character?.iconUrl === "string" && character.iconUrl.trim()) {
+          avatarUrls.add(character.iconUrl.trim());
+        }
+        if (typeof character?.iconName === "string" && character.iconName.trim()) {
+          avatarUrls.add(
+            `https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/${character.iconName.trim()}.png`,
+          );
+        }
+      }
+    } catch {
+      // Encyclopedia readability is reported by verifyEncyclopedia; skip the extra audit here.
+    }
+    for (const [key, url] of Object.entries(document.gacha)) {
+      if (typeof url === "string" && avatarUrls.has(url.trim())) {
+        errors.push(`official-icon-overrides.json gacha/${key} 不得等于角色头像/角色图标 URL：${url}`);
+      }
+    }
+  }
   if (errors.length === 0) {
-    notes.push(`official-icon-overrides.json（${entries} 条覆盖 URL 均为官方信任主机 HTTPS 图片）`);
+    notes.push(`official-icon-overrides.json（${entries} 条覆盖 URL 均为官方信任主机 HTTPS 图片，gacha 均非头像）`);
   }
 }
 
@@ -541,6 +576,29 @@ function runSelfTest() {
       "覆盖表不是合法 JSON",
       () => writeFixture(null, null, { overridesRaw: "{" }),
       /不是合法 JSON/,
+    );
+
+    expectCase(
+      "gacha 覆盖等于角色头像覆盖",
+      () => {
+        const overrides = structuredClone(baseOverrides);
+        overrides.gacha.Example = overrides.characters.Example;
+        return writeFixture(null, overrides);
+      },
+      /gacha\/Example 不得等于角色头像\/角色图标 URL/,
+    );
+
+    expectCase(
+      "gacha 覆盖等于 game-record 默认头像",
+      () => {
+        const encyclopedia = structuredClone(baseEncyclopedia);
+        encyclopedia.characters[0].iconName = "UI_AvatarIcon_Example";
+        const overrides = structuredClone(baseOverrides);
+        overrides.gacha.Example =
+          "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Example.png";
+        return writeFixture(encyclopedia, overrides);
+      },
+      /gacha\/Example 不得等于角色头像\/角色图标 URL/,
     );
 
     expectCase(

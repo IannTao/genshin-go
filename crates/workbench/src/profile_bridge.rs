@@ -2251,7 +2251,7 @@ fn owner_from_location(roster: &[Character], data: Option<&Data>, location: &str
 
 fn character_icon_json(data: Option<&Data>, character: &Character) -> Value {
     json!({
-        "kind": "gacha",
+        "kind": "character",
         "key": character.key,
         "configId": character.config_id,
         "rarity": character_rarity(data, &character.key),
@@ -3353,7 +3353,14 @@ fn resolve_profile_icon(request: &Value) -> Result<ProfileIconTarget, &'static s
     let encyclopedia = bridge.0.encyclopedia.as_ref().ok_or("unavailable")?.clone();
     let data = encyclopedia.data().map_err(|_| "unavailable")?;
     let cache = bridge.0.image_cache.as_ref().ok_or("unavailable")?.clone();
-    let (url, placeholder) = resolve_profile_icon_asset(&data, request).ok_or("unresolved")?;
+    let Some((url, placeholder)) = resolve_profile_icon_asset(&data, request) else {
+        let is_gacha = request.get("kind").and_then(Value::as_str) == Some("gacha");
+        return Err(if is_gacha {
+            "splash_unavailable"
+        } else {
+            "unresolved"
+        });
+    };
     Ok(ProfileIconTarget {
         cache,
         url,
@@ -5181,10 +5188,15 @@ mod tests {
         assert_ne!(depot.passives[0].icon_name, "");
         let gacha = crate::item_icon::gacha_icon_url(&data, entry, Some("10000002"))
             .ok_or("missing gacha url")?;
-        assert_eq!(
-            gacha,
-            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Ayaka.png"
+        let avatar = crate::item_icon::character_icon_url(&data, entry, Some("10000002"))
+            .ok_or("missing avatar url")?;
+        assert_ne!(gacha, avatar);
+        assert!(
+            crate::item_icon::trusted_https_url(&gacha).is_some(),
+            "{gacha}"
         );
+        assert!(!gacha.contains("/character_icon/"));
+        assert!(!gacha.contains("UI_AvatarIcon_"));
         assert!(!gacha.contains("UI_Gacha_AvatarImg_"));
         let skill = crate::item_icon::ability_icon_url_by_kind(
             &data,
@@ -5289,8 +5301,19 @@ mod tests {
         });
         let (gacha_url, _) =
             resolve_profile_icon_asset(&data, &gacha_request).ok_or("missing gacha url")?;
-        assert_eq!(gacha_url, character_url);
+        assert_ne!(gacha_url, character_url);
+        assert!(!gacha_url.contains("/character_icon/"));
+        assert!(!gacha_url.contains("UI_AvatarIcon_"));
         assert!(!gacha_url.contains("UI_Gacha_AvatarImg_"));
+        let traveler_gacha_request = json!({
+            "kind": "gacha",
+            "key": "Traveler",
+            "configId": "10000005",
+        });
+        assert!(
+            resolve_profile_icon_asset(&data, &traveler_gacha_request).is_none(),
+            "Traveler has no verified splash and must resolve to a missing state"
+        );
 
         let skill_request = json!({
             "kind": "skill",

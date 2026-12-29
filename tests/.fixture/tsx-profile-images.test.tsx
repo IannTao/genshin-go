@@ -64,7 +64,9 @@ test("renders real loopback images for Nahida detail, overrides, fallbacks and e
   expect(log.includes("/character_icon/UI_AvatarIcon_Nahida.png")).toBe(true);
   expect(log.includes("hoyolab-wiki/2023/11/08/")).toBe(true);
   expect(log.includes("hoyolab-wiki/2023/08/14/")).toBe(true);
-  expect(log.includes("hoyolab-wiki/2022/11/01/")).toBe(true);
+  expect(
+    log.includes("hoyolab-wiki/2022/11/01/47826599/6e1e5196da96bd65e549abe7fa861915_3411839031089085040.png"),
+  ).toBe(true);
 
   // Direct item requests cover both override and official equip paths.
   await app.press("id:probe-request-item-override");
@@ -98,6 +100,7 @@ test("renders real loopback images for Nahida detail, overrides, fallbacks and e
     timeout: 12000,
   });
   await waitForReadyImages(app, [
+    "profile-character-detail-gacha",
     "profile-character-detail-weapon-icon",
     "profile-character-detail-artifact-icon-flower",
     "profile-character-detail-artifact-icon-plume",
@@ -110,6 +113,9 @@ test("renders real loopback images for Nahida detail, overrides, fallbacks and e
   expect(log.includes("/equip/UI_EquipIcon_Sword_Blunt.png")).toBe(true);
   expect(log.includes("/equip/UI_RelicIcon_14001_4.png")).toBe(true);
   expect(log.includes("/equip/UI_RelicIcon_14001_3.png")).toBe(true);
+  expect(
+    log.includes("/hoyowiki/picture/character/%E5%AE%89%E6%9F%8F/avatar.png"),
+  ).toBe(true);
 }, 90000);
 
 test("keeps offline profile icons on placeholders with a structured offline reason", async () => {

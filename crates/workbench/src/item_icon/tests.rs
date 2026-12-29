@@ -563,6 +563,112 @@ fn official_icon_overrides_use_trusted_hosts_and_cover_missing_game_record_asset
 }
 
 #[test]
+fn gacha_overrides_are_official_splashes_distinct_from_avatars() -> Result<(), String> {
+    let data = data()?;
+    let overrides = icon_overrides();
+    let mut avatar_urls = std::collections::BTreeSet::new();
+    for &entry in data.entries(Category::Characters) {
+        if let Some(url) = character_icon_url(&data, entry, None) {
+            avatar_urls.insert(url);
+        }
+    }
+    for url in overrides.characters.values() {
+        avatar_urls.insert(url.clone());
+    }
+
+    let expected_sources = [
+        (
+            "Amber",
+            "https://bbs.hoyolab.com/hoyowiki/picture/character/%E5%AE%89%E6%9F%8F/avatar.png",
+        ),
+        (
+            "Furina",
+            "https://upload-static.hoyoverse.com/hoyolab-wiki/2023/11/09/169177528/091538e3a538397a6f6a97725a293802_4677310585144326289.png",
+        ),
+        (
+            "Nahida",
+            "https://upload-static.hoyoverse.com/hoyolab-wiki/2022/11/01/47826599/6e1e5196da96bd65e549abe7fa861915_3411839031089085040.png",
+        ),
+        (
+            "KamisatoAyaka",
+            "https://bbs.hoyolab.com/hoyowiki/picture/character/%E7%A5%9E%E9%87%8C%E7%BB%AB%E5%8D%8E/avatar.png",
+        ),
+    ];
+    for (key, expected) in expected_sources {
+        assert_eq!(
+            overrides.gacha[key], expected,
+            "{key} official splash source"
+        );
+    }
+    for key in ["Amber", "Nahida", "Furina", "KamisatoAyaka", "Mavuika"] {
+        let entry = data
+            .by_good_key(key)
+            .ok_or_else(|| format!("missing representative {key}"))?;
+        let gacha = gacha_icon_url(&data, entry, None)
+            .ok_or_else(|| format!("{key} is missing its official gacha splash override"))?;
+        let avatar = character_icon_url(&data, entry, None)
+            .ok_or_else(|| format!("{key} is missing its character avatar"))?;
+        assert_eq!(gacha, overrides.gacha[key], "{key} gacha override");
+        assert_ne!(gacha, avatar, "{key} gacha must not equal the avatar URL");
+        assert!(
+            !avatar_urls.contains(&gacha),
+            "{key} gacha must not match any character avatar URL: {gacha}"
+        );
+        assert!(!gacha.contains("UI_AvatarIcon_"), "{key} avatar asset");
+        assert!(
+            !gacha.contains("UI_Gacha_AvatarImg_"),
+            "{key} unsupported gacha CDN asset"
+        );
+        assert!(
+            !gacha.starts_with(&format!("{ORIGIN}/character_icon/")),
+            "{key} gacha must not use the character icon CDN path"
+        );
+        let parsed = url::Url::parse(&gacha).map_err(|error| format!("{key}: {error}"))?;
+        assert_eq!(parsed.scheme(), "https", "{key}");
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| format!("{key}: missing gacha host"))?;
+        assert!(
+            crate::image_cache::is_trusted_host(host),
+            "{key} gacha host is not trusted: {gacha}"
+        );
+    }
+
+    for (key, url) in &overrides.gacha {
+        assert!(
+            !avatar_urls.contains(url),
+            "gacha/{key} equals a character avatar URL: {url}"
+        );
+        assert_ne!(
+            overrides.characters.get(key),
+            Some(url),
+            "gacha/{key} equals its characters override"
+        );
+        let entry = data
+            .by_good_key(key)
+            .ok_or_else(|| format!("stale gacha character key {key}"))?;
+        let avatar = character_icon_url(&data, entry, None)
+            .ok_or_else(|| format!("{key} missing avatar for gacha comparison"))?;
+        assert_ne!(url, &avatar, "gacha/{key} equals its avatar URL");
+    }
+
+    let traveler = data.by_good_key("Traveler").ok_or("missing Traveler")?;
+    assert!(
+        !overrides.gacha.contains_key("Traveler"),
+        "Traveler has no single official splash override"
+    );
+    assert!(
+        gacha_icon_url(&data, traveler, Some("10000005")).is_none(),
+        "Traveler gacha must not fall back to the male avatar"
+    );
+    assert!(
+        gacha_icon_url(&data, traveler, Some("10000007")).is_none(),
+        "Traveler gacha must not fall back to the female avatar"
+    );
+    Ok(())
+}
+
+#[test]
 fn version_7_3_overrides_project_official_icons_and_keep_safe_fallback() -> Result<(), String> {
     let data = data()?;
     let overrides = icon_overrides();
@@ -835,16 +941,20 @@ fn gacha_and_ability_icon_urls_use_official_overrides_and_avatar_fallback() -> R
         .into_iter()
         .next()
         .ok_or("Ayaka depot")?;
+    let ayaka_avatar =
+        character_icon_url(&data, ayaka_entry, Some("10000002")).ok_or("missing Ayaka avatar")?;
     let ayaka_gacha =
         gacha_icon_url(&data, ayaka_entry, Some("10000002")).ok_or("missing Ayaka gacha")?;
     assert_eq!(
         ayaka_gacha, overrides.gacha["KamisatoAyaka"],
-        "Ayaka gacha must use the generated official avatar override"
+        "Ayaka gacha must use the generated official splash override"
     );
-    assert_eq!(
-        ayaka_gacha,
-        format!("{ORIGIN}/character_icon/UI_AvatarIcon_Ayaka.png")
+    assert_ne!(
+        ayaka_gacha, ayaka_avatar,
+        "Ayaka gacha must not equal her avatar"
     );
+    assert!(!ayaka_gacha.contains("UI_AvatarIcon_"));
+    assert!(!ayaka_gacha.starts_with(&format!("{ORIGIN}/character_icon/")));
     assert!(!ayaka_gacha.contains("UI_Gacha_AvatarImg_"));
     assert!(
         !overrides
@@ -944,8 +1054,15 @@ fn gacha_and_ability_icon_urls_use_official_overrides_and_avatar_fallback() -> R
         let prefix = character.key.as_str();
         let gacha =
             gacha_icon_url(&data, entry, None).ok_or_else(|| format!("{key} has no gacha URL"))?;
+        let avatar = character_icon_url(&data, entry, None)
+            .ok_or_else(|| format!("{key} has no avatar URL"))?;
         assert_eq!(gacha, overrides.gacha[prefix], "{key} gacha override");
+        assert_ne!(gacha, avatar, "{key} gacha must not equal the avatar");
         assert!(trusted_https_url(&gacha).is_some(), "{key} gacha host");
+        assert!(
+            !gacha.starts_with(&format!("{ORIGIN}/character_icon/")),
+            "{key} gacha must not use avatar CDN path"
+        );
         assert!(
             !gacha.contains("UI_Gacha_AvatarImg_"),
             "{key} old gacha URL"
@@ -1010,15 +1127,17 @@ fn gacha_and_ability_icon_urls_use_official_overrides_and_avatar_fallback() -> R
     let traveler_entry = data.by_good_key("Traveler").ok_or("missing Traveler")?;
     assert!(
         !overrides.gacha.contains_key("Traveler"),
-        "Traveler gacha must stay on the config-id aware avatar fallback"
+        "Traveler has no single official splash override"
     );
     assert_eq!(
-        gacha_icon_url(&data, traveler_entry, Some("10000005")).as_deref(),
-        Some(format!("{ORIGIN}/character_icon/UI_AvatarIcon_PlayerBoy.png").as_str())
+        gacha_icon_url(&data, traveler_entry, Some("10000005")),
+        None,
+        "Traveler gacha must stay missing instead of falling back to the avatar"
     );
     assert_eq!(
-        gacha_icon_url(&data, traveler_entry, Some("10000007")).as_deref(),
-        Some(format!("{ORIGIN}/character_icon/UI_AvatarIcon_PlayerGirl.png").as_str())
+        gacha_icon_url(&data, traveler_entry, Some("10000007")),
+        None,
+        "Traveler gacha must stay missing instead of falling back to the avatar"
     );
 
     let traveler = data
@@ -1097,15 +1216,24 @@ fn bundled_character_abilities_cover_overrides_or_avatar_fallback() -> Result<()
     for &entry in data.entries(Category::Characters) {
         let character = data.character(entry).ok_or("character entry missing")?;
         let prefix = character.key.as_str();
-        let gacha = gacha_icon_url(&data, entry, None)
-            .ok_or_else(|| format!("{prefix} has no gacha icon URL"))?;
-        assert!(
-            trusted_https_url(&gacha).is_some(),
-            "{prefix} gacha {gacha}"
-        );
-        assert!(!gacha.contains("UI_Gacha_AvatarImg_"));
-        if !character.is_traveler() {
-            assert_eq!(gacha, overrides.gacha[prefix], "{prefix} gacha override");
+        if let Some(expected) = overrides.gacha.get(prefix) {
+            let gacha = gacha_icon_url(&data, entry, None)
+                .ok_or_else(|| format!("{prefix} has no gacha icon URL"))?;
+            assert_eq!(&gacha, expected, "{prefix} gacha override");
+            assert!(
+                trusted_https_url(&gacha).is_some(),
+                "{prefix} gacha {gacha}"
+            );
+            assert!(!gacha.contains("UI_Gacha_AvatarImg_"));
+            assert!(!gacha.contains("UI_AvatarIcon_"));
+            let avatar = character_icon_url(&data, entry, None)
+                .ok_or_else(|| format!("{prefix} missing avatar"))?;
+            assert_ne!(gacha, avatar, "{prefix} gacha must not equal avatar");
+        } else {
+            assert!(
+                gacha_icon_url(&data, entry, None).is_none(),
+                "{prefix} missing gacha override must not fall back to the avatar"
+            );
         }
         counts[0] += 1;
 

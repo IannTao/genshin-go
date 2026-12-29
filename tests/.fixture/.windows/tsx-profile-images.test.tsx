@@ -43,4 +43,7 @@ test("real window displays loopback images for Nahida detail instead of placehol
   const log = app.texts().join("\n");
   expect(log.includes("/character_icon/UI_AvatarIcon_Nahida.png")).toBe(true);
   expect(log.includes("hoyolab-wiki/2023/08/14/")).toBe(true);
+  expect(
+    log.includes("hoyolab-wiki/2022/11/01/47826599/6e1e5196da96bd65e549abe7fa861915_3411839031089085040.png"),
+  ).toBe(true);
 }, 120000);
