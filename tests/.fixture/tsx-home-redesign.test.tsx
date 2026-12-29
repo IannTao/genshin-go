@@ -69,6 +69,25 @@ test("renders the text launch bar, 60:40 daily focus row and three-column bottom
   expect(app.shows("id:home-manage-game >> text:管理游戏")).toBe(true);
   expect(app.shows("id:home-preset-auto-wear")).toBe(true);
 
+  // H-06: the change link sits inline right after the path, not at the far
+  // right edge before the launch actions.
+  const directoryValue = requiredLayout(app, "id:home-launch-directory-value");
+  const directoryChange = requiredLayout(app, "id:home-directory-change");
+  const launchActions = requiredLayout(app, "id:home-launch-actions");
+  const directoryGap = directoryChange.x - (directoryValue.x + directoryValue.width);
+  expect(directoryGap).toBeGreaterThanOrEqual(0);
+  expect(directoryGap).toBeLessThanOrEqual(8);
+  expect(
+    Math.abs(
+      directoryValue.y + directoryValue.height / 2 -
+        (directoryChange.y + directoryChange.height / 2),
+    ),
+  ).toBeLessThanOrEqual(3);
+  expect(directoryChange.height).toBeGreaterThanOrEqual(21);
+  expect(directoryChange.height).toBeLessThanOrEqual(24);
+  expect(directoryValue.width).toBeLessThanOrEqual(560.5);
+  expect(directoryChange.x + directoryChange.width).toBeLessThan(launchActions.x - 100);
+
   // H-08 playtime band shows three tabular metrics and routes to history.
   expect(app.shows("id:home-playtime-total >> text:累计")).toBe(true);
   expect(app.shows("id:home-playtime-today >> text:今日")).toBe(true);
@@ -79,6 +98,50 @@ test("renders the text launch bar, 60:40 daily focus row and three-column bottom
   await openHomePage(app);
   await pressWhenReady(app, "id:home-library");
   await app.waitFor("id:launcher-page-title >> text:游戏资料库");
+});
+
+test("caps the long directory path at 560px and keeps the change link clear of launch actions when narrow", async () => {
+  const app = await open(".", { width: 1920, height: 1280, colorScheme: "light" });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await pressWhenReady(app, "确认保存目录");
+  await app.waitFor("id:launcher-ordinary-launch");
+  await app.waitFor("id:home-directory-change");
+  const longPath = String.raw`D:\Games\原神中文目录\GenshinImpactInstallationWithALongFolderName\Genshin Impact Game`;
+  expect(app.texts()).toContain(longPath);
+
+  const wideValue = requiredLayout(app, "id:home-launch-directory-value");
+  const wideChange = requiredLayout(app, "id:home-directory-change");
+  const wideActions = requiredLayout(app, "id:home-launch-actions");
+  const wideGap = wideChange.x - (wideValue.x + wideValue.width);
+  expect(wideValue.width).toBeLessThanOrEqual(560.5);
+  expect(wideGap).toBeGreaterThanOrEqual(0);
+  expect(wideGap).toBeLessThanOrEqual(8);
+  expect(wideChange.x + wideChange.width).toBeLessThan(wideActions.x - 100);
+
+  await app.setViewport(760, 1280);
+  await app.wait(120);
+  const launch = requiredLayout(app, "id:home-launch-bar");
+  const value = requiredLayout(app, "id:home-launch-directory-value");
+  const change = requiredLayout(app, "id:home-directory-change");
+  const actions = requiredLayout(app, "id:home-launch-actions");
+  const launchButton = requiredLayout(app, "id:launcher-ordinary-launch");
+  const manageButton = requiredLayout(app, "id:home-manage-game");
+  expect(value.width).toBeLessThanOrEqual(560.5);
+  expect(change.x).toBeGreaterThanOrEqual(value.x + value.width - 0.5);
+  const narrowGap = change.x - (value.x + value.width);
+  expect(narrowGap).toBeGreaterThanOrEqual(0);
+  expect(narrowGap).toBeLessThanOrEqual(8);
+  expect(change.x + change.width).toBeLessThanOrEqual(launch.x + launch.width + 0.5);
+  const overlapsActions =
+    change.x < actions.x + actions.width - 0.5 &&
+    actions.x < change.x + change.width - 0.5 &&
+    change.y < actions.y + actions.height - 0.5 &&
+    actions.y < change.y + change.height - 0.5;
+  expect(overlapsActions).toBe(false);
+  expect(launchButton.width).toBeGreaterThan(0);
+  expect(manageButton.width).toBeGreaterThan(0);
+  expect(manageButton.x + manageButton.width).toBeLessThanOrEqual(760.5);
 });
 
 test("collapses the daily focus row and three-column band into one column in the minimum width", async () => {
