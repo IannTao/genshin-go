@@ -1,6 +1,16 @@
 // Real Windows contracts for the owned-character planner: wide-desktop column
 // layout, offline save confirmation keyboard defaults and focus restoration.
 import { expect, open, test } from "nsh/test";
+import { LIGHT } from "../../../ui/design/tokens";
+import {
+  BUTTON_SM_HEIGHT,
+  PROFILE_PLANNER_ALLOCATION_WIDTH,
+  PROFILE_PLANNER_EQUIPMENT_WIDTH,
+  PROFILE_PLANNER_OBJECTIVE_WIDTH,
+  PROFILE_PLANNER_SCENARIO_WIDTH,
+  PROFILE_RESOURCE_TARGET_WIDTH,
+  TOOLBAR_CONTROL_HEIGHT,
+} from "../../../ui/design/spacing";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -10,6 +20,62 @@ function required(app: TestApp, selector: string) {
     throw new Error(`planner layout missing: ${selector}`);
   }
   return box;
+}
+
+function resolvedColor(hex: string): string {
+  return `${hex.toLowerCase()}ff`;
+}
+
+function centerY(box: { y: number; height: number }): number {
+  return box.y + box.height / 2;
+}
+
+function expectToolbarCard(app: TestApp, testID: string) {
+  const style = app.viewStyle(`id:${testID}`);
+  expect(style?.backgroundColor?.toLowerCase()).toBe(resolvedColor(LIGHT.card));
+  expect(
+    style?.borderColors?.every((color) => color.toLowerCase() === resolvedColor(LIGHT.border)),
+  ).toBe(true);
+  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+}
+
+function expectToolbarGroups(
+  app: TestApp,
+  testID: string,
+  leftID: string,
+  rightID: string,
+) {
+  const card = required(app, `id:${testID}`);
+  const left = required(app, `id:${leftID}`);
+  const right = required(app, `id:${rightID}`);
+  expect(Math.abs(left.x - card.x - 15)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(right.x + right.width - card.x - card.width + 15)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(centerY(left) - centerY(right))).toBeLessThanOrEqual(1.5);
+  expect(left.y).toBeGreaterThanOrEqual(card.y + 9.5);
+  expect(left.y + left.height).toBeLessThanOrEqual(card.y + card.height - 9.5);
+  expect(right.x).toBeGreaterThan(left.x + left.width - 0.5);
+  return { card, left, right };
+}
+
+function expectInlineField(
+  app: TestApp,
+  fieldID: string,
+  labelID: string,
+  labelText: string,
+  controlID: string,
+) {
+  const field = required(app, `id:${fieldID}`);
+  const label = required(app, `id:${labelID}`);
+  const control = required(app, `id:${controlID}`);
+  expect(Math.abs(centerY(label) - centerY(control))).toBeLessThanOrEqual(1);
+  expect(Math.abs(label.x - field.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(control.x - (label.x + label.width) - 6)).toBeLessThanOrEqual(1);
+  const labelStyle = app.spanStyle(`id:${labelID} >> text:${labelText}`);
+  expect(labelStyle.fontSize).toBe(12);
+  expect(labelStyle.fontWeight).toBe(500);
+  expect(labelStyle.color.toLowerCase()).toBe(resolvedColor(LIGHT.mutedInk));
+  return { field, label, control };
 }
 
 test("planner keeps wide columns inside the 1920x1280 shell and confirms overwrite safely", async () => {
@@ -51,12 +117,65 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
 
   await app.press("id:planner-section-optimize");
   await app.waitFor("id:planner-toolbar");
-  const toolbar = required(app, "id:planner-toolbar");
-  const toolbarFields = required(app, "id:planner-toolbar-fields");
-  const toolbarActions = required(app, "id:planner-optimize-actions");
+  expectToolbarCard(app, "planner-toolbar");
+  const plannerToolbar = expectToolbarGroups(
+    app,
+    "planner-toolbar",
+    "planner-toolbar-fields",
+    "planner-optimize-actions",
+  );
+  const toolbar = plannerToolbar.card;
+  const toolbarFields = plannerToolbar.left;
+  const toolbarActions = plannerToolbar.right;
   expect(toolbar.width).toBeLessThanOrEqual(shell.width + 0.5);
   expect(toolbarActions.x).toBeGreaterThan(toolbarFields.x);
   expect(Math.abs(toolbarActions.y - toolbarFields.y)).toBeLessThanOrEqual(4);
+  const scenario = expectInlineField(
+    app,
+    "planner-optimize-scenario-field",
+    "planner-optimize-scenario-label",
+    "使用场景",
+    "planner-optimize-scenario",
+  );
+  const equipment = expectInlineField(
+    app,
+    "planner-optimize-equipment-field",
+    "planner-optimize-equipment-label",
+    "借装策略",
+    "planner-optimize-equipment",
+  );
+  const allocation = expectInlineField(
+    app,
+    "planner-optimize-allocation-field",
+    "planner-optimize-allocation-label",
+    "分配策略",
+    "planner-optimize-allocation",
+  );
+  const objective = expectInlineField(
+    app,
+    "planner-optimize-objective-field",
+    "planner-optimize-objective-label",
+    "评分口径",
+    "planner-optimize-objective",
+  );
+  expect(PROFILE_PLANNER_SCENARIO_WIDTH).toBe(200);
+  expect(PROFILE_PLANNER_EQUIPMENT_WIDTH).toBe(220);
+  expect(PROFILE_PLANNER_ALLOCATION_WIDTH).toBe(180);
+  expect(PROFILE_PLANNER_OBJECTIVE_WIDTH).toBe(180);
+  for (const [control, width] of [
+    [scenario.control, PROFILE_PLANNER_SCENARIO_WIDTH],
+    [equipment.control, PROFILE_PLANNER_EQUIPMENT_WIDTH],
+    [allocation.control, PROFILE_PLANNER_ALLOCATION_WIDTH],
+    [objective.control, PROFILE_PLANNER_OBJECTIVE_WIDTH],
+  ] as const) {
+    expect(control.height).toBe(TOOLBAR_CONTROL_HEIGHT);
+    expect(Math.abs(control.width - width)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(centerY(control) - centerY(toolbarFields))).toBeLessThanOrEqual(1.5);
+  }
+  expect(required(app, "id:planner-config-toggle").height).toBe(BUTTON_SM_HEIGHT);
+  expect(required(app, "id:planner-compute").height).toBe(BUTTON_SM_HEIGHT);
+  expect(Math.abs(centerY(required(app, "id:planner-config-toggle")) - centerY(toolbarActions))).toBeLessThanOrEqual(1.5);
+  expect(toolbar.height).toBeLessThan(64);
   expect(app.shows("id:planner-target-list-card")).toBe(true);
   await app.press("id:planner-optimize-equipment");
   await app.waitFor("id:planner-optimize-equipment-borrow");
@@ -137,14 +256,44 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
   expect(app.shows("id:preset-wear-section")).toBe(false);
   expect(app.shows("id:preset-characters-card")).toBe(false);
   await app.waitUntil(() => app.shows("id:planner-resource-elixir-flower"));
-  const settings = required(app, "id:planner-resource-toolbar");
-  const resourceFields = required(app, "id:planner-resource-toolbar-fields");
-  const resourceActions = required(app, "id:planner-resource-toolbar-actions");
+  expectToolbarCard(app, "planner-resource-toolbar");
+  const resourceToolbar = expectToolbarGroups(
+    app,
+    "planner-resource-toolbar",
+    "planner-resource-toolbar-fields",
+    "planner-resource-toolbar-actions",
+  );
+  const settings = resourceToolbar.card;
+  const resourceFields = resourceToolbar.left;
+  const resourceActions = resourceToolbar.right;
   const elixir = required(app, "id:planner-resource-elixir-card");
   const dust = required(app, "id:planner-resource-dust-card");
   expect(settings.width).toBeLessThanOrEqual(shell.width + 0.5);
   expect(resourceActions.x).toBeGreaterThan(resourceFields.x);
   expect(Math.abs(resourceActions.y - resourceFields.y)).toBeLessThanOrEqual(4);
+  const resourceTarget = expectInlineField(
+    app,
+    "planner-resource-target-field",
+    "planner-resource-target-label",
+    "目标角色",
+    "planner-resource-target",
+  );
+  expect(PROFILE_RESOURCE_TARGET_WIDTH).toBe(220);
+  expect(resourceTarget.control.height).toBe(TOOLBAR_CONTROL_HEIGHT);
+  expect(Math.abs(resourceTarget.control.width - PROFILE_RESOURCE_TARGET_WIDTH)).toBeLessThanOrEqual(1.5);
+  for (const id of [
+    "planner-resource-elixir-trigger",
+    "planner-resource-dust-trigger",
+    "planner-resource-progress-trigger",
+  ]) {
+    const trigger = required(app, `id:${id}`);
+    expect(trigger.height).toBe(BUTTON_SM_HEIGHT);
+    expect(Math.abs(centerY(trigger) - centerY(resourceFields))).toBeLessThanOrEqual(1.5);
+  }
+  expect(required(app, "id:planner-resource-save").height).toBe(BUTTON_SM_HEIGHT);
+  expect(required(app, "id:planner-resource-farm-title").height).toBe(BUTTON_SM_HEIGHT);
+  expect(Math.abs(centerY(required(app, "id:planner-resource-save")) - centerY(resourceActions))).toBeLessThanOrEqual(1.5);
+  expect(settings.height).toBeLessThan(64);
   expect(dust.x).toBeGreaterThanOrEqual(elixir.x + elixir.width - 0.5);
   expect(dust.x + dust.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
   expect(app.shows("id:planner-resource-elixir-list-header-item")).toBe(true);
@@ -154,6 +303,9 @@ test("planner keeps wide columns inside the 1920x1280 shell and confirms overwri
   await app.press("id:planner-resource-progress-trigger");
   await app.waitFor("id:planner-resource-enlightenment-popover");
   await app.waitFor("id:planner-resource-progress-4");
+  // Popover forms stay stacked CompactField as non-toolbar exceptions.
+  expect(app.shows("id:planner-resource-progress-field")).toBe(true);
+  expect(app.shows("id:planner-resource-stage-field")).toBe(true);
   await app.press("id:planner-resource-progress-4");
   expect(
     app.texts().some((text) => text.includes("4/6 → 5/6 · 本次保底 2 次")),

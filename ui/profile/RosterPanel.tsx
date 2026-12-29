@@ -16,8 +16,8 @@ import {
   focusRing,
   FormRow,
   Hairline,
-  Icon,
   IconButton,
+  InlineField,
   LoadingNote,
   NoticeBanner,
   PillBadge,
@@ -27,6 +27,8 @@ import {
   StatusDot,
   TextInput,
   ToggleSwitch,
+  ToolbarCard,
+  ToolbarGroup,
 } from "../design/components";
 import {
   ICON_EXTERNAL,
@@ -34,12 +36,16 @@ import {
   ICON_SEARCH,
 } from "../design/icons";
 import {
+  PROFILE_ROSTER_SEARCH_MAX_WIDTH,
+  PROFILE_ROSTER_SEARCH_MIN_WIDTH,
+  PROFILE_ROSTER_WEAPON_WIDTH,
   RADIUS_CONTROL,
   RADIUS_INNER,
   SPACE_1,
   SPACE_2,
   SPACE_3,
   SPACE_4,
+  TOOLBAR_SORT_WIDTH,
 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, DETAIL_TITLE, EYEBROW, META } from "../design/typography";
@@ -338,164 +344,116 @@ function RosterList(props: {
           testID="roster-list"
           style={{ width: "100%", minWidth: 0, gap: SPACE_3 }}
         >
+          <ToolbarCard testID="roster-toolbar">
+            <ToolbarGroup
+              testID="roster-toolbar-left"
+              style={{ flex: 1, minWidth: PROFILE_ROSTER_SEARCH_MIN_WIDTH }}
+            >
+              <InlineField
+                label="搜索"
+                testID="roster-search-field"
+                labelTestID="roster-search-label"
+                style={{ flex: 1, minWidth: 0 }}
+              >
+                <View
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    maxWidth: PROFILE_ROSTER_SEARCH_MAX_WIDTH,
+                  }}
+                >
+                  <TextInput
+                    testID="roster-search"
+                    size="sm"
+                    icon={ICON_SEARCH}
+                    iconSize={14}
+                    accessibilityLabel="搜索角色名"
+                    placeholder="搜索角色名"
+                    value={query()}
+                    onChange={({ value }) => query.set(value)}
+                    style={{ width: "100%" }}
+                  />
+                </View>
+              </InlineField>
+            </ToolbarGroup>
+            <ToolbarGroup testID="roster-toolbar-right" align="end">
+              <InlineField
+                label="武器"
+                testID="roster-weapon-field"
+                labelTestID="roster-weapon-label"
+              >
+                <SelectControl
+                  label="武器类型筛选"
+                  testID="roster-filter-weapon"
+                  size="sm"
+                  value={weaponFilter()}
+                  options={weaponOptions()}
+                  onChange={(value) => weaponFilter.set(value)}
+                  style={{ width: PROFILE_ROSTER_WEAPON_WIDTH }}
+                />
+              </InlineField>
+              <InlineField
+                label="排序"
+                testID="roster-sort-field"
+                labelTestID="roster-sort-label"
+              >
+                <SelectControl
+                  label="角色排序"
+                  testID="roster-sort"
+                  size="sm"
+                  value={sort()}
+                  options={ROSTER_SORTS}
+                  onChange={(value) => sort.set(value)}
+                  style={{ width: TOOLBAR_SORT_WIDTH }}
+                />
+              </InlineField>
+            </ToolbarGroup>
+          </ToolbarCard>
           <View
-            testID="roster-toolbar"
+            testID="roster-element-filter"
             style={{
               width: "100%",
               minWidth: 0,
               flexDirection: "row",
               flexWrap: "wrap",
               alignItems: "center",
-              gap: SPACE_3,
+              justifyContent: "space-between",
+              gap: SPACE_2,
             }}
           >
             <View
-              testID="roster-search-field"
+              testID="roster-element-bar"
+              role="group"
+              accessibilityLabel="元素筛选"
               style={{
-                flex: 1,
-                minWidth: 260,
-                maxWidth: 560,
+                minWidth: 0,
                 flexDirection: "row",
+                flexWrap: "wrap",
                 alignItems: "center",
                 gap: SPACE_2,
               }}
             >
-              <View
-                testID="roster-search-label"
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: SPACE_1,
-                  flexShrink: 0,
-                }}
-              >
-                <View testID="roster-search-icon" style={{ flexShrink: 0 }}>
-                  <Icon markup={ICON_SEARCH} color={p().mutedInk} size={14} />
-                </View>
-                <Text
-                  style={{
-                    fontSize: META,
-                    fontWeight: "500",
-                    color: p().mutedInk,
-                  }}
-                >
-                  搜索
-                </Text>
-              </View>
-              <View style={{ flex: 1, minWidth: 120 }}>
-                <TextInput
-                  testID="roster-search"
-                  dense
-                  accessibilityLabel="搜索角色名"
-                  placeholder="搜索角色名"
-                  value={query()}
-                  onChange={({ value }) => query.set(value)}
-                  style={{ width: "100%" }}
-                />
-              </View>
+              <FilterChip
+                testID="roster-element-all"
+                label="全部"
+                accessibilityLabel="全部元素"
+                selected={element() === "all"}
+                onPress={() => element.set("all")}
+              />
+              <Each of={ELEMENT_OPTIONS} key={(item) => item.key}>
+                {(item) => (
+                  <IconButton
+                    testID={`roster-element-${item().key.toLowerCase()}`}
+                    icon={item().icon}
+                    label={`${item().label}元素`}
+                    tooltip={`${item().label}元素`}
+                    variant="outline"
+                    selected={element() === item().key}
+                    onPress={() => element.set(item().key)}
+                  />
+                )}
+              </Each>
             </View>
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: SPACE_3,
-              }}
-            >
-              <View
-                testID="roster-weapon-field"
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: SPACE_2,
-                }}
-              >
-                <View testID="roster-weapon-label" style={{ minWidth: 0 }}>
-                  <Text
-                    style={{
-                      fontSize: META,
-                      fontWeight: "500",
-                      color: p().mutedInk,
-                    }}
-                  >
-                    武器
-                  </Text>
-                </View>
-                <SelectControl
-                  label="武器类型筛选"
-                  testID="roster-filter-weapon"
-                  dense
-                  value={weaponFilter()}
-                  options={weaponOptions()}
-                  onChange={(value) => weaponFilter.set(value)}
-                  style={{ width: 132 }}
-                />
-              </View>
-              <View
-                testID="roster-sort-field"
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: SPACE_2,
-                }}
-              >
-                <View testID="roster-sort-label" style={{ minWidth: 0 }}>
-                  <Text
-                    style={{
-                      fontSize: META,
-                      fontWeight: "500",
-                      color: p().mutedInk,
-                    }}
-                  >
-                    排序
-                  </Text>
-                </View>
-                <SelectControl
-                  label="角色排序"
-                  testID="roster-sort"
-                  dense
-                  value={sort()}
-                  options={ROSTER_SORTS}
-                  onChange={(value) => sort.set(value)}
-                  style={{ width: 148 }}
-                />
-              </View>
-            </View>
-          </View>
-          <View
-            testID="roster-element-filter"
-            role="group"
-            accessibilityLabel="元素筛选"
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: SPACE_2,
-            }}
-          >
-            <FilterChip
-              testID="roster-element-all"
-              label="全部"
-              accessibilityLabel="全部元素"
-              selected={element() === "all"}
-              onPress={() => element.set("all")}
-            />
-            <Each of={ELEMENT_OPTIONS} key={(item) => item.key}>
-              {(item) => (
-                <IconButton
-                  testID={`roster-element-${item().key.toLowerCase()}`}
-                  icon={item().icon}
-                  label={`${item().label}元素`}
-                  tooltip={`${item().label}元素`}
-                  variant="outline"
-                  selected={element() === item().key}
-                  onPress={() => element.set(item().key)}
-                />
-              )}
-            </Each>
-            <View style={{ flex: 1, minWidth: 0 }} />
             <Text
               testID="roster-count"
               style={{
@@ -2690,15 +2648,7 @@ function AutomationPanelView(props: {
             </Text>
           }
         >
-          <View
-            style={{
-              width: "100%",
-              minWidth: 0,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: SPACE_2,
-            }}
-          >
+          <ToolbarGroup style={{ width: "100%" }}>
             <Each of={team().candidates} key={(candidate) => candidate.identity}>
               {(candidate) => (
                 <View
@@ -2729,7 +2679,7 @@ function AutomationPanelView(props: {
                 </View>
               )}
             </Each>
-          </View>
+          </ToolbarGroup>
         </If>
         <If when={team().hasMembers}>
           <View style={{ width: "100%", minWidth: 0, flexDirection: "row", flexWrap: "wrap", gap: SPACE_2 }}>

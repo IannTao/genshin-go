@@ -23,9 +23,9 @@ import {
   ICON_SWORD,
   ICON_USER,
 } from "../design/icons";
-import { RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
+import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p, rarityIconColors } from "../design/tokens";
-import { BODY, CONTROL, META } from "../design/typography";
+import { BODY, CONTROL } from "../design/typography";
 import { peekProfileIcon, profileIconRefKey, requestProfileIcon } from "./icon_cache";
 import type { IconRef } from "./types";
 
@@ -296,84 +296,6 @@ export function ProfileSectionCard(props: {
       ) : null}
       {props.children}
     </Card>
-  );
-}
-
-/** Single-row flat toolbar bar on the card surface with wrapped groups. */
-export function ProfileToolbar(props: {
-  testID?: string;
-  children?: JSX.Element;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: SPACE_3,
-        paddingHorizontal: SPACE_3,
-        paddingVertical: SPACE_2,
-        borderRadius: RADIUS_CONTROL,
-        borderWidth: 1,
-        borderColor: p().border,
-        backgroundColor: p().card,
-      }}
-    >
-      {props.children}
-    </View>
-  );
-}
-
-/** Horizontal wrapping group inside a ProfileToolbar. */
-export function ProfileToolbarGroup(props: {
-  testID?: string;
-  children?: JSX.Element;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      style={{
-        minWidth: 0,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: SPACE_2,
-      }}
-    >
-      {props.children}
-    </View>
-  );
-}
-
-/** Inline 12px label paired with one toolbar control on the same row. */
-export function ProfileToolbarField(props: {
-  label: string;
-  testID?: string;
-  labelTestID?: string;
-  children?: JSX.Element;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      style={{
-        minWidth: 0,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE_2,
-      }}
-    >
-      <Text
-        testID={props.labelTestID}
-        style={{ fontSize: META, color: p().mutedInk }}
-      >
-        {props.label}
-      </Text>
-      {props.children}
-    </View>
   );
 }
 

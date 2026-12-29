@@ -12,6 +12,7 @@ import {
   FilterChip,
   FormRow,
   Hairline,
+  InlineField,
   NoticeBanner,
   PillBadge,
   ProgressBar,
@@ -20,8 +21,19 @@ import {
   SelectControl,
   SwitchRow,
   TextInput,
+  ToolbarCard,
+  ToolbarGroup,
 } from "../design/components";
-import { SPACE_1, SPACE_2, SPACE_3, SPACE_4 } from "../design/spacing";
+import {
+  PROFILE_PLANNER_ALLOCATION_WIDTH,
+  PROFILE_PLANNER_EQUIPMENT_WIDTH,
+  PROFILE_PLANNER_OBJECTIVE_WIDTH,
+  PROFILE_PLANNER_SCENARIO_WIDTH,
+  SPACE_1,
+  SPACE_2,
+  SPACE_3,
+  SPACE_4,
+} from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
@@ -44,9 +56,6 @@ import {
   ProfileIcon,
   ProfileNestedCard,
   ProfileSectionCard,
-  ProfileToolbar,
-  ProfileToolbarField,
-  ProfileToolbarGroup,
   iconLabel,
 } from "./parts";
 import { ResourcePanel } from "./ResourcePanel";
@@ -526,9 +535,9 @@ export function PlannerPanel(props: PlannerPanelProps) {
           gap: SPACE_3,
         }}
       >
-        <ProfileToolbar testID="planner-toolbar">
-          <ProfileToolbarGroup testID="planner-toolbar-fields">
-            <ProfileToolbarField
+        <ToolbarCard testID="planner-toolbar">
+          <ToolbarGroup testID="planner-toolbar-fields">
+            <InlineField
               label="使用场景"
               testID="planner-optimize-scenario-field"
               labelTestID="planner-optimize-scenario-label"
@@ -536,6 +545,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
               <SelectControl
                 label="使用场景"
                 testID="planner-optimize-scenario"
+                size="sm"
                 value={selectedScenario()}
                 options={[
                   { value: "", label: "不指定场景" },
@@ -545,11 +555,11 @@ export function PlannerPanel(props: PlannerPanelProps) {
                   })),
                 ]}
                 onChange={chooseScenario}
-                style={{ width: 200 }}
+                style={{ width: PROFILE_PLANNER_SCENARIO_WIDTH }}
                 menuWidth={240}
               />
-            </ProfileToolbarField>
-            <ProfileToolbarField
+            </InlineField>
+            <InlineField
               label="借装策略"
               testID="planner-optimize-equipment-field"
               labelTestID="planner-optimize-equipment-label"
@@ -557,14 +567,15 @@ export function PlannerPanel(props: PlannerPanelProps) {
               <SelectControl
                 label="借装策略"
                 testID="planner-optimize-equipment"
+                size="sm"
                 value={equipment()}
                 options={meta().equipmentOptions}
                 onChange={(value) => equipment.set(value)}
-                style={{ width: 220 }}
+                style={{ width: PROFILE_PLANNER_EQUIPMENT_WIDTH }}
                 menuWidth={240}
               />
-            </ProfileToolbarField>
-            <ProfileToolbarField
+            </InlineField>
+            <InlineField
               label="分配策略"
               testID="planner-optimize-allocation-field"
               labelTestID="planner-optimize-allocation-label"
@@ -572,14 +583,15 @@ export function PlannerPanel(props: PlannerPanelProps) {
               <SelectControl
                 label="分配策略"
                 testID="planner-optimize-allocation"
+                size="sm"
                 value={allocation()}
                 options={meta().allocationOptions}
                 onChange={(value) => allocation.set(value)}
-                style={{ width: 180 }}
+                style={{ width: PROFILE_PLANNER_ALLOCATION_WIDTH }}
                 menuWidth={220}
               />
-            </ProfileToolbarField>
-            <ProfileToolbarField
+            </InlineField>
+            <InlineField
               label="评分口径"
               testID="planner-optimize-objective-field"
               labelTestID="planner-optimize-objective-label"
@@ -587,18 +599,20 @@ export function PlannerPanel(props: PlannerPanelProps) {
               <SelectControl
                 label="评分口径"
                 testID="planner-optimize-objective"
+                size="sm"
                 value={objective()}
                 options={meta().objectiveOptions}
                 onChange={(value) => objective.set(value)}
-                style={{ width: 180 }}
+                style={{ width: PROFILE_PLANNER_OBJECTIVE_WIDTH }}
                 menuWidth={220}
               />
-            </ProfileToolbarField>
-          </ProfileToolbarGroup>
-          <ProfileToolbarGroup testID="planner-optimize-actions">
+            </InlineField>
+          </ToolbarGroup>
+          <ToolbarGroup testID="planner-optimize-actions" align="end">
             <Button
               label={`配置目标（${targets().length}）`}
               variant="secondary"
+              size="sm"
               expanded={configOpen()}
               testID="planner-config-toggle"
               onPress={() => configOpen.set(!configOpen())}
@@ -606,6 +620,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
             <Button
               label="开始配装优化"
               variant="primary"
+              size="sm"
               disabled={
                 computing() ||
                 planner().state !== "ready" ||
@@ -618,6 +633,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
               <Button
                 label={cancelling() ? "正在取消" : "取消计算"}
                 variant="secondary"
+                size="sm"
                 testID="planner-cancel"
                 onPress={cancelRun}
               />
@@ -635,8 +651,8 @@ export function PlannerPanel(props: PlannerPanelProps) {
                 正在计算配装方案…
               </Text>
             </If>
-          </ProfileToolbarGroup>
-        </ProfileToolbar>
+          </ToolbarGroup>
+        </ToolbarCard>
       </View>
 
       <View

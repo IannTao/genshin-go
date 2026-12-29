@@ -20,6 +20,7 @@ import {
   SubtleCell,
   TextInput,
   ToggleSwitch,
+  ToolbarGroup,
   focusRing,
 } from "../design/components";
 import type { DataTableColumn } from "../design/components";
@@ -154,16 +155,7 @@ export function PresetWearHeader(props: PresetWearHeaderProps) {
               gap: SPACE_2,
             }}
           >
-            <View
-              testID="preset-character-strip"
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: SPACE_2,
-                minWidth: 0,
-              }}
-            >
+            <ToolbarGroup testID="preset-character-strip">
               <FilterChip
                 testID="preset-character-filter-all"
                 label="全部角色"
@@ -181,7 +173,7 @@ export function PresetWearHeader(props: PresetWearHeaderProps) {
                   />
                 )}
               </Each>
-            </View>
+            </ToolbarGroup>
             <If
               when={snapshotPresets().writable}
               else={
@@ -205,6 +197,7 @@ export function PresetWearHeader(props: PresetWearHeaderProps) {
                   label={snapshotPresets().createLabel}
                   icon={ICON_PLUS}
                   variant="outline"
+                  size="sm"
                   onPress={props.onCreate}
                 />
               </If>
@@ -536,15 +529,7 @@ function AutomationTeamBody(props: {
           </Text>
         }
       >
-        <View
-          style={{
-            width: "100%",
-            minWidth: 0,
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: SPACE_2,
-          }}
-        >
+        <ToolbarGroup style={{ width: "100%" }}>
           <Each of={team().candidates} key={(candidate) => candidate.identity}>
             {(candidate) => (
               <View
@@ -575,7 +560,7 @@ function AutomationTeamBody(props: {
               </View>
             )}
           </Each>
-        </View>
+        </ToolbarGroup>
       </If>
       <If when={team().hasMembers}>
         <View
@@ -1342,15 +1327,7 @@ function PickerView(props: {
       testID={picker().testId}
       style={{ width: "100%", minWidth: 0, gap: SPACE_2 }}
     >
-      <View
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          gap: SPACE_2,
-        }}
-      >
+      <ToolbarGroup style={{ width: "100%" }}>
         <Each of={picker().filters} key={(filter) => filter.testId}>
           {(filter) => (
             <FilterChip
@@ -1361,7 +1338,7 @@ function PickerView(props: {
             />
           )}
         </Each>
-      </View>
+      </ToolbarGroup>
       <View
         style={{
           width: "100%",

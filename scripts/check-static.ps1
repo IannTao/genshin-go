@@ -762,8 +762,6 @@ try {
     #    Phase 2 每迁移一页即删除一条，最终清空。
     $filterToolbarAllowlist = @{
         'ui/inventory/InventoryPage.tsx' = 'Phase 2 B-05 背包 filter-bar 与对比/强化工具栏迁移'
-        'ui/profile/GrowthPanel.tsx' = 'Phase 2 已拥有角色 .gg-toolbar 迁移'
-        'ui/profile/parts.tsx' = 'Phase 2 ProfileToolbar/Group/Field 收拢为共享 ToolbarCard/InlineField'
     }
     $filterToolbarAllowlistFiles = @($filterToolbarAllowlist.Keys)
     foreach ($file in $tsxSources) {

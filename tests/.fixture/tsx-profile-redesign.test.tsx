@@ -1,8 +1,103 @@
 import { expect, open, test } from "nsh/test";
-import { DARK, LIGHT } from "../../ui/design/tokens";
+import { DARK, LIGHT, type Palette } from "../../ui/design/tokens";
+import {
+  BUTTON_SM_HEIGHT,
+  PROFILE_ROSTER_SEARCH_MAX_WIDTH,
+  PROFILE_ROSTER_SEARCH_MIN_WIDTH,
+  PROFILE_ROSTER_WEAPON_WIDTH,
+  TOOLBAR_CONTROL_HEIGHT,
+  TOOLBAR_SORT_WIDTH,
+} from "../../ui/design/spacing";
 
 function resolvedColor(hex: string): string {
   return `${hex.toLowerCase()}ff`;
+}
+
+type TestApp = Awaited<ReturnType<typeof open>>;
+
+function required(app: TestApp, selector: string) {
+  const layout = app.layout(selector);
+  if (!layout) throw new Error(`layout missing: ${selector}`);
+  return layout;
+}
+
+function centerY(layout: { y: number; height: number }): number {
+  return layout.y + layout.height / 2;
+}
+
+function expectToolbarCard(app: TestApp, testID: string, palette: Palette = LIGHT) {
+  const style = app.viewStyle(`id:${testID}`);
+  expect(style?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.card));
+  expect(
+    style?.borderColors?.every((color) => color.toLowerCase() === resolvedColor(palette.border)),
+  ).toBe(true);
+  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+}
+
+function expectToolbarGroups(
+  app: TestApp,
+  testID: string,
+  leftID: string,
+  rightID: string,
+) {
+  const card = required(app, `id:${testID}`);
+  const left = required(app, `id:${leftID}`);
+  const right = required(app, `id:${rightID}`);
+  // `.gg-toolbar` card: 1px border + 10px 14px padding, right group pinned to
+  // the trailing edge and both groups on one centered row.
+  expect(Math.abs(left.x - card.x - 15)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(right.x + right.width - card.x - card.width + 15)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(centerY(left) - centerY(right))).toBeLessThanOrEqual(1.5);
+  expect(left.y).toBeGreaterThanOrEqual(card.y + 9.5);
+  expect(left.y + left.height).toBeLessThanOrEqual(card.y + card.height - 9.5);
+  expect(right.x).toBeGreaterThan(left.x + left.width - 0.5);
+  return { card, left, right };
+}
+
+function expectInlineField(
+  app: TestApp,
+  fieldID: string,
+  labelID: string,
+  labelText: string,
+  controlID: string,
+  palette: Palette = LIGHT,
+) {
+  const field = required(app, `id:${fieldID}`);
+  const label = required(app, `id:${labelID}`);
+  const control = required(app, `id:${controlID}`);
+  expect(Math.abs(centerY(label) - centerY(control))).toBeLessThanOrEqual(1);
+  expect(Math.abs(label.x - field.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(control.x - (label.x + label.width) - 6)).toBeLessThanOrEqual(1);
+  const labelStyle = app.spanStyle(`id:${labelID} >> text:${labelText}`);
+  expect(labelStyle.fontSize).toBe(12);
+  expect(labelStyle.fontWeight).toBe(500);
+  expect(labelStyle.color.toLowerCase()).toBe(resolvedColor(palette.mutedInk));
+  return { field, label, control };
+}
+
+function expectFilterChip(
+  app: TestApp,
+  testID: string,
+  label: string,
+  selected: boolean,
+  palette: Palette = LIGHT,
+) {
+  const box = required(app, `id:${testID}`);
+  expect(box.height).toBe(28);
+  const style = app.viewStyle(`id:${testID}`);
+  expect(style?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(selected ? palette.navActiveBg : palette.card),
+  );
+  expect(style?.borderColors?.every((color) => color.toLowerCase() === resolvedColor(palette.border))).toBe(true);
+  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+  const text = app.spanStyle(`id:${testID} >> text:${label}`);
+  expect(text.fontSize).toBe(12);
+  expect(text.fontWeight).toBe(500);
+  expect(text.color.toLowerCase()).toBe(
+    resolvedColor(selected ? palette.navActiveInk : palette.bodyInk),
+  );
 }
 
 function channelLuminance(hex: string): number {
@@ -64,6 +159,93 @@ test("redesigns my characters roster with search, pure element icons and rich de
   expect(app.shows("id:roster-weapon-label >> text:武器")).toBe(true);
   expect(app.shows("id:roster-sort-label >> text:排序")).toBe(true);
   expect(app.texts()).toContain("共 2 / 2 名角色 · 点击卡片进入角色详情");
+
+  // Roster toolbar: shared ToolbarCard with 10x14 padding, left/right groups
+  // pinned to opposite edges, inline sm controls on one 1920 row.
+  expect(PROFILE_ROSTER_SEARCH_MIN_WIDTH).toBe(260);
+  expect(PROFILE_ROSTER_SEARCH_MAX_WIDTH).toBe(520);
+  expect(PROFILE_ROSTER_WEAPON_WIDTH).toBe(132);
+  expect(TOOLBAR_SORT_WIDTH).toBe(148);
+  expect(TOOLBAR_CONTROL_HEIGHT).toBe(32);
+  expectToolbarCard(app, "roster-toolbar", LIGHT);
+  const rosterToolbar = expectToolbarGroups(
+    app,
+    "roster-toolbar",
+    "roster-toolbar-left",
+    "roster-toolbar-right",
+  );
+  const search = expectInlineField(
+    app,
+    "roster-search-field",
+    "roster-search-label",
+    "搜索",
+    "roster-search-shell",
+  );
+  const weapon = expectInlineField(
+    app,
+    "roster-weapon-field",
+    "roster-weapon-label",
+    "武器",
+    "roster-filter-weapon",
+  );
+  const sort = expectInlineField(
+    app,
+    "roster-sort-field",
+    "roster-sort-label",
+    "排序",
+    "roster-sort",
+  );
+  expect(search.control.height).toBe(TOOLBAR_CONTROL_HEIGHT);
+  expect(search.control.width).toBeLessThanOrEqual(PROFILE_ROSTER_SEARCH_MAX_WIDTH + 1.5);
+  expect(search.control.width).toBeGreaterThanOrEqual(200);
+  expect(weapon.control.height).toBe(TOOLBAR_CONTROL_HEIGHT);
+  expect(Math.abs(weapon.control.width - PROFILE_ROSTER_WEAPON_WIDTH)).toBeLessThanOrEqual(1.5);
+  expect(sort.control.height).toBe(TOOLBAR_CONTROL_HEIGHT);
+  expect(Math.abs(sort.control.width - TOOLBAR_SORT_WIDTH)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(centerY(search.control) - centerY(weapon.control))).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(centerY(weapon.control) - centerY(sort.control))).toBeLessThanOrEqual(1.5);
+  expect(rosterToolbar.card.height).toBeLessThan(60);
+  expect(app.shows("id:roster-search-icon")).toBe(true);
+
+  // Pure icon element strip stays on one row below the toolbar card.
+  const elementStrip = required(app, "id:roster-element-filter");
+  const elementBar = required(app, "id:roster-element-bar");
+  expect(elementStrip.y).toBeGreaterThanOrEqual(
+    rosterToolbar.card.y + rosterToolbar.card.height - 0.5,
+  );
+  expect(app.shows("id:roster-element-all >> text:全部")).toBe(true);
+  for (const key of ["pyro", "hydro", "anemo", "electro", "dendro", "cryo", "geo"]) {
+    const button = required(app, `id:roster-element-${key}`);
+    expect(Math.abs(centerY(button) - centerY(elementBar))).toBeLessThanOrEqual(1.5);
+  }
+  expect(elementBar.y + elementBar.height).toBeLessThanOrEqual(
+    elementStrip.y + elementStrip.height + 0.5,
+  );
+
+  // Dark theme repaints the same shared toolbar surface and labels.
+  await app.press("id:launcher-theme-toggle");
+  await app.waitUntil(
+    () =>
+      app.viewStyle("id:roster-toolbar")?.backgroundColor?.toLowerCase() ===
+      resolvedColor(DARK.card),
+    { timeout: 5000 },
+  );
+  expectToolbarCard(app, "roster-toolbar", DARK);
+  expectInlineField(
+    app,
+    "roster-search-field",
+    "roster-search-label",
+    "搜索",
+    "roster-search-shell",
+    DARK,
+  );
+  await app.press("id:launcher-theme-toggle");
+  await app.waitUntil(
+    () =>
+      app.viewStyle("id:roster-toolbar")?.backgroundColor?.toLowerCase() ===
+      resolvedColor(LIGHT.card),
+    { timeout: 5000 },
+  );
   await app.press("id:roster-sort");
   await app.waitFor("id:roster-sort-talent");
   expect(app.shows("id:roster-sort-talent >> text:天赋总和")).toBe(true);
@@ -259,6 +441,20 @@ test("shows growth toolbar, three tabs, inline step bars, grouped summary and 3-
   expect(app.shows("id:growth-stock-note")).toBe(true);
   expect(app.shows("id:growth-sync-all")).toBe(true);
   expect(app.shows("id:growth-add-object")).toBe(true);
+  expectToolbarCard(app, "growth-toolbar", LIGHT);
+  const growthToolbar = expectToolbarGroups(
+    app,
+    "growth-toolbar",
+    "growth-toolbar-left",
+    "growth-toolbar-actions",
+  );
+  const growthSync = required(app, "id:growth-sync-all");
+  const growthAdd = required(app, "id:growth-add-object");
+  expect(growthSync.height).toBe(BUTTON_SM_HEIGHT);
+  expect(growthAdd.height).toBe(BUTTON_SM_HEIGHT);
+  expect(Math.abs(centerY(growthSync) - centerY(growthAdd))).toBeLessThanOrEqual(1);
+  expect(Math.abs(centerY(growthSync) - centerY(required(app, "id:growth-tab")))).toBeLessThanOrEqual(1.5);
+  expect(growthToolbar.card.height).toBeLessThan(64);
   expect(app.shows("id:growth-left-column")).toBe(true);
   expect(app.shows("id:growth-right-column")).toBe(true);
   expect(app.shows("id:growth-upgradeable-card")).toBe(true);
@@ -469,8 +665,32 @@ test("keeps presets wear panel, slot checklist, collapsed automation rules and s
   expect(app.shows("id:preset-character-strip")).toBe(true);
   expect(app.shows("id:preset-character-filter-all")).toBe(true);
   expect(app.shows("id:preset-character-filter-1001")).toBe(true);
+  expectFilterChip(app, "preset-character-filter-all", "全部角色", true, LIGHT);
+  expectFilterChip(app, "preset-character-filter-1001", "旅行者", false, LIGHT);
+  const presetSection = required(app, "id:planner-section");
+  const presetChars = required(app, "id:preset-characters-card");
+  expect(Math.abs(centerY(presetSection) - centerY(presetChars))).toBeLessThanOrEqual(1.5);
+  expect(presetChars.x).toBeGreaterThanOrEqual(presetSection.x + presetSection.width - 0.5);
   expect(app.shows("id:profile-character-detail-preset-create")).toBe(true);
   expect(app.shows("id:profile-character-detail-preset-create >> text:新建预设")).toBe(true);
+  expect(required(app, "id:profile-character-detail-preset-create").height).toBe(BUTTON_SM_HEIGHT);
+  // Dark theme keeps the shared `.chip` tint on the preset filter strip.
+  await app.press("id:launcher-theme-toggle");
+  await app.waitUntil(
+    () =>
+      app.viewStyle("id:preset-character-filter-all")?.backgroundColor?.toLowerCase() ===
+      resolvedColor(DARK.navActiveBg),
+    { timeout: 5000 },
+  );
+  expectFilterChip(app, "preset-character-filter-all", "全部角色", true, DARK);
+  expectFilterChip(app, "preset-character-filter-1001", "旅行者", false, DARK);
+  await app.press("id:launcher-theme-toggle");
+  await app.waitUntil(
+    () =>
+      app.viewStyle("id:preset-character-filter-all")?.backgroundColor?.toLowerCase() ===
+      resolvedColor(LIGHT.navActiveBg),
+    { timeout: 5000 },
+  );
   expect(app.shows("id:preset-list-card")).toBe(true);
   expect(app.shows("id:preset-list-title")).toBe(true);
   expect(app.texts()).toContain("圣遗物预设列表");

@@ -3,7 +3,14 @@
 // five-column artifact layout, 344px growth dashboard column, anchored craft
 // popover and split preset editor.
 import { expect, open, test } from "nsh/test";
-import { LIGHT } from "../../../ui/design/tokens";
+import { DARK, LIGHT, type Palette } from "../../../ui/design/tokens";
+import {
+  BUTTON_SM_HEIGHT,
+  PROFILE_ROSTER_SEARCH_MAX_WIDTH,
+  PROFILE_ROSTER_WEAPON_WIDTH,
+  TOOLBAR_CONTROL_HEIGHT,
+  TOOLBAR_SORT_WIDTH,
+} from "../../../ui/design/spacing";
 
 function resolvedColor(hex: string): string {
   return `${hex.toLowerCase()}ff`;
@@ -19,6 +26,82 @@ function required(app: TestApp, selector: string) {
   return box;
 }
 
+function centerY(box: { y: number; height: number }): number {
+  return box.y + box.height / 2;
+}
+
+function expectToolbarCard(app: TestApp, testID: string, palette: Palette = LIGHT) {
+  const style = app.viewStyle(`id:${testID}`);
+  expect(style?.backgroundColor?.toLowerCase()).toBe(resolvedColor(palette.card));
+  expect(
+    style?.borderColors?.every((color) => color.toLowerCase() === resolvedColor(palette.border)),
+  ).toBe(true);
+  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+}
+
+function expectToolbarGroups(
+  app: TestApp,
+  testID: string,
+  leftID: string,
+  rightID: string,
+) {
+  const card = required(app, `id:${testID}`);
+  const left = required(app, `id:${leftID}`);
+  const right = required(app, `id:${rightID}`);
+  expect(Math.abs(left.x - card.x - 15)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(right.x + right.width - card.x - card.width + 15)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(centerY(left) - centerY(right))).toBeLessThanOrEqual(1.5);
+  expect(left.y).toBeGreaterThanOrEqual(card.y + 9.5);
+  expect(left.y + left.height).toBeLessThanOrEqual(card.y + card.height - 9.5);
+  expect(right.x).toBeGreaterThan(left.x + left.width - 0.5);
+  return { card, left, right };
+}
+
+function expectInlineField(
+  app: TestApp,
+  fieldID: string,
+  labelID: string,
+  labelText: string,
+  controlID: string,
+  palette: Palette = LIGHT,
+) {
+  const field = required(app, `id:${fieldID}`);
+  const label = required(app, `id:${labelID}`);
+  const control = required(app, `id:${controlID}`);
+  expect(Math.abs(centerY(label) - centerY(control))).toBeLessThanOrEqual(1);
+  expect(Math.abs(label.x - field.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(control.x - (label.x + label.width) - 6)).toBeLessThanOrEqual(1);
+  const labelStyle = app.spanStyle(`id:${labelID} >> text:${labelText}`);
+  expect(labelStyle.fontSize).toBe(12);
+  expect(labelStyle.fontWeight).toBe(500);
+  expect(labelStyle.color.toLowerCase()).toBe(resolvedColor(palette.mutedInk));
+  return { field, label, control };
+}
+
+function expectFilterChip(
+  app: TestApp,
+  testID: string,
+  label: string,
+  selected: boolean,
+  palette: Palette = LIGHT,
+) {
+  const box = required(app, `id:${testID}`);
+  expect(box.height).toBe(28);
+  const style = app.viewStyle(`id:${testID}`);
+  expect(style?.backgroundColor?.toLowerCase()).toBe(
+    resolvedColor(selected ? palette.navActiveBg : palette.card),
+  );
+  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+  const text = app.spanStyle(`id:${testID} >> text:${label}`);
+  expect(text.fontSize).toBe(12);
+  expect(text.fontWeight).toBe(500);
+  expect(text.color.toLowerCase()).toBe(
+    resolvedColor(selected ? palette.navActiveInk : palette.bodyInk),
+  );
+}
+
 test("keeps the profile redesign wide layout and craft popover anchored in a real window", async () => {
   const app = await open("../ProfileApp.tsx", {
     width: 1920,
@@ -32,6 +115,69 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   expect(app.shows("id:profile-tab-planner-count >> text:1")).toBe(true);
   expect(app.texts().some((text) => text.includes("已同步 · "))).toBe(true);
   expect(app.shows("id:profile-proxy-alert")).toBe(false);
+
+  // Roster `.gg-toolbar` card, inline controls and single-row geometry.
+  expectToolbarCard(app, "roster-toolbar", LIGHT);
+  const rosterToolbar = expectToolbarGroups(
+    app,
+    "roster-toolbar",
+    "roster-toolbar-left",
+    "roster-toolbar-right",
+  );
+  const rosterSearch = expectInlineField(
+    app,
+    "roster-search-field",
+    "roster-search-label",
+    "搜索",
+    "roster-search-shell",
+  );
+  const rosterWeapon = expectInlineField(
+    app,
+    "roster-weapon-field",
+    "roster-weapon-label",
+    "武器",
+    "roster-filter-weapon",
+  );
+  const rosterSort = expectInlineField(
+    app,
+    "roster-sort-field",
+    "roster-sort-label",
+    "排序",
+    "roster-sort",
+  );
+  expect(rosterSearch.control.height).toBe(TOOLBAR_CONTROL_HEIGHT);
+  expect(rosterSearch.control.width).toBeLessThanOrEqual(PROFILE_ROSTER_SEARCH_MAX_WIDTH + 1.5);
+  expect(rosterWeapon.control.height).toBe(TOOLBAR_CONTROL_HEIGHT);
+  expect(Math.abs(rosterWeapon.control.width - PROFILE_ROSTER_WEAPON_WIDTH)).toBeLessThanOrEqual(1.5);
+  expect(rosterSort.control.height).toBe(TOOLBAR_CONTROL_HEIGHT);
+  expect(Math.abs(rosterSort.control.width - TOOLBAR_SORT_WIDTH)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(centerY(rosterSearch.control) - centerY(rosterSort.control))).toBeLessThanOrEqual(1.5);
+  expect(rosterToolbar.card.height).toBeLessThan(60);
+  const elementStrip = required(app, "id:roster-element-filter");
+  const elementBar = required(app, "id:roster-element-bar");
+  expect(elementStrip.y).toBeGreaterThanOrEqual(
+    rosterToolbar.card.y + rosterToolbar.card.height - 0.5,
+  );
+  for (const key of ["pyro", "hydro", "anemo", "electro", "dendro", "cryo", "geo"]) {
+    const button = required(app, `id:roster-element-${key}`);
+    expect(Math.abs(centerY(button) - centerY(elementBar))).toBeLessThanOrEqual(1.5);
+  }
+  // Dark theme repaints the shared toolbar surface without changing geometry.
+  await app.press("id:launcher-theme-toggle");
+  await app.waitUntil(
+    () =>
+      app.viewStyle("id:roster-toolbar")?.backgroundColor?.toLowerCase() ===
+      resolvedColor(DARK.card),
+    { timeout: 5000 },
+  );
+  expectToolbarCard(app, "roster-toolbar", DARK);
+  await app.press("id:launcher-theme-toggle");
+  await app.waitUntil(
+    () =>
+      app.viewStyle("id:roster-toolbar")?.backgroundColor?.toLowerCase() ===
+      resolvedColor(LIGHT.card),
+    { timeout: 5000 },
+  );
 
   const shell = required(app, "id:launcher-page-shell");
   expect(Math.abs(shell.width - 1600)).toBeLessThanOrEqual(1);
@@ -115,6 +261,16 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   expect(right.x + right.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
   expect(toolbar.width).toBeLessThanOrEqual(shell.width + 0.5);
   expect(columns.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 0.5);
+  expectToolbarCard(app, "growth-toolbar", LIGHT);
+  const growthToolbar = expectToolbarGroups(
+    app,
+    "growth-toolbar",
+    "growth-toolbar-left",
+    "growth-toolbar-actions",
+  );
+  expect(growthToolbar.card.height).toBeLessThan(64);
+  expect(required(app, "id:growth-sync-all").height).toBe(BUTTON_SM_HEIGHT);
+  expect(required(app, "id:growth-add-object").height).toBe(BUTTON_SM_HEIGHT);
   expect(required(app, "id:growth-tab-all")).toBeTruthy();
   expect(required(app, "id:growth-summary-mora-exp")).toBeTruthy();
   expect(required(app, "id:growth-summary-other")).toBeTruthy();
@@ -171,6 +327,17 @@ test("keeps the profile redesign wide layout and craft popover anchored in a rea
   expect(presetDetail.x + presetDetail.width).toBeLessThanOrEqual(shell.x + shell.width + 0.5);
   const slotTable = required(app, "id:profile-preset-slot-table");
   expect(slotTable.width).toBeLessThanOrEqual(presetDetail.width + 0.5);
+  // Preset header stays a non-card `.gg-row-between` sub-bar with shared
+  // 28px chip spec and sm create action.
+  expectFilterChip(app, "preset-character-filter-all", "全部角色", true, LIGHT);
+  expectFilterChip(app, "preset-character-filter-1001", "旅行者", false, LIGHT);
+  const presetSection = required(app, "id:planner-section");
+  const presetHeader = required(app, "id:preset-characters-card");
+  expect(Math.abs(centerY(presetSection) - centerY(presetHeader))).toBeLessThanOrEqual(1.5);
+  expect(presetHeader.x).toBeGreaterThanOrEqual(presetSection.x + presetSection.width - 0.5);
+  expect(required(app, "id:profile-character-detail-preset-create").height).toBe(
+    BUTTON_SM_HEIGHT,
+  );
   expect(required(app, "id:profile-preset-slot-icon-flower").width).toBe(32);
   expect(required(app, "id:preset-list-card").width).toBeGreaterThanOrEqual(363.5);
   expect(

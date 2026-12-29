@@ -9,6 +9,7 @@ import {
   EmptyState,
   FilterChip,
   Hairline,
+  InlineField,
   PillBadge,
   Popover,
   ProgressBar,
@@ -16,9 +17,16 @@ import {
   SelectControl,
   SwitchRow,
   TextInput,
+  ToolbarCard,
+  ToolbarGroup,
   type DataTableColumn,
 } from "../design/components";
-import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
+import {
+  PROFILE_RESOURCE_TARGET_WIDTH,
+  SPACE_1,
+  SPACE_2,
+  SPACE_3,
+} from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import {
@@ -33,9 +41,6 @@ import {
   ProfileItemImage,
   ProfileNestedCard,
   ProfileSectionCard,
-  ProfileToolbar,
-  ProfileToolbarField,
-  ProfileToolbarGroup,
 } from "./parts";
 import type {
   PlannerResourceDustRow,
@@ -646,9 +651,9 @@ export function ResourcePanel(props: ResourcePanelProps) {
         )}
       </If>
 
-      <ProfileToolbar testID="planner-resource-toolbar">
-        <ProfileToolbarGroup testID="planner-resource-toolbar-fields">
-          <ProfileToolbarField
+      <ToolbarCard testID="planner-resource-toolbar">
+        <ToolbarGroup testID="planner-resource-toolbar-fields">
+          <InlineField
             label="目标角色"
             testID="planner-resource-target-field"
             labelTestID="planner-resource-target-label"
@@ -656,30 +661,31 @@ export function ResourcePanel(props: ResourcePanelProps) {
             <SelectControl
               label="目标角色"
               testID="planner-resource-target"
+              size="sm"
               value={selectedTargetId()}
               options={targets().map((target) => ({
                 value: target.targetId,
                 label: `${target.characterName} · ${target.purposeLabel}`,
               }))}
               onChange={(value) => selectedTargetId.set(value)}
-              style={{ width: 220 }}
+              style={{ width: PROFILE_RESOURCE_TARGET_WIDTH }}
               menuWidth={260}
             />
-          </ProfileToolbarField>
+          </InlineField>
           <Button
             variant="ghost"
+            size="sm"
             accessibilityLabel={elixirPillLabel()}
             expanded={settingsOpen() === "elixir"}
             testID="planner-resource-elixir-trigger"
             controlRef={(node) => elixirAnchor.set(node)}
             onPress={() => toggleSettings("elixir")}
-            style={{ paddingHorizontal: SPACE_1, paddingVertical: 0 }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_1 }}>
               <ProfileItemImage
                 icon={() => ({ kind: "item", key: "SanctifyingElixir", rarity: 5 })}
                 testId="planner-resource-elixir-icon"
-                size={28}
+                size={24}
                 rarity={5}
                 accessibilityLabel="祝圣之霜"
               />
@@ -692,18 +698,18 @@ export function ResourcePanel(props: ResourcePanelProps) {
           </Button>
           <Button
             variant="ghost"
+            size="sm"
             accessibilityLabel={dustPillLabel()}
             expanded={settingsOpen() === "dust"}
             testID="planner-resource-dust-trigger"
             controlRef={(node) => dustAnchor.set(node)}
             onPress={() => toggleSettings("dust")}
-            style={{ paddingHorizontal: SPACE_1, paddingVertical: 0 }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_1 }}>
               <ProfileItemImage
                 icon={() => ({ kind: "item", key: "DustOfEnlightenment", rarity: 5 })}
                 testId="planner-resource-dust-icon"
-                size={28}
+                size={24}
                 rarity={5}
                 accessibilityLabel="启圣之尘"
               />
@@ -716,14 +722,14 @@ export function ResourcePanel(props: ResourcePanelProps) {
           </Button>
           <Button
             variant="ghost"
+            size="sm"
             accessibilityLabel={`圣言解明 ${progressValue()}/6 · 节点 ${stageValue() + 1}/3`}
             expanded={settingsOpen() === "enlightenment"}
             testID="planner-resource-progress-trigger"
             controlRef={(node) => enlightenmentAnchor.set(node)}
             onPress={() => toggleSettings("enlightenment")}
-            style={{ paddingHorizontal: SPACE_1, paddingVertical: 0 }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_2 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE_1 }}>
               <PillBadge
                 testID="planner-resource-progress-pill"
                 label={`圣言解明 ${progressValue()}/6 · 节点 ${stageValue() + 1}/3`}
@@ -736,23 +742,25 @@ export function ResourcePanel(props: ResourcePanelProps) {
               />
             </View>
           </Button>
-        </ProfileToolbarGroup>
-        <ProfileToolbarGroup testID="planner-resource-toolbar-actions">
+        </ToolbarGroup>
+        <ToolbarGroup testID="planner-resource-toolbar-actions" align="end">
           <Button
             label="保存设置"
             variant="secondary"
+            size="sm"
             testID="planner-resource-save"
             onPress={saveSettings}
           />
           <Button
             label={farmOpen() ? "收起 30 天刷本对照" : "展开 30 天刷本对照"}
             variant={farmOpen() ? "secondary" : "primary"}
+            size="sm"
             expanded={farmOpen()}
             testID="planner-resource-farm-title"
             onPress={() => farmOpen.set(!farmOpen())}
           />
-        </ProfileToolbarGroup>
-      </ProfileToolbar>
+        </ToolbarGroup>
+      </ToolbarCard>
 
       <Popover
         open={settingsOpen() === "elixir"}

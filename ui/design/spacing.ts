@@ -61,6 +61,15 @@ export const TOOLBAR_SEARCH_WIDTH = 210;
 export const FILTER_BAR_SEARCH_WIDTH_220 = 220;
 export const TOOLBAR_VERSION_WIDTH = 128;
 export const TOOLBAR_SORT_WIDTH = 148;
+// Profile `.gg-toolbar` widths measured from the owned-character design.
+export const PROFILE_ROSTER_SEARCH_MIN_WIDTH = 260;
+export const PROFILE_ROSTER_SEARCH_MAX_WIDTH = 520;
+export const PROFILE_ROSTER_WEAPON_WIDTH = 132;
+export const PROFILE_PLANNER_SCENARIO_WIDTH = 200;
+export const PROFILE_PLANNER_EQUIPMENT_WIDTH = 220;
+export const PROFILE_PLANNER_ALLOCATION_WIDTH = 180;
+export const PROFILE_PLANNER_OBJECTIVE_WIDTH = 180;
+export const PROFILE_RESOURCE_TARGET_WIDTH = 220;
 export const BUTTON_XS_HEIGHT = 28;
 export const BUTTON_XS_PADDING_X = 10;
 export const BUTTON_SM_HEIGHT = 28;

@@ -15,7 +15,6 @@ import {
   Icon,
   IconButton,
   NoticeBanner,
-  PageToolbar,
   Pagination,
   PillBadge,
   Popover,
@@ -24,6 +23,8 @@ import {
   SegmentedControl,
   TextInput,
   ToggleSwitch,
+  ToolbarCard,
+  ToolbarGroup,
 } from "../design/components";
 import {
   ICON_CHEVRON_RIGHT,
@@ -716,85 +717,62 @@ export function GrowthPanel(props: GrowthPanelProps) {
               gap: SPACE_3,
             }}
           >
-            <Card
-              testID="growth-toolbar"
-              style={{
-                width: "100%",
-                minWidth: 0,
-                alignItems: "stretch",
-                padding: SPACE_3,
-              }}
-            >
-              <PageToolbar testID="growth-toolbar-row">
-                <View
-                  testID="growth-toolbar-left"
+            <ToolbarCard testID="growth-toolbar">
+              <ToolbarGroup
+                testID="growth-toolbar-left"
+                style={{ flex: 1, minWidth: 0 }}
+              >
+                <SegmentedControl
+                  label="养成计划筛选"
+                  testID="growth-tab"
+                  value={filter()}
+                  options={[
+                    { value: "all", label: `全部（${planTotal()}）` },
+                    { value: "character", label: "角色养成" },
+                    { value: "weapon", label: "武器养成" },
+                  ]}
+                  onChange={setFilterValue}
+                />
+                <Text
+                  testID="growth-stock-note"
                   style={{
-                    flex: 1,
-                    minWidth: 0,
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: SPACE_2,
+                    fontSize: META,
+                    color: p().mutedInk,
+                    fontVariant: ["tabular-nums"],
                   }}
                 >
-                  <SegmentedControl
-                    label="养成计划筛选"
-                    testID="growth-tab"
-                    value={filter()}
-                    options={[
-                      { value: "all", label: `全部（${planTotal()}）` },
-                      { value: "character", label: "角色养成" },
-                      { value: "weapon", label: "武器养成" },
-                    ]}
-                    onChange={setFilterValue}
-                  />
-                  <Text
-                    testID="growth-stock-note"
-                    style={{
-                      fontSize: META,
-                      color: p().mutedInk,
-                      fontVariant: ["tabular-nums"],
-                    }}
-                  >
-                    {stockNote()}
-                  </Text>
-                  <If when={dashboard().stock?.staleLabel || null}>
-                    {(label) => (
-                      <PillBadge
-                        testID="growth-stock-stale"
-                        label={label()}
-                        tone="warning"
-                      />
-                    )}
-                  </If>
-                </View>
-                <View
-                  testID="growth-toolbar-actions"
-                  style={{
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: SPACE_2,
-                  }}
-                >
-                  <Button
-                    testID="growth-sync-all"
-                    label="同步我的角色练度"
-                    icon={ICON_REFRESH}
-                    variant="secondary"
-                    onPress={syncAllFromRoster}
-                  />
-                  <Button
-                    testID="growth-add-object"
-                    label="添加养成对象"
-                    icon={ICON_PLUS}
-                    variant={addObjectPrimary() ? "primary" : "secondary"}
-                    selected={pickerOpen()}
-                    onPress={() => openPicker()}
-                  />
-                </View>
-              </PageToolbar>
-            </Card>
+                  {stockNote()}
+                </Text>
+                <If when={dashboard().stock?.staleLabel || null}>
+                  {(label) => (
+                    <PillBadge
+                      testID="growth-stock-stale"
+                      label={label()}
+                      tone="warning"
+                    />
+                  )}
+                </If>
+              </ToolbarGroup>
+              <ToolbarGroup testID="growth-toolbar-actions" align="end">
+                <Button
+                  testID="growth-sync-all"
+                  label="同步我的角色练度"
+                  icon={ICON_REFRESH}
+                  variant="secondary"
+                  size="sm"
+                  onPress={syncAllFromRoster}
+                />
+                <Button
+                  testID="growth-add-object"
+                  label="添加养成对象"
+                  icon={ICON_PLUS}
+                  variant={addObjectPrimary() ? "primary" : "secondary"}
+                  size="sm"
+                  selected={pickerOpen()}
+                  onPress={() => openPicker()}
+                />
+              </ToolbarGroup>
+            </ToolbarCard>
 
             <NoticeBanner notice={notice()} testID="growth-notice" />
 

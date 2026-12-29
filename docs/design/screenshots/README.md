@@ -48,10 +48,10 @@
 
 ## 黄金截图基线（`tests/screenshots/golden/`）
 
-已迁移筛选工具栏或纳入收尾回归的页面将 1920×1280 浅/深截图基线提交到 `tests/screenshots/golden/<page>/<page>-<light|dark>.png`（当前：`achievements/`、`encyclopedia/`、`wishes/`、`game/`、`account/`、`plugins/`、`settings/`，由固定 `seed_ui_fixture` 数据生成）。运行：
+已迁移筛选工具栏或纳入收尾回归的页面将 1920×1280 浅/深截图基线提交到 `tests/screenshots/golden/<page>/<page>-<light|dark>.png`（当前：`achievements/`、`encyclopedia/`、`wishes/`、`profile/`、`game/`、`account/`、`plugins/`、`settings/`，由固定 `seed_ui_fixture` 数据生成）。运行：
 
 ```powershell
-# 自动枚举 tests/screenshots/golden/ 下所有成对基线目录（当前为 achievements、encyclopedia、wishes、game、account、plugins、settings）：
+# 自动枚举 tests/screenshots/golden/ 下所有成对基线目录（当前为 achievements、encyclopedia、wishes、profile、game、account、plugins、settings）：
 ./scripts/check-ui-golden.ps1
 # 仅检查指定页面（逗号或空格分隔，all 等同全部基线目录）：
 ./scripts/check-ui-golden.ps1 -Page achievements

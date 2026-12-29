@@ -539,6 +539,11 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.waitFor("id:achievement-row-reward-icon-80001-image", { timeout: 15000 });
     }
     if (seeded && target.key === "profile") {
+      // 资料库跨页深链回归会停留在角色详情；单独截 profile 时先退回名册。
+      if (app.shows("id:profile-character-detail-back")) {
+        await app.press("id:profile-character-detail-back");
+        await app.waitFor("id:profile-character-detail", { state: "gone" });
+      }
       await app.waitFor("id:roster-character-icon-KamisatoAyaka-Cryo-image", { timeout: 15000 });
       if (app.shows("id:roster-character-icon-KamisatoAyaka-Cryo-placeholder")) {
         throw new Error("profile: real character icon stayed on a placeholder");
