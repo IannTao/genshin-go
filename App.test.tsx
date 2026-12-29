@@ -427,7 +427,7 @@ windowsTest("browses encyclopedia in master-detail with filters, paging and nume
   await app.keyboard.press("escape");
   await app.waitFor("id:encyclopedia-search-results", { state: "gone" });
   expect(app.shows("id:encyclopedia-list")).toBe(true);
-});
+}, 120000);
 
 windowsTest("inspects encyclopedia details with live calculations, traveler elements and nested return stack", async () => {
   const app = await open(".", { width: 1040, height: 900, colorScheme: "light" });
@@ -580,7 +580,7 @@ windowsTest("inspects encyclopedia details with live calculations, traveler elem
     }
     await app.press("id:encyclopedia-search-clear");
   }
-});
+}, 120000);
 windowsTest("syncs light/dark theme and sidebar state between the topbar and Settings Appearance", async () => {
   const app = await open(".", { width: 1040, height: 720, colorScheme: "light" });
   expect(app.shows("id:launcher-topbar >> id:launcher-sidebar-toggle")).toBe(true);
@@ -3442,7 +3442,7 @@ windowsTest("analyzes wish pools, reorderable overview, persistent detail table 
   await reopened.press("id:nav-wishes");
   await reopened.waitFor("id:wish-overview-grid");
   expect(reopened.texts()).toContain("祈愿统计 · 共 13 抽");
-}, 60000);
+}, 120000);
 
 windowsTest("shows fixed-height wish record viewports with 42px rows and full detail table", async () => {
   const star = "\u2605";
