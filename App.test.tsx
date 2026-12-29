@@ -3230,9 +3230,10 @@ windowsTest("analyzes wish pools, reorderable overview, persistent detail table 
       ),
     ).toBe(true);
   }
-  expect(app.shows("id:wish-search-label >> text:筛选抽卡明细")).toBe(true);
-  expect(app.shows("id:wish-search-field >> label:筛选抽卡明细")).toBe(true);
+  expect(app.shows("id:wish-search-label")).toBe(false);
+  expect(app.shows("id:wish-search-field >> label:搜索角色或武器名")).toBe(true);
   expect(app.shows("id:wish-search")).toBe(true);
+  expect(app.shows("text:搜索角色或武器名…")).toBe(true);
   expect(app.texts()).toContain("共 11 条 · 第 1/1 页 · 时间 UTC+8");
   expect(app.shows("id:wish-detail-row-1002 >> text:神里绫华")).toBe(true);
   expect(app.shows("id:wish-detail-row-1002 >> text:角色池")).toBe(true);

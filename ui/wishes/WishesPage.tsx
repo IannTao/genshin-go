@@ -20,7 +20,6 @@ import {
   Button,
   Card,
   CardHeading,
-  CompactField,
   ConfirmDialog,
   DataTable,
   DragHandle,
@@ -31,7 +30,6 @@ import {
   ICON_SMALL,
   Pagination,
   PageHeader,
-  PageToolbar,
   PillBadge,
   Popover,
   ProgressBar,
@@ -49,11 +47,13 @@ import {
   ICON_CHEVRON_RIGHT,
   ICON_MORE,
   ICON_PACKAGE,
+  ICON_SEARCH,
   ICON_SWORD,
   ICON_USER,
 } from "../design/icons";
 import {
   CONTENT_WIDE_MAX_WIDTH,
+  HAIRLINE,
   NARROW_CONTENT_WIDTH,
   OVERVIEW_ONE_COLUMN_WIDTH,
   OVERVIEW_TWO_COLUMN_WIDTH,
@@ -64,6 +64,9 @@ import {
   SPACE_3,
   SPACE_4,
   SPACE_7,
+  WISHES_SEARCH_WIDTH,
+  WISHES_TOOLBAR_GAP,
+  WISHES_TOOLBAR_SEPARATOR_HEIGHT,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
@@ -2208,15 +2211,26 @@ export function WishesPage(props: WishesPageProps) {
                             alignItems: "stretch",
                           }}
                         >
-                          <PageToolbar
+                          <View
                             testID="wish-detail-toolbar"
-                            style={{ alignItems: "center", gap: SPACE_2 }}
+                            style={{
+                              width: "100%",
+                              minWidth: 0,
+                              flexDirection: "row",
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                              gap: WISHES_TOOLBAR_GAP,
+                            }}
                           >
-                            <CardHeading>抽卡明细</CardHeading>
+                            <View style={{ marginRight: SPACE_1, flexShrink: 0 }}>
+                              <CardHeading testID="wish-detail-title">抽卡明细</CardHeading>
+                            </View>
                             <View
                               testID="wish-filter-pool-group"
+                              role="group"
+                              accessibilityLabel="卡池筛选"
                               style={{
-                                flex: 1,
+                                flexShrink: 1,
                                 minWidth: 0,
                                 flexDirection: "row",
                                 flexWrap: "wrap",
@@ -2226,7 +2240,8 @@ export function WishesPage(props: WishesPageProps) {
                             >
                               <FilterChip
                                 testID="wish-filter-pool-all"
-                                label={`全部 ${snap().totalRecords}`}
+                                variant="pill"
+                                label={`全部 (${snap().totalRecords})`}
                                 selected={poolFilter() === null}
                                 onPress={() => setPoolFilter(null)}
                               />
@@ -2237,7 +2252,8 @@ export function WishesPage(props: WishesPageProps) {
                                 {(pool) => (
                                   <FilterChip
                                     testID={pool().testId}
-                                    label={`${pool().label} ${pool().count}`}
+                                    variant="pill"
+                                    label={`${pool().label} (${pool().count})`}
                                     selected={poolFilter() === pool().key}
                                     onPress={() => setPoolFilter(pool().key)}
                                   />
@@ -2245,71 +2261,83 @@ export function WishesPage(props: WishesPageProps) {
                               </Each>
                             </View>
                             <View
+                              testID="wish-detail-toolbar-sep"
+                              style={{
+                                width: HAIRLINE,
+                                height: WISHES_TOOLBAR_SEPARATOR_HEIGHT,
+                                flexShrink: 0,
+                                backgroundColor: p().border,
+                              }}
+                            />
+                            <View
                               testID="wish-filter-rarity-group"
+                              role="group"
+                              accessibilityLabel="星级筛选"
                               style={{
                                 flexShrink: 0,
                                 flexDirection: "row",
+                                flexWrap: "wrap",
                                 alignItems: "center",
                                 gap: SPACE_1,
                               }}
                             >
                               <FilterChip
                                 testID="wish-filter-rarity-all"
+                                variant="pill"
                                 label="全部"
                                 selected={rarityFilter() === null}
                                 onPress={() => setRarityFilter(null)}
                               />
                               <FilterChip
                                 testID="wish-filter-rarity-5"
+                                variant="pill"
                                 label={`5${STAR}`}
                                 selected={rarityFilter() === "5"}
                                 onPress={() => setRarityFilter("5")}
                               />
                               <FilterChip
                                 testID="wish-filter-rarity-4"
+                                variant="pill"
                                 label={`4${STAR}`}
                                 selected={rarityFilter() === "4"}
                                 onPress={() => setRarityFilter("4")}
                               />
                               <FilterChip
                                 testID="wish-filter-rarity-3"
+                                variant="pill"
                                 label={`3${STAR}`}
                                 selected={rarityFilter() === "3"}
                                 onPress={() => setRarityFilter("3")}
                               />
                             </View>
-                            <CompactField
-                              label="筛选抽卡明细"
+                            <View
                               testID="wish-search-field"
-                              labelTestID="wish-search-label"
-                              style={{ width: 280, maxWidth: "100%", flexShrink: 0 }}
+                              style={{ marginLeft: "auto", flexShrink: 0 }}
                             >
                               <TextInput
                                 testID="wish-search"
-                                dense
-                                accessibilityLabel="筛选抽卡明细"
+                                size="sm"
+                                icon={ICON_SEARCH}
+                                iconSize={14}
+                                accessibilityLabel="搜索角色或武器名"
                                 placeholder="搜索角色或武器名…"
                                 value={query()}
                                 onChange={({ value }) => setQuery(value)}
                                 onClear={() => setQuery("")}
                                 clearTestID="wish-search-clear"
-                                style={{ width: "100%" }}
+                                style={{ width: WISHES_SEARCH_WIDTH }}
                               />
-                            </CompactField>
+                            </View>
                             <If when={hasFilters()}>
                               <Button
                                 testID="wish-filter-clear"
                                 label="清空筛选"
                                 variant="ghost"
+                                size="xs"
                                 onPress={clearFilters}
-                                style={{
-                                  minHeight: 28,
-                                  paddingHorizontal: SPACE_2,
-                                  paddingVertical: SPACE_1,
-                                }}
                               />
                             </If>
-                          </PageToolbar>
+                          </View>
 
                           <If when={detailData()}>
                             {(data) => (

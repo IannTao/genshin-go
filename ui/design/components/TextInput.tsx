@@ -40,6 +40,7 @@ export function TextInput(props: {
   clearTestID?: string;
   invalid?: boolean;
   icon?: string;
+  iconSize?: number;
   dense?: boolean;
   size?: "md" | "sm";
   controlRef?: (node: InputRef | null) => void;
@@ -88,7 +89,11 @@ export function TextInput(props: {
           testID={props.testID ? `${props.testID}-icon` : undefined}
           style={{ alignItems: "center", justifyContent: "center", flexShrink: 0 }}
         >
-          <Icon markup={props.icon} color={p().mutedInk} size={ICON_SMALL} />
+          <Icon
+            markup={props.icon}
+            color={p().mutedInk}
+            size={props.iconSize ?? ICON_SMALL}
+          />
         </View>
       ) : null}
       <Input
