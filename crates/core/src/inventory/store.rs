@@ -19,18 +19,20 @@ const VERSION: u8 = 3;
 const SOURCE: &str = "Genshin-Go";
 
 #[cfg(any(test, feature = "test-support"))]
-static INVENTORY_DECODES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    static INVENTORY_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// Counts persisted inventory JSON decodes observed by tests.
 #[cfg(any(test, feature = "test-support"))]
 pub fn inventory_decode_count() -> usize {
-    INVENTORY_DECODES.load(std::sync::atomic::Ordering::Relaxed)
+    INVENTORY_DECODES.with(std::cell::Cell::get)
 }
 
 /// Resets the test-only inventory JSON decode counter.
 #[cfg(any(test, feature = "test-support"))]
 pub fn reset_inventory_decode_count() {
-    INVENTORY_DECODES.store(0, std::sync::atomic::Ordering::Relaxed);
+    INVENTORY_DECODES.with(|counter| counter.set(0));
 }
 
 #[derive(PartialEq, Eq)]
@@ -653,7 +655,7 @@ fn artifact_identity(artifact: &Artifact) -> String {
 
 pub fn inventory(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<Inventory, DbError> {
     #[cfg(any(test, feature = "test-support"))]
-    INVENTORY_DECODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    INVENTORY_DECODES.with(|counter| counter.set(counter.get() + 1));
     let (weapons, artifacts) = tx.query_row(
         "SELECT weapons_json, artifacts_json FROM inventory_snapshots WHERE uid = ?1 AND id = ?2",
         params![uid, id],
