@@ -831,7 +831,7 @@ export function DailyNoteCard(props: {
                   <If when={note().canRenew}>
                     <Button
                       testID="home-note-renew"
-                      label="前往续期"
+                      label={note().renewLabel || "前往续期"}
                       variant="secondary"
                       onPress={() => props.onNavigate("account")}
                     />

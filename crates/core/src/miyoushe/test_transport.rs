@@ -13,6 +13,8 @@ pub(crate) struct Recorded {
     pub(crate) method: Method,
     /// Contains the endpoint URL of the recorded request.
     pub(crate) url: String,
+    /// Contains the protocol headers sent with the recorded request.
+    pub(crate) headers: Vec<(String, String)>,
     /// Contains the request body when one was sent.
     pub(crate) body: Option<String>,
     /// Contains the sensitive Cookie header value when one was attached.
@@ -50,6 +52,11 @@ impl Transport for MemoryTransport {
             requests.push(Recorded {
                 method: request.method,
                 url: request.url.to_owned(),
+                headers: request
+                    .headers
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                    .collect(),
                 body: request.body.map(str::to_owned),
                 cookie: request.cookie.map(str::to_owned),
             });
