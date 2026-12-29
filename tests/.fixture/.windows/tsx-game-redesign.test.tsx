@@ -255,3 +255,77 @@ test("focus task strip tracks determinate progress, step dots, cancel dialog and
   await app.waitFor("id:game-focus-badge >> text:已暂停");
   expect(app.shows("id:game-preload-badge >> text:已暂停")).toBe(true);
 }, 60000);
+
+test("verification issue filters keep counted chips on one aligned ToolbarGroup row", async () => {
+  const app = await open("../App.tsx", {
+    width: 1440,
+    height: 1000,
+    colorScheme: "light",
+  });
+  await app.press("模拟仅发现一处安装");
+  await app.press("重新打开启动器");
+  await app.press("确认保存目录");
+  await app.press("重新打开启动器");
+  await app.press("游戏管理");
+  await app.press("模拟校验三类问题");
+  await app.press("开始校验");
+  await app.waitFor("共检查 5 个文件：缺失 1，大小不符 1，内容不一致 1");
+
+  const row = requiredLayout(app, "id:game-verify-issue-filters");
+  const filterIds = [
+    "game-verify-issue-filter-all",
+    "game-verify-issue-filter-missing",
+    "game-verify-issue-filter-size",
+    "game-verify-issue-filter-hash",
+  ];
+  const labels = [
+    "全部 (3)",
+    "缺失 (1)",
+    "大小不符 (1)",
+    "内容不一致 (1)",
+  ];
+  const chips = filterIds.map((id, index) => {
+    expect(app.shows(`id:${id} >> text:${labels[index]}`)).toBe(true);
+    const box = requiredLayout(app, `id:${id}`);
+    expect(box.height).toBe(28);
+    expect(app.shows(`id:${id}-icon`)).toBe(false);
+    return box;
+  });
+  expect(Math.abs(chips[0].x - row.x)).toBeLessThanOrEqual(0.5);
+  for (let index = 1; index < chips.length; index++) {
+    const previous = chips[index - 1];
+    const current = chips[index];
+    expect(Math.abs(current.y - previous.y)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(current.x - (previous.x + previous.width) - 8),
+    ).toBeLessThanOrEqual(1);
+  }
+  const allLabel = app.spanStyle(
+    "id:game-verify-issue-filter-all >> text:全部 (3)",
+  );
+  expect(allLabel.fontSize).toBe(12);
+  expect(allLabel.fontWeight).toBe(500);
+  expect(allLabel.color.toLowerCase()).toBe(`${LIGHT.navActiveInk.toLowerCase()}ff`);
+  expect(
+    app.viewStyle("id:game-verify-issue-filter-all")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${LIGHT.navActiveBg.toLowerCase()}ff`);
+  expect(
+    app.viewStyle("id:game-verify-issue-filter-all")?.borderColors?.every(
+      (color) => color.toLowerCase() === `${LIGHT.border.toLowerCase()}ff`,
+    ),
+  ).toBe(true);
+  expect(app.shows("id:game-verify-issue-filter-counts")).toBe(false);
+
+  await app.press("id:game-verify-issue-filter-size");
+  expect(app.shows("id:game-verify-issues-table >> text:sized.bin")).toBe(true);
+  expect(app.shows("id:game-verify-issues-table >> text:missing.bin")).toBe(false);
+  expect(
+    app.viewStyle("id:game-verify-issue-filter-size")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${LIGHT.navActiveBg.toLowerCase()}ff`);
+  expect(
+    app.spanStyle("id:game-verify-issue-filter-size >> text:大小不符 (1)").color.toLowerCase(),
+  ).toBe(`${LIGHT.navActiveInk.toLowerCase()}ff`);
+  expect(
+    app.spanStyle("id:game-verify-issue-filter-all >> text:全部 (3)").color.toLowerCase(),
+  ).toBe(`${LIGHT.bodyInk.toLowerCase()}ff`);
+}, 60000);

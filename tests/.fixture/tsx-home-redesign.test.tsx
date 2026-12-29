@@ -3,6 +3,7 @@
 // home sign-in actions, live UID counts and the topbar notification center.
 import { expect, open, test } from "nsh/test";
 import { platform } from "process";
+import { DARK, LIGHT } from "../../ui/design/tokens";
 import {
   closeNotificationCenter,
   confirmDirectory,
@@ -316,6 +317,45 @@ windowsTest("launch lights the topbar badge and toast without auto-opening the n
   await app.waitFor("id:notification-sync-chip-achievements >> text:成就进度", {
     timeout: 12000,
   });
+  // Sync progress chips use the shared StatusChip/PillBadge primitive: 24px
+  // positive CARD surface + 1px BORDER, capsule radius, 12px/500 ink label.
+  const syncChip = requiredLayout(app, "id:notification-sync-chip-uid");
+  expect(syncChip.height).toBe(24);
+  const syncChipStyle = app.viewStyle("id:notification-sync-chip-uid");
+  expect(syncChipStyle?.backgroundColor?.toLowerCase()).toBe(
+    `${LIGHT.card.toLowerCase()}ff`,
+  );
+  expect(
+    syncChipStyle?.borderColors?.every(
+      (color) => color.toLowerCase() === `${LIGHT.border.toLowerCase()}ff`,
+    ),
+  ).toBe(true);
+  expect(syncChipStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(syncChipStyle?.cornerRadii?.every((radius) => radius === 999)).toBe(true);
+  const syncChipText = app.spanStyle(
+    "id:notification-sync-chip-uid >> text:UID 已识别",
+  );
+  expect(syncChipText.fontSize).toBe(12);
+  expect(syncChipText.fontWeight).toBe(500);
+  expect(syncChipText.color.toLowerCase()).toBe(`${LIGHT.ink.toLowerCase()}ff`);
+  for (const [testID, label] of [
+    ["notification-sync-chip-roster", "已拥有角色"],
+    ["notification-sync-chip-inventory", "背包仓库"],
+    ["notification-sync-chip-achievements", "成就进度"],
+  ]) {
+    expect(app.shows(`id:${testID} >> text:${label}`)).toBe(true);
+    expect(requiredLayout(app, `id:${testID}`).height).toBe(24);
+  }
+  await app.setColorScheme("dark");
+  await app.wait(120);
+  expect(
+    app.viewStyle("id:notification-sync-chip-uid")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${DARK.card.toLowerCase()}ff`);
+  expect(
+    app.spanStyle("id:notification-sync-chip-uid >> text:UID 已识别").color.toLowerCase(),
+  ).toBe(`${DARK.ink.toLowerCase()}ff`);
+  await app.setColorScheme("light");
+  await app.wait(120);
   await app.waitFor("id:notification-center-cancel-sync >> text:取消本次同步", {
     timeout: 12000,
   });

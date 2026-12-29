@@ -58,6 +58,24 @@ $goldenMasks = @{
         light = @()
         dark = @()
     }
+    # Seeded Game Management embeds the temporary fixture directory GUID, the
+    # host free-space readout, relative 7-day chart dates and session clock
+    # stamps; mask only those dynamic text regions so the toolbar/card geometry
+    # and clear button remain part of the pixel baseline.
+    game = @{
+        light = @(
+            '470,242,1750,44',
+            '470,290,520,30',
+            '480,985,700,42',
+            '1195,882,1000,350'
+        )
+        dark = @(
+            '470,242,1750,44',
+            '470,290,520,30',
+            '480,985,700,42',
+            '1195,882,1000,350'
+        )
+    }
 }
 
 if ($CompareBaseline -and $UpdateBaseline) {

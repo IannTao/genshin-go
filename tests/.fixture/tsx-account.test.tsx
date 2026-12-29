@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { LIGHT } from "../../ui/design/tokens";
+import { DARK, LIGHT } from "../../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -721,6 +721,79 @@ test(
     expect(selectedUnchecked?.backgroundColor?.toLowerCase()).toBe(
       `${LIGHT.subtleCellBg.toLowerCase()}ff`,
     );
+  },
+  60000,
+);
+
+test(
+  "keeps the local UID create form inline with the design label, input and button alignment",
+  async () => {
+    const app = await open("./AccountApp.tsx", {
+      clock: {},
+      width: 1080,
+      height: 1000,
+      colorScheme: "light",
+    });
+    await openAccount(app);
+    await app.press("id:account-empty-create");
+    await app.waitFor("id:game-uid");
+
+    expect(app.shows("id:game-uid-label >> text:新建本地 UID")).toBe(true);
+    expect(app.shows("id:game-uid-field >> label:新建本地 UID")).toBe(true);
+    const field = layoutById(app, "game-uid-field");
+    const label = layoutById(app, "game-uid-label");
+    const shell = layoutById(app, "game-uid-shell");
+    const create = layoutById(app, "account-create-uid");
+    const labelStyle = app.spanStyle("id:game-uid-label >> text:新建本地 UID");
+    const shellStyle = app.viewStyle("id:game-uid-shell");
+    const labelCenter = label.y + label.height / 2;
+    const shellCenter = shell.y + shell.height / 2;
+    expect(Math.abs(labelCenter - shellCenter)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(label.x - field.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(shell.x - (label.x + label.width) - 6)).toBeLessThanOrEqual(1.5);
+    expect(shell.x + shell.width).toBeLessThanOrEqual(field.x + field.width + 0.5);
+    expect(Math.abs(create.y + create.height / 2 - shellCenter)).toBeLessThanOrEqual(1.5);
+    expect(create.x).toBeGreaterThanOrEqual(shell.x + shell.width + 6);
+
+    // Shared InlineField label typography and the design's 36px bordered input.
+    expect(labelStyle.fontSize).toBe(12);
+    expect(labelStyle.fontWeight).toBe(500);
+    expect(labelStyle.color.toLowerCase()).toBe(`${LIGHT.mutedInk.toLowerCase()}ff`);
+    expect(shell.height).toBe(36);
+    expect(shellStyle?.backgroundColor?.toLowerCase()).toBe(`${LIGHT.card.toLowerCase()}ff`);
+    expect(shellStyle?.borderColors?.[0]?.toLowerCase()).toBe(
+      `${LIGHT.border.toLowerCase()}ff`,
+    );
+    expect(shellStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
+    expect(create.height).toBe(36);
+    expect(app.enabled("id:account-create-uid")).toBe(false);
+
+    // Validation copy and behavior stay unchanged; the error sits below the
+    // inline row and creating a valid UID still selects its data space.
+    await app.type("game-uid", "12345678");
+    await app.waitFor("id:game-uid-error");
+    expect(app.texts()).toContain("请输入 9 或 10 位有效游戏 UID");
+    const error = layoutById(app, "game-uid-error");
+    expect(error.y).toBeGreaterThanOrEqual(shell.y + shell.height);
+    expect(app.shows("id:game-uid-clear")).toBe(true);
+    await app.clear("game-uid");
+    await app.type("game-uid", "123456789");
+    expect(app.enabled("id:account-create-uid")).toBe(true);
+    await app.press("id:account-create-uid");
+    await app.waitUntil(() =>
+      app.shows("id:account-active-uid >> text:UID 123456789"),
+    );
+
+    await app.press("id:account-uid-switcher-toggle");
+    await app.waitFor("id:account-spaces-panel");
+    await app.setColorScheme("dark");
+    await app.wait(120);
+    expect(
+      app.spanStyle("id:game-uid-label >> text:新建本地 UID").color.toLowerCase(),
+    ).toBe(`${DARK.mutedInk.toLowerCase()}ff`);
+    expect(
+      app.viewStyle("id:game-uid-shell")?.backgroundColor?.toLowerCase(),
+    ).toBe(`${DARK.card.toLowerCase()}ff`);
   },
   60000,
 );

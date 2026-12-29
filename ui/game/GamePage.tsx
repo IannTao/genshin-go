@@ -43,6 +43,7 @@ import {
   StepIndicator,
   SubtleCell,
   TextInput,
+  ToolbarGroup,
   type DataTableColumn,
   type StatusChipStatus,
   type StepIndicatorStep,
@@ -1725,52 +1726,32 @@ function VerifyIssuesTable(props: {
           tone="neutral"
         />
       </View>
-      <View
-        testID="game-verify-issue-filters"
-        style={{
-          width: "100%",
-          minWidth: 0,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: SPACE_2,
-        }}
-      >
+      <ToolbarGroup testID="game-verify-issue-filters">
         <FilterChip
           testID="game-verify-issue-filter-all"
-          label="全部"
+          label={`全部 (${report().count})`}
           selected={filter() === "all"}
           onPress={() => filter.set("all")}
         />
         <FilterChip
           testID="game-verify-issue-filter-missing"
-          label="缺失"
+          label={`缺失 (${report().missingCount})`}
           selected={filter() === "missing"}
           onPress={() => filter.set("missing")}
         />
         <FilterChip
           testID="game-verify-issue-filter-size"
-          label="大小不符"
+          label={`大小不符 (${report().sizeMismatchCount})`}
           selected={filter() === "size_mismatch"}
           onPress={() => filter.set("size_mismatch")}
         />
         <FilterChip
           testID="game-verify-issue-filter-hash"
-          label="内容不一致"
+          label={`内容不一致 (${report().hashMismatchCount})`}
           selected={filter() === "hash_mismatch"}
           onPress={() => filter.set("hash_mismatch")}
         />
-        <Text
-          testID="game-verify-issue-filter-counts"
-          style={{
-            fontSize: META,
-            color: p().mutedInk,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {`缺失 ${report().missingCount} · 大小不符 ${report().sizeMismatchCount} · 内容不一致 ${report().hashMismatchCount}`}
-        </Text>
-      </View>
+      </ToolbarGroup>
       <If
         when={filtered().length > 0}
         else={
@@ -2125,6 +2106,7 @@ function PlaytimeSection(props: {
               }}
             >
               <Text
+                testID="playtime-sessions-title"
                 style={{
                   flex: 1,
                   minWidth: 120,
@@ -2139,31 +2121,17 @@ function PlaytimeSection(props: {
                 testID="playtime-clear"
                 label="清空记录"
                 variant="ghost"
+                size="xs"
                 disabled={play().empty}
                 onPress={() => {
                   if (!play().empty) props.clearOpen.set(true);
                 }}
-                style={{
-                  minHeight: 28,
-                  paddingHorizontal: SPACE_2,
-                  paddingVertical: SPACE_1,
-                }}
               />
             </View>
-            <View
-              testID="playtime-session-filters"
-              style={{
-                width: "100%",
-                minWidth: 0,
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: SPACE_2,
-              }}
-            >
+            <ToolbarGroup testID="playtime-session-filters">
               <FilterChip
                 testID="playtime-session-filter-all"
-                label="全部"
+                label={`全部 (${play().sessions.length})`}
                 selected={sessionFilter() === "all"}
                 onPress={() => sessionFilter.set("all")}
               />
@@ -2179,7 +2147,7 @@ function PlaytimeSection(props: {
                 selected={sessionFilter() === "cross"}
                 onPress={() => sessionFilter.set("cross")}
               />
-            </View>
+            </ToolbarGroup>
             <Scroll
               testID="playtime-sessions-scroll"
               horizontal

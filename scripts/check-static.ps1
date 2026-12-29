@@ -766,7 +766,6 @@ try {
         'ui/profile/GrowthPanel.tsx' = 'Phase 2 已拥有角色 .gg-toolbar 迁移'
         'ui/profile/parts.tsx' = 'Phase 2 ProfileToolbar/Group/Field 收拢为共享 ToolbarCard/InlineField'
         'ui/encyclopedia/parts.tsx' = 'Phase 2 百科内容 chip 评估收拢到共享原语'
-        'ui/shell/notification-center.tsx' = 'Phase 2 通知中心本地 chip 评估收拢到共享原语'
     }
     $filterToolbarAllowlistFiles = @($filterToolbarAllowlist.Keys)
     foreach ($file in $tsxSources) {

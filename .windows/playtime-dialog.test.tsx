@@ -5,9 +5,26 @@
 // Run with an isolated GENSHIN_GO_DATA_DIR seeded by:
 //   cargo run --locked -p genshin-go-workbench --example seed_ui_fixture -- <dir>
 import { expect, open, test } from "nsh/test";
+import { DARK, LIGHT } from "../ui/design/tokens";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 type AccessibilityNode = NonNullable<ReturnType<TestApp["accessibility"]>>;
+
+function isTransparentColor(color: string | null | undefined): boolean {
+  if (!color) return true;
+  const normalized = color.toLowerCase();
+  return normalized === "transparent" || normalized.endsWith("00");
+}
+
+function requiredLayout(app: TestApp, selector: string) {
+  const layout = app.layout(selector);
+  if (!layout) throw new Error(`layout missing: ${selector}`);
+  return layout;
+}
+
+function centerY(layout: { y: number; height: number }): number {
+  return layout.y + layout.height / 2;
+}
 
 function accessibilityNodes(node: AccessibilityNode | null): AccessibilityNode[] {
   if (!node) return [];
@@ -39,10 +56,65 @@ test("TSX playtime clear dialog keeps the five Windows keyboard focus contracts"
   }
   await app.waitFor("id:playtime-clear");
   expect(app.shows("id:playtime-metric-average")).toBe(true);
-  expect(app.shows("id:playtime-session-filter-all")).toBe(true);
-  expect(app.shows("id:playtime-session-filter-week")).toBe(true);
-  expect(app.shows("id:playtime-session-filter-cross")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-all >> text:全部 (7)")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-week >> text:近 7 天")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-cross >> text:跨日会话")).toBe(true);
   expect(app.texts()).toContain("跨日");
+
+  // The clear action uses the shared Button ghost xs token contract rather
+  // than a one-off 28/8/4 style: 28px tall, transparent surface/border,
+  // 12px/500 ink label, trailing the sessions card.
+  const clear = requiredLayout(app, "id:playtime-clear");
+  expect(clear.height).toBe(28);
+  const clearStyle = app.viewStyle("id:playtime-clear");
+  expect(isTransparentColor(clearStyle?.backgroundColor)).toBe(true);
+  expect(isTransparentColor(clearStyle?.borderColors?.[0])).toBe(true);
+  const clearLabel = app.spanStyle("id:playtime-clear >> text:清空记录");
+  expect(clearLabel.fontSize).toBe(12);
+  expect(clearLabel.fontWeight).toBe(500);
+  expect(clearLabel.color.toLowerCase()).toBe(`${LIGHT.ink.toLowerCase()}ff`);
+
+  // Session filters are a ToolbarGroup row using shared 28px FilterChips,
+  // aligned to the sessions title and with the total count in the All chip.
+  const sessions = requiredLayout(app, "id:playtime-sessions");
+  const title = requiredLayout(app, "id:playtime-sessions-title");
+  const filterRow = requiredLayout(app, "id:playtime-session-filters");
+  const allChip = requiredLayout(app, "id:playtime-session-filter-all");
+  const weekChip = requiredLayout(app, "id:playtime-session-filter-week");
+  const crossChip = requiredLayout(app, "id:playtime-session-filter-cross");
+  expect(allChip.height).toBe(28);
+  expect(weekChip.height).toBe(28);
+  expect(crossChip.height).toBe(28);
+  expect(Math.abs(title.x - filterRow.x)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(allChip.x - title.x)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(weekChip.x - (allChip.x + allChip.width) - 8)).toBeLessThanOrEqual(1);
+  expect(Math.abs(crossChip.x - (weekChip.x + weekChip.width) - 8)).toBeLessThanOrEqual(1);
+  for (const chip of [weekChip, crossChip]) {
+    expect(Math.abs(centerY(chip) - centerY(allChip))).toBeLessThanOrEqual(1);
+  }
+  expect(clear.x + clear.width).toBeLessThanOrEqual(sessions.x + sessions.width + 0.5);
+  const selectedChip = app.viewStyle("id:playtime-session-filter-all");
+  expect(selectedChip?.backgroundColor?.toLowerCase()).toBe(
+    `${LIGHT.navActiveBg.toLowerCase()}ff`,
+  );
+  expect(
+    app.spanStyle("id:playtime-session-filter-all >> text:全部 (7)").color.toLowerCase(),
+  ).toBe(`${LIGHT.navActiveInk.toLowerCase()}ff`);
+
+  // Dark theme keeps the same shared token contract.
+  await app.setColorScheme("dark");
+  await app.wait(120);
+  expect(
+    app.spanStyle("id:playtime-clear >> text:清空记录").color.toLowerCase(),
+  ).toBe(`${DARK.ink.toLowerCase()}ff`);
+  expect(
+    app.viewStyle("id:playtime-session-filter-all")?.backgroundColor?.toLowerCase(),
+  ).toBe(`${DARK.navActiveBg.toLowerCase()}ff`);
+  expect(
+    app.spanStyle("id:playtime-session-filter-all >> text:全部 (7)").color.toLowerCase(),
+  ).toBe(`${DARK.navActiveInk.toLowerCase()}ff`);
+  await app.setColorScheme("light");
+  await app.wait(120);
   await app.press("id:playtime-session-filter-cross");
   expect(app.shows("id:playtime-sessions-table")).toBe(true);
   await app.press("id:playtime-session-filter-all");

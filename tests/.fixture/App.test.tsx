@@ -2094,9 +2094,9 @@ test("clears playtime only after the cancel-first confirmation and restarts runn
 
   // Playtime analysis is expanded by default, so the low-weight clear action is visible.
   await app.waitFor("id:playtime-clear");
-  expect(app.shows("id:playtime-session-filter-all")).toBe(true);
-  expect(app.shows("id:playtime-session-filter-week")).toBe(true);
-  expect(app.shows("id:playtime-session-filter-cross")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-all >> text:全部 (1)")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-week >> text:近 7 天")).toBe(true);
+  expect(app.shows("id:playtime-session-filter-cross >> text:跨日会话")).toBe(true);
   expect(app.shows("id:playtime-metric-average")).toBe(true);
 
   // The first press only opens the confirmation; its default answer cancels it.
@@ -2317,6 +2317,37 @@ test("filters verification issues by missing, size mismatch and content mismatch
   await app.press("开始校验");
   await app.waitFor("共检查 5 个文件：缺失 1，大小不符 1，内容不一致 1");
   expect(app.shows("id:game-verify-issues-table")).toBe(true);
+  expect(app.shows("id:game-verify-issue-filter-all >> text:全部 (3)")).toBe(true);
+  expect(app.shows("id:game-verify-issue-filter-missing >> text:缺失 (1)")).toBe(true);
+  expect(app.shows("id:game-verify-issue-filter-size >> text:大小不符 (1)")).toBe(true);
+  expect(app.shows("id:game-verify-issue-filter-hash >> text:内容不一致 (1)")).toBe(true);
+  const issueFilterIds = [
+    "game-verify-issue-filter-all",
+    "game-verify-issue-filter-missing",
+    "game-verify-issue-filter-size",
+    "game-verify-issue-filter-hash",
+  ];
+  const issueFilters = issueFilterIds.map((id) => {
+    const box = app.layout(`id:${id}`);
+    if (!box) throw new Error(`missing layout: ${id}`);
+    expect(box.height).toBe(28);
+    return box;
+  });
+  expect(Math.abs(app.layout("id:game-verify-issue-filters")!.x - issueFilters[0].x)).toBeLessThanOrEqual(0.5);
+  for (let index = 1; index < issueFilters.length; index++) {
+    const previous = issueFilters[index - 1];
+    const current = issueFilters[index];
+    expect(Math.abs(current.y - previous.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(current.x - (previous.x + previous.width) - 8)).toBeLessThanOrEqual(1);
+  }
+  const allIssueLabel = app.spanStyle("id:game-verify-issue-filter-all >> text:全部 (3)");
+  expect(allIssueLabel.fontSize).toBe(12);
+  expect(allIssueLabel.fontWeight).toBe(500);
+  expect(allIssueLabel.color.toLowerCase()).toBe(`${LIGHT.navActiveInk.toLowerCase()}ff`);
+  expect(app.viewStyle("id:game-verify-issue-filter-all")?.backgroundColor?.toLowerCase()).toBe(
+    `${LIGHT.navActiveBg.toLowerCase()}ff`,
+  );
+  expect(app.shows("id:game-verify-issue-filter-counts")).toBe(false);
   await app.press("id:game-verify-issue-filter-size");
   expect(app.shows("id:game-verify-issues-table >> text:sized.bin")).toBe(true);
   expect(app.shows("id:game-verify-issues-table >> text:missing.bin")).toBe(false);

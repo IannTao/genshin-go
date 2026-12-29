@@ -2,7 +2,7 @@
 //! the 48px topbar bell popover. Other pages write receipts with
 //! `pushNotification` and reveal the panel with `openNotificationCenter`.
 
-import type { JSX, ViewRef } from "nsh";
+import type { ViewRef } from "nsh";
 import { Scroll, Text, View, signal } from "nsh";
 import {
   NativeHomeGame,
@@ -266,16 +266,6 @@ function topbarBellTooltip(
   return "通知中心";
 }
 
-function syncChip(label: string, done: boolean, testID: string): JSX.Element {
-  return (
-    <StatusChip
-      label={label}
-      status={done ? "done" : "pending"}
-      testID={testID}
-    />
-  );
-}
-
 /**
  * Topbar notification bell + 384px flat popover. The trigger follows the
  * shared 36x36 IconButton contract; the popover reuses the shared Popover
@@ -515,14 +505,26 @@ export function NotificationCenter(props: {
                   gap: SPACE_1,
                 }}
               >
-                {syncChip(
-                  syncProgress().uid ? "UID 已识别" : "UID 等待中",
-                  syncProgress().uid,
-                  "notification-sync-chip-uid",
-                )}
-                {syncChip("已拥有角色", syncProgress().roster, "notification-sync-chip-roster")}
-                {syncChip("背包仓库", syncProgress().inventory, "notification-sync-chip-inventory")}
-                {syncChip("成就进度", syncProgress().achievements, "notification-sync-chip-achievements")}
+                <StatusChip
+                  label={syncProgress().uid ? "UID 已识别" : "UID 等待中"}
+                  status={syncProgress().uid ? "done" : "pending"}
+                  testID="notification-sync-chip-uid"
+                />
+                <StatusChip
+                  label="已拥有角色"
+                  status={syncProgress().roster ? "done" : "pending"}
+                  testID="notification-sync-chip-roster"
+                />
+                <StatusChip
+                  label="背包仓库"
+                  status={syncProgress().inventory ? "done" : "pending"}
+                  testID="notification-sync-chip-inventory"
+                />
+                <StatusChip
+                  label="成就进度"
+                  status={syncProgress().achievements ? "done" : "pending"}
+                  testID="notification-sync-chip-achievements"
+                />
               </View>
             </If>
             <If when={capture().phase === "preparing"}>

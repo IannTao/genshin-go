@@ -2062,8 +2062,11 @@ windowsTest("keeps visible field labels and bounded inputs aligned at the 760px 
   if (!uidLabel || !uidField || !uidInput || !accountShell) {
     throw new Error("account UID field layout missing at 760x600");
   }
-  expect(uidInput.y).toBeGreaterThanOrEqual(uidLabel.y + uidLabel.height - 0.5);
-  expect(uidInput.x).toBeGreaterThanOrEqual(uidField.x - 0.5);
+  // The UID create form follows the account design's inline form row: label
+  // and input share one centered line, while the input stays width-bounded.
+  expect(uidField.x).toBeGreaterThanOrEqual(uidLabel.x - 0.5);
+  expect(uidInput.x).toBeGreaterThanOrEqual(uidLabel.x + uidLabel.width - 0.5);
+  expect(Math.abs(uidInput.y - uidLabel.y + (uidInput.height - uidLabel.height) / 2)).toBeLessThanOrEqual(1.5);
   expect(uidInput.x + uidInput.width).toBeLessThanOrEqual(uidField.x + uidField.width + 0.5);
   expect(uidInput.width).toBeLessThanOrEqual(420.5);
   expect(uidField.x + uidField.width).toBeLessThanOrEqual(

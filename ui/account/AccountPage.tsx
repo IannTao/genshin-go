@@ -18,7 +18,6 @@ import {
   Button,
   Card,
   CardHeading,
-  CompactField,
   ConfirmDialog,
   ContentDialog,
   DataTable,
@@ -27,6 +26,7 @@ import {
   ICON_SMALL,
   Icon,
   IconButton,
+  InlineField,
   LoadingNote,
   NoticeBanner,
   PageHeader,
@@ -842,22 +842,23 @@ function UidCreateForm(props: {
   const valid = () => validateLocalUid(props.draft());
   const invalid = () => props.draft().length > 0 && !valid();
   return (
-    <View
-      style={{
-        width: "100%",
-        minWidth: 0,
-        flexDirection: "row",
-        alignItems: "flex-end",
-        gap: SPACE_2,
-      }}
-    >
-      <CompactField
-        label="新建本地 UID"
-        testID="game-uid-field"
-        labelTestID="game-uid-label"
-        style={{ flex: 1, minWidth: 0 }}
+    <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+      <View
+        style={{
+          width: "100%",
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: SPACE_2,
+        }}
       >
-        <View style={{ width: "100%", minWidth: 0, gap: SPACE_1 }}>
+        <InlineField
+          label="新建本地 UID"
+          testID="game-uid-field"
+          labelTestID="game-uid-label"
+          style={{ flex: 1, minWidth: 240 }}
+        >
           <TextInput
             testID="game-uid"
             accessibilityLabel="新建本地 UID"
@@ -867,26 +868,26 @@ function UidCreateForm(props: {
             onClear={() => props.onDraft("")}
             clearTestID="game-uid-clear"
             invalid={invalid()}
-            style={{ width: "100%" }}
+            style={{ flex: 1, minWidth: 0 }}
           />
-          <If when={invalid()}>
-            <Text
-              testID="game-uid-error"
-              style={{ fontSize: META, color: p().dangerInk }}
-            >
-              请输入 9 或 10 位有效游戏 UID
-            </Text>
-          </If>
-        </View>
-      </CompactField>
-      <Button
-        testID="account-create-uid"
-        label="新建"
-        variant={props.submitVariant}
-        disabled={!valid()}
-        onPress={props.onSubmit}
-        style={{ flexShrink: 0 }}
-      />
+        </InlineField>
+        <Button
+          testID="account-create-uid"
+          label="新建"
+          variant={props.submitVariant}
+          disabled={!valid()}
+          onPress={props.onSubmit}
+          style={{ flexShrink: 0 }}
+        />
+      </View>
+      <If when={invalid()}>
+        <Text
+          testID="game-uid-error"
+          style={{ fontSize: META, color: p().dangerInk }}
+        >
+          请输入 9 或 10 位有效游戏 UID
+        </Text>
+      </If>
     </View>
   );
 }
