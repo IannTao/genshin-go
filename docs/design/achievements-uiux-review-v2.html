@@ -1,0 +1,3448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 第 7 站：成就管理（Achievements）UI/UX 对比预览 v2（AC-06 新增仅委托任务筛选）</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  font-family: "Segoe UI", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Dual-theme semantic tokens mirrored 1:1 from ui/design/tokens.ts */
+.review-host[data-theme="light"] {
+  --paper: #efe9de;
+  --surface: #e5ded0;
+  --card: #fbf8f3;
+  --dialog-surface: #fbf8f3;
+  --control: #ddd5c5;
+  --table-header: #ece5d8;
+  --nav-hover-bg: #dcd3c3;
+  --border: #c6bca9;
+  --dialog-backdrop: rgba(37, 42, 54, 0.45);
+  --ink: #252a36;
+  --body-ink: #404756;
+  --muted-ink: #505766;
+  --disabled-ink: #888c96;
+  --tooltip-bg: #252a36;
+  --tooltip-ink: #fbf8f3;
+  --primary-bg: #252a36;
+  --primary-ink: #fbf8f3;
+  --primary-hover: #363d4d;
+  --primary-press: #454d61;
+  --accent: #845e22;
+  --nav-active-bg: #ece2cd;
+  --nav-active-ink: #674715;
+  --danger-bg: #faeceb;
+  --danger-border: #d8a2a0;
+  --danger-ink: #b83c36;
+  --danger-solid-bg: #b83c36;
+  --danger-solid-ink: #fff0ee;
+  --danger-hover: #a8322d;
+  --warning-bg: #fef7ec;
+  --warning-border: #e9c992;
+  --warning-badge-bg: #f5e2bf;
+  --warning-badge-ink: #865715;
+  --warning-ink: #6e4811;
+  --button-hover: #f4efe5;
+  --button-press: #eae2d4;
+  --control-hover: #d3cab8;
+  --card-hover: #f6f2ea;
+  --progress-track: #d5ccb9;
+  --subtle-badge-bg: #e6dfd1;
+  --subtle-cell-bg: #f4efe5;
+  --subtle-cell-border: #ccc2af;
+  --solid-badge-ink: #ffffff;
+  --positive-bg: #dcfce7;
+  --positive-ink: #166534;
+  --negative-bg: #fee2e2;
+  --negative-ink: #b91c1c;
+  --info-bg: #eaf2ff;
+  --info-border: #bfd4f2;
+  --info-ink: #1d4e89;
+  --highlight-bg: #fff4d6;
+  --highlight-ink: #8b6413;
+  --focus-ring: #845e22;
+  --cat-0: #377d6a; --cat-1: #466a9e; --cat-2: #705a9b; --cat-3: #855a2d;
+  --cat-4: #823b45; --cat-5: #4b6b36; --cat-6: #734b23; --cat-7: #3d5e7d;
+  --primo-fill: #c78b2a;
+  --primo-hi: #f5d892;
+  --primo-stroke: #7a4f12;
+  --stage-bg: #ded7c9;
+  --bar-bg: #e5ded0;
+  --callout-bg: #845e22;
+  --callout-ink: #fbf8f3;
+}
+
+.review-host[data-theme="dark"] {
+  --paper: #101720;
+  --surface: #151f29;
+  --card: #17232d;
+  --dialog-surface: #1b2733;
+  --control: #1b2733;
+  --table-header: #1b2733;
+  --nav-hover-bg: #1a2530;
+  --border: #304452;
+  --dialog-backdrop: rgba(0, 0, 0, 0.45);
+  --ink: #e6f0f5;
+  --body-ink: #b9c8d2;
+  --muted-ink: #a6b8c6;
+  --disabled-ink: #6f8494;
+  --tooltip-bg: #ebebeb;
+  --tooltip-ink: #171717;
+  --primary-bg: #e8eef0;
+  --primary-ink: #101720;
+  --primary-hover: #f4f8fa;
+  --primary-press: #dfe8eb;
+  --accent: #83dfc3;
+  --nav-active-bg: #1b332e;
+  --nav-active-ink: #83dfc3;
+  --danger-bg: #3d2225;
+  --danger-border: #70454a;
+  --danger-ink: #f29b95;
+  --danger-solid-bg: #a3453f;
+  --danger-solid-ink: #fff0ee;
+  --danger-hover: #8f3a35;
+  --warning-bg: #2a2216;
+  --warning-border: #5c4626;
+  --warning-badge-bg: #3d301c;
+  --warning-badge-ink: #f1c580;
+  --warning-ink: #e8cfa3;
+  --button-hover: #1d2a36;
+  --button-press: #22313e;
+  --control-hover: #22313e;
+  --card-hover: #1c2a35;
+  --progress-track: #2a3a48;
+  --subtle-badge-bg: #243440;
+  --subtle-cell-bg: #1f2b35;
+  --subtle-cell-border: #344652;
+  --solid-badge-ink: #111c18;
+  --positive-bg: #1f4031;
+  --positive-ink: #86efac;
+  --negative-bg: #4a2626;
+  --negative-ink: #fca5a5;
+  --info-bg: #1b3342;
+  --info-border: #2c4e66;
+  --info-ink: #94c6f5;
+  --highlight-bg: #4b3d1a;
+  --highlight-ink: #e8c46a;
+  --focus-ring: #83dfc3;
+  --cat-0: #6bc4aa; --cat-1: #7fb0d8; --cat-2: #b19cd6; --cat-3: #d4a46c;
+  --cat-4: #d88a92; --cat-5: #97bd74; --cat-6: #c99a66; --cat-7: #8aa9c4;
+  --primo-fill: #7dd3fc;
+  --primo-hi: #e0f2fe;
+  --primo-stroke: #38bdf8;
+  --stage-bg: #0b1017;
+  --bar-bg: #151f29;
+  --callout-bg: #83dfc3;
+  --callout-ink: #101720;
+}
+
+.review-host {
+  background: var(--stage-bg);
+  color: var(--ink);
+  min-height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Review control bar (outside desktop canvas) */
+.review-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.review-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.review-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border: 1px solid var(--border);
+}
+.review-meta {
+  font-size: 12px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+.ac-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.ac-chip {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--body-ink);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ac-chip:hover { background: var(--button-hover); color: var(--ink); }
+.ac-chip.active {
+  background: var(--callout-bg);
+  color: var(--callout-ink);
+  border-color: var(--callout-bg);
+}
+.ac-detail-bar {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--body-ink);
+}
+.ac-detail-bar strong { color: var(--ink); font-weight: 600; }
+.ac-detail-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* Route B flat primitives */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--body-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
+  padding: 5px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-family: inherit;
+}
+.seg-btn.sm { padding: 4px 10px; font-size: 12px; }
+.seg-btn:hover { background: var(--control-hover); color: var(--ink); }
+.seg-btn[aria-selected="true"], .seg-btn.active {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+}
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.btn {
+  appearance: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  height: 36px;
+  padding: 0 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+}
+.btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn.xs { height: 28px; padding: 0 10px; font-size: 12px; }
+.btn:hover:not(:disabled) { background: var(--button-hover); }
+.btn:active:not(:disabled) { background: var(--button-press); transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn.primary {
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+  border-color: var(--primary-bg);
+}
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn.danger {
+  background: var(--danger-solid-bg);
+  color: var(--danger-solid-ink);
+  border-color: var(--danger-solid-bg);
+}
+.btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--body-ink);
+}
+.btn.ghost:hover:not(:disabled) { background: var(--nav-hover-bg); color: var(--ink); }
+
+.icon-btn {
+  appearance: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+.icon-btn:hover { background: var(--nav-hover-bg); }
+.icon-btn:active { background: var(--button-press); transform: scale(0.95); }
+.icon-btn.bordered { border-color: var(--border); background: var(--card); }
+.icon-btn.sm { width: 28px; height: 28px; }
+
+.chip {
+  appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--body-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-family: inherit;
+}
+.chip:hover { background: var(--control-hover); color: var(--ink); }
+.chip.selected {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border-color: var(--border);
+}
+
+.text-input, .select-ctl {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  font-family: inherit;
+  min-width: 0;
+}
+.text-input.sm, .select-ctl.sm { height: 32px; font-size: 12px; }
+.text-input::placeholder { color: var(--disabled-ink); }
+.select-ctl { cursor: pointer; padding-right: 24px; }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  border: 1px solid var(--border);
+  background: var(--subtle-badge-bg);
+  color: var(--body-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pill.accent { background: var(--nav-active-bg); color: var(--nav-active-ink); }
+.pill.highlight { background: var(--highlight-bg); color: var(--highlight-ink); }
+.pill.info { background: var(--info-bg); color: var(--info-ink); border-color: var(--info-border); }
+.pill.warning { background: var(--warning-badge-bg); color: var(--warning-badge-ink); border-color: var(--warning-border); }
+.pill.done-subtle {
+  background: var(--subtle-cell-bg);
+  color: var(--body-ink);
+  border-color: var(--border);
+}
+.pill.done-subtle .done-ico { color: var(--positive-ink); }
+
+.quiet-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--nav-active-ink);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+}
+.quiet-link:hover { background: var(--nav-active-bg); }
+
+/* Stage & True 1920x1280 Desktop Canvas */
+#stageOuter {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--stage-bg);
+  padding: 16px 0 28px;
+}
+#stageOuter.scale-100 {
+  justify-content: flex-start;
+  padding: 16px;
+}
+#stageViewport {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+/* 48px TopBar with #297 36x36 Bell & 384px Popover */
+.gg-topbar {
+  height: 48px;
+  min-height: 48px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 12px;
+  flex-shrink: 0;
+  position: relative;
+}
+.gg-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.gg-topbar-spacer { flex: 1; min-width: 0; }
+.gg-win-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+}
+.gg-win-btn {
+  width: 36px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.notif-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--callout-ink);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.notif-popover {
+  position: absolute;
+  top: 46px;
+  right: 140px;
+  width: 384px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+}
+.notif-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.notif-list {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.notif-item {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.notif-item:last-child { border-bottom: none; }
+
+/* Shell body & Sidebar */
+.gg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-sidebar.collapsed { width: 72px; }
+.gg-nav-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nav-item {
+  width: 100%;
+  height: 40px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 400;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+.gg-sidebar.collapsed .nav-item { justify-content: center; padding: 0 4px; }
+.nav-item:hover { background: var(--nav-hover-bg); }
+.nav-item[aria-current="page"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  font-weight: 500;
+}
+.nav-item svg { color: var(--muted-ink); flex-shrink: 0; }
+.nav-item[aria-current="page"] svg { color: var(--nav-active-ink); }
+.gg-sidebar.collapsed .nav-label { display: none; }
+
+.account-card {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink);
+  font-family: inherit;
+}
+.account-card:hover { background: var(--nav-hover-bg); }
+.gg-sidebar.collapsed .account-card {
+  border-color: transparent;
+  background: transparent;
+  align-items: center;
+  padding: 4px;
+}
+.gg-sidebar.collapsed .account-card-text { display: none; }
+.avatar-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--nav-active-bg);
+  border: 1px solid var(--border);
+  color: var(--nav-active-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--positive-ink);
+  flex-shrink: 0;
+}
+
+/* Main Content Area */
+.gg-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--paper);
+}
+.page-shell {
+  width: 100%;
+  max-width: 1600px;
+  min-width: 0;
+  padding: 24px 28px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.page-shell.full-height {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 16px;
+}
+
+/* PageHeader & PageTabs */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  flex-shrink: 0;
+}
+.page-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+.page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.page-meta-inline {
+  font-size: 12px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.tab-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font-size: 14px;
+  font-weight: 400;
+  padding: 8px 2px 10px;
+  cursor: pointer;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+}
+.tab-btn:hover { color: var(--ink); }
+.tab-btn[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* Cards & Surfaces */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.card.compact { padding: 12px 16px; gap: 8px; }
+.card-heading {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0;
+}
+.hairline {
+  width: 100%;
+  height: 1px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+/* Progress Bar */
+.prog-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--progress-track);
+  overflow: hidden;
+}
+.prog-track.thin { height: 4px; }
+.prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.prog-fill.muted { background: var(--muted-ink); }
+.prog-fill.positive { background: var(--positive-ink); }
+
+/* Alert Banner */
+.alert-banner {
+  border-radius: 6px;
+  border: 1px solid var(--info-border);
+  background: var(--info-bg);
+  color: var(--info-ink);
+  padding: 10px 14px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.alert-banner.warning {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+}
+.alert-banner.danger {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.alert-banner.accent {
+  border-color: var(--border);
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+}
+
+/* Plan A: Master-Detail Workbench */
+.workbench-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  overflow: hidden;
+}
+.col-rail {
+  width: 296px;
+  flex-shrink: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.col-rail-head {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.col-rail-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.col-item {
+  appearance: none;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink);
+  font-family: inherit;
+}
+.col-item:hover { background: var(--nav-hover-bg); }
+.col-item[aria-selected="true"] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+}
+.col-emblem {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--solid-badge-ink);
+}
+.col-emblem.lg { width: 40px; height: 40px; }
+.col-emblem.sm { width: 24px; height: 24px; border-radius: 4px; }
+.col-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.col-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.col-name {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.col-item[aria-selected="true"] .col-name { font-weight: 600; color: var(--nav-active-ink); }
+.col-sub {
+  font-size: 11px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.col-item[aria-selected="true"] .col-sub { color: var(--nav-active-ink); }
+
+.work-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+
+/* KPI Strip (Plan A & Plan C) */
+.kpi-strip {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+.kpi-title-block {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 240px;
+  max-width: 340px;
+}
+.kpi-cells {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.kpi-cell {
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--subtle-cell-border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.kpi-label {
+  font-size: 12px;
+  color: var(--muted-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.kpi-val {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.kpi-val.accent { color: var(--nav-active-ink); }
+.kpi-sub {
+  font-size: 11px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Single-Row PageToolbar */
+.toolbar-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.toolbar-left, .toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.compact-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.compact-field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-ink);
+  white-space: nowrap;
+}
+
+/* Achievement List Container */
+.list-panel {
+  flex: 1;
+  min-height: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.list-footer {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--table-header);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact 2-Tier Achievement Row (Plan A / C) */
+.ach-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  background: var(--card);
+}
+.ach-row:last-child { border-bottom: none; }
+.ach-row:hover { background: var(--card-hover); }
+.ach-row.selected-row { background: var(--nav-active-bg); }
+.ach-row.sub-stage {
+  background: var(--subtle-cell-bg);
+  padding-left: 44px;
+}
+.ach-row.sub-stage:hover { background: var(--card-hover); }
+
+.chk-btn {
+  appearance: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted-ink);
+}
+.chk-btn:hover { background: var(--nav-hover-bg); }
+.chk-btn.checked { color: var(--positive-ink); }
+.chk-btn.mixed { color: var(--accent); }
+
+.ach-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ach-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.ach-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.ach-row.is-done .ach-title { color: var(--body-ink); }
+.ach-desc-line {
+  font-size: 13px;
+  color: var(--body-ink);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ach-meta-inline {
+  font-size: 12px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+.ach-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.primo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 54px;
+  justify-content: flex-end;
+}
+.stage-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.stage-pip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--subtle-cell-bg);
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.stage-pip.done {
+  color: var(--body-ink);
+  background: var(--card);
+}
+.stage-pip.done svg { color: var(--positive-ink); }
+
+/* Multi-stage Group Header Row */
+.ms-group {
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+.ms-group:last-child { border-bottom: none; }
+.ms-head {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--card);
+  cursor: pointer;
+}
+.ms-head:hover { background: var(--card-hover); }
+.ms-children {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Slide-over Inspector (Plan A & Plan B) */
+.inspector-pane {
+  width: 368px;
+  flex-shrink: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.inspector-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.prop-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+}
+.prop-k {
+  width: 84px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.prop-v {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Plan B: Dense Full-Width Data Table */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.data-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--table-header);
+  border-bottom: 1px solid var(--border);
+  padding: 9px 10px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-ink);
+  white-space: nowrap;
+}
+.data-table th.sortable { cursor: pointer; }
+.data-table th.sortable:hover { color: var(--ink); background: var(--control); }
+.data-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--body-ink);
+  vertical-align: middle;
+}
+.data-table tr:hover td { background: var(--card-hover); }
+.data-table tr.selected-row td { background: var(--nav-active-bg); }
+.data-table td.num, .data-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Plan C: Collection Matrix */
+.matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px;
+}
+.matrix-card {
+  appearance: none;
+  text-align: left;
+  font-family: inherit;
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  color: var(--ink);
+}
+.matrix-card:hover { background: var(--card-hover); border-color: var(--accent); }
+.matrix-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Baseline specific styles (faithful to current AchievementsPage.tsx flaws) */
+.baseline-op-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.baseline-ms-box {
+  background: var(--control);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.baseline-ver-wall {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+/* Empty State */
+.empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 48px 24px;
+  text-align: center;
+}
+.empty-icon-wrap {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--border);
+  color: var(--muted-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Modal Backdrop & Safe Dialog */
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--dialog-backdrop);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.modal-card {
+  width: 520px;
+  max-width: 100%;
+  background: var(--dialog-surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+.preview-box {
+  background: var(--subtle-cell-bg);
+  border: 1px solid var(--subtle-cell-border);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--body-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* AC Bidirectional Highlight Outline (zero shadow) */
+.ac-highlight {
+  outline: 2px solid var(--callout-bg) !important;
+  outline-offset: 2px;
+  position: relative;
+}
+.ac-pin {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 30;
+  background: var(--callout-bg);
+  color: var(--callout-ink);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+</style>
+</head>
+<body>
+<div class="review-host" id="reviewHost" data-theme="light">
+  <div class="review-bar">
+    <div class="review-bar-row">
+      <div class="review-group">
+        <span class="review-title">
+          第 7 站 · 成就管理（Achievements）UI/UX 对比预览 v2
+          <span class="review-pill">真 1920×1280 · AC-06 新增仅委托任务</span>
+        </span>
+        <div class="seg" role="tablist" aria-label="布局方案切换" id="planSwitcher">
+          <button class="seg-btn sm" data-plan="baseline">现状基线</button>
+          <button class="seg-btn sm active" data-plan="planA">方案 A · 主从合辑工作台（推荐）</button>
+          <button class="seg-btn sm" data-plan="planB">方案 B · 全宽数据表 + 滑出详情</button>
+          <button class="seg-btn sm" data-plan="planC">方案 C · 总览 + 合辑矩阵</button>
+        </div>
+      </div>
+      <div class="review-group">
+        <div class="seg" role="tablist" aria-label="业务状态模拟" id="stateSwitcher">
+          <button class="seg-btn sm active" data-state="normal">正常态</button>
+          <button class="seg-btn sm" data-state="commissionFilter">仅委托任务筛选</button>
+          <button class="seg-btn sm" data-state="hiddenFilter">待完成/隐藏筛选</button>
+          <button class="seg-btn sm" data-state="empty">空态（未同步）</button>
+          <button class="seg-btn sm" data-state="uiafModal">UIAF 导入弹窗</button>
+          <button class="seg-btn sm" data-state="noMatch">筛选无匹配</button>
+        </div>
+        <div class="seg" role="tablist" aria-label="主题切换" id="themeSwitcher">
+          <button class="seg-btn sm active" data-theme-val="light">浅色沙米</button>
+          <button class="seg-btn sm" data-theme-val="dark">深色石板</button>
+        </div>
+        <div class="seg" role="tablist" aria-label="画布缩放" id="scaleSwitcher">
+          <button class="seg-btn sm active" data-scale="fit">适配宽度</button>
+          <button class="seg-btn sm" data-scale="100">100% 原始像素</button>
+        </div>
+        <span class="review-meta" id="scaleReadout">1920×1280</span>
+      </div>
+    </div>
+
+    <div class="review-bar-row">
+      <div class="ac-strip" id="acStrip" aria-label="AC-01 至 AC-10 诊断定位"></div>
+      <span class="review-meta">点击 AC-06 可直达「仅委托任务」联动高亮 · 方案 A/B/C 均支持与仅隐藏/状态/版本/排序叠加筛选</span>
+    </div>
+
+    <div class="ac-detail-bar" id="acDetailBar" style="display:none"></div>
+  </div>
+
+  <div id="stageOuter">
+    <div id="stageViewport">
+      <div class="gg-window" id="ggWindow"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  /* Inline Lucide-style SVGs (stroke-width="2") & Primogem / Collection Emblems */
+  const SVG = {
+    compass: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+    panelClose: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>',
+    panelOpen: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>',
+    sun: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+    moon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.98 13.32A9 9 0 0 1 10.68 3.02 9 9 0 1 0 20.98 13.32Z"/></svg>',
+    bell: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+    home: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-8a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v8"/></svg>',
+    gamepad: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></svg>',
+    users: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    sparkles: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>',
+    package: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/></svg>',
+    trophy: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
+    database: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+    puzzle: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>',
+    settings: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>',
+    checkSq: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/></svg>',
+    minusSq: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/></svg>',
+    emptySq: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/></svg>',
+    checkSm: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+    checkCircle: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>',
+    chevDown: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+    chevRight: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+    chevLeft: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+    close: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    upload: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>',
+    download: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>',
+    book: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>',
+    eyeOff: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>',
+    commission: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>',
+    info: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+    warn: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+    search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    winMin: '<svg width="12" height="12" viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1.2"/></svg>',
+    winMax: '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>',
+    winClose: '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5 9.5 9.5M9.5 2.5 2.5 9.5" stroke="currentColor" stroke-width="1.2"/></svg>',
+    /* Four-point Primogem SVG icon (mirrored from UI_ItemIcon_201 silhouette) */
+    primogem: (sz = 16) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink:0"><path d="M12 2.2 14.9 9.1 21.8 12 14.9 14.9 12 21.8 9.1 14.9 2.2 12 9.1 9.1Z" fill="var(--primo-fill)" stroke="var(--primo-stroke)" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 5.4 13.7 10.3 18.6 12 13.7 13.7 12 18.6 10.3 13.7 5.4 12 10.3 10.3Z" fill="var(--primo-hi)" opacity="0.82"/></svg>`,
+    /* Collection theme emblem glyph inside CATEGORY_PALETTE tile */
+    emblemGlyph: (kind, sz = 18) => {
+      const map = {
+        cosmos: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="2.5"/></svg>`,
+        heart: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`,
+        scroll: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>`,
+        wind: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>`,
+        geo: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 12 12 22 3 12 12 2"/><polygon points="12 7 16 12 12 17 8 12 12 7"/></svg>`,
+        bolt: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+        sword: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/></svg>`,
+        leaf: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>`,
+        wave: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>`,
+        flame: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`,
+        shield: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+        snow: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="2" y2="22"/><line x1="2" x2="22" y1="12" y2="12"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/></svg>`,
+        all: `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`
+      };
+      return map[kind] || map.all;
+    }
+  };
+
+  /* Real Genshin Impact Achievement Collections (grounded in assets/encyclopedia-v3.json) */
+  const COLLECTIONS = [
+    { id: 0, name: "天地万象", tag: "explore", glyph: "cosmos", catIdx: 0, catalogTotal: 1040, catalogPrimo: 5870, baseDone: 762, baseEarned: 4315, hiddenTotal: 1007, hiddenBaseDone: 735 },
+    { id: 11, name: "至冬国不相信眼泪·第一辑", tag: "story", glyph: "snow", catIdx: 1, catalogTotal: 2, catalogPrimo: 10, baseDone: 1, baseEarned: 5, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 12, name: "岩港往事·第一辑", tag: "story", glyph: "geo", catIdx: 6, catalogTotal: 3, catalogPrimo: 15, baseDone: 2, baseEarned: 10, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 17, name: "心跳的记忆", tag: "story", glyph: "heart", catIdx: 4, catalogTotal: 57, catalogPrimo: 570, baseDone: 42, baseEarned: 420, hiddenTotal: 38, hiddenBaseDone: 28 },
+    { id: 1, name: "尘世巡游·第一辑", tag: "story", glyph: "scroll", catIdx: 3, catalogTotal: 6, catalogPrimo: 30, baseDone: 6, baseEarned: 30, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 4, name: "蒙德·风与牧歌的城邦", tag: "region", glyph: "wind", catIdx: 0, catalogTotal: 13, catalogPrimo: 145, baseDone: 12, baseEarned: 125, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 5, name: "璃月·岩与契约的海港", tag: "region", glyph: "geo", catIdx: 6, catalogTotal: 13, catalogPrimo: 145, baseDone: 11, baseEarned: 115, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 6, name: "元素专家·第一辑", tag: "combat", glyph: "bolt", catIdx: 2, catalogTotal: 21, catalogPrimo: 245, baseDone: 14, baseEarned: 140, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 8, name: "挑战者·第一辑", tag: "combat", glyph: "sword", catIdx: 4, catalogTotal: 4, catalogPrimo: 20, baseDone: 4, baseEarned: 20, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 24, name: "稻妻·雷与永恒的群岛·其之一", tag: "region", glyph: "bolt", catIdx: 2, catalogTotal: 20, catalogPrimo: 230, baseDone: 18, baseEarned: 200, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 31, name: "须弥·玄识深藏的雨林", tag: "region", glyph: "leaf", catIdx: 5, catalogTotal: 15, catalogPrimo: 175, baseDone: 13, baseEarned: 145, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 42, name: "枫丹·白露澈明之泉·其之一", tag: "region", glyph: "wave", catIdx: 1, catalogTotal: 16, catalogPrimo: 180, baseDone: 14, baseEarned: 150, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 55, name: "纳塔·火与竞逐的盟地·其之一", tag: "region", glyph: "flame", catIdx: 3, catalogTotal: 15, catalogPrimo: 170, baseDone: 10, baseEarned: 105, hiddenTotal: 0, hiddenBaseDone: 0 },
+    { id: 59, name: "挑战者·第十辑", tag: "combat", glyph: "shield", catIdx: 7, catalogTotal: 7, catalogPrimo: 40, baseDone: 3, baseEarned: 15, hiddenTotal: 0, hiddenBaseDone: 0 }
+  ];
+
+  const VERSIONS = ["7.0", "6.2", "5.3", "5.0", "4.0", "3.5", "3.0", "2.6", "2.3", "2.0", "1.4", "1.0"];
+  const BASELINE_VERSIONS = [
+    "1.0","1.1","1.2","1.3","1.4","1.5","1.6","2.0","2.1","2.2","2.3","2.4","2.5","2.6","2.7","2.8",
+    "3.0","3.1","3.2","3.3","3.4","3.5","3.6","3.7","3.8","4.0","4.1","4.2","4.3","4.4","4.5","4.6",
+    "4.7","4.8","5.0","5.1","5.2","5.3","5.4","5.5","5.6","5.7","5.8","6.0","6.1","6.2","6.3","6.4",
+    "6.5","7.0","7.1","7.2","7.3"
+  ];
+
+  /* Authentic achievement entries including real 845xx daily commission achievements */
+  function createInitialAchievements() {
+    return [
+      /* Group 0: 天地万象 (Multi-stage + Daily Commissions + Hidden) */
+      { id: 80127, firstId: 80127, group: 0, title: "动物园大亨", desc: "使用道具「四方八方之网」捕获 1 只野外生物。", reward: 5, version: "2.3", hidden: false, commission: false, stage: 1, stages: 3, target: 1, current: 1, completed: true, source: "capture", time: null, sort: 10 },
+      { id: 80128, firstId: 80127, group: 0, title: "动物园大亨", desc: "使用道具「四方八方之网」捕获 30 只野外生物。", reward: 10, version: "2.3", hidden: false, commission: false, stage: 2, stages: 3, target: 30, current: 30, completed: true, source: "capture", time: null, sort: 11 },
+      { id: 80129, firstId: 80127, group: 0, title: "动物园大亨", desc: "使用道具「四方八方之网」捕获 100 只野外生物。", reward: 20, version: "2.3", hidden: false, commission: false, stage: 3, stages: 3, target: 100, current: 64, completed: false, source: null, time: null, sort: 12 },
+
+      { id: 84584, firstId: 84584, group: 0, title: "翔舞翱天的黑雪鹄", desc: "我行雪鹄未曾行过的事，我梦雪鹄未曾有过的梦。", reward: 5, version: "7.0", hidden: true, commission: true, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 15 },
+      { id: 84576, firstId: 84576, group: 0, title: "纳塔博学者", desc: "在凯塔的一轮提问中，正确地回答了所有问题。", reward: 5, version: "5.0", hidden: true, commission: true, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 16 },
+      { id: 84568, firstId: 84568, group: 0, title: "审美力批判", desc: "聆听德皮耶里的「美学」理论。", reward: 5, version: "4.0", hidden: true, commission: true, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "capture", time: null, sort: 17 },
+      { id: 84560, firstId: 84560, group: 0, title: "须弥博学者", desc: "答对六道不同的问题。", reward: 5, version: "3.0", hidden: true, commission: true, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 18 },
+      { id: 84536, firstId: 84536, group: 0, title: "饮食武士", desc: "见证龟井宗久加入全能美食队。", reward: 5, version: "2.0", hidden: true, commission: true, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 19 },
+      { id: 84519, firstId: 84519, group: 0, title: "妙手怪医", desc: "治好安娜的病。", reward: 5, version: "1.0", hidden: true, commission: true, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "uiaf", time: "2022-04-17 09:20", sort: 20 },
+
+      { id: 80142, firstId: 80142, group: 0, title: "昨日重现", desc: "通过「千籁至音」系列摆设在尘歌壶内激活 10 首旋律。", reward: 5, version: "2.6", hidden: false, commission: false, stage: 1, stages: 3, target: 10, current: 10, completed: true, source: "uiaf", time: "2024-06-12 20:18", sort: 22 },
+      { id: 80143, firstId: 80142, group: 0, title: "昨日重现", desc: "通过「千籁至音」系列摆设在尘歌壶内激活 30 首旋律。", reward: 10, version: "2.6", hidden: false, commission: false, stage: 2, stages: 3, target: 30, current: 30, completed: true, source: "manual", time: null, sort: 23 },
+      { id: 80144, firstId: 80142, group: 0, title: "昨日重现", desc: "通过「千籁至音」系列摆设在尘歌壶内激活 60 首旋律。", reward: 20, version: "2.6", hidden: false, commission: false, stage: 3, stages: 3, target: 60, current: 42, completed: false, source: null, time: null, sort: 24 },
+
+      { id: 80091, firstId: 80091, group: 0, title: "妖鬼狂言百物语", desc: "集齐全套《鹮巷物语》。", reward: 5, version: "2.0", hidden: true, commission: false, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 30 },
+      { id: 80092, firstId: 80092, group: 0, title: "布武雷国", desc: "稻妻的声望等级达到 10 级。", reward: 20, version: "2.0", hidden: true, commission: false, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "uiaf", time: "2023-09-14 15:40", sort: 35 },
+      { id: 81000, firstId: 81000, group: 0, title: "俯瞰风景", desc: "抵达庆云顶的制高点。", reward: 5, version: "1.0", hidden: true, commission: false, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "uiaf", time: "2021-03-08 22:11", sort: 40 },
+
+      /* Group 11: 至冬国不相信眼泪·第一辑 (Dedicated Daily Commission Collection) */
+      { id: 84503, firstId: 84503, group: 11, title: "追求极致", desc: "在「说到做到！」中完美完成查耶维奇的所有委托。", reward: 5, version: "1.0", hidden: false, commission: true, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 44 },
+      { id: 84504, firstId: 84504, group: 11, title: "有一说一", desc: "在「来自冬天的故事」中探听到所有关于至冬国的情报。", reward: 5, version: "1.0", hidden: false, commission: true, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "uiaf", time: "2022-11-05 18:10", sort: 45 },
+
+      /* Group 12: 岩港往事·第一辑 (Dedicated Daily Commission Collection) */
+      { id: 84505, firstId: 84505, group: 12, title: "帝君故事", desc: "搜集到「岩游记」中所有有关岩王帝君的故事。", reward: 5, version: "1.0", hidden: false, commission: true, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "capture", time: null, sort: 46 },
+      { id: 84506, firstId: 84506, group: 12, title: "旅者且留步…", desc: "在「且听下回分解」中听完《裁雨声》。", reward: 5, version: "1.0", hidden: false, commission: true, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 47 },
+      { id: 84507, firstId: 84507, group: 12, title: "且听我一言。", desc: "在「且听下回分解」中听完《海山履云记》。", reward: 5, version: "1.0", hidden: false, commission: true, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "capture", time: null, sort: 48 },
+
+      /* Group 4: 蒙德 */
+      { id: 80034, firstId: 80034, group: 4, title: "风中引路人", desc: "在蒙德追随 10 个仙灵，并点亮仙灵之庭。", reward: 5, version: "1.0", hidden: false, commission: false, stage: 1, stages: 3, target: 10, current: 10, completed: true, source: "capture", time: null, sort: 50 },
+      { id: 80035, firstId: 80034, group: 4, title: "风中引路人", desc: "在蒙德追随 20 个仙灵，并点亮仙灵之庭。", reward: 10, version: "1.0", hidden: false, commission: false, stage: 2, stages: 3, target: 20, current: 20, completed: true, source: "capture", time: null, sort: 51 },
+      { id: 80036, firstId: 80034, group: 4, title: "风中引路人", desc: "在蒙德追随 40 个仙灵，并点亮仙灵之庭。", reward: 20, version: "1.0", hidden: false, commission: false, stage: 3, stages: 3, target: 40, current: 40, completed: true, source: "capture", time: null, sort: 52 },
+
+      { id: 80037, firstId: 80037, group: 4, title: "逐风的寻宝者", desc: "在蒙德开启 100 个宝箱。", reward: 5, version: "1.0", hidden: false, commission: false, stage: 1, stages: 3, target: 100, current: 100, completed: true, source: "uiaf", time: "2021-01-19 19:02", sort: 60 },
+      { id: 80038, firstId: 80037, group: 4, title: "逐风的寻宝者", desc: "在蒙德开启 200 个宝箱。", reward: 10, version: "1.0", hidden: false, commission: false, stage: 2, stages: 3, target: 200, current: 200, completed: true, source: "uiaf", time: "2021-02-04 14:25", sort: 61 },
+      { id: 80039, firstId: 80037, group: 4, title: "逐风的寻宝者", desc: "在蒙德开启 400 个宝箱。", reward: 20, version: "1.0", hidden: false, commission: false, stage: 3, stages: 3, target: 400, current: 342, completed: false, source: null, time: null, sort: 62 },
+      { id: 80032, firstId: 80032, group: 4, title: "且听风吟", desc: "将蒙德的七天神像供奉至满级。", reward: 20, version: "1.0", hidden: false, commission: false, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "capture", time: null, sort: 65 },
+
+      /* Group 1: 尘世巡游·第一辑 (100% done) */
+      { id: 80001, firstId: 80001, group: 1, title: "风与异乡人", desc: "使用风元素吹散一株蒲公英。", reward: 5, version: "1.0", hidden: false, commission: false, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "uiaf", time: "2020-09-28 21:05", sort: 70 },
+      { id: 80002, firstId: 80002, group: 1, title: "千嶂万仞", desc: "掌握「岩」的元素力。", reward: 5, version: "1.0", hidden: false, commission: false, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "uiaf", time: "2020-10-03 18:40", sort: 71 },
+      { id: 80003, firstId: 80003, group: 1, title: "流水叮咛", desc: "集齐全套《清泉之心》。", reward: 5, version: "1.0", hidden: false, commission: false, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "manual", time: null, sort: 72 },
+
+      /* Group 5: 璃月 */
+      { id: 80050, firstId: 80050, group: 5, title: "磐岩的寻宝者", desc: "在璃月开启 200 个宝箱。", reward: 5, version: "1.0", hidden: false, commission: false, stage: 1, stages: 3, target: 200, current: 200, completed: true, source: "capture", time: null, sort: 80 },
+      { id: 80051, firstId: 80050, group: 5, title: "磐岩的寻宝者", desc: "在璃月开启 400 个宝箱。", reward: 10, version: "1.0", hidden: false, commission: false, stage: 2, stages: 3, target: 400, current: 318, completed: false, source: null, time: null, sort: 81 },
+      { id: 80052, firstId: 80050, group: 5, title: "磐岩的寻宝者", desc: "在璃月开启 800 个宝箱。", reward: 20, version: "1.0", hidden: false, commission: false, stage: 3, stages: 3, target: 800, current: 318, completed: false, source: null, time: null, sort: 82 },
+
+      /* Group 6: 元素专家·第一辑 */
+      { id: 82019, firstId: 82019, group: 6, title: "「老实点！」", desc: "达成 1 次：持续冻结一名敌人超过 10 秒。", reward: 5, version: "1.0", hidden: false, commission: false, stage: 1, stages: 3, target: 1, current: 1, completed: true, source: "capture", time: null, sort: 90 },
+      { id: 82020, firstId: 82019, group: 6, title: "「老实点！」", desc: "达成 5 次：持续冻结一名敌人超过 10 秒。", reward: 10, version: "1.0", hidden: false, commission: false, stage: 2, stages: 3, target: 5, current: 3, completed: false, source: null, time: null, sort: 91 },
+      { id: 82021, firstId: 82019, group: 6, title: "「老实点！」", desc: "达成 10 次：持续冻结一名敌人超过 10 秒。", reward: 20, version: "1.0", hidden: false, commission: false, stage: 3, stages: 3, target: 10, current: 3, completed: false, source: null, time: null, sort: 92 },
+
+      /* Group 17: 心跳的记忆 */
+      { id: 84104, firstId: 84104, group: 17, title: "「这本小说真厉害！」", desc: "完成「骑士团的日常」全部隐藏对话分支。", reward: 5, version: "1.4", hidden: true, commission: false, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 100 },
+      { id: 84148, firstId: 84148, group: 17, title: "主厨的尊严", desc: "在邀约事件中解锁全部 5 个结局。", reward: 20, version: "3.5", hidden: true, commission: false, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "manual", time: null, sort: 101 },
+
+      /* Group 8, 24, 31, 42, 55, 59 */
+      { id: 82055, firstId: 82055, group: 8, title: "无坚不摧", desc: "在不击破护盾的前提下击败一名深渊法师。", reward: 5, version: "1.0", hidden: false, commission: false, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "capture", time: null, sort: 110 },
+      { id: 80088, firstId: 80088, group: 24, title: "雷鸣的指引", desc: "在稻妻鸣神岛、神无冢、八酝岛追随 20 个雷灵。", reward: 10, version: "2.0", hidden: false, commission: false, stage: 1, stages: 1, target: 20, current: 17, completed: false, source: null, time: null, sort: 115 },
+      { id: 80168, firstId: 80168, group: 31, title: "森罗万象的探求者", desc: "解锁须弥雨林区域的全部传送锚点。", reward: 5, version: "3.0", hidden: false, commission: false, stage: 1, stages: 1, target: 1, current: 1, completed: true, source: "uiaf", time: "2022-09-02 16:33", sort: 120 },
+      { id: 80260, firstId: 80260, group: 42, title: "碧水澄澈之源", desc: "将枫丹的露景泉供奉至满级。", reward: 20, version: "4.0", hidden: false, commission: false, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 125 },
+      { id: 80340, firstId: 80340, group: 55, title: "圣火长明", desc: "将纳塔的七天神像供奉至满级。", reward: 20, version: "5.3", hidden: false, commission: false, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 130 },
+      { id: 82210, firstId: 82210, group: 59, title: "冰霜王座的试炼", desc: "在敌人单次蓄力爆发前打断全部核心机制并击败首领。", reward: 10, version: "6.2", hidden: false, commission: false, stage: 1, stages: 1, target: 1, current: 0, completed: false, source: null, time: null, sort: 135 }
+    ];
+  }
+
+  /* AC-01 ~ AC-10 Diagnostic Catalogue (v2 updated AC-06 with Commission Filter & capability boundary) */
+  const AC_ITEMS = [
+    {
+      id: "AC-01",
+      short: "页头与路径行瘦身",
+      targetPlan: "planA",
+      targetState: "normal",
+      selector: "[data-ac='AC-01']",
+      boundary: "纯前端重构",
+      problem: "现状常驻 OperationBar（520px UIAF 文件路径框）+ 重复 UID 标题吃掉首屏 240px 且抢占唯一主按钮。",
+      fix: "移除常驻路径输入与重复标题；页头右侧收口「导入 UIAF（唯一主按钮）」「导出 UIAF」「UIAF 规范」，元信息精简单行呈现。"
+    },
+    {
+      id: "AC-02",
+      short: "回执汇入顶栏通知中心",
+      targetPlan: "planA",
+      targetState: "normal",
+      openNotif: true,
+      selector: "[data-ac='AC-02']",
+      boundary: "纯前端接入 #297",
+      problem: "现状 3 条内联 NoticeBanner 串联堆叠在列表上方，挤占内容且与顶栏通知中心割裂。",
+      fix: "导入/导出/备份回执统一进入 48px 顶栏 36×36 铃铛与 384px Popover；页内告警横幅严格 ≤ 1。"
+    },
+    {
+      id: "AC-03",
+      short: "有图必显（原石/合辑图）",
+      targetPlan: "planA",
+      targetState: "normal",
+      selector: "[data-ac='AC-03']",
+      boundary: "原石直取；合辑图需轻扩桥接",
+      problem: "全页原石与 75 合辑全纯文字，未复用资料包已有的原石（UI_ItemIcon_201）与合辑 iconName。",
+      fix: "全部原石数配原石图标；合辑配 32×32 专属图标徽章与进度微条（单条成就游戏无独立图，不强加重复图）。"
+    },
+    {
+      id: "AC-04",
+      short: "75 合辑去分页 + 检索",
+      targetPlan: "planA",
+      targetState: "normal",
+      selector: "[data-ac='AC-04']",
+      boundary: "需 bridge.rs 放宽 20/页 截断",
+      problem: "75 合辑硬切 20/页（4 页），无合辑搜索、无分组筛选、无进度条，定位深层合辑需翻页 3~4 次。",
+      fix: "侧栏改为独立滚动完整合辑目录 + 顶部合辑快搜 + 分组芯片（全部/未满/地区/挑战）+ 100% 克制绿勾。"
+    },
+    {
+      id: "AC-05",
+      short: "紧凑 4 联 KPI + 剩余原石",
+      targetPlan: "planA",
+      targetState: "normal",
+      selector: "[data-ac='AC-05']",
+      boundary: "纯前端重构",
+      problem: "现状总览卡纵向 4 层吃掉 190px、重复显示百分比，且缺玩家最关心的「剩余可获原石」。",
+      fix: "压缩为 88px 紧凑 4 联 KPI 仪表带：完成率、已获原石、剩余可获原石（强调）、隐藏成就进度。"
+    },
+    {
+      id: "AC-06",
+      short: "单行工具栏 + 仅委托任务 + 排序",
+      targetPlan: "planA",
+      targetState: "commissionFilter",
+      selector: "[data-ac='AC-06']",
+      boundary: "需资料包补 commission 标记 + bridge.rs 新增 commissionOnly 与 sort",
+      problem: "53 个版本芯片平铺瀑布、缺排序、缺「仅委托任务」筛选项（当前资料包无布尔字段，且 84501–84584 含 80 条委托成就中 73 条散落在天地万象，无法靠描述关键字识别）。",
+      fix: "单行工具栏：状态 SegmentedControl + 「仅隐藏」「仅委托任务」并列芯片（支持任意叠加与一键重置）+ 版本/排序下拉 + 限宽搜索；方案 A/B/C 同步支持。"
+    },
+    {
+      id: "AC-07",
+      short: "多阶段成就可折叠联勾",
+      targetPlan: "planA",
+      targetState: "normal",
+      selector: "[data-ac='AC-07']",
+      boundary: "纯前端交互重构",
+      problem: "151 组多阶段成就默认全展开且灰块厚重，标题重复 4 次，单组高达 280px。",
+      fix: "父行集成三态复选框 + 阶段胶囊（I/II/III）+ 总原石，支持按需折叠/展开与级联勾选（勾 III 自动勾 I~II）。"
+    },
+    {
+      id: "AC-08",
+      short: "2 层高密度行 + 克制正向色",
+      targetPlan: "planA",
+      targetState: "normal",
+      selector: "[data-ac='AC-08']",
+      boundary: "版本号常驻需改 bridge.rs 2 行",
+      problem: "现状单行堆 5 层近 110px、已完成用亮琥珀胶囊抢戏、仅筛选版本时才显示版本号、充斥「进度未记录」。",
+      fix: "压缩为 2 层紧凑行：常驻版本标签与委托角标、去除「进度未记录」废话、已完成改中性底 + 克制绿色小对勾。"
+    },
+    {
+      id: "AC-09",
+      short: "去「数据空间」+ 安全导入确认",
+      targetPlan: "planA",
+      targetState: "uiafModal",
+      selector: "[data-ac='AC-09']",
+      boundary: "前端 + store.rs 文案清理",
+      problem: "文案泄露「UID 数据空间」、术语混用「合集/合辑」、命中 UID 时绕过预览直接覆盖写入。",
+      fix: "清零实现术语、统一「成就合辑」、全部 UIAF 导入强制经过差异预览与自动备份确认弹窗（默认聚焦取消）。"
+    },
+    {
+      id: "AC-10",
+      short: "来源透明化 + 页内详情抽屉",
+      targetPlan: "planA",
+      targetState: "normal",
+      openInspector: 84560,
+      selector: "[data-ac='AC-10']",
+      boundary: "抽屉纯前端；备注/名片需扩展底层",
+      problem: "未区分内置抓包/UIAF/手动标记来源，点击「查看资料」整页跳走打断刷成就心流。",
+      fix: "清晰展示完成来源、委托类型与同步快照时间；右侧 368px 就地详情抽屉预览阶段/来源并附「在游戏资料库中打开」。"
+    }
+  ];
+
+  /* Application Interactive State */
+  const state = {
+    plan: "planA",
+    bizState: "normal",
+    theme: "light",
+    scaleMode: "fit",
+    sidebarCollapsed: false,
+    activeAc: null,
+    notifOpen: false,
+    notifications: [
+      { id: 1, tone: "accent", title: "内置抓包已同步成就进度", desc: "UID 100482916 · 本次新增 14 项已完成成就，保留原有 UIAF 完成时间。", time: "今天 21:40", unread: true },
+      { id: 2, tone: "neutral", title: "UIAF 导出完成", desc: "已保存至 AchievementExports/UIAF-100482916.json（共 1,384 条记录）。", time: "昨天 19:12", unread: false }
+    ],
+    selectedCollection: "all", /* "all" | number */
+    colSearch: "",
+    colTag: "all", /* "all" | "unfinished" | "region" | "combat" */
+    statusFilter: "all", /* "all" | "incomplete" | "complete" */
+    hiddenOnly: false,
+    commissionOnly: false,
+    versionFilter: "all",
+    sortBy: "default", /* "default" | "incomplete" | "rewardDesc" | "versionDesc" */
+    searchQuery: "",
+    expandedGroups: { 80127: true, 80037: true },
+    inspectorId: null,
+    planBTab: "list", /* "list" | "collections" */
+    planCMode: "list", /* "matrix" | "list" */
+    baselineVerOpen: true,
+    uiafModalOpen: false,
+    uiafFilePicked: "D:\\Exports\\UIAF-100482916-v1.1.json",
+    uiafTargetUid: "100482916",
+    batchModal: null,
+    achievements: createInitialAchievements()
+  };
+
+  let lastTriggerEl = null;
+
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function sourceLabel(src) {
+    if (src === "capture") return "内置抓包";
+    if (src === "uiaf") return "UIAF 导入";
+    if (src === "manual") return "手动标记";
+    return "未记录";
+  }
+
+  function romanStage(n) {
+    return ["", "I", "II", "III", "IV", "V"][n] || String(n);
+  }
+
+  function getCollectionById(id) {
+    return COLLECTIONS.find(c => c.id === id);
+  }
+
+  /* Live aggregated stats per collection */
+  const INITIAL_REF = createInitialAchievements();
+  function computeCollectionStats(col) {
+    if (state.bizState === "empty") {
+      return { completed: 0, total: col.catalogTotal, earned: 0, totalPrimo: col.catalogPrimo, hiddenDone: 0, hiddenTotal: col.hiddenTotal };
+    }
+    let deltaDone = 0, deltaPrimo = 0, deltaHidden = 0;
+    for (let i = 0; i < state.achievements.length; i++) {
+      const a = state.achievements[i];
+      if (a.group !== col.id) continue;
+      const orig = INITIAL_REF[i];
+      if (a.completed !== orig.completed) {
+        const sign = a.completed ? 1 : -1;
+        deltaDone += sign;
+        deltaPrimo += sign * a.reward;
+        if (a.hidden) deltaHidden += sign;
+      }
+    }
+    const completed = Math.max(0, Math.min(col.catalogTotal, col.baseDone + deltaDone));
+    const earned = Math.max(0, Math.min(col.catalogPrimo, col.baseEarned + deltaPrimo));
+    const hiddenDone = Math.max(0, Math.min(col.hiddenTotal, col.hiddenBaseDone + deltaHidden));
+    return { completed, total: col.catalogTotal, earned, totalPrimo: col.catalogPrimo, hiddenDone, hiddenTotal: col.hiddenTotal };
+  }
+
+  function computeGlobalStats() {
+    if (state.bizState === "empty") {
+      return { completed: 0, total: 1923, earned: 0, totalPrimo: 14535, hiddenDone: 0, hiddenTotal: 1046 };
+    }
+    let deltaDone = 0, deltaPrimo = 0, deltaHidden = 0;
+    for (let i = 0; i < state.achievements.length; i++) {
+      const a = state.achievements[i];
+      const orig = INITIAL_REF[i];
+      if (a.completed !== orig.completed) {
+        const sign = a.completed ? 1 : -1;
+        deltaDone += sign;
+        deltaPrimo += sign * a.reward;
+        if (a.hidden) deltaHidden += sign;
+      }
+    }
+    return {
+      completed: Math.max(0, Math.min(1923, 1384 + deltaDone)),
+      total: 1923,
+      earned: Math.max(0, Math.min(14535, 10865 + deltaPrimo)),
+      totalPrimo: 14535,
+      hiddenDone: Math.max(0, Math.min(1046, 764 + deltaHidden)),
+      hiddenTotal: 1046
+    };
+  }
+
+  function getActiveOverview() {
+    if (state.selectedCollection === "all") {
+      const g = computeGlobalStats();
+      return { name: "全部成就", glyph: "all", catIdx: 0, ...g };
+    }
+    const col = getCollectionById(state.selectedCollection);
+    const s = computeCollectionStats(col);
+    return { name: col.name, glyph: col.glyph, catIdx: col.catIdx, ...s };
+  }
+
+  function getFilteredGroups() {
+    if (state.bizState === "noMatch") return [];
+    const q = state.searchQuery.trim().toLowerCase();
+    const filtered = state.achievements.filter(a => {
+      if (state.selectedCollection !== "all" && a.group !== state.selectedCollection) return false;
+      if (state.hiddenOnly && !a.hidden) return false;
+      if (state.commissionOnly && !a.commission) return false;
+      if (state.versionFilter !== "all" && a.version !== state.versionFilter) return false;
+      if (state.statusFilter === "incomplete" && a.completed) return false;
+      if (state.statusFilter === "complete" && !a.completed) return false;
+      if (q && !(a.title.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q) || String(a.id).includes(q))) return false;
+      return true;
+    });
+
+    const map = new Map();
+    for (const row of filtered) {
+      if (!map.has(row.firstId)) map.set(row.firstId, []);
+      map.get(row.firstId).push(row);
+    }
+
+    const groups = [];
+    for (const [firstId, rows] of map.entries()) {
+      const allStages = state.achievements.filter(x => x.firstId === firstId).sort((a, b) => a.stage - b.stage);
+      const multi = allStages.length > 1;
+      const doneCount = allStages.filter(x => x.completed).length;
+      const totalReward = allStages.reduce((s, x) => s + x.reward, 0);
+      const maxVersion = allStages.reduce((v, x) => (parseFloat(x.version) > parseFloat(v) ? x.version : v), "1.0");
+      groups.push({
+        id: firstId,
+        group: allStages[0].group,
+        title: allStages[0].title,
+        multi,
+        allStages,
+        rows: rows.sort((a, b) => a.stage - b.stage),
+        doneCount,
+        totalStages: allStages.length,
+        allDone: doneCount === allStages.length,
+        checked: doneCount === allStages.length ? "true" : doneCount > 0 ? "mixed" : "false",
+        totalReward,
+        hidden: allStages.some(x => x.hidden),
+        commission: allStages.some(x => x.commission),
+        version: maxVersion,
+        sort: allStages[0].sort
+      });
+    }
+
+    if (state.sortBy === "incomplete") {
+      groups.sort((a, b) => Number(a.allDone) - Number(b.allDone) || a.sort - b.sort);
+    } else if (state.sortBy === "rewardDesc") {
+      groups.sort((a, b) => b.totalReward - a.totalReward || a.sort - b.sort);
+    } else if (state.sortBy === "versionDesc") {
+      groups.sort((a, b) => parseFloat(b.version) - parseFloat(a.version) || a.sort - b.sort);
+    } else {
+      groups.sort((a, b) => a.sort - b.sort);
+    }
+    return groups;
+  }
+
+  function hasActiveFilter() {
+    return (
+      state.statusFilter !== "all" ||
+      state.hiddenOnly ||
+      state.commissionOnly ||
+      state.versionFilter !== "all" ||
+      state.sortBy !== "default" ||
+      state.searchQuery.trim() !== "" ||
+      state.bizState === "noMatch"
+    );
+  }
+
+  function toggleAchievementRow(id) {
+    const row = state.achievements.find(a => a.id === id);
+    if (!row) return;
+    const nextCompleted = !row.completed;
+    const stages = state.achievements.filter(a => a.firstId === row.firstId);
+    for (const s of stages) {
+      if (nextCompleted && s.stage <= row.stage && !s.completed) {
+        s.completed = true;
+        s.source = "manual";
+        s.time = null;
+      } else if (!nextCompleted && s.stage >= row.stage && s.completed) {
+        s.completed = false;
+        s.source = null;
+        s.time = null;
+      }
+    }
+    render();
+  }
+
+  function toggleAchievementGroup(firstId) {
+    const stages = state.achievements.filter(a => a.firstId === firstId);
+    if (!stages.length) return;
+    const allDone = stages.every(s => s.completed);
+    const next = !allDone;
+    for (const s of stages) {
+      if (s.completed !== next) {
+        s.completed = next;
+        s.source = next ? "manual" : null;
+        s.time = null;
+      }
+    }
+    render();
+  }
+
+  function pushNotification(tone, title, desc) {
+    state.notifications.unshift({
+      id: Date.now(),
+      tone,
+      title,
+      desc,
+      time: "刚刚",
+      unread: true
+    });
+  }
+
+  /* Render TopBar + Sidebar Shell */
+  function renderShell(innerContentHtml, fullHeightMain) {
+    const unread = state.notifications.filter(n => n.unread).length;
+    const navItems = [
+      { key: "home", label: "首页", icon: SVG.home },
+      { key: "game", label: "游戏管理", icon: SVG.gamepad },
+      { key: "profile", label: "已拥有角色", icon: SVG.users },
+      { key: "wishes", label: "祈愿分析", icon: SVG.sparkles },
+      { key: "inventory", label: "背包仓库", icon: SVG.package },
+      { key: "achievements", label: "成就管理", icon: SVG.trophy, current: true },
+      { key: "encyclopedia", label: "游戏资料库", icon: SVG.database },
+      { key: "plugins", label: "插件管理", icon: SVG.puzzle }
+    ];
+
+    const isBaseline = state.plan === "baseline";
+    const notifPopover = state.notifOpen ? `
+      <div class="notif-popover" role="dialog" aria-label="通知中心" data-ac="AC-02">
+        <div class="notif-head">
+          <strong style="font-size:14px;color:var(--ink)">通知中心</strong>
+          <div style="display:flex;gap:6px">
+            <button class="btn xs ghost" data-action="markAllRead">全部已读</button>
+            <button class="icon-btn sm" data-action="closeNotif" aria-label="关闭通知">${SVG.close}</button>
+          </div>
+        </div>
+        <div class="notif-list">
+          ${state.notifications.length ? state.notifications.map(n => `
+            <div class="notif-item">
+              <span style="color:${n.tone === "accent" ? "var(--positive-ink)" : "var(--muted-ink)"};margin-top:2px;flex-shrink:0">
+                ${n.tone === "accent" ? SVG.checkCircle : SVG.info}
+              </span>
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+                <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+                  <strong style="font-size:13px;color:var(--ink)">${escHtml(n.title)}</strong>
+                  <span style="font-size:11px;color:var(--muted-ink);flex-shrink:0">${escHtml(n.time)}</span>
+                </div>
+                <div style="font-size:12px;color:var(--body-ink);line-height:1.45">${escHtml(n.desc)}</div>
+              </div>
+            </div>
+          `).join("") : `<div style="padding:24px;text-align:center;font-size:12px;color:var(--muted-ink)">暂无新通知</div>`}
+        </div>
+      </div>
+    ` : "";
+
+    return `
+      <header class="gg-topbar">
+        <button class="icon-btn" data-action="toggleSidebar" aria-label="${state.sidebarCollapsed ? "展开侧栏" : "收起侧栏"}" title="${state.sidebarCollapsed ? "展开侧栏" : "收起侧栏"}">
+          ${state.sidebarCollapsed ? SVG.panelOpen : SVG.panelClose}
+        </button>
+        <div class="gg-brand">${SVG.compass}<span>Genshin-Go</span></div>
+        <div class="gg-topbar-spacer"></div>
+        ${!isBaseline ? `
+          <button class="icon-btn" data-action="toggleNotif" data-ac="AC-02" aria-label="通知中心" title="通知中心">
+            ${SVG.bell}
+            ${unread > 0 ? `<span class="notif-badge">${unread}</span>` : ""}
+          </button>
+        ` : ""}
+        <button class="icon-btn" data-action="toggleTheme" aria-label="切换浅色/深色模式" title="切换浅色/深色模式">
+          ${state.theme === "dark" ? SVG.sun : SVG.moon}
+        </button>
+        <div class="gg-win-controls" aria-hidden="true">
+          <span class="gg-win-btn">${SVG.winMin}</span>
+          <span class="gg-win-btn">${SVG.winMax}</span>
+          <span class="gg-win-btn">${SVG.winClose}</span>
+        </div>
+        ${notifPopover}
+      </header>
+      <div class="gg-body">
+        <aside class="gg-sidebar ${state.sidebarCollapsed ? "collapsed" : ""}" aria-label="主导航">
+          <div class="gg-nav-scroll">
+            ${navItems.map(item => `
+              <button class="nav-item" ${item.current ? 'aria-current="page"' : ""} title="${item.label}">
+                ${item.icon}<span class="nav-label">${item.label}</span>
+              </button>
+            `).join("")}
+          </div>
+          <button class="account-card" title="UID 100482916 · 天空岛">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              <span class="avatar-dot">空</span>
+              <div class="account-card-text" style="flex:1;min-width:0">
+                <div style="font-size:13px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">旅行者</div>
+                <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted-ink);font-variant-numeric:tabular-nums">
+                  <span class="status-dot"></span><span>已授权 · 100482916</span>
+                </div>
+              </div>
+              <span class="account-card-text" style="color:var(--muted-ink)">${SVG.chevRight}</span>
+            </div>
+          </button>
+          <button class="nav-item" title="系统设置">${SVG.settings}<span class="nav-label">系统设置</span></button>
+        </aside>
+        <main class="gg-main">
+          <div class="page-shell ${fullHeightMain ? "full-height" : ""}">
+            ${innerContentHtml}
+          </div>
+        </main>
+      </div>
+      ${renderModals()}
+    `;
+  }
+
+  /* Shared Safe Modals (UIAF Import & Batch Collection Confirm) */
+  function renderModals() {
+    if (state.uiafModalOpen) {
+      const isBaseline = state.plan === "baseline";
+      return `
+        <div class="modal-backdrop" data-action="backdropClose" role="presentation">
+          <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="uiafModalTitle" data-ac="AC-09">
+            <h2 class="modal-title" id="uiafModalTitle">导入 UIAF 成就记录</h2>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <label style="font-size:12px;font-weight:500;color:var(--muted-ink)" for="uiafPathInput">UIAF 文件</label>
+              <div style="display:flex;gap:8px">
+                <input id="uiafPathInput" class="text-input" style="flex:1" value="${escHtml(state.uiafFilePicked)}" readonly />
+                <button class="btn" data-action="pickDemoUiaf">选择文件…</button>
+              </div>
+            </div>
+            <div class="preview-box">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <strong style="color:var(--ink);font-size:13px">导入前差异预览（目标 UID ${escHtml(state.uiafTargetUid)}）</strong>
+                <span class="pill">UIAF v1.1</span>
+              </div>
+              <div>已读取 <strong>1,402</strong> 项成就：新增 <strong>18</strong> 项，更新 <strong>6</strong> 项，无变化 <strong>1,378</strong> 项。</div>
+              <div>冲突 <strong>4</strong> 项将按状态、进度与最早完成时间自动合并；导入前自动在本地备份当前进度。</div>
+              ${isBaseline ? `<div style="color:var(--danger-ink)">现状缺陷：命中当前 UID 时会跳过此预览直接写入，且文案含「UID 数据空间」实现术语。</div>` : ""}
+            </div>
+            <div class="modal-footer">
+              <button class="btn" id="modalCancelBtn" data-action="closeUiafModal">取消</button>
+              <button class="btn primary" data-action="confirmUiafImport">备份并导入</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (state.batchModal) {
+      const b = state.batchModal;
+      return `
+        <div class="modal-backdrop" data-action="backdropClose" role="presentation">
+          <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle">
+            <h2 class="modal-title" id="batchModalTitle">${b.completed ? "全选本合辑" : "取消全选本合辑"}？</h2>
+            <div style="font-size:13px;color:var(--body-ink);line-height:1.55">
+              UID 100482916 · 合辑「${escHtml(b.colName)}」将变更 <strong style="color:var(--ink)">${b.count}</strong> 项成就。
+              ${b.completed ? "已完成项的原有进度数值与完成时间会保留。" : "进度数值会保留，完成时间与来源记录将被清除。"}
+            </div>
+            <div class="modal-footer">
+              <button class="btn" id="modalCancelBtn" data-action="closeBatchModal">取消</button>
+              <button class="btn ${b.completed ? "primary" : "danger"}" data-action="confirmBatchToggle">${b.completed ? "全选本合辑" : "取消全选本合辑"}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    return "";
+  }
+
+  /* Render Shared Achievement Row (Plan A & Plan C) */
+  function renderOptimizedRow(row, isSubStage) {
+    const col = getCollectionById(row.group);
+    const metaParts = [];
+    if (row.stages > 1) metaParts.push(`第 ${row.stage} 阶段 · 目标 ${row.target}`);
+    if (row.current > 0 && !row.completed) metaParts.push(`当前进度 ${row.current}/${row.target}`);
+    if (row.completed) {
+      metaParts.push(row.time ? `${row.time} · ${sourceLabel(row.source)}` : `来源：${sourceLabel(row.source)}`);
+    }
+    const isSelected = state.inspectorId === row.id;
+
+    return `
+      <div class="ach-row ${isSubStage ? "sub-stage" : ""} ${row.completed ? "is-done" : ""} ${isSelected ? "selected-row" : ""}" data-row-id="${row.id}" ${!isSubStage && row.id === 84568 ? 'data-ac="AC-08"' : ""}>
+        <button class="chk-btn ${row.completed ? "checked" : ""}" data-action="toggleRow" data-id="${row.id}" role="checkbox" aria-checked="${row.completed}" aria-label="${row.completed ? "取消完成" : "标记完成"}：${escHtml(row.title)}">
+          ${row.completed ? SVG.checkSq : SVG.emptySq}
+        </button>
+        <div class="ach-body">
+          <div class="ach-top">
+            <span class="ach-title">${escHtml(row.title)}</span>
+            ${isSubStage ? `<span class="pill">${romanStage(row.stage)}</span>` : ""}
+            ${row.commission ? `<span class="pill info">委托任务</span>` : ""}
+            ${row.hidden ? `<span class="pill highlight">隐藏</span>` : ""}
+            <span class="pill">v${row.version}</span>
+            ${state.selectedCollection === "all" && !isSubStage && col ? `<span class="ach-meta-inline">${escHtml(col.name)}</span>` : ""}
+          </div>
+          <div class="ach-desc-line">
+            <span>${escHtml(row.desc)}</span>
+            ${metaParts.length ? `<span class="ach-meta-inline">· ${escHtml(metaParts.join(" · "))}</span>` : ""}
+          </div>
+        </div>
+        <div class="ach-right">
+          ${row.completed ? `<span class="pill done-subtle"><span class="done-ico">${SVG.checkSm}</span>已完成</span>` : ""}
+          <span class="primo-chip" ${row.id === 84568 ? 'data-ac="AC-03"' : ""} title="奖励 ${row.reward} 原石">${SVG.primogem(15)}<span>${row.reward}</span></span>
+          <button class="quiet-link" data-action="openInspector" data-id="${row.id}">详情</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderOptimizedGroup(g, idx) {
+    if (!g.multi) {
+      return g.rows.map(r => renderOptimizedRow(r, false)).join("");
+    }
+    const expanded = !!state.expandedGroups[g.id];
+    const col = getCollectionById(g.group);
+    const chkClass = g.checked === "true" ? "checked" : g.checked === "mixed" ? "mixed" : "";
+    const chkSvg = g.checked === "true" ? SVG.checkSq : g.checked === "mixed" ? SVG.minusSq : SVG.emptySq;
+    const nextUnfinished = g.allStages.find(s => !s.completed);
+
+    return `
+      <div class="ms-group" ${idx === 0 ? 'data-ac="AC-07"' : ""}>
+        <div class="ms-head" data-action="toggleGroupExpand" data-gid="${g.id}">
+          <button class="chk-btn ${chkClass}" data-action="toggleGroup" data-gid="${g.id}" role="checkbox" aria-checked="${g.checked}" aria-label="整组切换：${escHtml(g.title)}">
+            ${chkSvg}
+          </button>
+          <div class="ach-body">
+            <div class="ach-top">
+              <span class="ach-title">${escHtml(g.title)}</span>
+              <span class="stage-pills">
+                ${g.allStages.map(s => `
+                  <span class="stage-pip ${s.completed ? "done" : ""}">
+                    ${s.completed ? SVG.checkSm : ""}${romanStage(s.stage)}
+                  </span>
+                `).join("")}
+              </span>
+              <span class="pill">v${g.version}</span>
+              ${state.selectedCollection === "all" && col ? `<span class="ach-meta-inline">${escHtml(col.name)}</span>` : ""}
+            </div>
+            <div class="ach-desc-line">
+              <span>${nextUnfinished ? escHtml(nextUnfinished.desc) : escHtml(g.allStages[g.allStages.length - 1].desc)}</span>
+              ${nextUnfinished && nextUnfinished.current > 0 ? `<span class="ach-meta-inline">· 当前 ${nextUnfinished.current}/${nextUnfinished.target}</span>` : ""}
+              <span class="ach-meta-inline">· 已完成 ${g.doneCount}/${g.totalStages} 阶段</span>
+            </div>
+          </div>
+          <div class="ach-right">
+            ${g.allDone ? `<span class="pill done-subtle"><span class="done-ico">${SVG.checkSm}</span>全部完成</span>` : ""}
+            <span class="primo-chip" title="整组共 ${g.totalReward} 原石">${SVG.primogem(15)}<span>${g.totalReward}</span></span>
+            <button class="icon-btn sm" data-action="toggleGroupExpand" data-gid="${g.id}" aria-label="${expanded ? "收起阶段" : "展开阶段"}">
+              ${expanded ? SVG.chevDown : SVG.chevRight}
+            </button>
+          </div>
+        </div>
+        ${expanded ? `
+          <div class="ms-children">
+            ${g.rows.map(r => renderOptimizedRow(r, true)).join("")}
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  /* Right Slide-over Inspector (Plan A & Plan B) */
+  function renderInspector() {
+    if (state.inspectorId == null) return "";
+    const row = state.achievements.find(a => a.id === state.inspectorId);
+    if (!row) return "";
+    const col = getCollectionById(row.group);
+    const stages = state.achievements.filter(a => a.firstId === row.firstId).sort((a, b) => a.stage - b.stage);
+
+    return `
+      <aside class="inspector-pane" aria-label="成就详情" data-ac="AC-10">
+        <div class="inspector-head">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0">
+            <span class="col-emblem sm" style="background:var(--cat-${col ? col.catIdx : 0})">${SVG.emblemGlyph(col ? col.glyph : "all", 14)}</span>
+            <strong style="font-size:14px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(row.title)}</strong>
+          </div>
+          <button class="icon-btn sm" data-action="closeInspector" aria-label="关闭详情">${SVG.close}</button>
+        </div>
+        <div class="inspector-body">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+            ${row.completed
+              ? `<span class="pill done-subtle"><span class="done-ico">${SVG.checkSm}</span>已完成</span>`
+              : `<span class="pill">未完成</span>`}
+            ${row.commission ? `<span class="pill info">委托任务</span>` : ""}
+            ${row.hidden ? `<span class="pill highlight">隐藏成就</span>` : ""}
+            <span class="pill">v${row.version}</span>
+            <span class="pill" style="display:inline-flex;align-items:center;gap:4px">${SVG.primogem(13)} ${row.reward} 原石</span>
+          </div>
+
+          <div style="font-size:13px;color:var(--body-ink);line-height:1.55">${escHtml(row.desc)}</div>
+          <div class="hairline"></div>
+
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div class="prop-row"><span class="prop-k">所属合辑</span><span class="prop-v">${escHtml(col ? col.name : "全部成就")}</span></div>
+            <div class="prop-row"><span class="prop-k">触发类型</span><span class="prop-v">${row.commission ? "每日委托任务" : "常规探索 / 战斗"}</span></div>
+            <div class="prop-row"><span class="prop-k">完成来源</span><span class="prop-v">${row.completed ? sourceLabel(row.source) : "尚未完成"}</span></div>
+            <div class="prop-row"><span class="prop-k">完成时间</span><span class="prop-v">${row.time ? row.time + " (UTC+8)" : (row.completed ? "未记录时间" : "—")}</span></div>
+            <div class="prop-row"><span class="prop-k">当前进度</span><span class="prop-v">${row.current}/${row.target}</span></div>
+          </div>
+
+          ${stages.length > 1 ? `
+            <div class="hairline"></div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <strong style="font-size:13px;color:var(--ink)">多阶段联动（共 ${stages.reduce((s, x) => s + x.reward, 0)} 原石）</strong>
+              ${stages.map(s => `
+                <div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;background:var(--subtle-cell-bg);border:1px solid var(--subtle-cell-border)">
+                  <button class="chk-btn ${s.completed ? "checked" : ""}" style="width:24px;height:24px" data-action="toggleRow" data-id="${s.id}">
+                    ${s.completed ? SVG.checkSq : SVG.emptySq}
+                  </button>
+                  <div style="flex:1;min-width:0;font-size:12px">
+                    <div style="color:var(--ink);font-weight:500">阶段 ${romanStage(s.stage)} · 目标 ${s.target}</div>
+                    <div style="color:var(--muted-ink);font-variant-numeric:tabular-nums">进度 ${s.current}/${s.target}</div>
+                  </div>
+                  <span class="primo-chip" style="min-width:40px;font-size:12px">${SVG.primogem(13)}${s.reward}</span>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
+
+          <div class="hairline"></div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <button class="btn" data-action="toggleRow" data-id="${row.id}">
+              ${row.completed ? "取消完成标记" : "手动标记为已完成"}
+            </button>
+            <button class="btn ghost" data-action="openEncycNotice" data-id="${row.id}">
+              ${SVG.book} 在游戏资料库中查看完整条目
+            </button>
+          </div>
+        </div>
+      </aside>
+    `;
+  }
+
+  /* Shared Optimized PageHeader */
+  function renderOptimizedHeader(extraRight) {
+    const g = computeGlobalStats();
+    const isEmpty = state.bizState === "empty";
+    return `
+      <div class="page-header" data-ac="AC-01">
+        <div class="page-title-wrap">
+          <h1 class="page-title">成就管理</h1>
+          <span class="page-meta-inline">
+            <span>原神 7.3 · ${g.total.toLocaleString()} 项成就</span>
+            <span>·</span>
+            <span>${isEmpty ? "尚未同步" : "上次抓包 12-25 21:40"}</span>
+          </span>
+        </div>
+        <div class="page-actions">
+          ${extraRight || ""}
+          <button class="btn" data-action="exportUiaf">${SVG.download} 导出 UIAF</button>
+          <button class="btn ghost" data-action="openSpecNotice">UIAF 规范</button>
+          <button class="btn ${isEmpty ? "" : "primary"}" data-action="openUiafModal">${SVG.upload} 导入 UIAF</button>
+        </div>
+      </div>
+    `;
+  }
+
+  /* Shared Single-Row PageToolbar (Plan A / B / C unified with AC-06「仅委托任务」) */
+  function renderOptimizedToolbar(showCollectionDropdown) {
+    const groups = getFilteredGroups();
+    const flatRows = groups.flatMap(g => g.rows);
+    const totalCount = flatRows.length;
+    const matchUnfinishedPrimo = flatRows.filter(r => !r.completed).reduce((s, r) => s + r.reward, 0);
+    const activeOverview = getActiveOverview();
+    const allDone = activeOverview.completed >= activeOverview.total && activeOverview.total > 0;
+    const filtered = hasActiveFilter();
+
+    return `
+      <div class="toolbar-card" data-ac="AC-06">
+        <div class="toolbar-left">
+          <div class="seg" role="tablist" aria-label="完成状态筛选">
+            <button class="seg-btn sm ${state.statusFilter === "all" ? "active" : ""}" data-action="setStatus" data-val="all">全部</button>
+            <button class="seg-btn sm ${state.statusFilter === "incomplete" ? "active" : ""}" data-action="setStatus" data-val="incomplete">未完成</button>
+            <button class="seg-btn sm ${state.statusFilter === "complete" ? "active" : ""}" data-action="setStatus" data-val="complete">已完成</button>
+          </div>
+          <button class="chip ${state.hiddenOnly ? "selected" : ""}" data-action="toggleHiddenOnly" aria-pressed="${state.hiddenOnly}">
+            ${SVG.eyeOff} 仅隐藏
+          </button>
+          <button class="chip ${state.commissionOnly ? "selected" : ""}" data-action="toggleCommissionOnly" aria-pressed="${state.commissionOnly}">
+            ${SVG.commission} 仅委托任务
+          </button>
+          ${showCollectionDropdown ? `
+            <div class="compact-field">
+              <label class="compact-field-label" for="planBColSel">合辑</label>
+              <select class="select-ctl sm" id="planBColSel" data-action="selectColDropdown">
+                <option value="all" ${state.selectedCollection === "all" ? "selected" : ""}>全部合辑 (75)</option>
+                ${COLLECTIONS.map(c => `<option value="${c.id}" ${state.selectedCollection === c.id ? "selected" : ""}>${escHtml(c.name)}</option>`).join("")}
+              </select>
+            </div>
+          ` : ""}
+          <div class="compact-field">
+            <label class="compact-field-label" for="verSel">版本</label>
+            <select class="select-ctl sm" id="verSel" data-action="setVersion">
+              <option value="all" ${state.versionFilter === "all" ? "selected" : ""}>全部版本 (53)</option>
+              ${VERSIONS.map(v => `<option value="${v}" ${state.versionFilter === v ? "selected" : ""}>v${v}</option>`).join("")}
+            </select>
+          </div>
+          <div class="compact-field">
+            <label class="compact-field-label" for="sortSel">排序</label>
+            <select class="select-ctl sm" id="sortSel" data-action="setSort">
+              <option value="default" ${state.sortBy === "default" ? "selected" : ""}>默认目录序</option>
+              <option value="incomplete" ${state.sortBy === "incomplete" ? "selected" : ""}>未完成优先</option>
+              <option value="rewardDesc" ${state.sortBy === "rewardDesc" ? "selected" : ""}>原石从高到低</option>
+              <option value="versionDesc" ${state.sortBy === "versionDesc" ? "selected" : ""}>版本从新到旧</option>
+            </select>
+          </div>
+        </div>
+        <div class="toolbar-right">
+          <div class="compact-field">
+            <label class="compact-field-label" for="achSearch">搜索</label>
+            <input id="achSearch" class="text-input sm" style="width:210px" placeholder="名称、描述或编号" value="${escHtml(state.searchQuery)}" data-action="searchInput" />
+          </div>
+          ${filtered ? `<button class="btn xs ghost" data-action="resetFilters">重置</button>` : ""}
+          ${state.selectedCollection !== "all" ? `
+            <button class="btn xs" data-action="openBatchModal">
+              ${allDone ? "取消全选本合辑" : "全选本合辑"}
+            </button>
+          ` : `<span class="review-meta">匹配 ${totalCount} 项${matchUnfinishedPrimo > 0 ? " · 待领 " + matchUnfinishedPrimo + " 原石" : ""}</span>`}
+        </div>
+      </div>
+    `;
+  }
+
+  /* Shared Empty State */
+  function renderEmptyProgressCard() {
+    return `
+      <div class="card" style="flex:1;justify-content:center" data-ac="AC-09">
+        <div class="empty-state">
+          <div class="empty-icon-wrap">${SVG.trophy}</div>
+          <h2 class="card-heading">尚未同步成就进度</h2>
+          <div style="font-size:13px;color:var(--muted-ink)">导入 UIAF 记录或通过内置抓包获取后，将自动汇总 75 个合辑与原石进度。</div>
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <button class="btn primary" data-action="openUiafModal">${SVG.upload} 导入 UIAF 文件</button>
+            <button class="btn" data-action="simulateCaptureSync">模拟内置抓包同步</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderNoMatchState() {
+    return `
+      <div class="empty-state">
+        <div class="empty-icon-wrap">${SVG.search}</div>
+        <h2 class="card-heading">未找到匹配的成就</h2>
+        <div style="font-size:13px;color:var(--muted-ink)">当前筛选条件下没有结果，可清除筛选或切换其他合辑。</div>
+        <button class="btn primary" data-action="resetFilters">重置筛选</button>
+      </div>
+    `;
+  }
+
+  /* =========================================================
+     PLAN A (RECOMMENDED): Master-Detail Collection Workbench
+     ========================================================= */
+  function renderPlanA() {
+    if (state.bizState === "empty") {
+      return renderShell(`
+        ${renderOptimizedHeader()}
+        ${renderEmptyProgressCard()}
+      `, true);
+    }
+
+    const gStats = computeGlobalStats();
+    const ov = getActiveOverview();
+    const pct = ov.total > 0 ? Math.round((ov.completed / ov.total) * 100) : 0;
+    const remainPrimo = Math.max(0, ov.totalPrimo - ov.earned);
+    const remainCount = Math.max(0, ov.total - ov.completed);
+    const groups = getFilteredGroups();
+    const flatRows = groups.flatMap(g => g.rows);
+    const filterSummary = state.commissionOnly || state.hiddenOnly
+      ? `当前筛选：${[state.commissionOnly ? "仅委托任务" : "", state.hiddenOnly ? "仅隐藏" : ""].filter(Boolean).join(" + ")} · 匹配 ${flatRows.length} 项（待领 ${flatRows.filter(r => !r.completed).reduce((s, r) => s + r.reward, 0)} 原石）`
+      : `当前展示 ${groups.length} 组 · ${flatRows.length} 项（多阶段组可点击展开/折叠）`;
+
+    const qCol = state.colSearch.trim().toLowerCase();
+    const visibleCols = COLLECTIONS.filter(c => {
+      if (qCol && !c.name.toLowerCase().includes(qCol)) return false;
+      const st = computeCollectionStats(c);
+      if (state.colTag === "unfinished" && st.completed >= st.total) return false;
+      if (state.colTag === "region" && c.tag !== "region") return false;
+      if (state.colTag === "combat" && c.tag !== "combat") return false;
+      return true;
+    });
+
+    const railHtml = `
+      <aside class="col-rail" aria-label="成就合辑目录" data-ac="AC-04">
+        <div class="col-rail-head">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <strong style="font-size:14px;color:var(--ink)">成就合辑</strong>
+            <span class="review-meta">75 辑</span>
+          </div>
+          <input class="text-input sm" placeholder="筛选合辑名称" value="${escHtml(state.colSearch)}" data-action="colSearchInput" aria-label="筛选合辑名称" />
+          <div style="display:flex;gap:4px;flex-wrap:wrap">
+            ${[
+              ["all", "全部"],
+              ["unfinished", "未满"],
+              ["region", "地区"],
+              ["combat", "挑战"]
+            ].map(([k, lbl]) => `
+              <button class="chip ${state.colTag === k ? "selected" : ""}" style="height:24px;padding:0 8px;font-size:11px" data-action="setColTag" data-val="${k}">${lbl}</button>
+            `).join("")}
+          </div>
+        </div>
+        <div class="col-rail-list" data-ac="AC-03">
+          <button class="col-item" aria-selected="${state.selectedCollection === "all"}" data-action="selectCol" data-col="all">
+            <span class="col-emblem" style="background:var(--cat-0)">${SVG.emblemGlyph("all", 16)}</span>
+            <div class="col-info">
+              <div class="col-name-row">
+                <span class="col-name">全部成就</span>
+                <span style="font-size:11px;font-variant-numeric:tabular-nums">${Math.round((gStats.completed / gStats.total) * 100)}%</span>
+              </div>
+              <div class="col-sub">
+                <span>${gStats.completed}/${gStats.total}</span>
+                <span style="display:inline-flex;align-items:center;gap:3px">${SVG.primogem(12)}${gStats.earned.toLocaleString()}</span>
+              </div>
+              <div class="prog-track thin"><div class="prog-fill" style="width:${Math.round((gStats.completed / gStats.total) * 100)}%"></div></div>
+            </div>
+          </button>
+          <div class="hairline" style="margin:4px 0"></div>
+          ${visibleCols.map(c => {
+            const st = computeCollectionStats(c);
+            const cpct = st.total > 0 ? Math.round((st.completed / st.total) * 100) : 0;
+            const full = st.completed >= st.total;
+            return `
+              <button class="col-item" aria-selected="${state.selectedCollection === c.id}" data-action="selectCol" data-col="${c.id}">
+                <span class="col-emblem" style="background:var(--cat-${c.catIdx})">${SVG.emblemGlyph(c.glyph, 16)}</span>
+                <div class="col-info">
+                  <div class="col-name-row">
+                    <span class="col-name">${escHtml(c.name)}</span>
+                    ${full ? `<span style="color:var(--positive-ink);display:inline-flex" title="已全部完成">${SVG.checkSm}</span>` : `<span style="font-size:11px;font-variant-numeric:tabular-nums">${cpct}%</span>`}
+                  </div>
+                  <div class="col-sub">
+                    <span>${st.completed}/${st.total}</span>
+                    <span style="display:inline-flex;align-items:center;gap:3px">${SVG.primogem(12)}${st.earned}/${st.totalPrimo}</span>
+                  </div>
+                  <div class="prog-track thin"><div class="prog-fill ${full ? "positive" : ""}" style="width:${cpct}%"></div></div>
+                </div>
+              </button>
+            `;
+          }).join("")}
+        </div>
+      </aside>
+    `;
+
+    const kpiHtml = `
+      <section class="kpi-strip" aria-label="当前合辑进度总览" data-ac="AC-05">
+        <div class="kpi-title-block">
+          <span class="col-emblem lg" style="background:var(--cat-${ov.catIdx})">${SVG.emblemGlyph(ov.glyph, 22)}</span>
+          <div style="min-width:0;display:flex;flex-direction:column;gap:2px">
+            <strong style="font-size:16px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(ov.name)}</strong>
+            <span class="review-meta">剩余 ${remainCount} 项未完成</span>
+          </div>
+        </div>
+        <div class="kpi-cells">
+          <div class="kpi-cell">
+            <span class="kpi-label"><span>完成进度</span><span>${pct}%</span></span>
+            <span class="kpi-val">${ov.completed.toLocaleString()} / ${ov.total.toLocaleString()}</span>
+            <div class="prog-track thin"><div class="prog-fill" style="width:${pct}%"></div></div>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label"><span>已获原石</span></span>
+            <span class="kpi-val">${SVG.primogem(16)} ${ov.earned.toLocaleString()}</span>
+            <span class="kpi-sub">总计 ${ov.totalPrimo.toLocaleString()} 原石</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label"><span>剩余可获原石</span></span>
+            <span class="kpi-val accent">${SVG.primogem(16)} ${remainPrimo.toLocaleString()}</span>
+            <span class="kpi-sub">约合 ${(remainPrimo / 160).toFixed(1)} 抽</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label"><span>隐藏成就</span><span>${ov.hiddenTotal ? Math.round((ov.hiddenDone / ov.hiddenTotal) * 100) : 0}%</span></span>
+            <span class="kpi-val">${ov.hiddenDone} / ${ov.hiddenTotal}</span>
+            <div class="prog-track thin"><div class="prog-fill muted" style="width:${ov.hiddenTotal ? Math.round((ov.hiddenDone / ov.hiddenTotal) * 100) : 0}%"></div></div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    const listHtml = `
+      <section class="list-panel" aria-label="成就条目列表">
+        <div class="list-scroll">
+          ${groups.length ? groups.map((g, i) => renderOptimizedGroup(g, i)).join("") : renderNoMatchState()}
+        </div>
+        ${groups.length ? `
+          <div class="list-footer">
+            <span>${escHtml(filterSummary)}</span>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button class="btn xs" disabled>${SVG.chevLeft} 上一页</button>
+              <span class="pill accent">1</span>
+              <span class="pill">2</span>
+              <span class="pill">3</span>
+              <button class="btn xs">下一页 ${SVG.chevRight}</button>
+            </div>
+          </div>
+        ` : ""}
+      </section>
+    `;
+
+    return renderShell(`
+      ${renderOptimizedHeader()}
+      <div class="workbench-split">
+        ${railHtml}
+        <div class="work-main">
+          ${kpiHtml}
+          ${renderOptimizedToolbar(false)}
+          ${listHtml}
+        </div>
+        ${renderInspector()}
+      </div>
+    `, true);
+  }
+
+  /* =========================================================
+     PLAN B: Full-Width Dense Data Table + Slide-over Inspector
+     ========================================================= */
+  function renderPlanB() {
+    if (state.bizState === "empty") {
+      return renderShell(`
+        ${renderOptimizedHeader()}
+        ${renderEmptyProgressCard()}
+      `, true);
+    }
+
+    const gStats = computeGlobalStats();
+    const remainPrimo = gStats.totalPrimo - gStats.earned;
+    const groups = getFilteredGroups();
+    const flatRows = groups.flatMap(g => g.rows);
+
+    const tabsHtml = `
+      <div class="page-tabs" role="tablist">
+        <button class="tab-btn" role="tab" aria-selected="${state.planBTab === "list"}" data-action="setPlanBTab" data-val="list">
+          成就明细 <span class="pill">${gStats.completed}/${gStats.total}</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="${state.planBTab === "collections"}" data-action="setPlanBTab" data-val="collections">
+          全部 75 合辑 <span class="pill">剩余 ${remainPrimo.toLocaleString()} 原石</span>
+        </button>
+      </div>
+    `;
+
+    let bodyHtml = "";
+    if (state.planBTab === "collections") {
+      bodyHtml = `
+        <div class="list-panel" data-ac="AC-04">
+          <div class="list-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:34%">成就合辑</th>
+                  <th style="width:16%">进度</th>
+                  <th style="width:20%">完成率</th>
+                  <th class="num" style="width:15%">已获原石</th>
+                  <th class="num" style="width:15%">剩余可获</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${COLLECTIONS.map(c => {
+                  const st = computeCollectionStats(c);
+                  const pct = Math.round((st.completed / st.total) * 100);
+                  const rem = st.totalPrimo - st.earned;
+                  return `
+                    <tr style="cursor:pointer" data-action="planBDrillCol" data-col="${c.id}">
+                      <td>
+                        <div style="display:flex;align-items:center;gap:10px">
+                          <span class="col-emblem sm" style="background:var(--cat-${c.catIdx})">${SVG.emblemGlyph(c.glyph, 14)}</span>
+                          <strong style="color:var(--ink)">${escHtml(c.name)}</strong>
+                          ${st.completed >= st.total ? `<span class="pill done-subtle"><span class="done-ico">${SVG.checkSm}</span>已满</span>` : ""}
+                        </div>
+                      </td>
+                      <td style="font-variant-numeric:tabular-nums">${st.completed} / ${st.total}</td>
+                      <td>
+                        <div style="display:flex;align-items:center;gap:8px">
+                          <div class="prog-track thin" style="flex:1"><div class="prog-fill ${pct === 100 ? "positive" : ""}" style="width:${pct}%"></div></div>
+                          <span style="font-size:12px;width:36px;text-align:right;font-variant-numeric:tabular-nums">${pct}%</span>
+                        </div>
+                      </td>
+                      <td class="num"><span style="display:inline-flex;align-items:center;gap:4px">${SVG.primogem(14)}${st.earned}</span></td>
+                      <td class="num" style="color:${rem > 0 ? "var(--nav-active-ink)" : "var(--muted-ink)"};font-weight:${rem > 0 ? 600 : 400}">${rem > 0 ? "+" + rem : "0"}</td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } else {
+      bodyHtml = `
+        ${renderOptimizedToolbar(true)}
+        <div class="workbench-split">
+          <div class="list-panel" style="flex:1">
+            <div class="list-scroll">
+              ${flatRows.length ? `
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width:46px"></th>
+                      <th style="width:38%">成就名称与描述</th>
+                      <th style="width:18%">所属合辑</th>
+                      <th class="sortable" style="width:8%" data-action="setSort" data-val="versionDesc">版本 ↕</th>
+                      <th style="width:12%">阶段 / 进度</th>
+                      <th class="num sortable" style="width:9%" data-action="setSort" data-val="rewardDesc">原石 ↕</th>
+                      <th style="width:12%">状态与来源</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${flatRows.map(r => {
+                      const col = getCollectionById(r.group);
+                      const isSel = state.inspectorId === r.id;
+                      return `
+                        <tr class="${isSel ? "selected-row" : ""}" style="cursor:pointer" data-action="openInspector" data-id="${r.id}">
+                          <td>
+                            <button class="chk-btn ${r.completed ? "checked" : ""}" style="width:28px;height:28px" data-action="toggleRow" data-id="${r.id}">
+                              ${r.completed ? SVG.checkSq : SVG.emptySq}
+                            </button>
+                          </td>
+                          <td>
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                              <strong style="color:var(--ink)">${escHtml(r.title)}</strong>
+                              ${r.stages > 1 ? `<span class="pill">${romanStage(r.stage)}</span>` : ""}
+                              ${r.commission ? `<span class="pill info">委托任务</span>` : ""}
+                              ${r.hidden ? `<span class="pill highlight">隐藏</span>` : ""}
+                            </div>
+                            <div style="font-size:12px;color:var(--muted-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(r.desc)}</div>
+                          </td>
+                          <td>
+                            <div style="display:flex;align-items:center;gap:6px">
+                              <span class="col-emblem sm" style="background:var(--cat-${col ? col.catIdx : 0})">${SVG.emblemGlyph(col ? col.glyph : "all", 13)}</span>
+                              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(col ? col.name : "")}</span>
+                            </div>
+                          </td>
+                          <td style="font-variant-numeric:tabular-nums">v${r.version}</td>
+                          <td style="font-variant-numeric:tabular-nums">${r.current}/${r.target}</td>
+                          <td class="num"><span style="display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--ink)">${SVG.primogem(14)}${r.reward}</span></td>
+                          <td>
+                            ${r.completed
+                              ? `<span class="pill done-subtle"><span class="done-ico">${SVG.checkSm}</span>${sourceLabel(r.source)}</span>`
+                              : `<span class="review-meta">待完成</span>`}
+                          </td>
+                        </tr>
+                      `;
+                    }).join("")}
+                  </tbody>
+                </table>
+              ` : renderNoMatchState()}
+            </div>
+            ${flatRows.length ? `
+              <div class="list-footer">
+                <span>全表共匹配 ${flatRows.length} 条${state.commissionOnly ? "（已启用仅委托任务）" : ""} · 点击任意行可在右侧打开详情抽屉</span>
+                <span>剩余可获原石 ${remainPrimo.toLocaleString()}</span>
+              </div>
+            ` : ""}
+          </div>
+          ${renderInspector()}
+        </div>
+      `;
+    }
+
+    return renderShell(`
+      ${renderOptimizedHeader()}
+      ${tabsHtml}
+      ${bodyHtml}
+    `, true);
+  }
+
+  /* =========================================================
+     PLAN C: Global Overview Header + Collection Matrix Drill-Down
+     ========================================================= */
+  function renderPlanC() {
+    if (state.bizState === "empty") {
+      return renderShell(`
+        ${renderOptimizedHeader()}
+        ${renderEmptyProgressCard()}
+      `, true);
+    }
+
+    const g = computeGlobalStats();
+    const gPct = Math.round((g.completed / g.total) * 100);
+    const remainPrimo = g.totalPrimo - g.earned;
+    const groups = getFilteredGroups();
+    const flatRows = groups.flatMap(gItem => gItem.rows);
+
+    const modeSwitch = `
+      <div class="seg" role="tablist" aria-label="浏览模式">
+        <button class="seg-btn sm ${state.planCMode === "matrix" ? "active" : ""}" data-action="setPlanCMode" data-val="matrix">合辑矩阵</button>
+        <button class="seg-btn sm ${state.planCMode === "list" ? "active" : ""}" data-action="setPlanCMode" data-val="list">成就清单</button>
+      </div>
+    `;
+
+    const globalHeader = `
+      <section class="kpi-strip" data-ac="AC-05">
+        <div class="kpi-title-block">
+          <span class="col-emblem lg" style="background:var(--cat-0)">${SVG.emblemGlyph("all", 22)}</span>
+          <div style="display:flex;flex-direction:column;gap:2px">
+            <strong style="font-size:16px;color:var(--ink)">全目录成就总览</strong>
+            <span class="review-meta">75 个合辑 · 覆盖 v1.0 – v7.3</span>
+          </div>
+        </div>
+        <div class="kpi-cells">
+          <div class="kpi-cell">
+            <span class="kpi-label"><span>总达成率</span><span>${gPct}%</span></span>
+            <span class="kpi-val">${g.completed.toLocaleString()} / ${g.total.toLocaleString()}</span>
+            <div class="prog-track thin"><div class="prog-fill" style="width:${gPct}%"></div></div>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label"><span>已获原石</span></span>
+            <span class="kpi-val">${SVG.primogem(16)} ${g.earned.toLocaleString()}</span>
+            <span class="kpi-sub">总原石池 ${g.totalPrimo.toLocaleString()}</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label"><span>剩余可挖原石</span></span>
+            <span class="kpi-val accent">${SVG.primogem(16)} ${remainPrimo.toLocaleString()}</span>
+            <span class="kpi-sub">剩余 ${g.total - g.completed} 项</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label"><span>隐藏成就</span></span>
+            <span class="kpi-val">${g.hiddenDone} / ${g.hiddenTotal}</span>
+            <div class="prog-track thin"><div class="prog-fill muted" style="width:${Math.round((g.hiddenDone / g.hiddenTotal) * 100)}%"></div></div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    let contentHtml = "";
+    if (state.planCMode === "matrix") {
+      contentHtml = `
+        <section class="list-panel" data-ac="AC-04">
+          <div style="padding:10px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <strong style="font-size:14px;color:var(--ink)">选择合辑进入盘点</strong>
+              <span class="review-meta">点击任意合辑卡片直接钻取该合辑成就清单，或点右上角「成就清单」全局筛选委托任务</span>
+            </div>
+            <input class="text-input sm" style="width:240px" placeholder="筛选合辑名称" value="${escHtml(state.colSearch)}" data-action="colSearchInput" />
+          </div>
+          <div class="list-scroll">
+            <div class="matrix-grid" data-ac="AC-03">
+              ${COLLECTIONS.filter(c => !state.colSearch.trim() || c.name.toLowerCase().includes(state.colSearch.trim().toLowerCase())).map(c => {
+                const st = computeCollectionStats(c);
+                const pct = Math.round((st.completed / st.total) * 100);
+                const rem = st.totalPrimo - st.earned;
+                const full = st.completed >= st.total;
+                return `
+                  <button class="matrix-card" data-action="planCDrill" data-col="${c.id}">
+                    <div class="matrix-top">
+                      <span class="col-emblem lg" style="background:var(--cat-${c.catIdx})">${SVG.emblemGlyph(c.glyph, 22)}</span>
+                      <div style="flex:1;min-width:0">
+                        <div style="font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(c.name)}</div>
+                        <div class="review-meta">${st.completed}/${st.total} 项 · ${pct}%</div>
+                      </div>
+                      ${full ? `<span class="pill done-subtle"><span class="done-ico">${SVG.checkSm}</span>已满</span>` : ""}
+                    </div>
+                    <div class="prog-track thin"><div class="prog-fill ${full ? "positive" : ""}" style="width:${pct}%"></div></div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;font-variant-numeric:tabular-nums">
+                      <span style="display:inline-flex;align-items:center;gap:4px;color:var(--body-ink)">${SVG.primogem(13)} ${st.earned}/${st.totalPrimo}</span>
+                      <span style="color:${rem > 0 ? "var(--nav-active-ink)" : "var(--muted-ink)"};font-weight:${rem > 0 ? 600 : 400}">${rem > 0 ? "剩余 " + rem + " 原石" : "已领完"}</span>
+                    </div>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        </section>
+      `;
+    } else {
+      const ov = getActiveOverview();
+      contentHtml = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0">
+          <div style="display:flex;align-items:center;gap:8px">
+            <button class="btn sm" data-action="setPlanCMode" data-val="matrix">${SVG.chevLeft} 返回合辑矩阵</button>
+            <span class="col-emblem sm" style="background:var(--cat-${ov.catIdx})">${SVG.emblemGlyph(ov.glyph, 14)}</span>
+            <strong style="font-size:15px;color:var(--ink)">${escHtml(ov.name)}</strong>
+            <span class="review-meta">${ov.completed}/${ov.total} · 已获 ${ov.earned}/${ov.totalPrimo} 原石</span>
+          </div>
+        </div>
+        ${renderOptimizedToolbar(false)}
+        <div class="workbench-split">
+          <section class="list-panel" style="flex:1">
+            <div class="list-scroll">
+              ${groups.length ? groups.map((gItem, i) => renderOptimizedGroup(gItem, i)).join("") : renderNoMatchState()}
+            </div>
+            ${groups.length ? `
+              <div class="list-footer">
+                <span>当前清单匹配 ${flatRows.length} 项${state.commissionOnly ? "（仅委托任务）" : ""}</span>
+                <span>待领 ${flatRows.filter(r => !r.completed).reduce((s, r) => s + r.reward, 0)} 原石</span>
+              </div>
+            ` : ""}
+          </section>
+          ${renderInspector()}
+        </div>
+      `;
+    }
+
+    return renderShell(`
+      ${renderOptimizedHeader(modeSwitch)}
+      ${globalHeader}
+      ${contentHtml}
+    `, true);
+  }
+
+  /* =========================================================
+     BASELINE: Faithful Reproduction of Current AchievementsPage.tsx
+     ========================================================= */
+  function renderBaseline() {
+    const ov = getActiveOverview();
+    const pct = ov.total > 0 ? Math.round((ov.completed / ov.total) * 100) : 0;
+    const groups = getFilteredGroups();
+
+    return renderShell(`
+      <div class="page-header">
+        <h1 class="page-title">成就管理</h1>
+      </div>
+
+      <div class="baseline-op-card" data-ac="AC-01">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <span style="font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums">当前游戏 UID：100482916</span>
+          <div style="display:flex;gap:8px">
+            <button class="btn" data-action="openSpecNotice">UIAF 规范</button>
+            <button class="btn" data-action="exportUiaf">导出 UIAF</button>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span style="width:96px;font-size:13px;color:var(--muted-ink);flex-shrink:0">UIAF 文件路径</span>
+          <input class="text-input" style="width:520px" placeholder="选择或输入 UIAF 文件路径" value="${escHtml(state.uiafFilePicked)}" readonly />
+          <button class="btn" data-action="openUiafModal">选择文件…</button>
+          <button class="btn primary" data-action="openUiafModal">导入 UIAF</button>
+        </div>
+      </div>
+
+      <div class="alert-banner accent" data-ac="AC-02">
+        ${SVG.checkCircle}
+        <span>已导出 UID 100482916 的 UIAF：C:\\Users\\Traveler\\AppData\\Roaming\\Genshin-Go\\AchievementExports\\UIAF-100482916.json</span>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <strong style="font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums">UID 100482916 的成就合辑</strong>
+        <span style="font-size:12px;color:var(--muted-ink)">成就目录 · 原神 7.3</span>
+      </div>
+
+      ${state.bizState === "empty" ? `
+        <div class="card" data-ac="AC-09">
+          <div class="empty-state" style="padding:24px">
+            <h2 class="card-heading">暂无成就进度</h2>
+            <button class="btn primary" data-action="openUiafModal">选择 UIAF 文件</button>
+          </div>
+        </div>
+      ` : ""}
+
+      <div style="display:flex;align-items:flex-start;gap:12px">
+        <div style="width:268px;flex-shrink:0;display:flex;flex-direction:column;gap:6px" data-ac="AC-04">
+          <h3 class="card-heading">成就合辑</h3>
+          <button class="btn" style="height:auto;padding:8px 10px;justify-content:flex-start;flex-direction:column;align-items:flex-start;gap:2px;${state.selectedCollection === "all" ? "background:var(--nav-active-bg);color:var(--nav-active-ink)" : ""}" data-action="selectCol" data-col="all">
+            <span style="font-size:13px;font-weight:500">全部成就</span>
+            <span style="font-size:11px;color:var(--muted-ink);font-variant-numeric:tabular-nums">已完成 1384/1923 · 原石 10865/14535</span>
+          </button>
+          ${COLLECTIONS.slice(0, 8).map(c => {
+            const st = computeCollectionStats(c);
+            const sel = state.selectedCollection === c.id;
+            return `
+              <button class="btn" style="height:auto;padding:8px 10px;justify-content:flex-start;flex-direction:column;align-items:flex-start;gap:2px;${sel ? "background:var(--nav-active-bg);color:var(--nav-active-ink)" : ""}" data-action="selectCol" data-col="${c.id}">
+                <span style="font-size:13px;font-weight:500">${escHtml(c.name)}</span>
+                <span style="font-size:11px;color:var(--muted-ink);font-variant-numeric:tabular-nums">已完成 ${st.completed}/${st.total} · 原石 ${st.earned}/${st.totalPrimo}</span>
+              </button>
+            `;
+          }).join("")}
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted-ink);padding-top:4px">
+            <span>第 1 / 4 页</span>
+            <button class="btn xs">下一页合辑</button>
+          </div>
+        </div>
+
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+          <div class="card" data-ac="AC-05">
+            <div style="display:flex;align-items:center;gap:12px">
+              <span style="color:var(--muted-ink)">${SVG.trophy}</span>
+              <div>
+                <div style="font-size:16px;font-weight:600;color:var(--ink)">${escHtml(ov.name)}</div>
+                <div style="font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums">已完成 ${ov.completed}/${ov.total} · ${pct}%</div>
+              </div>
+            </div>
+            <div><span class="pill info" data-ac="AC-03">原石 ${ov.earned}/${ov.totalPrimo}</span></div>
+            <div style="display:flex;flex-direction:column;gap:4px">
+              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted-ink)"><span>总进度</span><span>${pct}%</span></div>
+              <div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px">
+              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted-ink)"><span>隐藏成就</span><span>${ov.hiddenDone}/${ov.hiddenTotal}</span></div>
+              <div class="prog-track"><div class="prog-fill muted" style="width:${ov.hiddenTotal ? Math.round((ov.hiddenDone / ov.hiddenTotal) * 100) : 0}%"></div></div>
+            </div>
+          </div>
+
+          <div class="card compact" data-ac="AC-06">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+              <button class="chip ${state.statusFilter === "all" ? "selected" : ""}" data-action="setStatus" data-val="all">全部 (1923)</button>
+              <button class="chip ${state.statusFilter === "incomplete" ? "selected" : ""}" data-action="setStatus" data-val="incomplete">未完成 (539)</button>
+              <button class="chip ${state.statusFilter === "complete" ? "selected" : ""}" data-action="setStatus" data-val="complete">已完成 (1384)</button>
+              <button class="chip ${state.hiddenOnly ? "selected" : ""}" data-action="toggleHiddenOnly">仅隐藏成就</button>
+              <button class="chip selected" data-action="toggleBaselineVer">版本：全部版本（展开 53 颗）</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;max-width:320px">
+              <span style="font-size:12px;color:var(--muted-ink)">搜索成就</span>
+              <input class="text-input sm" placeholder="搜索成就名称或描述" value="${escHtml(state.searchQuery)}" data-action="searchInput" />
+            </div>
+            ${state.baselineVerOpen ? `
+              <div class="baseline-ver-wall">
+                <span class="chip selected">全部版本</span>
+                ${BASELINE_VERSIONS.map(v => `<span class="chip">v${v}</span>`).join("")}
+              </div>
+            ` : ""}
+          </div>
+
+          <div class="card compact" data-ac="AC-07">
+            ${groups.slice(0, 3).map(g => g.multi ? `
+              <div class="baseline-ms-box">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <button class="chk-btn" data-action="toggleGroup" data-gid="${g.id}">${g.checked === "true" ? SVG.checkSq : g.checked === "mixed" ? SVG.minusSq : SVG.emptySq}</button>
+                  <strong style="font-size:14px;font-weight:500">${escHtml(g.title)} · 共 ${g.totalReward} 原石 · 已完成 ${g.doneCount}/${g.totalStages} 阶段</strong>
+                </div>
+                ${g.rows.map(r => `
+                  <div style="border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:4px" data-ac="AC-08">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                      <div style="display:flex;align-items:center;gap:8px">
+                        <button class="chk-btn" data-action="toggleRow" data-id="${r.id}">${r.completed ? SVG.checkSq : SVG.emptySq}</button>
+                        <strong style="font-size:14px">${escHtml(r.title)}</strong>
+                        ${r.completed ? `<span class="pill accent">已完成</span>` : ""}
+                        <span class="pill">${romanStage(r.stage)}</span>
+                      </div>
+                      <span style="font-size:12px;color:var(--muted-ink)">原石 ${r.reward}</span>
+                    </div>
+                    <div style="font-size:13px;color:var(--muted-ink)">${escHtml(r.desc)}</div>
+                    <div style="font-size:12px;color:var(--muted-ink)">第 ${r.stage} 阶段 · 目标 ${r.target} · ${r.current ? "进度 " + r.current : "进度未记录"}</div>
+                    ${r.completed ? `<div style="font-size:12px;color:var(--muted-ink)">完成时间未知 · 来源：${sourceLabel(r.source)}</div>` : ""}
+                    <div><button class="quiet-link" data-action="openEncycNotice" data-id="${r.id}">查看资料</button></div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : g.rows.map(r => `
+              <div style="border-bottom:1px solid var(--border);padding:8px 0;display:flex;flex-direction:column;gap:4px">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <button class="chk-btn" data-action="toggleRow" data-id="${r.id}">${r.completed ? SVG.checkSq : SVG.emptySq}</button>
+                    <strong style="font-size:14px">${escHtml(r.title)}</strong>
+                    ${r.completed ? `<span class="pill accent">已完成</span>` : ""}
+                    ${r.hidden ? `<span class="pill highlight">隐藏</span>` : ""}
+                  </div>
+                  <span style="font-size:12px;color:var(--muted-ink)">原石 ${r.reward}</span>
+                </div>
+                <div style="font-size:13px;color:var(--muted-ink)">${escHtml(r.desc)}</div>
+                <div style="font-size:12px;color:var(--muted-ink)">${r.current ? "进度 " + r.current : "进度未记录"}</div>
+                <div><button class="quiet-link" data-action="openEncycNotice" data-id="${r.id}">查看资料</button></div>
+              </div>
+            `).join("")).join("")}
+          </div>
+        </div>
+      </div>
+    `, false);
+  }
+
+  /* Render Review Strip (AC-01 ~ AC-10) & Apply Bidirectional Highlights */
+  function renderAcStrip() {
+    const strip = document.getElementById("acStrip");
+    strip.innerHTML = AC_ITEMS.map(item => `
+      <button class="ac-chip ${state.activeAc === item.id ? "active" : ""}" data-ac-btn="${item.id}" title="${escHtml(item.short)}">
+        <span>${item.id}</span>
+        <span>${escHtml(item.short)}</span>
+      </button>
+    `).join("");
+
+    const detail = document.getElementById("acDetailBar");
+    const current = AC_ITEMS.find(x => x.id === state.activeAc);
+    if (!current) {
+      detail.style.display = "none";
+      return;
+    }
+    detail.style.display = "flex";
+    detail.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="ac-detail-tag">${current.id} · ${escHtml(current.boundary)}</span>
+        <span><strong>现状：</strong>${escHtml(current.problem)}</span>
+        <span><strong>优化：</strong>${escHtml(current.fix)}</span>
+      </div>
+      <button class="btn xs ghost" data-action="clearAc">清除高亮</button>
+    `;
+  }
+
+  function applyAcHighlight() {
+    const win = document.getElementById("ggWindow");
+    win.querySelectorAll(".ac-highlight").forEach(el => el.classList.remove("ac-highlight"));
+    win.querySelectorAll(".ac-pin").forEach(el => el.remove());
+    if (!state.activeAc) return;
+    const item = AC_ITEMS.find(x => x.id === state.activeAc);
+    if (!item) return;
+    const targets = win.querySelectorAll(item.selector);
+    targets.forEach((el, idx) => {
+      el.classList.add("ac-highlight");
+      if (idx === 0) {
+        const pin = document.createElement("span");
+        pin.className = "ac-pin";
+        pin.textContent = item.id;
+        el.appendChild(pin);
+        if (typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ block: "nearest" });
+        }
+      }
+    });
+  }
+
+  function syncReviewControls() {
+    document.getElementById("reviewHost").setAttribute("data-theme", state.theme);
+    document.querySelectorAll("#planSwitcher .seg-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.plan === state.plan);
+      b.setAttribute("aria-selected", String(b.dataset.plan === state.plan));
+    });
+    document.querySelectorAll("#stateSwitcher .seg-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.state === state.bizState);
+      b.setAttribute("aria-selected", String(b.dataset.state === state.bizState));
+    });
+    document.querySelectorAll("#themeSwitcher .seg-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.themeVal === state.theme);
+      b.setAttribute("aria-selected", String(b.dataset.themeVal === state.theme));
+    });
+    document.querySelectorAll("#scaleSwitcher .seg-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.scale === state.scaleMode);
+      b.setAttribute("aria-selected", String(b.dataset.scale === state.scaleMode));
+    });
+    renderAcStrip();
+  }
+
+  function render() {
+    syncReviewControls();
+    const win = document.getElementById("ggWindow");
+    let html = "";
+    if (state.plan === "baseline") html = renderBaseline();
+    else if (state.plan === "planB") html = renderPlanB();
+    else if (state.plan === "planC") html = renderPlanC();
+    else html = renderPlanA();
+    win.innerHTML = html;
+    applyAcHighlight();
+
+    if (state.uiafModalOpen || state.batchModal) {
+      const cancelBtn = document.getElementById("modalCancelBtn");
+      if (cancelBtn) cancelBtn.focus();
+    }
+  }
+
+  /* True 1920x1280 Proportional Scaling via ResizeObserver */
+  function updateCanvasScale() {
+    const outer = document.getElementById("stageOuter");
+    const vp = document.getElementById("stageViewport");
+    const win = document.getElementById("ggWindow");
+    const readout = document.getElementById("scaleReadout");
+    if (!outer || !vp || !win) return;
+
+    if (state.scaleMode === "100") {
+      outer.classList.add("scale-100");
+      win.style.transform = "scale(1)";
+      vp.style.width = "1920px";
+      vp.style.height = "1280px";
+      readout.textContent = "1920×1280 (100%)";
+    } else {
+      outer.classList.remove("scale-100");
+      const avail = Math.max(320, outer.clientWidth - 24);
+      const scale = Math.min(1, avail / 1920);
+      win.style.transform = `scale(${scale})`;
+      vp.style.width = `${Math.round(1920 * scale)}px`;
+      vp.style.height = `${Math.round(1280 * scale)}px`;
+      readout.textContent = `1920×1280 (${Math.round(scale * 100)}%)`;
+    }
+  }
+
+  /* Apply preset business state */
+  function applyBizState(next) {
+    state.bizState = next;
+    state.uiafModalOpen = false;
+    state.batchModal = null;
+    if (next === "normal") {
+      state.statusFilter = "all";
+      state.hiddenOnly = false;
+      state.commissionOnly = false;
+      state.versionFilter = "all";
+      state.sortBy = "default";
+      state.searchQuery = "";
+    } else if (next === "commissionFilter") {
+      state.selectedCollection = "all";
+      state.statusFilter = "incomplete";
+      state.hiddenOnly = false;
+      state.commissionOnly = true;
+      state.versionFilter = "all";
+      state.sortBy = "versionDesc";
+      state.searchQuery = "";
+      if (state.plan === "planC") state.planCMode = "list";
+      if (state.plan === "planB") state.planBTab = "list";
+    } else if (next === "hiddenFilter") {
+      state.selectedCollection = 0;
+      state.statusFilter = "incomplete";
+      state.hiddenOnly = true;
+      state.commissionOnly = false;
+      state.versionFilter = "all";
+      state.sortBy = "versionDesc";
+      state.searchQuery = "";
+      if (state.plan === "planC") state.planCMode = "list";
+      if (state.plan === "planB") state.planBTab = "list";
+    } else if (next === "uiafModal") {
+      state.uiafModalOpen = true;
+    } else if (next === "noMatch") {
+      state.searchQuery = "不存在的委托成就关键词";
+      if (state.plan === "planC") state.planCMode = "list";
+      if (state.plan === "planB") state.planBTab = "list";
+    }
+    render();
+  }
+
+  /* Global Event Delegation */
+  document.addEventListener("click", (e) => {
+    const planBtn = e.target.closest("[data-plan]");
+    if (planBtn) {
+      state.plan = planBtn.dataset.plan;
+      if (state.plan === "baseline") state.notifOpen = false;
+      render();
+      return;
+    }
+
+    const stateBtn = e.target.closest("[data-state]");
+    if (stateBtn) {
+      applyBizState(stateBtn.dataset.state);
+      return;
+    }
+
+    const themeBtn = e.target.closest("[data-theme-val]");
+    if (themeBtn) {
+      state.theme = themeBtn.dataset.themeVal;
+      render();
+      return;
+    }
+
+    const scaleBtn = e.target.closest("[data-scale]");
+    if (scaleBtn) {
+      state.scaleMode = scaleBtn.dataset.scale;
+      syncReviewControls();
+      updateCanvasScale();
+      return;
+    }
+
+    const acBtn = e.target.closest("[data-ac-btn]");
+    if (acBtn) {
+      const id = acBtn.dataset.acBtn;
+      if (state.activeAc === id) {
+        state.activeAc = null;
+        render();
+        return;
+      }
+      const item = AC_ITEMS.find(x => x.id === id);
+      state.activeAc = id;
+      if (item) {
+        if (state.plan !== "baseline" && item.targetPlan) state.plan = item.targetPlan;
+        if (item.targetState) {
+          applyBizState(item.targetState);
+        }
+        state.notifOpen = !!item.openNotif;
+        if (item.openInspector) state.inspectorId = item.openInspector;
+      }
+      render();
+      return;
+    }
+
+    const actEl = e.target.closest("[data-action]");
+    if (!actEl) return;
+    const action = actEl.dataset.action;
+
+    if (action === "clearAc") { state.activeAc = null; render(); return; }
+    if (action === "toggleSidebar") { state.sidebarCollapsed = !state.sidebarCollapsed; render(); return; }
+    if (action === "toggleTheme") { state.theme = state.theme === "light" ? "dark" : "light"; render(); return; }
+    if (action === "toggleNotif") { state.notifOpen = !state.notifOpen; render(); return; }
+    if (action === "closeNotif") { state.notifOpen = false; render(); return; }
+    if (action === "markAllRead") { state.notifications.forEach(n => { n.unread = false; }); render(); return; }
+
+    if (action === "selectCol") {
+      const raw = actEl.dataset.col;
+      state.selectedCollection = raw === "all" ? "all" : Number(raw);
+      render();
+      return;
+    }
+    if (action === "setColTag") { state.colTag = actEl.dataset.val; render(); return; }
+    if (action === "setStatus") { state.statusFilter = actEl.dataset.val; if (state.bizState === "noMatch") state.bizState = "normal"; render(); return; }
+    if (action === "setSort" && actEl.dataset.val) { state.sortBy = actEl.dataset.val; render(); return; }
+    if (action === "toggleHiddenOnly") { state.hiddenOnly = !state.hiddenOnly; if (state.bizState === "noMatch") state.bizState = "normal"; render(); return; }
+    if (action === "toggleCommissionOnly") { state.commissionOnly = !state.commissionOnly; if (state.bizState === "noMatch") state.bizState = "normal"; render(); return; }
+    if (action === "resetFilters") {
+      state.statusFilter = "all";
+      state.hiddenOnly = false;
+      state.commissionOnly = false;
+      state.versionFilter = "all";
+      state.sortBy = "default";
+      state.searchQuery = "";
+      if (state.bizState === "noMatch" || state.bizState === "hiddenFilter" || state.bizState === "commissionFilter") {
+        state.bizState = "normal";
+      }
+      render();
+      return;
+    }
+    if (action === "toggleRow") {
+      e.stopPropagation();
+      toggleAchievementRow(Number(actEl.dataset.id));
+      return;
+    }
+    if (action === "toggleGroup") {
+      e.stopPropagation();
+      toggleAchievementGroup(Number(actEl.dataset.gid));
+      return;
+    }
+    if (action === "toggleGroupExpand") {
+      e.stopPropagation();
+      const gid = Number(actEl.dataset.gid);
+      state.expandedGroups[gid] = !state.expandedGroups[gid];
+      render();
+      return;
+    }
+    if (action === "openInspector") {
+      e.stopPropagation();
+      state.inspectorId = Number(actEl.dataset.id);
+      render();
+      return;
+    }
+    if (action === "closeInspector") { state.inspectorId = null; render(); return; }
+
+    if (action === "setPlanBTab") { state.planBTab = actEl.dataset.val; render(); return; }
+    if (action === "planBDrillCol") {
+      state.selectedCollection = Number(actEl.dataset.col);
+      state.planBTab = "list";
+      render();
+      return;
+    }
+    if (action === "setPlanCMode") { state.planCMode = actEl.dataset.val; render(); return; }
+    if (action === "planCDrill") {
+      state.selectedCollection = Number(actEl.dataset.col);
+      state.planCMode = "list";
+      render();
+      return;
+    }
+    if (action === "toggleBaselineVer") { state.baselineVerOpen = !state.baselineVerOpen; render(); return; }
+
+    if (action === "openUiafModal") {
+      lastTriggerEl = actEl;
+      state.uiafModalOpen = true;
+      render();
+      return;
+    }
+    if (action === "closeUiafModal") {
+      state.uiafModalOpen = false;
+      if (state.bizState === "uiafModal") state.bizState = "normal";
+      render();
+      if (lastTriggerEl && lastTriggerEl.isConnected) lastTriggerEl.focus();
+      return;
+    }
+    if (action === "pickDemoUiaf") {
+      state.uiafFilePicked = "D:\\Exports\\UIAF-100482916-latest.json";
+      render();
+      return;
+    }
+    if (action === "confirmUiafImport") {
+      state.uiafModalOpen = false;
+      state.bizState = "normal";
+      const unfinished = state.achievements.find(a => !a.completed);
+      if (unfinished) {
+        unfinished.completed = true;
+        unfinished.source = "uiaf";
+        unfinished.time = "2026-12-26 21:05";
+      }
+      pushNotification("accent", "UIAF 导入已完成", "UID 100482916：新增 18 项，更新 6 项；导入前已自动备份原进度。");
+      if (state.plan !== "baseline") state.notifOpen = true;
+      render();
+      return;
+    }
+    if (action === "exportUiaf") {
+      pushNotification("accent", "UIAF 已导出", "UID 100482916 · AchievementExports/UIAF-100482916.json");
+      if (state.plan !== "baseline") state.notifOpen = true;
+      render();
+      return;
+    }
+    if (action === "openSpecNotice") {
+      pushNotification("neutral", "已打开 UIAF v1.1 标准说明", "支持兼容第三方成就扫描工具导出的标准 JSON 文件。");
+      if (state.plan !== "baseline") state.notifOpen = true;
+      render();
+      return;
+    }
+    if (action === "openEncycNotice") {
+      const r = state.achievements.find(a => a.id === Number(actEl.dataset.id));
+      pushNotification("neutral", "已定位至游戏资料库", r ? `成就条目「${r.title}」（v${r.version} · ${r.reward} 原石）` : "已跳转至对应成就资料。");
+      if (state.plan !== "baseline") state.notifOpen = true;
+      render();
+      return;
+    }
+    if (action === "simulateCaptureSync") {
+      state.bizState = "normal";
+      pushNotification("accent", "内置抓包同步完成", "已为 UID 100482916 更新 1,384 项已完成成就。");
+      state.notifOpen = true;
+      render();
+      return;
+    }
+    if (action === "openBatchModal") {
+      if (state.selectedCollection === "all") return;
+      lastTriggerEl = actEl;
+      const col = getCollectionById(state.selectedCollection);
+      const st = computeCollectionStats(col);
+      const allDone = st.completed >= st.total;
+      const ids = state.achievements.filter(a => a.group === col.id && a.completed === allDone).map(a => a.id);
+      state.batchModal = { colName: col.name, completed: !allDone, count: Math.max(ids.length, allDone ? st.completed : st.total - st.completed), ids };
+      render();
+      return;
+    }
+    if (action === "closeBatchModal") {
+      state.batchModal = null;
+      render();
+      if (lastTriggerEl && lastTriggerEl.isConnected) lastTriggerEl.focus();
+      return;
+    }
+    if (action === "confirmBatchToggle") {
+      const b = state.batchModal;
+      state.batchModal = null;
+      if (b) {
+        for (const a of state.achievements) {
+          if (a.group === state.selectedCollection) {
+            a.completed = b.completed;
+            a.source = b.completed ? "manual" : null;
+            a.time = null;
+          }
+        }
+        pushNotification("accent", b.completed ? "已全选本合辑" : "已取消全选本合辑", `合辑「${b.colName}」已更新。`);
+      }
+      render();
+      return;
+    }
+    if (action === "backdropClose" && e.target === actEl) {
+      state.uiafModalOpen = false;
+      state.batchModal = null;
+      if (state.bizState === "uiafModal") state.bizState = "normal";
+      render();
+      return;
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    const el = e.target;
+    if (el.dataset.action === "searchInput") {
+      state.searchQuery = el.value;
+      if (state.bizState === "noMatch") state.bizState = "normal";
+      const pos = el.selectionStart;
+      render();
+      const next = document.getElementById("achSearch");
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    } else if (el.dataset.action === "colSearchInput") {
+      state.colSearch = el.value;
+      const pos = el.selectionStart;
+      render();
+      const next = document.querySelector("[data-action='colSearchInput']");
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    }
+  });
+
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.dataset.action === "setVersion") {
+      state.versionFilter = el.value;
+      if (state.bizState === "noMatch") state.bizState = "normal";
+      render();
+    } else if (el.dataset.action === "setSort") {
+      state.sortBy = el.value;
+      render();
+    } else if (el.dataset.action === "selectColDropdown") {
+      state.selectedCollection = el.value === "all" ? "all" : Number(el.value);
+      render();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (state.uiafModalOpen || state.batchModal) {
+        state.uiafModalOpen = false;
+        state.batchModal = null;
+        if (state.bizState === "uiafModal") state.bizState = "normal";
+        render();
+        if (lastTriggerEl && lastTriggerEl.isConnected) lastTriggerEl.focus();
+      } else if (state.notifOpen) {
+        state.notifOpen = false;
+        render();
+      } else if (state.inspectorId != null) {
+        state.inspectorId = null;
+        render();
+      }
+    }
+  });
+
+  const ro = new ResizeObserver(updateCanvasScale);
+  ro.observe(document.getElementById("stageOuter"));
+
+  render();
+  updateCanvasScale();
+})();
+</script>
+</body>
+</html>

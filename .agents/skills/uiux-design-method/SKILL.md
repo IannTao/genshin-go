@@ -37,7 +37,7 @@ metadata:
 - **证据纪律**：只汇报实际打开看过的截图与实际跑过的命令；没看就写「未验证 / 未独立评审」；静态截图不能冒充交互、持久化或动效已通过。
 - **结论用语固定**：验收结论只有「**通过放行**」或「**阻塞缺陷清单（截图路径 + 偏差项）**」；可取舍与建议单列，不与阻断项混写。
 - **产物落点**：
-  - 定稿高保真稿 → 仓库 `docs/design/<name>.html`，索引 `docs/design/README.md`，历史版本 `docs/design/archive/`（若当前分支尚无这些设计产物，先向 owner / 设计侧确认所在分支，不擅自新建空壳）。
+  - 定稿高保真稿 → 仓库 `docs/design/<name>.html`，索引 `docs/design/README.md`，历史版本 `docs/design/archive/`；这些设计归档均在仓库 `docs/design/` 内直接维护与引用。
   - 聊天内嵌单文件副本 → 在仓库根目录运行 `node docs/design/tools/bundle-inline.mjs <input> <output>`，输出到聊天 scratch 或新文件名，不覆盖定稿。
   - 实装验收截图 → 仓库已忽略的临时目录 `.scratch/ui-verify/<issue>-<slug>/`（或仓库外临时目录），在回复里给完整路径。
 - **待 owner 拍板事项**：关键取舍（方向选择、是否接受某降级/取舍、跨规范冲突）用待拍板项（如 Orca 的 Needs you 项）交 owner 拍板；不要把待拍板事项静默当成定论。

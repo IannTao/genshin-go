@@ -1,0 +1,4148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Genshin-Go 第 5 站 · 已拥有角色（Profile）UI/UX 诊断与高保真对比预览（真 1920×1280）</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  font-family: var(--font-sans, "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif);
+  background: var(--background, #f6f4ef);
+  color: var(--foreground, #1e232e);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font-family: inherit; }
+
+/* ===== Outer Review Harness (consumes Orca CSS vars with fallbacks; never overrides host tokens) ===== */
+.rv-shell { width: 100%; display: flex; flex-direction: column; }
+
+.rv-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--card, #ffffff);
+  border-bottom: 1px solid var(--border, #dcd7cd);
+}
+.rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.rv-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rv-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground, #616875);
+  white-space: nowrap;
+}
+.rv-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--muted, #eceae4);
+  border: 1px solid var(--border, #dcd7cd);
+  flex-wrap: wrap;
+}
+.rv-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground, #555c6b);
+  font-size: 12px;
+  font-weight: 500;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.rv-btn:hover { background: var(--accent, #e4e1d8); color: var(--foreground, #1e232e); }
+.rv-btn.is-active {
+  background: var(--card, #ffffff);
+  color: var(--foreground, #1e232e);
+  border-color: var(--border, #cbc5b8);
+}
+.rv-btn.is-rec.is-active { border-color: #845e22; color: #674715; }
+
+.rv-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d1cbc0);
+  background: var(--card, #ffffff);
+  color: var(--foreground, #1e232e);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rv-toggle:hover { background: var(--muted, #f0eee8); }
+.rv-toggle.is-on { background: #ece2cd; border-color: #845e22; color: #674715; }
+.rv-toggle-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--muted-foreground, #8b919e); }
+.rv-toggle.is-on .rv-toggle-dot { background: #845e22; }
+.rv-scale-readout {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, #616875);
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+.rv-brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  background: var(--muted, #f3f1ec);
+  border-bottom: 1px solid var(--border, #dcd7cd);
+  font-size: 12px;
+}
+.rv-brief-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.rv-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border, #d1cbc0);
+  background: var(--card, #ffffff);
+  color: var(--foreground, #1e232e);
+  white-space: nowrap;
+}
+.rv-pill.is-rec { background: #ece2cd; border-color: #b7965c; color: #674715; }
+.rv-brief-text { color: var(--foreground, #2b313f); }
+.rv-brief-metrics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, #616875);
+  white-space: nowrap;
+}
+.rv-metric-ok { color: #166534; font-weight: 500; }
+.rv-metric-warn { color: #865715; font-weight: 500; }
+
+/* ===== Bidirectional R-01..R-10 Audit Strip ===== */
+.rv-audit {
+  background: var(--card, #ffffff);
+  border-bottom: 1px solid var(--border, #dcd7cd);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rv-audit-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rv-r-chip {
+  appearance: none;
+  border: 1px solid var(--border, #d1cbc0);
+  background: var(--background, #f8f7f4);
+  color: var(--foreground, #252a36);
+  border-radius: 6px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.rv-r-chip:hover { background: var(--muted, #eceae4); }
+.rv-r-chip.is-selected { background: #ece2cd; border-color: #845e22; color: #674715; }
+.rv-r-id { font-weight: 600; }
+.rv-r-bound {
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--muted, #e6e3dc);
+  color: var(--muted-foreground, #5a6170);
+}
+.rv-r-chip.is-selected .rv-r-bound { background: #fbf8f3; color: #674715; }
+.rv-audit-detail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #dcd7cd);
+  background: var(--muted, #f6f4ef);
+  font-size: 12px;
+}
+.rv-audit-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rv-audit-col-k { font-size: 11px; font-weight: 600; color: var(--muted-foreground, #616875); }
+.rv-audit-col-v { color: var(--foreground, #252a36); line-height: 1.45; }
+
+/* ===== True 1920x1280 Desktop Stage ===== */
+#stageOuter {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--muted, #e5e1d8);
+}
+#stageViewport { position: relative; width: 100%; overflow: hidden; }
+#stageViewport.is-native { overflow: auto; width: 100%; height: 780px; }
+
+.gg-window {
+  width: 1920px;
+  height: 1280px;
+  transform-origin: top left;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  color: var(--gg-ink);
+  background: var(--gg-paper);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+#stageViewport:not(.is-native) .gg-window { position: absolute; top: 0; left: 0; }
+#stageViewport.is-native .gg-window { position: relative; transform: none; }
+
+/* ===== Exact ui/design/tokens.ts Dual-Theme Semantic Tokens (Flat, Route B) ===== */
+.gg-window[data-gg-theme="light"] {
+  --gg-paper: #efe9de;
+  --gg-surface: #e5ded0;
+  --gg-card: #fbf8f3;
+  --gg-dialog-surface: #fbf8f3;
+  --gg-control: #ddd5c5;
+  --gg-table-header: #ece5d8;
+  --gg-nav-hover-bg: #dcd3c3;
+  --gg-border: #c6bca9;
+  --gg-border-hover: #a79b85;
+  --gg-dialog-backdrop: rgba(37, 42, 54, 0.45);
+  --gg-ink: #252a36;
+  --gg-body-ink: #404756;
+  --gg-muted-ink: #505766;
+  --gg-disabled-ink: #888c96;
+  --gg-tooltip-bg: #252a36;
+  --gg-tooltip-ink: #fbf8f3;
+  --gg-primary-bg: #252a36;
+  --gg-primary-ink: #fbf8f3;
+  --gg-primary-hover-bg: #363d4d;
+  --gg-primary-press-bg: #454d61;
+  --gg-accent: #845e22;
+  --gg-nav-active-bg: #ece2cd;
+  --gg-nav-active-ink: #674715;
+  --gg-danger-bg: #faeceb;
+  --gg-danger-border: #d8a2a0;
+  --gg-danger-ink: #b83c36;
+  --gg-danger-solid-bg: #b83c36;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover-bg: #a8322d;
+  --gg-danger-press-bg: #922b27;
+  --gg-warning-bg: #fef7ec;
+  --gg-warning-border: #e9c992;
+  --gg-warning-badge-bg: #f5e2bf;
+  --gg-warning-badge-ink: #865715;
+  --gg-warning-ink: #6e4811;
+  --gg-button-hover-bg: #f4efe5;
+  --gg-button-press-bg: #eae2d4;
+  --gg-control-hover-bg: #d3cab8;
+  --gg-card-hover-bg: #f6f2ea;
+  --gg-switch-off-track: #847e72;
+  --gg-switch-on-track: #845e22;
+  --gg-switch-off-thumb: #fbf8f3;
+  --gg-switch-on-thumb: #fbf8f3;
+  --gg-progress-track: #d5ccb9;
+  --gg-subtle-badge-bg: #e6dfd1;
+  --gg-subtle-cell-bg: #f4efe5;
+  --gg-subtle-cell-border: #ccc2af;
+  --gg-positive-badge-bg: #dcfce7;
+  --gg-positive-badge-ink: #166534;
+  --gg-positive-icon: #166534;
+  --gg-negative-badge-bg: #fee2e2;
+  --gg-negative-badge-ink: #b91c1c;
+  --gg-info-badge-bg: #eaf2ff;
+  --gg-info-border: #bfd4f2;
+  --gg-info-badge-ink: #1d4e89;
+  --gg-highlight-badge-bg: #fff4d6;
+  --gg-highlight-badge-ink: #8b6413;
+  --gg-icon-5-bg: #fbe6b4;
+  --gg-icon-5-bd: #dfb864;
+  --gg-icon-5-ink: #7a4308;
+  --gg-icon-4-bg: #e9dcf7;
+  --gg-icon-4-bd: #c0a4dc;
+  --gg-icon-4-ink: #5a2a9e;
+  --gg-icon-3-bg: #d6e4f5;
+  --gg-icon-3-bd: #9fbcdd;
+  --gg-icon-3-ink: #194b85;
+  --gg-seg-track: #e8e1d4;
+  --gg-seg-thumb: #fbf8f3;
+  --gg-focus-ring: #845e22;
+  --gg-anno-bg: #845e22;
+  --gg-anno-ink: #fbf8f3;
+  --gg-anno-outline: #845e22;
+  /* WCAG AA >= 4.5:1 calibrated muted element pills on light surface */
+  --el-pyro-bg: #f9e7e4; --el-pyro-bd: #dfb5ae; --el-pyro-ink: #9e2f26;
+  --el-hydro-bg: #e5effa; --el-hydro-bd: #b4cde9; --el-hydro-ink: #1a4c8a;
+  --el-anemo-bg: #e3f1ec; --el-anemo-bd: #aed1c5; --el-anemo-ink: #1b5e4c;
+  --el-electro-bg: #f0e7f8; --el-electro-bd: #cbb5e2; --el-electro-ink: #5c2c96;
+  --el-dendro-bg: #e7f2e1; --el-dendro-bd: #b7d1a8; --el-dendro-ink: #2b5e1e;
+  --el-cryo-bg: #e4f1f5; --el-cryo-bd: #b1d1dc; --el-cryo-ink: #1b576b;
+  --el-geo-bg: #f5ecd8; --el-geo-bd: #d8c08d; --el-geo-ink: #724d10;
+}
+
+.gg-window[data-gg-theme="dark"] {
+  --gg-paper: #101720;
+  --gg-surface: #151f29;
+  --gg-card: #17232d;
+  --gg-dialog-surface: #1b2733;
+  --gg-control: #1b2733;
+  --gg-table-header: #1b2733;
+  --gg-nav-hover-bg: #1a2530;
+  --gg-border: #304452;
+  --gg-border-hover: #476275;
+  --gg-dialog-backdrop: rgba(0, 0, 0, 0.48);
+  --gg-ink: #e6f0f5;
+  --gg-body-ink: #b9c8d2;
+  --gg-muted-ink: #a6b8c6;
+  --gg-disabled-ink: #6f8494;
+  --gg-tooltip-bg: #ebebeb;
+  --gg-tooltip-ink: #171717;
+  --gg-primary-bg: #e8eef0;
+  --gg-primary-ink: #101720;
+  --gg-primary-hover-bg: #f4f8fa;
+  --gg-primary-press-bg: #dfe8eb;
+  --gg-accent: #83dfc3;
+  --gg-nav-active-bg: #1b332e;
+  --gg-nav-active-ink: #83dfc3;
+  --gg-danger-bg: #3d2225;
+  --gg-danger-border: #70454a;
+  --gg-danger-ink: #f29b95;
+  --gg-danger-solid-bg: #a3453f;
+  --gg-danger-solid-ink: #fff0ee;
+  --gg-danger-hover-bg: #8f3a35;
+  --gg-danger-press-bg: #7a2f2b;
+  --gg-warning-bg: #2a2216;
+  --gg-warning-border: #5c4626;
+  --gg-warning-badge-bg: #3d301c;
+  --gg-warning-badge-ink: #f1c580;
+  --gg-warning-ink: #e8cfa3;
+  --gg-button-hover-bg: #1d2a36;
+  --gg-button-press-bg: #22313e;
+  --gg-control-hover-bg: #22313e;
+  --gg-card-hover-bg: #1c2a35;
+  --gg-switch-off-track: #5c7182;
+  --gg-switch-on-track: #83dfc3;
+  --gg-switch-off-thumb: #e6f0f5;
+  --gg-switch-on-thumb: #142821;
+  --gg-progress-track: #2a3a48;
+  --gg-subtle-badge-bg: #243440;
+  --gg-subtle-cell-bg: #1f2b35;
+  --gg-subtle-cell-border: #344652;
+  --gg-positive-badge-bg: #1f4031;
+  --gg-positive-badge-ink: #86efac;
+  --gg-positive-icon: #83dfc3;
+  --gg-negative-badge-bg: #4a2626;
+  --gg-negative-badge-ink: #fca5a5;
+  --gg-info-badge-bg: #1b3342;
+  --gg-info-border: #2c4e66;
+  --gg-info-badge-ink: #94c6f5;
+  --gg-highlight-badge-bg: #4b3d1a;
+  --gg-highlight-badge-ink: #e8c46a;
+  --gg-icon-5-bg: #4a3a15;
+  --gg-icon-5-bd: #7c6328;
+  --gg-icon-5-ink: #fbd06b;
+  --gg-icon-4-bg: #382a52;
+  --gg-icon-4-bd: #614d80;
+  --gg-icon-4-ink: #d6c5ff;
+  --gg-icon-3-bg: #1e3a56;
+  --gg-icon-3-bd: #3c607f;
+  --gg-icon-3-ink: #a3caf5;
+  --gg-seg-track: #121b24;
+  --gg-seg-thumb: #21303d;
+  --gg-focus-ring: #83dfc3;
+  --gg-anno-bg: #83dfc3;
+  --gg-anno-ink: #101720;
+  --gg-anno-outline: #83dfc3;
+  /* WCAG AA >= 4.5:1 calibrated muted element pills on dark surface */
+  --el-pyro-bg: #3b2223; --el-pyro-bd: #6f4144; --el-pyro-ink: #f7aba4;
+  --el-hydro-bg: #1b3145; --el-hydro-bd: #355a7a; --el-hydro-ink: #98cbf8;
+  --el-anemo-bg: #19352e; --el-anemo-bd: #316357; --el-anemo-ink: #84e0c5;
+  --el-electro-bg: #322447; --el-electro-bd: #5b437d; --el-electro-ink: #d7c1ff;
+  --el-dendro-bg: #203622; --el-dendro-bd: #3f6743; --el-dendro-ink: #a5e09d;
+  --el-cryo-bg: #1b333d; --el-cryo-bd: #355d6e; --el-cryo-ink: #93d8eb;
+  --el-geo-bg: #3c3018; --el-geo-bd: #6c562a; --el-geo-ink: #f2cb79;
+}
+
+/* ===== TopBar (48px) ===== */
+.gg-topbar {
+  height: 48px;
+  min-height: 48px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: center;
+  padding: 0 0 0 12px;
+  gap: 12px;
+}
+.gg-brand { display: flex; align-items: center; gap: 8px; color: var(--gg-ink); font-size: 14px; font-weight: 500; }
+.gg-topbar-spacer { flex: 1; min-width: 0; }
+.gg-topbar-right { display: flex; align-items: center; gap: 4px; height: 100%; }
+.gg-icon-btn {
+  appearance: none;
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gg-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-icon-btn:hover { background: var(--gg-nav-hover-bg); }
+.gg-icon-btn:active { background: var(--gg-button-press-bg); transform: scale(0.95); }
+.gg-icon-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-icon-btn.is-active { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); }
+.gg-notif-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--gg-accent);
+  color: var(--gg-primary-ink);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.gg-window[data-gg-theme="dark"] .gg-notif-badge { color: #101720; }
+.gg-win-controls { display: flex; align-items: stretch; height: 100%; border-left: 1px solid var(--gg-border); margin-left: 6px; }
+.gg-win-btn {
+  width: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gg-muted-ink);
+  background: transparent;
+  border: none;
+}
+
+/* ===== 384px Notification Center Popover ===== */
+.gg-notif-popover {
+  position: absolute;
+  top: 46px;
+  right: 148px;
+  width: 384px;
+  max-height: 520px;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform-origin: top right;
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+  pointer-events: none;
+  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1), transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-notif-popover.is-open {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+  transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1), transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-notif-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--gg-border);
+  background: var(--gg-surface);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gg-notif-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--gg-ink); }
+.gg-notif-head-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.gg-text-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.gg-text-btn:hover:not(:disabled) { background: var(--gg-nav-hover-bg); color: var(--gg-ink); }
+.gg-text-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.gg-notif-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.gg-notif-item {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--gg-border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  background: var(--gg-card);
+}
+.gg-notif-item:last-child { border-bottom: none; }
+.gg-notif-item:hover { background: var(--gg-card-hover-bg); }
+.gg-notif-item.is-unread { background: var(--gg-subtle-cell-bg); }
+.gg-notif-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gg-notif-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gg-notif-item-title { font-size: 13px; font-weight: 500; color: var(--gg-ink); }
+.gg-notif-item-time { font-size: 11px; color: var(--gg-muted-ink); white-space: nowrap; }
+.gg-notif-item-msg { font-size: 12px; color: var(--gg-body-ink); line-height: 1.45; }
+.gg-notif-empty { padding: 36px 16px; text-align: center; color: var(--gg-muted-ink); font-size: 13px; }
+
+/* ===== Sidebar (212px/72px) & Content Shell ===== */
+.gg-body { flex: 1; min-height: 0; display: flex; overflow: hidden; position: relative; }
+.gg-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  background: var(--gg-surface);
+  border-right: 1px solid var(--gg-border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gg-sidebar.is-collapsed { width: 72px; }
+.gg-sidebar-nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.gg-nav-item {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: none;
+  background: var(--gg-surface);
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-sidebar.is-collapsed .gg-nav-item { justify-content: center; padding: 0 4px; }
+.gg-nav-item .gg-nav-ico { color: var(--gg-muted-ink); display: inline-flex; }
+.gg-nav-item:hover { background: var(--gg-nav-hover-bg); }
+.gg-nav-item.is-active { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); font-weight: 500; }
+.gg-nav-item.is-active .gg-nav-ico { color: var(--gg-nav-active-ink); }
+.gg-sidebar-bottom { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+.gg-hairline { width: 100%; height: 1px; background: var(--gg-border); flex-shrink: 0; }
+.gg-account-card {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+.gg-account-card:hover { background: var(--gg-nav-hover-bg); }
+.gg-account-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gg-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--gg-control);
+  border: 1px solid var(--gg-border);
+  color: var(--gg-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gg-account-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--gg-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gg-account-sub { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--gg-muted-ink); min-width: 0; }
+.gg-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; background: var(--gg-muted-ink); }
+.gg-dot.is-positive { background: var(--gg-positive-icon); }
+.gg-dot.is-warning { background: var(--gg-warning-badge-ink); }
+
+/* ===== Main Scroll Area (1600px wide centered shell) ===== */
+.gg-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--gg-paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.gg-page-shell {
+  width: 100%;
+  max-width: 1600px;
+  padding: 20px 28px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ===== Shared Route B Primitives ===== */
+.gg-page-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.gg-page-title-wrap { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+.gg-page-title { margin: 0; font-size: 30px; font-weight: 400; line-height: 1.2; color: var(--gg-ink); }
+.gg-action-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.gg-btn {
+  appearance: none;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gg-btn:hover:not(:disabled) { background: var(--gg-button-hover-bg); border-color: var(--gg-border-hover); }
+.gg-btn:active:not(:disabled) { background: var(--gg-button-press-bg); transform: scale(0.97); }
+.gg-btn:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+.gg-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.gg-btn.is-sm { height: 28px; padding: 0 10px; font-size: 13px; }
+.gg-btn.is-xs { height: 26px; padding: 0 8px; font-size: 12px; }
+
+.gg-btn-primary {
+  background: var(--gg-primary-bg);
+  color: var(--gg-primary-ink);
+  border-color: var(--gg-primary-bg);
+}
+.gg-btn-primary:hover:not(:disabled) { background: var(--gg-primary-hover-bg); border-color: var(--gg-primary-hover-bg); }
+.gg-btn-primary:active:not(:disabled) { background: var(--gg-primary-press-bg); }
+
+.gg-btn-danger-quiet { color: var(--gg-danger-ink); border-color: var(--gg-border); background: var(--gg-card); }
+.gg-btn-danger-quiet:hover:not(:disabled) { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); }
+
+.gg-btn-danger {
+  background: var(--gg-danger-solid-bg);
+  color: var(--gg-danger-solid-ink);
+  border-color: var(--gg-danger-solid-bg);
+}
+.gg-btn-danger:hover:not(:disabled) { background: var(--gg-danger-hover-bg); border-color: var(--gg-danger-hover-bg); }
+.gg-btn-danger:active:not(:disabled) { background: var(--gg-danger-press-bg); }
+
+.gg-quiet-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--gg-nav-active-ink);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.gg-quiet-link:hover { background: var(--gg-nav-active-bg); }
+.gg-quiet-link:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+.gg-card {
+  width: 100%;
+  min-width: 0;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gg-card.is-compact { padding: 12px 16px; gap: 8px; }
+.gg-nested {
+  width: 100%;
+  min-width: 0;
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gg-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gg-card-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--gg-ink); }
+.gg-detail-title { margin: 0; font-size: 20px; font-weight: 600; color: var(--gg-ink); }
+
+/* PageTabs (2px underline) */
+.gg-page-tabs { width: 100%; display: flex; flex-direction: column; gap: 0; }
+.gg-page-tabs-row { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.gg-page-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 8px 12px 0;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  color: var(--gg-muted-ink);
+  font-size: 14px;
+  font-weight: 400;
+}
+.gg-page-tab:hover { background: var(--gg-control); color: var(--gg-ink); }
+.gg-page-tab.is-active { color: var(--gg-ink); font-weight: 500; }
+.gg-page-tab-label { display: inline-flex; align-items: center; gap: 6px; }
+.gg-page-tab-bar { height: 2px; width: 100%; border-radius: 2px; background: transparent; }
+.gg-page-tab.is-active .gg-page-tab-bar { background: var(--gg-accent); }
+
+/* Flat SegmentedControl (local mutex) */
+.gg-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--gg-seg-track);
+  border: 1px solid var(--gg-border);
+  width: fit-content;
+  flex-wrap: wrap;
+}
+.gg-seg-item {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gg-muted-ink);
+  font-size: 13px;
+  font-weight: 400;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gg-seg-item:hover { background: var(--gg-control-hover-bg); color: var(--gg-ink); }
+.gg-seg-item.is-active {
+  background: var(--gg-seg-thumb);
+  border-color: var(--gg-border);
+  color: var(--gg-ink);
+  font-weight: 500;
+}
+
+/* FilterChip */
+.gg-chip {
+  appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-body-ink);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gg-chip:hover { background: var(--gg-button-hover-bg); }
+.gg-chip.is-active {
+  background: var(--gg-nav-active-bg);
+  border-color: var(--gg-accent);
+  color: var(--gg-nav-active-ink);
+}
+
+/* Badges (restrained positive: neutral bg + 1px border + green icon only!) */
+.gg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-subtle-badge-bg);
+  color: var(--gg-body-ink);
+  white-space: nowrap;
+}
+.gg-pill.is-accent { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); border-color: var(--gg-border); }
+.gg-pill.is-warning { background: var(--gg-warning-badge-bg); color: var(--gg-warning-badge-ink); border-color: var(--gg-warning-border); }
+.gg-pill.is-danger { background: var(--gg-danger-bg); color: var(--gg-danger-ink); border-color: var(--gg-danger-border); }
+.gg-pill.is-info { background: var(--gg-info-badge-bg); color: var(--gg-info-badge-ink); border-color: var(--gg-info-border); }
+.gg-pill.is-positive-restrained {
+  background: var(--gg-subtle-cell-bg);
+  color: var(--gg-ink);
+  border-color: var(--gg-border);
+}
+.gg-pill.is-positive-restrained .gg-pos-ico { color: var(--gg-positive-icon); display: inline-flex; }
+
+/* Element Pills (WCAG AA calibrated) */
+.gg-el-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--gg-border);
+  white-space: nowrap;
+}
+.gg-el-pill.is-pyro { background: var(--el-pyro-bg); border-color: var(--el-pyro-bd); color: var(--el-pyro-ink); }
+.gg-el-pill.is-hydro { background: var(--el-hydro-bg); border-color: var(--el-hydro-bd); color: var(--el-hydro-ink); }
+.gg-el-pill.is-anemo { background: var(--el-anemo-bg); border-color: var(--el-anemo-bd); color: var(--el-anemo-ink); }
+.gg-el-pill.is-electro { background: var(--el-electro-bg); border-color: var(--el-electro-bd); color: var(--el-electro-ink); }
+.gg-el-pill.is-dendro { background: var(--el-dendro-bg); border-color: var(--el-dendro-bd); color: var(--el-dendro-ink); }
+.gg-el-pill.is-cryo { background: var(--el-cryo-bg); border-color: var(--el-cryo-bd); color: var(--el-cryo-ink); }
+.gg-el-pill.is-geo { background: var(--el-geo-bg); border-color: var(--el-geo-bd); color: var(--el-geo-ink); }
+
+/* RarityIcon Slot */
+.gg-rarity-icon {
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-weight: 600;
+  position: relative;
+}
+.gg-rarity-icon.is-r5 { background: var(--gg-icon-5-bg); border-color: var(--gg-icon-5-bd); color: var(--gg-icon-5-ink); }
+.gg-rarity-icon.is-r4 { background: var(--gg-icon-4-bg); border-color: var(--gg-icon-4-bd); color: var(--gg-icon-4-ink); }
+.gg-rarity-icon.is-r3 { background: var(--gg-icon-3-bg); border-color: var(--gg-icon-3-bd); color: var(--gg-icon-3-ink); }
+
+/* AlertBanner (max 1 per viewport) */
+.gg-alert {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gg-alert.is-warning { background: var(--gg-warning-bg); border-color: var(--gg-warning-border); color: var(--gg-warning-ink); }
+.gg-alert.is-danger { background: var(--gg-danger-bg); border-color: var(--gg-danger-border); color: var(--gg-danger-ink); }
+.gg-alert.is-info { background: var(--gg-info-badge-bg); border-color: var(--gg-info-border); color: var(--gg-info-badge-ink); }
+.gg-alert-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; font-size: 13px; }
+
+/* ProgressBar (4px / 8px) */
+.gg-progress { width: 100%; height: 8px; border-radius: 999px; background: var(--gg-progress-track); overflow: hidden; }
+.gg-progress.is-thin { height: 4px; }
+.gg-progress-fill { height: 100%; border-radius: 999px; background: var(--gg-accent); }
+.gg-progress-fill.is-warning { background: var(--gg-warning-badge-ink); }
+
+/* ToggleSwitch */
+.gg-switch {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  border: none;
+  background: var(--gg-switch-off-track);
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.gg-switch.is-on { background: var(--gg-switch-on-track); justify-content: flex-end; }
+.gg-switch:disabled { opacity: 0.5; cursor: not-allowed; }
+.gg-switch-thumb { width: 16px; height: 16px; border-radius: 999px; background: var(--gg-switch-off-thumb); }
+.gg-switch.is-on .gg-switch-thumb { background: var(--gg-switch-on-thumb); }
+
+/* StepIndicator (#0118) */
+.gg-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+}
+.gg-step { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--gg-muted-ink); }
+.gg-step.is-active { color: var(--gg-ink); font-weight: 500; }
+.gg-step.is-done { color: var(--gg-ink); }
+.gg-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-subtle-cell-bg);
+  color: var(--gg-muted-ink);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.gg-step.is-active .gg-step-num { background: var(--gg-nav-active-bg); border-color: var(--gg-accent); color: var(--gg-nav-active-ink); }
+.gg-step.is-done .gg-step-num { background: var(--gg-subtle-cell-bg); border-color: var(--gg-border); color: var(--gg-positive-icon); }
+.gg-step-line { width: 28px; height: 1px; background: var(--gg-border); }
+
+/* Inputs & Selects */
+.gg-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gg-field-inline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gg-field-label { font-size: 12px; font-weight: 500; color: var(--gg-muted-ink); white-space: nowrap; }
+.gg-input, .gg-select {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  font-size: 13px;
+}
+.gg-input.is-sm, .gg-select.is-sm { height: 28px; padding: 0 8px; font-size: 12px; }
+.gg-input:focus-visible, .gg-select:focus-visible { outline: 2px solid var(--gg-focus-ring); outline-offset: 1px; }
+
+/* DataTable (right-aligned tabular nums, surface selection ONLY, no left bar) */
+.gg-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--gg-border); border-radius: 6px; background: var(--gg-card); }
+.gg-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gg-table thead th {
+  background: var(--gg-table-header);
+  color: var(--gg-muted-ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--gg-border);
+  white-space: nowrap;
+}
+.gg-table thead th.is-num, .gg-table tbody td.is-num { text-align: right; font-variant-numeric: tabular-nums; }
+.gg-table tbody tr {
+  border-bottom: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  transition: background-color 120ms ease;
+}
+.gg-table tbody tr:last-child { border-bottom: none; }
+.gg-table tbody tr.is-clickable { cursor: pointer; }
+.gg-table tbody tr.is-clickable:hover { background: var(--gg-nav-hover-bg); }
+.gg-table tbody tr.is-selected { background: var(--gg-nav-active-bg); color: var(--gg-nav-active-ink); }
+.gg-table tbody td { padding: 8px 12px; vertical-align: middle; }
+
+/* EmptyState */
+.gg-empty {
+  width: 100%;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+}
+.gg-empty-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-subtle-cell-bg);
+  color: var(--gg-muted-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.gg-empty-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--gg-ink); }
+.gg-empty-msg { margin: 0; font-size: 13px; color: var(--gg-muted-ink); max-width: 440px; }
+
+/* Layout Grids */
+.gg-toolbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+}
+.gg-toolbar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.gg-split-a { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(440px, 1fr); gap: 16px; align-items: start; }
+.gg-split-b { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; align-items: start; }
+.gg-split-queue { display: grid; grid-template-columns: 332px minmax(0, 1fr); gap: 16px; align-items: start; }
+.gg-split-preset { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 16px; align-items: start; }
+
+.gg-roster-grid-a { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.gg-roster-grid-c { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.gg-roster-grid-cur { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 340px)); justify-content: center; gap: 12px; }
+
+.gg-char-card {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  background: var(--gg-card);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--gg-ink);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.gg-char-card:hover { background: var(--gg-card-hover-bg); border-color: var(--gg-border-hover); }
+.gg-char-card.is-selected {
+  background: var(--gg-nav-active-bg);
+  border-color: var(--gg-accent);
+  color: var(--gg-nav-active-ink);
+}
+.gg-char-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.gg-char-name { font-size: 14px; font-weight: 600; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gg-char-meta { font-size: 12px; color: var(--gg-muted-ink); font-variant-numeric: tabular-nums; }
+.gg-char-card.is-selected .gg-char-meta { color: var(--gg-nav-active-ink); }
+.gg-char-body { font-size: 13px; color: var(--gg-body-ink); font-variant-numeric: tabular-nums; }
+
+.gg-list-btn {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--gg-border);
+  background: var(--gg-card);
+  color: var(--gg-ink);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+.gg-list-btn:hover { background: var(--gg-nav-hover-bg); }
+.gg-list-btn.is-selected { background: var(--gg-nav-active-bg); border-color: var(--gg-accent); color: var(--gg-nav-active-ink); }
+
+.gg-stat-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.gg-stat-grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.gg-stat-tile {
+  background: var(--gg-subtle-cell-bg);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.gg-stat-k { font-size: 12px; color: var(--gg-muted-ink); }
+.gg-stat-v { font-size: 16px; font-weight: 600; color: var(--gg-ink); font-variant-numeric: tabular-nums; }
+.gg-stat-sub { font-size: 12px; color: var(--gg-muted-ink); font-variant-numeric: tabular-nums; }
+
+.gg-slot-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--gg-subtle-cell-bg);
+}
+.gg-slot-row-name { width: 52px; font-size: 12px; font-weight: 500; color: var(--gg-muted-ink); flex-shrink: 0; }
+.gg-slot-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+
+.gg-stepper { display: inline-flex; align-items: center; border: 1px solid var(--gg-border); border-radius: 6px; background: var(--gg-card); overflow: hidden; height: 28px; }
+.gg-stepper button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--gg-ink);
+  width: 26px;
+  height: 100%;
+  cursor: pointer;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.gg-stepper button:hover:not(:disabled) { background: var(--gg-nav-hover-bg); }
+.gg-stepper button:disabled { opacity: 0.4; cursor: not-allowed; }
+.gg-stepper-val { min-width: 34px; text-align: center; font-size: 13px; font-weight: 500; color: var(--gg-ink); border-left: 1px solid var(--gg-border); border-right: 1px solid var(--gg-border); padding: 0 6px; }
+
+.gg-disclosure {
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  background: var(--gg-card);
+  overflow: hidden;
+}
+.gg-disclosure-head {
+  appearance: none;
+  width: 100%;
+  border: none;
+  background: var(--gg-subtle-cell-bg);
+  color: var(--gg-ink);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+.gg-disclosure-head:hover { background: var(--gg-nav-hover-bg); }
+.gg-disclosure-body { padding: 12px 14px; border-top: 1px solid var(--gg-border); display: flex; flex-direction: column; gap: 10px; }
+
+/* ConfirmDialog (flat modal, safe default focus on Cancel, Tab trap, Esc restore) */
+.gg-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--gg-dialog-backdrop);
+  z-index: 60;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.gg-modal-backdrop.is-open { display: flex; }
+.gg-modal {
+  width: 100%;
+  max-width: 520px;
+  background: var(--gg-dialog-surface);
+  border: 1px solid var(--gg-border);
+  border-radius: 6px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gg-modal-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--gg-ink); }
+.gg-modal-desc { margin: 0; font-size: 13px; color: var(--gg-body-ink); line-height: 1.5; }
+.gg-modal-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* Bidirectional Annotation Markers (R-01..R-10) */
+.gg-anno-target { position: relative; }
+.gg-window.is-anno-on .gg-anno-target.is-anno-hit {
+  outline: 2px solid var(--gg-anno-outline);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.gg-anno-tag {
+  display: none;
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 20;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid var(--gg-anno-outline);
+  background: var(--gg-anno-bg);
+  color: var(--gg-anno-ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  align-items: center;
+  gap: 4px;
+}
+.gg-window.is-anno-on .gg-anno-tag { display: inline-flex; }
+.gg-anno-tag:hover { opacity: 0.92; }
+
+.gg-muted { color: var(--gg-muted-ink); font-size: 12px; }
+.gg-body-txt { color: var(--gg-body-ink); font-size: 13px; }
+.gg-row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.gg-row-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gg-btn, .gg-icon-btn, .gg-notif-popover, .gg-char-card, .gg-table tbody tr { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <!-- Review Control Bar -->
+  <div class="rv-bar">
+    <div class="rv-row">
+      <div class="rv-group">
+        <span class="rv-label">对比方案</span>
+        <div class="rv-seg" id="planSeg">
+          <button class="rv-btn" data-plan="current">现状（源码还原）</button>
+          <button class="rv-btn is-rec is-active" data-plan="planA">方案 A · 主从双栏（推荐）</button>
+          <button class="rv-btn" data-plan="planB">方案 B · 紧凑数据表</button>
+          <button class="rv-btn" data-plan="planC">方案 C · 三步任务流</button>
+        </div>
+      </div>
+      <div class="rv-group">
+        <span class="rv-label">业务状态</span>
+        <div class="rv-seg" id="stateSeg">
+          <button class="rv-btn is-active" data-state="normal">丰富角色正常态</button>
+          <button class="rv-btn" data-state="growth_gap">养成缺口高亮态</button>
+          <button class="rv-btn" data-state="proxy_conflict">穿戴冲突/代理异常态</button>
+          <button class="rv-btn" data-state="empty">未抓包无角色空态</button>
+        </div>
+      </div>
+      <div class="rv-group">
+        <span class="rv-label">主题</span>
+        <div class="rv-seg" id="themeSeg">
+          <button class="rv-btn is-active" data-theme="light">浅色沙米</button>
+          <button class="rv-btn" data-theme="dark">深色石板</button>
+        </div>
+      </div>
+      <div class="rv-group">
+        <span class="rv-label">画布缩放</span>
+        <div class="rv-seg" id="scaleSeg">
+          <button class="rv-btn is-active" data-scale="fit">适配宽度</button>
+          <button class="rv-btn" data-scale="native">100% 原始像素</button>
+        </div>
+        <span class="rv-scale-readout" id="scaleReadout">1920×1280 · 100%</span>
+      </div>
+      <button class="rv-toggle is-on" id="annoToggle" type="button">
+        <span class="rv-toggle-dot"></span>
+        <span>标注 R-01~R-10</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Active Plan Brief & Live Invariant Readout -->
+  <div class="rv-brief">
+    <div class="rv-brief-main">
+      <span class="rv-pill is-rec" id="briefPill">方案 A · 推荐</span>
+      <span class="rv-brief-text" id="briefText"></span>
+    </div>
+    <div class="rv-brief-metrics" id="briefMetrics"></div>
+  </div>
+
+  <!-- Bidirectional R-01..R-10 Audit Strip -->
+  <div class="rv-audit">
+    <div class="rv-audit-chips" id="auditChips"></div>
+    <div class="rv-audit-detail" id="auditDetail"></div>
+  </div>
+
+  <!-- True 1920x1280 Desktop Stage -->
+  <div id="stageOuter">
+    <div id="stageViewport">
+      <div class="gg-window is-anno-on" id="ggWindow" data-gg-theme="light">
+        <!-- 48px TopBar -->
+        <header class="gg-topbar">
+          <button class="gg-icon-btn" id="btnToggleSidebar" type="button" title="收起侧栏" aria-label="收起侧栏"></button>
+          <div class="gg-brand" id="brandBlock"></div>
+          <div class="gg-topbar-spacer"></div>
+          <div class="gg-topbar-right">
+            <button class="gg-icon-btn" id="btnNotif" type="button" title="通知中心" aria-label="通知中心" aria-expanded="false"></button>
+            <button class="gg-icon-btn" id="btnThemeTop" type="button" title="切换深色模式" aria-label="切换深色模式"></button>
+            <div class="gg-win-controls" aria-hidden="true">
+              <div class="gg-win-btn" id="winMin"></div>
+              <div class="gg-win-btn" id="winMax"></div>
+              <div class="gg-win-btn" id="winClose"></div>
+            </div>
+          </div>
+        </header>
+
+        <!-- 384px Notification Center Popover -->
+        <aside class="gg-notif-popover" id="notifPopover" role="dialog" aria-label="通知中心">
+          <div class="gg-notif-head">
+            <h3 class="gg-notif-title">通知中心</h3>
+            <span class="gg-pill" id="notifUnreadPill">2 条未读</span>
+            <div class="gg-notif-head-actions">
+              <button class="gg-text-btn" id="btnNotifReadAll" type="button">全部已读</button>
+              <button class="gg-text-btn" id="btnNotifClear" type="button">清空</button>
+            </div>
+          </div>
+          <div class="gg-notif-list" id="notifList"></div>
+        </aside>
+
+        <!-- Main Desktop Body -->
+        <div class="gg-body">
+          <nav class="gg-sidebar" id="ggSidebar" aria-label="主导航"></nav>
+          <main class="gg-main" id="ggMain">
+            <div class="gg-page-shell" id="ggPageShell"></div>
+          </main>
+        </div>
+
+        <!-- Safe ConfirmDialog Modal -->
+        <div class="gg-modal-backdrop" id="confirmBackdrop" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+          <div class="gg-modal" id="confirmBox">
+            <h3 class="gg-modal-title" id="confirmTitle"></h3>
+            <p class="gg-modal-desc" id="confirmDesc"></p>
+            <div id="confirmExtra"></div>
+            <div class="gg-modal-actions">
+              <button class="gg-btn" id="confirmCancelBtn" type="button">取消</button>
+              <button class="gg-btn gg-btn-primary" id="confirmOkBtn" type="button">确认</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* ===== Inline Lucide SVG Icons (stroke-width=2, self-contained inline SVG) ===== */
+function svgIco(path, size) {
+  const s = size || 16;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+const ICONS = {
+  compass: svgIco('<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>', 20),
+  panelClose: svgIco('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><path d="m16 15-3-3 3-3"/>', 20),
+  panelOpen: svgIco('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><path d="m14 9 3 3-3 3"/>', 20),
+  bell: svgIco('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>', 20),
+  sun: svgIco('<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>', 20),
+  moon: svgIco('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>', 20),
+  min: svgIco('<line x1="5" y1="12" x2="19" y2="12"/>', 14),
+  max: svgIco('<rect x="5" y="5" width="14" height="14" rx="1"/>', 14),
+  close: svgIco('<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>', 14),
+  home: svgIco('<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>', 20),
+  gamepad: svgIco('<line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><rect x="2" y="6" width="20" height="12" rx="2"/>', 20),
+  users: svgIco('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', 20),
+  sparkles: svgIco('<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>', 20),
+  package: svgIco('<path d="m16.5 9.4-9-5.19"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>', 20),
+  trophy: svgIco('<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>', 20),
+  database: svgIco('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>', 20),
+  puzzle: svgIco('<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 2c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/>', 20),
+  settings: svgIco('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>', 20),
+  user: svgIco('<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>', 16),
+  chevronRight: svgIco('<polyline points="9 18 15 12 9 6"/>', 16),
+  chevronDown: svgIco('<polyline points="6 9 12 15 18 9"/>', 16),
+  chevronLeft: svgIco('<polyline points="15 18 9 12 15 6"/>', 16),
+  check: svgIco('<polyline points="20 6 9 17 4 12"/>', 14),
+  alert: svgIco('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>', 16),
+  info: svgIco('<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>', 16),
+  layers: svgIco('<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>', 16),
+  refresh: svgIco('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/>', 15),
+  external: svgIco('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>', 14),
+  calendar: svgIco('<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>', 14),
+  plus: svgIco('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>', 15),
+  trash: svgIco('<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', 14),
+  play: svgIco('<polygon points="6 3 20 12 6 21 6 3"/>', 14),
+};
+
+/* ===== R-01 ~ R-10 Diagnostic Items ===== */
+const AUDIT_ITEMS = [
+  {
+    id: "R-01",
+    title: "页头与顶层页签层级收口",
+    tab: "roster",
+    state: "normal",
+    boundary: "纯前端",
+    problem: "现状独立卡片重复展示当前 UID，且一级页签误用灰轨分段控件，与内部次级分段控件形成双轨堆叠。",
+    fix: "一级页签改用 2px 下划线 PageTabs，局部互斥保留纯平轨道滑块；UID 与采集时效收敛进页头右侧单行，取消多余卡片。",
+    tradeoff: "页头右侧是否常驻「前往首页同步」次按钮，还是仅在快照过期时展示。"
+  },
+  {
+    id: "R-02",
+    title: "持有名单筛选排序与双栏浏览",
+    tab: "roster",
+    state: "normal",
+    boundary: "小幅底层补充",
+    problem: "现状持有名单无搜索/筛选/排序，宽屏居中稀疏卡片仅显等级天赋，点开详情整页替换且缺武器与套装摘要。",
+    fix: "新增搜索 + 元素/星级/武器筛选 + 排序条；宽屏左名单右常驻详情，补充当前武器与套装简称（底层从背包与资料包投影，不臆造总属性）。",
+    tradeoff: "宽屏优先左网格+右详情（方案 A）、全宽数据表+右侧栏（方案 B）或 4 列宽卡+详情页（方案 C）。"
+  },
+  {
+    id: "R-03",
+    title: "详情去重与圣遗物预设提级",
+    tab: "presets",
+    state: "normal",
+    boundary: "小幅底层补充",
+    problem: "现状角色详情纵向堆叠超长、重复出现采集状态条与代理说明，且圣遗物预设深埋详情底部，无法跨角色统筹。",
+    fix: "角色详情双栏化并删去重复状态条；复用底层全 UID 预设查询，将圣遗物预设提级至第 3 顶层页签与配装优化同台协作。",
+    tradeoff: "圣遗物预设是提级到第 3 页签跨角色统一管理，还是继续留在单个角色详情内。"
+  },
+  {
+    id: "R-04",
+    title: "养成队列汇总与今日秘境缺口",
+    tab: "growth",
+    state: "growth_gap",
+    boundary: "小幅底层补充",
+    problem: "现状 10 个裸输入框易输错且未自动预填练度；仅单角色纯文本拼接材料，无队列总缺口与今日可刷秘境标记。",
+    fix: "改用步进器/阶段快选并支持从持有名单同步当前练度；材料缺口用右对齐等宽数据表，新增全部队列汇总、今日秘境筛选与克制完成态。",
+    tradeoff: "养成计划是否默认展示「全部已选队列总缺口」并支持一键同步角色当前练度。"
+  },
+  {
+    id: "R-05",
+    title: "配装优化与霜尘规划减噪分层",
+    tab: "presets",
+    state: "normal",
+    boundary: "纯前端",
+    problem: "现状配装规划三段灰轨平铺所有目标权重、优化结果与霜尘试算，纵向超 2000px，日常预设穿戴与深度试算互相抢焦。",
+    fix: "用单层局部滑块区分「预设与穿戴 / 配装优化 / 霜尘规划」，五部位完成度对齐排布，低频长期刷本对照默认折叠进披露区。",
+    tradeoff: "霜尘规划与长期刷本对照保持局部子视图，还是默认折叠进高级试算区。"
+  },
+  {
+    id: "R-06",
+    title: "代理异常单条收口与安全穿戴确认",
+    tab: "presets",
+    state: "proxy_conflict",
+    boundary: "小幅底层补充",
+    problem: "代理离线时同页 4 处重复提示只读且无前往插件管理引导；穿戴确认仅内联灰色区次按钮直接写入，缺模态安全确认与冲突预演。",
+    fix: "代理/UID 异常收口为顶部唯一 1 条告警条并附直达动作；一键穿戴改用规范确认弹窗（默认聚焦取消、Esc 归还焦点、列出拆装与冲突部位）。",
+    tradeoff: "每次一键穿戴均弹二次确认，还是仅在涉及跨角色拆装或指纹异常时弹窗确认。"
+  },
+  {
+    id: "R-07",
+    title: "自动穿戴规则去技术词与按需折叠",
+    tab: "presets",
+    state: "proxy_conflict",
+    boundary: "纯前端+可选词表",
+    problem: "自动穿戴直接要求手填数字场景编号，队伍多选用「已选：」文本硬拼，等待全局开关无直达入口。",
+    fix: "默认折叠自动规则面板；优先「捕获当前场景」，队伍改用头像选中表面卡片；未开全局开关时提供直达首页总开关的轻链接。",
+    tradeoff: "自动穿戴规则默认折叠按需展开，还是在预设卡片常驻摘要行。"
+  },
+  {
+    id: "R-08",
+    title: "预设编辑器去重与并排选件",
+    tab: "presets",
+    state: "normal",
+    boundary: "纯前端",
+    problem: "编辑器每个部位文案重复两行且堆 15 颗按钮，打开仓库选件被塞到保存按钮下方，选件需大幅上下滚动。",
+    fix: "合并槽位单行结构化展示，点击槽位直接在右侧并行切换仓库候选列表，保持编辑视野稳定。",
+    tradeoff: "预设编辑采用当前区左右分栏，还是采用独立内容弹窗编辑。"
+  },
+  {
+    id: "R-09",
+    title: "四类空态统一与零技术词泄露",
+    tab: "roster",
+    state: "empty",
+    boundary: "纯前端+微调文案",
+    problem: "无 UID 空态在父子组件重复实现；搜索占位符含「ID」、穿戴提示含「实例编号」；养成空态缺少唯一主 CTA。",
+    fix: "未选 UID / 未抓包 / 无计划 / 无预设四类空态统一为简洁原因 + 唯一主 CTA，清零内部技术词与注释性废话。",
+    tradeoff: "未抓包空态的主引导优先「前往首页同步」，同时保留「按全图鉴预先规划养成」次入口。"
+  },
+  {
+    id: "R-10",
+    title: "路线 B 视觉基因与跨页通知承接",
+    tab: "roster",
+    state: "normal",
+    boundary: "纯前端",
+    problem: "现状多处纯文本拼接导致数字不齐、穿戴缺主动作权重、自动穿戴与同步通知易挤占正文横幅。",
+    fix: "全页纯平零投影、1px 发丝边、无卡套卡、右对齐等宽表格、每屏主按钮与告警条均 ≤ 1，顶栏延续 36×36 通知中心承接操作回执。",
+    tradeoff: "自动穿戴回执明细沉淀至顶栏通知中心，预设卡片仅留最近一次精简状态。"
+  }
+];
+
+/* ===== Domain Data (100% grounded in codebase capabilities, zero forbidden jargon) ===== */
+const CHARACTERS = [
+  {
+    id: "furina", name: "芙宁娜", short: "芙", element: "hydro", elementLabel: "水", weaponType: "单手剑", rarity: 5,
+    level: 90, asc: 6, cons: 2, talents: [6, 10, 10],
+    weapon: { name: "静水流涌之辉", level: 90, refine: 1, rarity: 5 },
+    setSummary: "黄金剧团 4 件",
+    artifacts: [
+      { slot: "生之花", set: "黄金剧团", lv: 20, main: "生命值 4,780", sub: "暴伤 +21.8% · 暴率 +7.4% · 生命 +9.9%", rarity: 5 },
+      { slot: "死之羽", set: "黄金剧团", lv: 20, main: "攻击力 311", sub: "充能 +16.2% · 暴伤 +14.8% · 暴率 +6.6%", rarity: 5 },
+      { slot: "时之沙", set: "黄金剧团", lv: 20, main: "元素充能效率 51.8%", sub: "暴率 +10.5% · 生命 +11.1% · 暴伤 +7.0%", rarity: 5 },
+      { slot: "空之杯", set: "逐影猎人", lv: 20, main: "生命值 46.6%", sub: "暴伤 +26.4% · 充能 +11.0% · 暴率 +3.5%", rarity: 5 },
+      { slot: "理之冠", set: "黄金剧团", lv: 20, main: "暴击率 31.1%", sub: "暴伤 +19.4% · 生命 +10.5% · 充能 +5.8%", rarity: 5 }
+    ],
+    presetsCount: 2, inGrowth: false
+  },
+  {
+    id: "neuvillette", name: "那维莱特", short: "那", element: "hydro", elementLabel: "水", weaponType: "法器", rarity: 5,
+    level: 90, asc: 6, cons: 1, talents: [10, 8, 9],
+    weapon: { name: "万世流涌大典", level: 90, refine: 1, rarity: 5 },
+    setSummary: "逐影猎人 4 件",
+    artifacts: [
+      { slot: "生之花", set: "逐影猎人", lv: 20, main: "生命值 4,780", sub: "暴伤 +28.0% · 生命 +10.5% · 充能 +5.2%", rarity: 5 },
+      { slot: "死之羽", set: "逐影猎人", lv: 20, main: "攻击力 311", sub: "暴率 +9.7% · 暴伤 +14.0% · 生命 +9.3%", rarity: 5 },
+      { slot: "时之沙", set: "逐影猎人", lv: 20, main: "生命值 46.6%", sub: "暴伤 +21.0% · 暴率 +7.0% · 充能 +6.5%", rarity: 5 },
+      { slot: "空之杯", set: "沉沦之心", lv: 20, main: "水元素伤害 46.6%", sub: "暴伤 +18.7% · 生命 +14.6% · 暴率 +3.9%", rarity: 5 },
+      { slot: "理之冠", set: "逐影猎人", lv: 20, main: "暴击伤害 62.2%", sub: "暴率 +10.9% · 生命 +11.7% · 充能 +5.8%", rarity: 5 }
+    ],
+    presetsCount: 1, inGrowth: false
+  },
+  {
+    id: "hutao", name: "胡桃", short: "胡", element: "pyro", elementLabel: "火", weaponType: "长柄武器", rarity: 5,
+    level: 90, asc: 6, cons: 1, talents: [10, 10, 9],
+    weapon: { name: "护摩之杖", level: 90, refine: 1, rarity: 5 },
+    setSummary: "炽烈的炎之魔女 4 件",
+    artifacts: [
+      { slot: "生之花", set: "炽烈的炎之魔女", lv: 20, main: "生命值 4,780", sub: "暴率 +10.1% · 暴伤 +14.8% · 精通 +42", rarity: 5 },
+      { slot: "死之羽", set: "炽烈的炎之魔女", lv: 20, main: "攻击力 311", sub: "暴伤 +21.8% · 精通 +40 · 生命 +9.9%", rarity: 5 },
+      { slot: "时之沙", set: "炽烈的炎之魔女", lv: 20, main: "元素精通 187", sub: "暴率 +9.3% · 暴伤 +15.5% · 生命 +5.3%", rarity: 5 },
+      { slot: "空之杯", set: "追忆之注连", lv: 20, main: "火元素伤害 46.6%", sub: "暴率 +7.8% · 暴伤 +19.4% · 生命 +4.7%", rarity: 5 },
+      { slot: "理之冠", set: "炽烈的炎之魔女", lv: 20, main: "暴击率 31.1%", sub: "暴伤 +14.0% · 生命 +10.5% · 精通 +21", rarity: 5 }
+    ],
+    presetsCount: 1, inGrowth: true
+  },
+  {
+    id: "raiden", name: "雷电将军", short: "雷", element: "electro", elementLabel: "雷", weaponType: "长柄武器", rarity: 5,
+    level: 90, asc: 6, cons: 2, talents: [6, 9, 10],
+    weapon: { name: "薙草之稻光", level: 90, refine: 1, rarity: 5 },
+    setSummary: "绝缘之旗印 4 件",
+    artifacts: [
+      { slot: "生之花", set: "绝缘之旗印", lv: 20, main: "生命值 4,780", sub: "暴率 +10.9% · 暴伤 +14.0% · 充能 +11.0%", rarity: 5 },
+      { slot: "死之羽", set: "绝缘之旗印", lv: 20, main: "攻击力 311", sub: "暴伤 +22.5% · 充能 +10.4% · 暴率 +3.5%", rarity: 5 },
+      { slot: "时之沙", set: "绝缘之旗印", lv: 20, main: "元素充能效率 51.8%", sub: "暴率 +7.4% · 暴伤 +13.2% · 攻击 +9.3%", rarity: 5 },
+      { slot: "空之杯", set: "如雷的盛怒", lv: 20, main: "雷元素伤害 46.6%", sub: "暴伤 +19.4% · 充能 +11.7% · 暴率 +3.1%", rarity: 5 },
+      { slot: "理之冠", set: "绝缘之旗印", lv: 20, main: "暴击率 31.1%", sub: "暴伤 +20.2% · 攻击 +9.9% · 充能 +6.5%", rarity: 5 }
+    ],
+    presetsCount: 1, inGrowth: false
+  },
+  {
+    id: "nahida", name: "纳西妲", short: "纳", element: "dendro", elementLabel: "草", weaponType: "法器", rarity: 5,
+    level: 90, asc: 6, cons: 2, talents: [6, 10, 9],
+    weapon: { name: "千夜浮梦", level: 90, refine: 1, rarity: 5 },
+    setSummary: "深林的记忆 4 件",
+    artifacts: [
+      { slot: "生之花", set: "深林的记忆", lv: 20, main: "生命值 4,780", sub: "精通 +68 · 暴率 +6.6% · 暴伤 +13.2%", rarity: 5 },
+      { slot: "死之羽", set: "深林的记忆", lv: 20, main: "攻击力 311", sub: "精通 +58 · 暴伤 +14.8% · 暴率 +7.0%", rarity: 5 },
+      { slot: "时之沙", set: "深林的记忆", lv: 20, main: "元素精通 187", sub: "暴率 +9.7% · 暴伤 +14.0% · 充能 +5.2%", rarity: 5 },
+      { slot: "空之杯", set: "饰金之梦", lv: 20, main: "元素精通 187", sub: "暴伤 +21.0% · 暴率 +6.2% · 攻击 +5.3%", rarity: 5 },
+      { slot: "理之冠", set: "深林的记忆", lv: 20, main: "暴击率 31.1%", sub: "精通 +63 · 暴伤 +14.0% · 充能 +5.8%", rarity: 5 }
+    ],
+    presetsCount: 0, inGrowth: false
+  },
+  {
+    id: "kazuha", name: "枫原万叶", short: "万", element: "anemo", elementLabel: "风", weaponType: "单手剑", rarity: 5,
+    level: 90, asc: 6, cons: 0, talents: [6, 9, 9],
+    weapon: { name: "苍古自由之誓", level: 90, refine: 1, rarity: 5 },
+    setSummary: "翠绿之影 4 件",
+    artifacts: [
+      { slot: "生之花", set: "翠绿之影", lv: 20, main: "生命值 4,780", sub: "精通 +84 · 充能 +16.2% · 攻击 +4.7%", rarity: 5 },
+      { slot: "死之羽", set: "翠绿之影", lv: 20, main: "攻击力 311", sub: "精通 +79 · 充能 +11.7% · 暴率 +6.2%", rarity: 5 },
+      { slot: "时之沙", set: "翠绿之影", lv: 20, main: "元素精通 187", sub: "充能 +18.1% · 攻击 +9.9% · 暴率 +3.5%", rarity: 5 },
+      { slot: "空之杯", set: "饰金之梦", lv: 20, main: "元素精通 187", sub: "充能 +16.8% · 暴率 +7.0% · 攻击 +5.8%", rarity: 5 },
+      { slot: "理之冠", set: "翠绿之影", lv: 20, main: "元素精通 187", sub: "充能 +15.5% · 暴率 +6.6% · 生命 +5.3%", rarity: 5 }
+    ],
+    presetsCount: 0, inGrowth: false
+  },
+  {
+    id: "zhongli", name: "钟离", short: "钟", element: "geo", elementLabel: "岩", weaponType: "长柄武器", rarity: 5,
+    level: 90, asc: 6, cons: 0, talents: [6, 10, 8],
+    weapon: { name: "黑缨枪", level: 90, refine: 5, rarity: 3 },
+    setSummary: "千岩牢固 4 件",
+    artifacts: [
+      { slot: "生之花", set: "千岩牢固", lv: 20, main: "生命值 4,780", sub: "生命 +21.6% · 充能 +11.0% · 防御 +6.6%", rarity: 5 },
+      { slot: "死之羽", set: "千岩牢固", lv: 20, main: "攻击力 311", sub: "生命 +19.8% · 暴率 +6.6% · 充能 +10.4%", rarity: 5 },
+      { slot: "时之沙", set: "千岩牢固", lv: 20, main: "生命值 46.6%", sub: "生命 +747 · 充能 +11.7% · 暴率 +3.9%", rarity: 5 },
+      { slot: "空之杯", set: "悠古的磐岩", lv: 20, main: "生命值 46.6%", sub: "生命 +538 · 充能 +15.5% · 暴伤 +7.0%", rarity: 5 },
+      { slot: "理之冠", set: "千岩牢固", lv: 20, main: "生命值 46.6%", sub: "暴率 +10.5% · 充能 +11.0% · 生命 +299", rarity: 5 }
+    ],
+    presetsCount: 0, inGrowth: false
+  },
+  {
+    id: "xilonen", name: "希诺宁", short: "希", element: "geo", elementLabel: "岩", weaponType: "单手剑", rarity: 5,
+    level: 80, asc: 5, cons: 0, talents: [2, 8, 6],
+    weapon: { name: "岩峰巡歌", level: 80, refine: 1, rarity: 5 },
+    setSummary: "烬城勇者绘卷 4 件",
+    artifacts: [
+      { slot: "生之花", set: "烬城勇者绘卷", lv: 20, main: "生命值 4,780", sub: "防御 +19.7% · 充能 +16.2% · 暴率 +3.5%", rarity: 5 },
+      { slot: "死之羽", set: "烬城勇者绘卷", lv: 20, main: "攻击力 311", sub: "防御 +18.2% · 充能 +11.7% · 暴率 +6.6%", rarity: 5 },
+      { slot: "时之沙", set: "烬城勇者绘卷", lv: 20, main: "防御力 58.3%", sub: "充能 +17.5% · 暴率 +6.2% · 防御 +39", rarity: 5 },
+      { slot: "空之杯", set: "华馆梦醒形骸记", lv: 16, main: "防御力 48.2%", sub: "充能 +11.0% · 暴率 +3.1% · 生命 +5.3%", rarity: 5 },
+      { slot: "理之冠", set: "烬城勇者绘卷", lv: 20, main: "治疗加成 35.9%", sub: "防御 +16.8% · 充能 +11.0% · 生命 +4.7%", rarity: 5 }
+    ],
+    presetsCount: 0, inGrowth: true
+  },
+  {
+    id: "mavuika", name: "玛薇卡", short: "玛", element: "pyro", elementLabel: "火", weaponType: "双手剑", rarity: 5,
+    level: 80, asc: 5, cons: 0, talents: [6, 8, 8],
+    weapon: { name: "焚曜千阳", level: 80, refine: 1, rarity: 5 },
+    setSummary: "黑曜秘典 4 件",
+    artifacts: [
+      { slot: "生之花", set: "黑曜秘典", lv: 20, main: "生命值 4,780", sub: "暴伤 +22.5% · 攻击 +9.9% · 精通 +40", rarity: 5 },
+      { slot: "死之羽", set: "黑曜秘典", lv: 20, main: "攻击力 311", sub: "暴伤 +19.4% · 暴率 +6.6% · 精通 +37", rarity: 5 },
+      { slot: "时之沙", set: "黑曜秘典", lv: 20, main: "攻击力 46.6%", sub: "暴伤 +14.8% · 精通 +58 · 暴率 +3.5%", rarity: 5 },
+      { slot: "空之杯", set: "黑曜秘典", lv: 16, main: "火元素伤害 38.7%", sub: "暴伤 +13.2% · 攻击 +5.3% · 精通 +21", rarity: 5 },
+      { slot: "理之冠", set: "炽烈的炎之魔女", lv: 20, main: "暴击伤害 62.2%", sub: "暴率 +9.7% · 攻击 +9.3% · 精通 +19", rarity: 5 }
+    ],
+    presetsCount: 0, inGrowth: true
+  },
+  {
+    id: "bennett", name: "班尼特", short: "班", element: "pyro", elementLabel: "火", weaponType: "单手剑", rarity: 4,
+    level: 90, asc: 6, cons: 5, talents: [4, 8, 10],
+    weapon: { name: "雾切之回光", level: 90, refine: 1, rarity: 5 },
+    setSummary: "昔日宗室之仪 4 件",
+    artifacts: [
+      { slot: "生之花", set: "昔日宗室之仪", lv: 20, main: "生命值 4,780", sub: "充能 +22.0% · 生命 +10.5% · 暴率 +3.1%", rarity: 5 },
+      { slot: "死之羽", set: "昔日宗室之仪", lv: 20, main: "攻击力 311", sub: "充能 +18.1% · 生命 +9.9% · 精通 +23", rarity: 5 },
+      { slot: "时之沙", set: "昔日宗室之仪", lv: 20, main: "元素充能效率 51.8%", sub: "生命 +14.6% · 暴率 +6.6% · 生命 +299", rarity: 5 },
+      { slot: "空之杯", set: "绝缘之旗印", lv: 20, main: "生命值 46.6%", sub: "充能 +16.2% · 生命 +508 · 暴率 +3.5%", rarity: 5 },
+      { slot: "理之冠", set: "昔日宗室之仪", lv: 20, main: "治疗加成 35.9%", sub: "充能 +16.8% · 生命 +11.1% · 生命 +269", rarity: 5 }
+    ],
+    presetsCount: 0, inGrowth: false
+  }
+];
+
+const GROWTH_PLANS = [
+  {
+    id: "xilonen", kind: "character", name: "希诺宁", rarity: 5, element: "geo",
+    cur: { level: 80, asc: 5, a: 2, e: 8, q: 6 },
+    tgt: { level: 90, asc: 6, a: 2, e: 10, q: 8 },
+    included: true,
+    materials: [
+      { id: "m1", name: "「焚燔」的哲学", cat: "天赋素材", rarity: 4, need: 22, stock: 9, openDays: "周三 / 周六 / 周日", todayOpen: true, domain: "精通秘境：蕴火的幽墟" },
+      { id: "m2", name: "灼灼彩菊", cat: "区域特产", rarity: 3, need: 60, stock: 42, openDays: "每日采集", todayOpen: false, domain: "纳塔·圣火竞技场" },
+      { id: "m3", name: "金纹的源核", cat: "首领掉落", rarity: 4, need: 20, stock: 12, openDays: "常驻首领", todayOpen: false, domain: "秘源机兵·构型械" },
+      { id: "m4", name: "残火灯烛", cat: "周本掉落", rarity: 5, need: 4, stock: 4, openDays: "每周一次", todayOpen: false, domain: "零落丘墟" },
+      { id: "m5", name: "智识之冕", cat: "天赋素材", rarity: 5, need: 1, stock: 6, openDays: "活动获取", todayOpen: false, domain: "活动奖励" },
+      { id: "m6", name: "摩拉", cat: "通用货币", rarity: 3, need: 1620000, stock: 5480000, openDays: "常驻", todayOpen: false, domain: "地脉衍出" }
+    ],
+    expBooks: { needExp: 3423125, needHero: 172, stockHero: 240, shortfallHero: 0 }
+  },
+  {
+    id: "mavuika", kind: "character", name: "玛薇卡", rarity: 5, element: "pyro",
+    cur: { level: 80, asc: 5, a: 6, e: 8, q: 8 },
+    tgt: { level: 90, asc: 6, a: 6, e: 10, q: 10 },
+    included: true,
+    materials: [
+      { id: "m7", name: "「角逐」的哲学", cat: "天赋素材", rarity: 4, need: 32, stock: 14, openDays: "周一 / 周四 / 周日", todayOpen: false, domain: "精通秘境：蕴火的幽墟" },
+      { id: "m8", name: "枯叶紫英", cat: "区域特产", rarity: 3, need: 60, stock: 31, openDays: "每日采集", todayOpen: false, domain: "纳塔·奥奇卡纳塔" },
+      { id: "m9", name: "秘刻金纹的源核", cat: "首领掉落", rarity: 4, need: 20, stock: 6, openDays: "常驻首领", todayOpen: false, domain: "秘源机兵·构型械" },
+      { id: "m10", name: "蚀灭的阳焰", cat: "周本掉落", rarity: 5, need: 6, stock: 3, openDays: "每周一次", todayOpen: false, domain: "蚀灭的源焰之主" },
+      { id: "m5", name: "智识之冕", cat: "天赋素材", rarity: 5, need: 2, stock: 6, openDays: "活动获取", todayOpen: false, domain: "活动奖励" },
+      { id: "m6", name: "摩拉", cat: "通用货币", rarity: 3, need: 2320000, stock: 5480000, openDays: "常驻", todayOpen: false, domain: "地脉衍出" }
+    ],
+    expBooks: { needExp: 3423125, needHero: 172, stockHero: 144, shortfallHero: 28 }
+  },
+  {
+    id: "hutao", kind: "character", name: "胡桃", rarity: 5, element: "pyro",
+    cur: { level: 90, asc: 6, a: 10, e: 10, q: 9 },
+    tgt: { level: 90, asc: 6, a: 10, e: 10, q: 10 },
+    included: true,
+    materials: [
+      { id: "m11", name: "「勤劳」的哲学", cat: "天赋素材", rarity: 4, need: 16, stock: 24, openDays: "周二 / 周五 / 周日", todayOpen: false, domain: "精通秘境：太山府" },
+      { id: "m12", name: "魔王之刃·残片", cat: "周本掉落", rarity: 5, need: 2, stock: 11, openDays: "每周一次", todayOpen: false, domain: "进入「黄金屋」" },
+      { id: "m5", name: "智识之冕", cat: "天赋素材", rarity: 5, need: 1, stock: 6, openDays: "活动获取", todayOpen: false, domain: "活动奖励" },
+      { id: "m6", name: "摩拉", cat: "通用货币", rarity: 3, need: 700000, stock: 5480000, openDays: "常驻", todayOpen: false, domain: "地脉衍出" }
+    ],
+    expBooks: { needExp: 0, needHero: 0, stockHero: 240, shortfallHero: 0 }
+  },
+  {
+    id: "peak_patrol", kind: "weapon", name: "岩峰巡歌", rarity: 5, element: "geo",
+    cur: { level: 80, asc: 5, a: 1, e: 1, q: 1 },
+    tgt: { level: 90, asc: 6, a: 1, e: 1, q: 1 },
+    included: true,
+    materials: [
+      { id: "m13", name: "神合秘烟的启示", cat: "武器突破", rarity: 5, need: 6, stock: 2, openDays: "周三 / 周六 / 周日", todayOpen: true, domain: "炼武秘境：深古瞭望所" },
+      { id: "m14", name: "聚燃的游像眼", cat: "精英掉落", rarity: 4, need: 27, stock: 19, openDays: "常驻怪物", todayOpen: false, domain: "纳塔大世界" },
+      { id: "m6", name: "摩拉", cat: "通用货币", rarity: 3, need: 435000, stock: 5480000, openDays: "常驻", todayOpen: false, domain: "地脉衍出" }
+    ],
+    expBooks: { needExp: 2475600, needHero: 248, stockHero: 612, shortfallHero: 0 }
+  }
+];
+
+const PRESETS = [
+  {
+    id: 101, charId: "furina", charName: "芙宁娜", name: "深渊高充能（剧团4）",
+    setSummary: "黄金剧团 4 件 + 逐影空之杯",
+    autoEnabled: true, globalAutoEnabled: true,
+    scenes: ["深境螺旋（2001）"],
+    teammates: ["那维莱特", "枫原万叶", "希诺宁"],
+    lastOutcome: { status: "complete", label: "已完成", time: "今天 18:42", note: "5 件全部装备" },
+    affectedChars: [],
+    conflictNote: null,
+    slots: [
+      { slot: "生之花", set: "黄金剧团", lv: 20, main: "生命值", state: "ok", owner: "芙宁娜" },
+      { slot: "死之羽", set: "黄金剧团", lv: 20, main: "攻击力", state: "ok", owner: "芙宁娜" },
+      { slot: "时之沙", set: "黄金剧团", lv: 20, main: "元素充能", state: "ok", owner: "芙宁娜" },
+      { slot: "空之杯", set: "逐影猎人", lv: 20, main: "生命值%", state: "ok", owner: "芙宁娜" },
+      { slot: "理之冠", set: "黄金剧团", lv: 20, main: "暴击率", state: "ok", owner: "芙宁娜" }
+    ]
+  },
+  {
+    id: 102, charId: "furina", charName: "芙宁娜", name: "千岩辅助（千岩4）",
+    setSummary: "千岩牢固 4 件 · 空之杯空位保留",
+    autoEnabled: false, globalAutoEnabled: true,
+    scenes: [],
+    teammates: ["胡桃", "钟离"],
+    lastOutcome: null,
+    affectedChars: ["钟离"],
+    conflictNote: "死之羽当前穿戴于「钟离」，执行穿戴将自动拆下并转移。",
+    slots: [
+      { slot: "生之花", set: "千岩牢固", lv: 20, main: "生命值", state: "ok", owner: "闲置" },
+      { slot: "死之羽", set: "千岩牢固", lv: 20, main: "攻击力", state: "borrow", owner: "钟离" },
+      { slot: "时之沙", set: "千岩牢固", lv: 20, main: "元素充能", state: "ok", owner: "闲置" },
+      { slot: "空之杯", set: "空位（保留原装备）", lv: null, main: "—", state: "empty", owner: "—" },
+      { slot: "理之冠", set: "千岩牢固", lv: 20, main: "暴击率", state: "ok", owner: "闲置" }
+    ]
+  },
+  {
+    id: 103, charId: "hutao", charName: "胡桃", name: "蒸发魔女（魔女4）",
+    setSummary: "炽烈的炎之魔女 4 件 + 追忆火伤杯",
+    autoEnabled: true, globalAutoEnabled: false,
+    scenes: ["深境螺旋（2001）"],
+    teammates: ["芙宁娜", "希诺宁"],
+    lastOutcome: { status: "partial", label: "部分装备", time: "昨天 21:15", note: "4 已装备 · 理之冠指纹不符" },
+    affectedChars: [],
+    conflictNote: "理之冠强化等级已变化（指纹不符），穿戴时将跳过该部位。",
+    slots: [
+      { slot: "生之花", set: "炽烈的炎之魔女", lv: 20, main: "生命值", state: "ok", owner: "胡桃" },
+      { slot: "死之羽", set: "炽烈的炎之魔女", lv: 20, main: "攻击力", state: "ok", owner: "胡桃" },
+      { slot: "时之沙", set: "炽烈的炎之魔女", lv: 20, main: "元素精通", state: "ok", owner: "胡桃" },
+      { slot: "空之杯", set: "追忆之注连", lv: 20, main: "火元素伤害", state: "ok", owner: "胡桃" },
+      { slot: "理之冠", set: "炽烈的炎之魔女", lv: 20, main: "暴击率", state: "mismatch", owner: "胡桃" }
+    ]
+  },
+  {
+    id: 104, charId: "raiden", charName: "雷电将军", name: "绝缘充能（绝缘4）",
+    setSummary: "绝缘之旗印 4 件 + 如雷雷伤杯",
+    autoEnabled: true, globalAutoEnabled: true,
+    scenes: ["深境螺旋（2001）"],
+    teammates: ["班尼特", "枫原万叶"],
+    lastOutcome: { status: "conflict", label: "冲突放弃", time: "昨天 20:03", note: "与「班尼特 · 宗室充能」共享 1 件" },
+    affectedChars: ["班尼特"],
+    conflictNote: "时之沙已从仓库缺失；且自动触发组内与「班尼特 · 宗室充能」存在共享圣遗物冲突。",
+    slots: [
+      { slot: "生之花", set: "绝缘之旗印", lv: 20, main: "生命值", state: "ok", owner: "雷电将军" },
+      { slot: "死之羽", set: "绝缘之旗印", lv: 20, main: "攻击力", state: "ok", owner: "雷电将军" },
+      { slot: "时之沙", set: "绝缘之旗印", lv: 20, main: "元素充能", state: "missing", owner: "缺失" },
+      { slot: "空之杯", set: "如雷的盛怒", lv: 20, main: "雷元素伤害", state: "ok", owner: "雷电将军" },
+      { slot: "理之冠", set: "绝缘之旗印", lv: 20, main: "暴击率", state: "ok", owner: "雷电将军" }
+    ]
+  }
+];
+
+const PLANNER_DATA = {
+  slotCompletion: [
+    { slot: "生之花", avg: 92.4, pct: 92, weak: false },
+    { slot: "死之羽", avg: 88.1, pct: 88, weak: false },
+    { slot: "时之沙", avg: 74.6, pct: 75, weak: true },
+    { slot: "空之杯", avg: 69.2, pct: 69, weak: true },
+    { slot: "理之冠", avg: 81.5, pct: 82, weak: false }
+  ],
+  results: [
+    {
+      charName: "芙宁娜", purpose: "后台输出", priority: 1, completion: 91.2, deltaScore: "+4.8", deltaRolls: "+1.9",
+      borrowed: ["无"], set: "黄金剧团 4 件",
+      slots: [
+        { slot: "生之花", text: "黄金剧团 +20 生命值", score: 94.1, weak: false },
+        { slot: "死之羽", text: "黄金剧团 +20 攻击力", score: 91.5, weak: false },
+        { slot: "时之沙", text: "黄金剧团 +20 元素充能", score: 86.4, weak: false },
+        { slot: "空之杯", text: "逐影猎人 +20 生命值%", score: 92.8, weak: false },
+        { slot: "理之冠", text: "黄金剧团 +20 暴击率", score: 91.2, weak: false }
+      ]
+    },
+    {
+      charName: "胡桃", purpose: "主输出", priority: 2, completion: 78.6, deltaScore: "+6.2", deltaRolls: "+2.4",
+      borrowed: ["班尼特"], set: "炽烈的炎之魔女 4 件",
+      slots: [
+        { slot: "生之花", text: "炎之魔女 +20 生命值", score: 89.0, weak: false },
+        { slot: "死之羽", text: "炎之魔女 +20 攻击力", score: 86.2, weak: false },
+        { slot: "时之沙", text: "炎之魔女 +20 元素精通", score: 71.4, weak: true },
+        { slot: "空之杯", text: "追忆之注连 +20 火元素伤害", score: 68.5, weak: true },
+        { slot: "理之冠", text: "炎之魔女 +20 暴击率", score: 77.9, weak: false }
+      ]
+    }
+  ],
+  resource: {
+    elixirBudget: 6, dustBudget: 4, progress: 4, stage: 2, baseline: 78.6,
+    elixirRows: [
+      { slot: "空之杯", set: "炽烈的炎之魔女", main: "火元素伤害", subs: "暴击率 / 暴击伤害", cost: 4, gain: "+3.42", prob: "76.4%", rate: "+0.86", affordable: true },
+      { slot: "时之沙", set: "炽烈的炎之魔女", main: "元素精通", subs: "暴击率 / 暴击伤害", cost: 2, gain: "+1.95", prob: "64.2%", rate: "+0.98", affordable: true }
+    ],
+    dustRows: [
+      { title: "炎之魔女 · 理之冠 +20 · 暴击率", init: "初始四词条", lock: "暴击伤害 / 元素精通", cost: 2, gain: "+2.18", prob: "69.5%", rate: "+1.09", affordable: true },
+      { title: "追忆之注连 · 空之杯 +20 · 火元素伤害", init: "初始三词条", lock: "暴击率 / 暴击伤害", cost: 2, gain: "+1.34", prob: "54.0%", rate: "+0.67", affordable: true }
+    ]
+  }
+};
+
+/* ===== App State ===== */
+const state = {
+  plan: "planA",       // current | planA | planB | planC
+  bizState: "normal",  // normal | growth_gap | proxy_conflict | empty
+  tab: "roster",       // roster | growth | presets
+  theme: "light",      // light | dark
+  scaleMode: "fit",    // fit | native
+  showAnno: true,
+  selectedAnno: "R-01",
+  sidebarCollapsed: false,
+  // Tab 1 filters
+  search: "",
+  elFilter: "all",
+  rarityFilter: "all",
+  weaponFilter: "all",
+  sortBy: "level",
+  selectedCharId: "furina",
+  currentDrillDetail: false, // for "current" plan drill-down simulation
+  planCDetailOpen: false,    // for Plan C focus view
+  // Tab 2 growth
+  growthKind: "character",   // character | weapon | all
+  selectedGrowthId: "xilonen",
+  growthScope: "single",     // single | summary
+  onlyTodayDomain: false,
+  growthStep: 2,             // Plan C step 1..3
+  // Tab 3 presets & planner
+  presetSub: "presets",      // presets | optimize | resource
+  presetCharFilter: "all",
+  selectedPresetId: 101,
+  proxySubState: "offline",  // offline | mismatch (when bizState === 'proxy_conflict')
+  autoRuleOpen: false,
+  presetEditorOpen: false,
+  editorActiveSlot: 2,
+  longRunOpen: false,
+  // Empty sub-case
+  emptySubCase: "no_roster", // no_roster | no_uid
+  // Notifications
+  notifOpen: false,
+  notifications: [
+    { id: 1, unread: true, title: "内置抓包同步完成", time: "18:45", msg: "UID 100862048 已更新 10 名已拥有角色与 412 件圣遗物快照。" },
+    { id: 2, unread: true, title: "自动穿戴已执行", time: "18:42", msg: "芙宁娜「深渊高充能（剧团4）」5 件部位全部装备完成。" },
+    { id: 3, unread: false, title: "养成计划已保存", time: "昨天 22:10", msg: "已保存希诺宁（80 → 90）与玛薇卡（80 → 90）的养成计划。" }
+  ],
+  nextNotifId: 4,
+  // Modal
+  modal: null,
+  modalTriggerEl: null
+};
+
+const PLAN_BRIEFS = {
+  current: {
+    pill: "现状 · 源码还原",
+    rec: false,
+    text: "复刻 ui/profile/ 现状：独立 UID 卡占位 + 双层灰轨分段控件 + 无筛选稀疏网格 + 预设深埋详情底部 + 代理离线 4 处重复说明 + 10 个裸输入框。"
+  },
+  planA: {
+    pill: "方案 A · 推荐",
+    rec: true,
+    text: "主从双栏工作台：页头收口 UID 与时效，PageTabs 下划线三级分流；左索引常驻 + 右侧深操作（名单/队列/预设一致心智），高频切换零跳转。"
+  },
+  planB: {
+    pill: "方案 B · 紧凑数据表",
+    rec: false,
+    text: "高密度 DataTable + 右侧检查器：一屏纵览 10+ 角色或全角色预设，右对齐等宽数字横向比对极快，适合角色 50+ 重度养成与配装玩家。"
+  },
+  planC: {
+    pill: "方案 C · 三步任务流",
+    rec: false,
+    text: "StepIndicator 步骤导引 + 宽幅聚焦卡片：单屏聚焦当前决策步骤、4 列宽屏角色卡与 2 列预设对比卡，认知负担最低、引导路径最明确。"
+  }
+};
+
+/* ===== Helpers ===== */
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function fmtNum(n) {
+  return Number(n).toLocaleString("zh-CN");
+}
+
+function rarityClass(r) {
+  if (r >= 5) return "is-r5";
+  if (r === 4) return "is-r4";
+  return "is-r3";
+}
+
+function annoAttrs(id) {
+  const hit = state.selectedAnno === id ? " is-anno-hit" : "";
+  return `class="gg-anno-target${hit}" data-anno-zone="${id}"`;
+}
+
+function annoTag(id) {
+  return `<button class="gg-anno-tag" type="button" data-anno-pick="${id}" title="查看诊断项 ${id}">${id}</button>`;
+}
+
+function addNotification(title, msg) {
+  state.notifications.unshift({
+    id: state.nextNotifId++,
+    unread: true,
+    title,
+    msg,
+    time: "刚刚"
+  });
+}
+
+function getFilteredCharacters() {
+  const q = state.search.trim().toLowerCase();
+  let list = CHARACTERS.filter((c) => {
+    if (q && !c.name.toLowerCase().includes(q) && !c.weapon.name.toLowerCase().includes(q) && !c.setSummary.toLowerCase().includes(q)) return false;
+    if (state.elFilter !== "all" && c.element !== state.elFilter) return false;
+    if (state.rarityFilter !== "all" && String(c.rarity) !== state.rarityFilter) return false;
+    if (state.weaponFilter !== "all" && c.weaponType !== state.weaponFilter) return false;
+    return true;
+  });
+  list = list.slice().sort((a, b) => {
+    if (state.sortBy === "cons") return b.cons - a.cons || b.level - a.level;
+    if (state.sortBy === "talent") {
+      const sa = a.talents[0] + a.talents[1] + a.talents[2];
+      const sb = b.talents[0] + b.talents[1] + b.talents[2];
+      return sb - sa || b.level - a.level;
+    }
+    if (state.sortBy === "rarity") return b.rarity - a.rarity || b.level - a.level;
+    return b.level - a.level || b.rarity - a.rarity || b.cons - a.cons;
+  });
+  return list;
+}
+
+function getEffectiveProxyStatus() {
+  if (state.bizState !== "proxy_conflict") {
+    return { writable: true, label: "代理已连接", detail: "版本 1.4.2 · 实时读写就绪", tone: "ok", actionLabel: null };
+  }
+  if (state.proxySubState === "mismatch") {
+    return {
+      writable: false,
+      label: "登录 UID 不一致",
+      detail: "游戏内已登录 UID 100994512 与当前浏览 UID 100862048 不一致，预设穿戴已锁定为只读。",
+      tone: "warning",
+      actionLabel: "切换至登录 UID"
+    };
+  }
+  return {
+    writable: false,
+    label: "游戏内代理未开启",
+    detail: "插件注入或游戏内代理尚未启用，当前仅可浏览预设；开启并启动游戏后可一键穿戴。",
+    tone: "warning",
+    actionLabel: "前往插件管理"
+  };
+}
+
+function getAggregatedMaterials() {
+  const map = new Map();
+  GROWTH_PLANS.filter((p) => p.included).forEach((p) => {
+    p.materials.forEach((m) => {
+      const prev = map.get(m.id);
+      if (prev) {
+        prev.need += m.need;
+        prev.owners.push(p.name);
+      } else {
+        map.set(m.id, { ...m, owners: [p.name] });
+      }
+    });
+  });
+  return Array.from(map.values()).map((m) => ({
+    ...m,
+    shortfall: Math.max(0, m.need - m.stock)
+  })).sort((a, b) => Number(b.todayOpen) - Number(a.todayOpen) || b.shortfall - a.shortfall);
+}
+
+/* ===== Shell Render (TopBar / Sidebar / Notification Popover) ===== */
+function renderShellChrome() {
+  const ggWin = document.getElementById("ggWindow");
+  ggWin.setAttribute("data-gg-theme", state.theme);
+  ggWin.classList.toggle("is-anno-on", state.showAnno);
+
+  const btnSb = document.getElementById("btnToggleSidebar");
+  btnSb.innerHTML = state.sidebarCollapsed ? ICONS.panelOpen : ICONS.panelClose;
+  btnSb.title = state.sidebarCollapsed ? "展开侧栏" : "收起侧栏";
+  btnSb.setAttribute("aria-label", btnSb.title);
+
+  document.getElementById("brandBlock").innerHTML = `${ICONS.compass}<span>Genshin-Go</span>`;
+
+  const unread = state.notifications.filter((n) => n.unread).length;
+  const btnNotif = document.getElementById("btnNotif");
+  if (state.plan === "current") {
+    btnNotif.style.display = "none";
+  } else {
+    btnNotif.style.display = "inline-flex";
+    btnNotif.classList.toggle("is-active", state.notifOpen);
+    btnNotif.setAttribute("aria-expanded", String(state.notifOpen));
+    btnNotif.innerHTML = `${ICONS.bell}${unread > 0 ? `<span class="gg-notif-badge">${unread}</span>` : ""}`;
+  }
+
+  const btnTheme = document.getElementById("btnThemeTop");
+  btnTheme.innerHTML = state.theme === "dark" ? ICONS.sun : ICONS.moon;
+  btnTheme.title = state.theme === "dark" ? "切换浅色模式" : "切换深色模式";
+  btnTheme.setAttribute("aria-label", btnTheme.title);
+
+  document.getElementById("winMin").innerHTML = ICONS.min;
+  document.getElementById("winMax").innerHTML = ICONS.max;
+  document.getElementById("winClose").innerHTML = ICONS.close;
+
+  // Notification Popover
+  const pop = document.getElementById("notifPopover");
+  pop.classList.toggle("is-open", state.notifOpen && state.plan !== "current");
+  document.getElementById("notifUnreadPill").textContent = unread > 0 ? `${unread} 条未读` : "全部已读";
+  document.getElementById("btnNotifReadAll").disabled = unread === 0;
+  document.getElementById("btnNotifClear").disabled = state.notifications.length === 0;
+  const listEl = document.getElementById("notifList");
+  if (state.notifications.length === 0) {
+    listEl.innerHTML = `<div class="gg-notif-empty">暂无新通知</div>`;
+  } else {
+    listEl.innerHTML = state.notifications.map((n) => `
+      <div class="gg-notif-item${n.unread ? " is-unread" : ""}" data-notif-id="${n.id}">
+        <span class="gg-dot${n.unread ? " is-positive" : ""}" style="margin-top:6px;"></span>
+        <div class="gg-notif-item-body">
+          <div class="gg-notif-item-top">
+            <span class="gg-notif-item-title">${esc(n.title)}</span>
+            <span class="gg-notif-item-time">${esc(n.time)}</span>
+          </div>
+          <div class="gg-notif-item-msg">${esc(n.msg)}</div>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  // Sidebar
+  const sb = document.getElementById("ggSidebar");
+  sb.classList.toggle("is-collapsed", state.sidebarCollapsed);
+  const navItems = [
+    { key: "home", label: "首页", ico: ICONS.home },
+    { key: "game", label: "游戏管理", ico: ICONS.gamepad },
+    { key: "profile", label: "已拥有角色", ico: ICONS.users, active: true },
+    { key: "wishes", label: "祈愿分析", ico: ICONS.sparkles },
+    { key: "inventory", label: "背包仓库", ico: ICONS.package },
+    { key: "achievements", label: "成就管理", ico: ICONS.trophy },
+    { key: "encyclopedia", label: "游戏资料库", ico: ICONS.database },
+    { key: "plugins", label: "插件管理", ico: ICONS.puzzle }
+  ];
+  const isNoUid = state.bizState === "empty" && state.emptySubCase === "no_uid";
+  sb.innerHTML = `
+    <div class="gg-sidebar-nav">
+      ${navItems.map((it) => `
+        <button class="gg-nav-item${it.active ? " is-active" : ""}" type="button" ${it.active ? 'aria-current="page"' : ""}>
+          <span class="gg-nav-ico">${it.ico}</span>
+          ${state.sidebarCollapsed ? "" : `<span>${it.label}</span>`}
+        </button>
+      `).join("")}
+    </div>
+    <div class="gg-sidebar-bottom">
+      <div class="gg-hairline"></div>
+      <button class="gg-account-card" type="button" title="${isNoUid ? "未选择游戏 UID" : "UID 100862048"}">
+        ${state.sidebarCollapsed ? `<div class="gg-avatar">${ICONS.user}</div>` : `
+          <div class="gg-account-top">
+            <div class="gg-avatar">${ICONS.user}</div>
+            <div class="gg-account-name">${isNoUid ? "未选择账号" : "旅人 · 天空岛"}</div>
+            <span style="color:var(--gg-muted-ink);display:inline-flex;">${ICONS.chevronRight}</span>
+          </div>
+          <div class="gg-account-sub">
+            <span class="gg-dot ${isNoUid ? "" : "is-positive"}"></span>
+            <span style="font-weight:500;color:var(--gg-ink);">${isNoUid ? "未授权" : "已验证"}</span>
+            <span>·</span>
+            <span>${isNoUid ? "添加 UID" : "UID 100862048"}</span>
+          </div>
+        `}
+      </button>
+      <button class="gg-nav-item" type="button">
+        <span class="gg-nav-ico">${ICONS.settings}</span>
+        ${state.sidebarCollapsed ? "" : "<span>系统设置</span>"}
+      </button>
+    </div>
+  `;
+}
+
+/* ===== Page Header & Tabs ===== */
+function renderHeaderAndTabs() {
+  const isNoUid = state.bizState === "empty" && state.emptySubCase === "no_uid";
+  const isNoRoster = state.bizState === "empty" && state.emptySubCase === "no_roster";
+  const proxy = getEffectiveProxyStatus();
+
+  if (state.plan === "current") {
+    const uidStrip = isNoUid ? "" : `
+      <div class="gg-card is-compact" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+        <span style="font-size:14px;color:var(--gg-ink);">当前游戏 UID：100862048</span>
+        <button class="gg-btn is-sm" type="button" data-toast="前往账号管理切换 UID">切换游戏 UID</button>
+      </div>
+    `;
+    const tabBar = isNoUid ? "" : `
+      <div class="gg-seg" role="tablist" aria-label="已拥有角色页签">
+        <button class="gg-seg-item${state.tab === "roster" ? " is-active" : ""}" data-tab="roster" type="button">角色列表</button>
+        <button class="gg-seg-item${state.tab === "growth" ? " is-active" : ""}" data-tab="growth" type="button">养成计划</button>
+        <button class="gg-seg-item${state.tab === "presets" ? " is-active" : ""}" data-tab="presets" type="button">配装规划</button>
+      </div>
+    `;
+    return `
+      <div ${annoAttrs("R-01")}>
+        ${annoTag("R-01")}
+        <div class="gg-page-header">
+          <div class="gg-page-title-wrap"><h1 class="gg-page-title">已拥有角色</h1></div>
+        </div>
+        <div style="height:12px;"></div>
+        ${uidStrip}
+        ${tabBar ? `<div style="height:10px;"></div>${tabBar}` : ""}
+      </div>
+    `;
+  }
+
+  // Redesigned Plans A / B / C: compact PageHeader + underline PageTabs
+  const stalePill = state.bizState === "growth_gap"
+    ? `<span class="gg-pill is-warning">快照 26 小时前 · 已过期</span>`
+    : (!isNoUid && !isNoRoster ? `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>已同步 · 今天 18:45</span>` : "");
+  const proxyPill = !isNoUid && !isNoRoster
+    ? (proxy.writable
+        ? `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>代理已连接</span>`
+        : `<span class="gg-pill is-warning">${esc(proxy.label)}</span>`)
+    : "";
+
+  const tabsHtml = isNoUid ? "" : `
+    <div class="gg-page-tabs" role="tablist" aria-label="已拥有角色子页签">
+      <div class="gg-page-tabs-row">
+        <button class="gg-page-tab${state.tab === "roster" ? " is-active" : ""}" data-tab="roster" type="button" role="tab" aria-selected="${state.tab === "roster"}">
+          <span class="gg-page-tab-label">持有名单 <span class="gg-muted">${isNoRoster ? "0" : CHARACTERS.length}</span></span>
+          <span class="gg-page-tab-bar"></span>
+        </button>
+        <button class="gg-page-tab${state.tab === "growth" ? " is-active" : ""}" data-tab="growth" type="button" role="tab" aria-selected="${state.tab === "growth"}">
+          <span class="gg-page-tab-label">养成计划 <span class="gg-muted">${GROWTH_PLANS.length}</span></span>
+          <span class="gg-page-tab-bar"></span>
+        </button>
+        <button class="gg-page-tab${state.tab === "presets" ? " is-active" : ""}" data-tab="presets" type="button" role="tab" aria-selected="${state.tab === "presets"}">
+          <span class="gg-page-tab-label">圣遗物预设与配装 <span class="gg-muted">${PRESETS.length}</span></span>
+          <span class="gg-page-tab-bar"></span>
+        </button>
+      </div>
+      <div class="gg-hairline"></div>
+    </div>
+  `;
+
+  return `
+    <div ${annoAttrs("R-01")} style="display:flex;flex-direction:column;gap:10px;">
+      ${annoTag("R-01")}
+      <div class="gg-page-header">
+        <div class="gg-page-title-wrap">
+          <h1 class="gg-page-title">已拥有角色</h1>
+          ${isNoUid ? "" : `<span class="gg-pill">UID 100862048</span>`}
+          ${stalePill}
+          ${proxyPill}
+        </div>
+        <div class="gg-action-row">
+          ${!isNoUid ? `<button class="gg-btn is-sm" type="button" data-toast="已定位至首页内置抓包同步区">${ICONS.refresh}<span>重新同步</span></button>` : ""}
+          <button class="gg-btn is-sm" type="button" data-toast="前往账号管理切换游戏 UID">切换 UID</button>
+        </div>
+      </div>
+      ${tabsHtml}
+    </div>
+  `;
+}
+
+/* ===== Empty States (Shared across plans, showing R-09 contrast) ===== */
+function renderEmptyView() {
+  const isNoUid = state.emptySubCase === "no_uid";
+  const switcher = `
+    <div class="gg-row-wrap" style="justify-content:flex-end;">
+      <span class="gg-muted">空态子场景预览：</span>
+      <div class="gg-seg">
+        <button class="gg-seg-item${!isNoUid ? " is-active" : ""}" data-empty-case="no_roster" type="button">未同步抓包（无角色快照）</button>
+        <button class="gg-seg-item${isNoUid ? " is-active" : ""}" data-empty-case="no_uid" type="button">未选择游戏 UID</button>
+      </div>
+    </div>
+  `;
+  if (isNoUid) {
+    return `
+      ${switcher}
+      <div ${annoAttrs("R-09")}>
+        ${annoTag("R-09")}
+        <div class="gg-empty">
+          <div class="gg-empty-ico">${ICONS.user}</div>
+          <h2 class="gg-empty-title">尚未选择游戏 UID</h2>
+          <p class="gg-empty-msg">先在账号管理中选择或创建游戏 UID，即可同步持有名单、养成计划与圣遗物预设。</p>
+          <div class="gg-action-row" style="margin-top:6px;">
+            <button class="gg-btn gg-btn-primary" type="button" data-toast="前往账号管理">前往账号管理</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  if (state.tab === "growth" && state.plan !== "current") {
+    return `
+      ${switcher}
+      <div ${annoAttrs("R-09")}>
+        ${annoTag("R-09")}
+        <div class="gg-empty">
+          <div class="gg-empty-ico">${ICONS.calendar}</div>
+          <h2 class="gg-empty-title">暂无已保存养成计划</h2>
+          <p class="gg-empty-msg">未同步角色快照时，也可直接按游戏资料库提前规划角色或武器养成材料。</p>
+          <div class="gg-action-row" style="margin-top:6px;">
+            <button class="gg-btn gg-btn-primary" type="button" data-switch-state="growth_gap">${ICONS.plus}<span>从资料库添加养成对象</span></button>
+            <button class="gg-btn" type="button" data-toast="前往首页同步背包材料库存">前往首页同步库存</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  if (state.tab === "presets" && state.plan !== "current") {
+    return `
+      ${switcher}
+      <div ${annoAttrs("R-09")}>
+        ${annoTag("R-09")}
+        <div class="gg-empty">
+          <div class="gg-empty-ico">${ICONS.layers}</div>
+          <h2 class="gg-empty-title">暂无包含圣遗物的快照与预设</h2>
+          <p class="gg-empty-msg">通过首页内置抓包同步或前往背包仓库导入背包快照文件后，即可创建圣遗物预设并规划配装。</p>
+          <div class="gg-action-row" style="margin-top:6px;">
+            <button class="gg-btn gg-btn-primary" type="button" data-toast="前往首页启动游戏并内置抓包">前往首页同步抓包</button>
+            <button class="gg-btn" type="button" data-toast="前往背包仓库导入背包快照文件">前往背包仓库</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  return `
+    ${switcher}
+    <div ${annoAttrs("R-09")}>
+      ${annoTag("R-09")}
+      <div class="gg-empty">
+        <div class="gg-empty-ico">${ICONS.users}</div>
+        <h2 class="gg-empty-title">已拥有角色尚未同步</h2>
+        <p class="gg-empty-msg">前往首页启动游戏登录当前 UID，内置抓包将自动写入已拥有角色、装备与材料快照。</p>
+        <div class="gg-action-row" style="margin-top:6px;">
+          <button class="gg-btn gg-btn-primary" type="button" data-toast="前往首页启动游戏并同步">前往首页同步</button>
+          ${state.plan !== "current" ? `<button class="gg-btn" type="button" data-tab="growth">先按图鉴规划养成</button>` : ""}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ===== Sub-Tab 1: Roster & Character Detail ===== */
+function renderRosterFilterToolbar(totalCount, shownCount) {
+  const els = [
+    { k: "all", l: "全部元素" }, { k: "pyro", l: "火" }, { k: "hydro", l: "水" },
+    { k: "anemo", l: "风" }, { k: "electro", l: "雷" }, { k: "dendro", l: "草" },
+    { k: "geo", l: "岩" }
+  ];
+  const weapons = ["all", "单手剑", "长柄武器", "法器", "双手剑"];
+  return `
+    <div ${annoAttrs("R-02")}>
+      ${annoTag("R-02")}
+      <div class="gg-toolbar">
+        <div class="gg-toolbar-group">
+          <label class="gg-field-inline">
+            <span class="gg-field-label">搜索角色</span>
+            <input class="gg-input is-sm" id="rosterSearchInput" type="text" value="${esc(state.search)}" placeholder="角色名、武器或套装" style="width:190px;">
+          </label>
+          <div class="gg-toolbar-group" role="group" aria-label="元素筛选">
+            ${els.map((e) => `<button class="gg-chip${state.elFilter === e.k ? " is-active" : ""}" data-el-filter="${e.k}" type="button">${e.l}</button>`).join("")}
+          </div>
+        </div>
+        <div class="gg-toolbar-group">
+          <div class="gg-seg" role="group" aria-label="星级筛选">
+            <button class="gg-seg-item${state.rarityFilter === "all" ? " is-active" : ""}" data-rarity-filter="all" type="button">全星级</button>
+            <button class="gg-seg-item${state.rarityFilter === "5" ? " is-active" : ""}" data-rarity-filter="5" type="button">5 星</button>
+            <button class="gg-seg-item${state.rarityFilter === "4" ? " is-active" : ""}" data-rarity-filter="4" type="button">4 星</button>
+          </div>
+          <label class="gg-field-inline">
+            <span class="gg-field-label">武器</span>
+            <select class="gg-select is-sm" id="weaponFilterSelect" aria-label="武器类型筛选">
+              ${weapons.map((w) => `<option value="${w}"${state.weaponFilter === w ? " selected" : ""}>${w === "all" ? "全部武器" : w}</option>`).join("")}
+            </select>
+          </label>
+          <label class="gg-field-inline">
+            <span class="gg-field-label">排序</span>
+            <select class="gg-select is-sm" id="rosterSortSelect" aria-label="角色排序">
+              <option value="level"${state.sortBy === "level" ? " selected" : ""}>等级优先</option>
+              <option value="cons"${state.sortBy === "cons" ? " selected" : ""}>命座优先</option>
+              <option value="talent"${state.sortBy === "talent" ? " selected" : ""}>天赋总和</option>
+              <option value="rarity"${state.sortBy === "rarity" ? " selected" : ""}>星级优先</option>
+            </select>
+          </label>
+          <span class="gg-muted">显示 ${shownCount} / ${totalCount}</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderCharacterInspector(c, showPrevNext) {
+  const charPresets = PRESETS.filter((pr) => pr.charId === c.id);
+  const proxy = getEffectiveProxyStatus();
+  const idx = CHARACTERS.findIndex((x) => x.id === c.id);
+  return `
+    <div class="gg-card" style="gap:14px;">
+      <div class="gg-row-between">
+        <div class="gg-char-top">
+          <div class="gg-rarity-icon ${rarityClass(c.rarity)}" style="width:56px;height:56px;font-size:20px;">${esc(c.short)}</div>
+          <div style="display:flex;flex-direction:column;gap:4px;min-width:0;">
+            <div class="gg-row-wrap">
+              <h2 class="gg-detail-title">${esc(c.name)}</h2>
+              <span class="gg-el-pill is-${c.element}">${c.elementLabel}元素</span>
+              <span class="gg-pill">${c.rarity} 星 · ${c.weaponType}</span>
+            </div>
+            <span class="gg-muted">等级 ${c.level} · 突破 ${c.asc} · 命座 ${c.cons} · 天赋 ${c.talents.join("/")}</span>
+          </div>
+        </div>
+        <div class="gg-action-row">
+          ${showPrevNext ? `
+            <button class="gg-btn is-sm" type="button" data-select-char="${CHARACTERS[(idx - 1 + CHARACTERS.length) % CHARACTERS.length].id}">${ICONS.chevronLeft}<span>上一位</span></button>
+            <button class="gg-btn is-sm" type="button" data-select-char="${CHARACTERS[(idx + 1) % CHARACTERS.length].id}"><span>下一位</span>${ICONS.chevronRight}</button>
+          ` : ""}
+          <button class="gg-quiet-link" type="button" data-toast="跳转游戏资料库：${esc(c.name)}详情">${ICONS.external}<span>查看资料库</span></button>
+        </div>
+      </div>
+
+      <div class="gg-stat-grid-4">
+        <div class="gg-stat-tile">
+          <span class="gg-stat-k">当前等级 / 突破</span>
+          <span class="gg-stat-v">Lv.${c.level} · 突 ${c.asc}</span>
+          <span class="gg-stat-sub">${c.level >= 90 ? "已满级" : "距 90 级可规划"}</span>
+        </div>
+        <div class="gg-stat-tile">
+          <span class="gg-stat-k">命之座</span>
+          <span class="gg-stat-v">${c.cons} 命</span>
+          <span class="gg-stat-sub">上限 6 命</span>
+        </div>
+        <div class="gg-stat-tile">
+          <span class="gg-stat-k">天赋等级 (A/E/Q)</span>
+          <span class="gg-stat-v">${c.talents.join(" / ")}</span>
+          <span class="gg-stat-sub">基础等级快照</span>
+        </div>
+        <div class="gg-stat-tile">
+          <span class="gg-stat-k">当前装配武器</span>
+          <span class="gg-stat-v" style="font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.weapon.name)}</span>
+          <span class="gg-stat-sub">Lv.${c.weapon.level} · 精炼 ${c.weapon.refine} 阶</span>
+        </div>
+      </div>
+
+      <div class="gg-hairline"></div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="gg-row-between">
+          <h3 class="gg-card-title" style="font-size:14px;">当前圣遗物（${esc(c.setSummary)}）</h3>
+          <span class="gg-muted">背包快照 · 今天 18:45</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${c.artifacts.map((a) => `
+            <div class="gg-slot-row">
+              <div class="gg-rarity-icon ${rarityClass(a.rarity)}" style="width:28px;height:28px;font-size:12px;">${a.slot.slice(2, 3)}</div>
+              <span class="gg-slot-row-name">${a.slot}</span>
+              <div class="gg-slot-row-main">
+                <div class="gg-row-between">
+                  <span style="font-size:13px;font-weight:500;color:var(--gg-ink);">${esc(a.set)} · +${a.lv} · ${esc(a.main)}</span>
+                </div>
+                <span class="gg-muted">${esc(a.sub)}</span>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="gg-hairline"></div>
+
+      <div class="gg-row-between">
+        <div class="gg-row-wrap">
+          <span class="gg-body-txt">关联圣遗物预设：<strong>${charPresets.length} 套</strong></span>
+          ${charPresets.length > 0 ? `<span class="gg-pill">${esc(charPresets[0].name)}</span>` : `<span class="gg-muted">尚未建立预设</span>`}
+        </div>
+        <div class="gg-action-row">
+          <button class="gg-btn is-sm" type="button" data-open-growth="${c.id}">加入养成计划</button>
+          <button class="gg-btn is-sm gg-btn-primary" type="button" data-open-preset-char="${c.id}" ${!proxy.writable && charPresets.length > 0 ? "" : ""}>
+            ${charPresets.length > 0 ? "管理预设与穿戴" : "新建圣遗物预设"}
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderRosterTab() {
+  if (state.plan === "current") {
+    const c = CHARACTERS.find((x) => x.id === state.selectedCharId) || CHARACTERS[0];
+    if (state.currentDrillDetail) {
+      const charPresets = PRESETS.filter((p) => p.charId === c.id);
+      const proxy = getEffectiveProxyStatus();
+      return `
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <button class="gg-btn is-sm" type="button" data-current-back="1">返回已拥有角色</button>
+          </div>
+          <div ${annoAttrs("R-03")}>
+            ${annoTag("R-03")}
+            <div class="gg-card">
+              <div class="gg-char-top">
+                <div class="gg-rarity-icon ${rarityClass(c.rarity)}" style="width:72px;height:72px;font-size:24px;">${esc(c.short)}</div>
+                <div style="display:flex;flex-direction:column;gap:4px;">
+                  <h2 class="gg-detail-title">角色详情：${esc(c.name)}</h2>
+                  <span class="gg-muted">UID 100862048 · 已拥有角色快照</span>
+                </div>
+              </div>
+              <div class="gg-hairline"></div>
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
+                <div class="gg-field"><span class="gg-muted">元素</span><span class="gg-body-txt">${c.elementLabel} · 稀有度：${c.rarity} 星</span></div>
+                <div class="gg-field"><span class="gg-muted">等级</span><span class="gg-body-txt">${c.level} · 突破 ${c.asc}</span></div>
+                <div class="gg-field"><span class="gg-muted">命座</span><span class="gg-body-txt">${c.cons}</span></div>
+                <div class="gg-field"><span class="gg-muted">天赋</span><span class="gg-body-txt">${c.talents.join("/")}</span></div>
+              </div>
+              <div class="gg-hairline"></div>
+              <div style="display:flex;flex-direction:column;gap:4px;">
+                <h3 class="gg-card-title" style="font-size:15px;">游戏内代理</h3>
+                <span class="gg-body-txt">状态：${proxy.label}</span>
+                <span class="gg-muted">${proxy.detail}</span>
+                ${!proxy.writable ? `<span class="gg-muted">只读模式：开启插件注入并启动游戏后，才能新建、编辑与穿戴预设。（重复提示 1/4）</span>` : ""}
+              </div>
+              <div class="gg-hairline"></div>
+              <div><button class="gg-btn is-sm" type="button" data-toast="查看${esc(c.name)}资料">查看${esc(c.name)}资料</button></div>
+            </div>
+          </div>
+          <div class="gg-card is-compact" style="flex-direction:row;align-items:center;justify-content:space-between;">
+            <span class="gg-muted">来源 内置抓包 · 上次采集 2026-12-26 18:45（UTC+8）刚刚（与名单页重复）</span>
+            <button class="gg-btn is-sm" type="button">前往首页重新同步</button>
+          </div>
+          <div class="gg-card">
+            <h3 class="gg-card-title">当前圣遗物（最近快照）</h3>
+            <span class="gg-muted">采集时间：2026-12-26 18:45（UTC+8）· 刚刚</span>
+            <div class="gg-nested">
+              ${c.artifacts.map((a, i) => `
+                ${i > 0 ? '<div class="gg-hairline"></div>' : ""}
+                <div class="gg-body-txt">${a.slot} · ${esc(a.set)} · +${a.lv} · ${esc(a.main)}</div>
+              `).join("")}
+            </div>
+          </div>
+          <div class="gg-card">
+            <div class="gg-row-wrap">
+              <h3 class="gg-card-title">圣遗物预设</h3>
+              ${proxy.writable
+                ? `<button class="gg-btn is-sm" type="button" data-toast="打开内联编辑器">新建圣遗物预设</button>`
+                : `<span class="gg-muted">新建圣遗物预设（代理未连接，只读）（重复提示 2/4）</span>`}
+            </div>
+            ${!proxy.writable ? `<span class="gg-muted">代理离线或版本不匹配，当前只读。（重复提示 3/4）</span>` : ""}
+            ${charPresets.length === 0 ? `<span class="gg-muted">暂无圣遗物预设</span>` : charPresets.map((pr) => `
+              <div class="gg-nested" style="gap:6px;">
+                <strong style="font-size:14px;">${esc(pr.name)}</strong>
+                <span class="gg-muted">${pr.slots.map((s) => `${s.slot}：${s.set}`).join(" ｜ ")}</span>
+                <span class="gg-muted">自动穿戴：${pr.autoEnabled ? "已开启" : "未开启"} · 场景条件：${pr.scenes.join("、") || "不限制"}</span>
+                ${proxy.writable
+                  ? `<div class="gg-action-row"><button class="gg-btn is-sm" type="button" data-wear-preset="${pr.id}">穿戴</button><button class="gg-btn is-sm" type="button">编辑预设</button><button class="gg-btn is-sm gg-btn-danger-quiet" type="button" data-delete-preset="${pr.id}">删除预设</button></div>`
+                  : `<span class="gg-muted">穿戴不可用：只读模式，代理离线。（重复提示 4/4）</span>`}
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="gg-card is-compact" style="flex-direction:row;align-items:center;justify-content:space-between;">
+          <div class="gg-row-wrap">
+            <span class="gg-muted">来源</span><span class="gg-body-txt">内置抓包</span>
+            <span class="gg-muted">上次采集</span><span class="gg-body-txt">2026-12-26 18:45（UTC+8） 刚刚</span>
+          </div>
+          <button class="gg-btn is-sm" type="button" data-toast="前往首页重新同步">前往首页重新同步</button>
+        </div>
+        <div ${annoAttrs("R-02")}>
+          ${annoTag("R-02")}
+          <div class="gg-roster-grid-cur">
+            ${CHARACTERS.slice(0, 6).map((ch) => `
+              <button class="gg-char-card" type="button" data-current-open="${ch.id}">
+                <div class="gg-char-top">
+                  <div class="gg-rarity-icon ${rarityClass(ch.rarity)}" style="width:44px;height:44px;font-size:16px;">${esc(ch.short)}</div>
+                  <div style="flex:1;min-width:0;"><div class="gg-char-name">${esc(ch.name)}</div></div>
+                  <span class="gg-pill">${ch.elementLabel}元素</span>
+                </div>
+                <div class="gg-char-body">等级 ${ch.level} · 突破 ${ch.asc} · 命座 ${ch.cons}</div>
+                <div class="gg-char-meta">天赋 ${ch.talents.join("/")}</div>
+                <div style="display:flex;justify-content:flex-end;color:var(--gg-muted-ink);">${ICONS.chevronRight}</div>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const list = getFilteredCharacters();
+  const activeChar = list.find((x) => x.id === state.selectedCharId) || list[0] || CHARACTERS[0];
+  const toolbar = renderRosterFilterToolbar(CHARACTERS.length, list.length);
+
+  if (list.length === 0) {
+    return `
+      ${toolbar}
+      <div class="gg-empty">
+        <div class="gg-empty-ico">${ICONS.users}</div>
+        <h2 class="gg-empty-title">没有符合当前筛选条件的角色</h2>
+        <div class="gg-action-row"><button class="gg-btn gg-btn-primary" type="button" data-clear-roster-filter="1">重置筛选</button></div>
+      </div>
+    `;
+  }
+
+  // Plan A: Master-Detail (Left 3-col compact grid + Right persistent inspector)
+  if (state.plan === "planA") {
+    return `
+      ${toolbar}
+      <div class="gg-split-a">
+        <div class="gg-roster-grid-a">
+          ${list.map((ch) => {
+            const sel = ch.id === activeChar.id;
+            return `
+              <button class="gg-char-card${sel ? " is-selected" : ""}" type="button" data-select-char="${ch.id}" aria-pressed="${sel}">
+                <div class="gg-char-top">
+                  <div class="gg-rarity-icon ${rarityClass(ch.rarity)}" style="width:40px;height:40px;font-size:15px;">${esc(ch.short)}</div>
+                  <div style="flex:1;min-width:0;">
+                    <div class="gg-char-name">${esc(ch.name)}</div>
+                    <div class="gg-char-meta">Lv.${ch.level} · ${ch.cons} 命 · ${ch.talents.join("/")}</div>
+                  </div>
+                  <span class="gg-el-pill is-${ch.element}">${ch.elementLabel}</span>
+                </div>
+                <div class="gg-row-between" style="font-size:12px;">
+                  <span style="color:${sel ? "var(--gg-nav-active-ink)" : "var(--gg-body-ink)"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.weapon.name)}</span>
+                  <span class="gg-char-meta">${esc(ch.setSummary.replace(" 4 件", "×4"))}</span>
+                </div>
+              </button>
+            `;
+          }).join("")}
+        </div>
+        <div ${annoAttrs("R-03")}>
+          ${annoTag("R-03")}
+          ${renderCharacterInspector(activeChar, false)}
+        </div>
+      </div>
+    `;
+  }
+
+  // Plan B: High-Density DataTable + Right Inspector
+  if (state.plan === "planB") {
+    return `
+      ${toolbar}
+      <div class="gg-split-b">
+        <div ${annoAttrs("R-10")}>
+          ${annoTag("R-10")}
+          <div class="gg-table-wrap">
+            <table class="gg-table">
+              <thead>
+                <tr>
+                  <th>角色</th>
+                  <th>元素</th>
+                  <th class="is-num">等级</th>
+                  <th class="is-num">命座</th>
+                  <th class="is-num">天赋</th>
+                  <th>当前武器</th>
+                  <th>圣遗物套装</th>
+                  <th class="is-num">预设</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${list.map((ch) => {
+                  const sel = ch.id === activeChar.id;
+                  return `
+                    <tr class="is-clickable${sel ? " is-selected" : ""}" data-select-char="${ch.id}" aria-selected="${sel}">
+                      <td>
+                        <div class="gg-row-wrap" style="gap:8px;flex-wrap:nowrap;">
+                          <div class="gg-rarity-icon ${rarityClass(ch.rarity)}" style="width:28px;height:28px;font-size:12px;">${esc(ch.short)}</div>
+                          <span style="font-weight:500;">${esc(ch.name)}</span>
+                        </div>
+                      </td>
+                      <td><span class="gg-el-pill is-${ch.element}">${ch.elementLabel}</span></td>
+                      <td class="is-num">Lv.${ch.level}</td>
+                      <td class="is-num">${ch.cons} 命</td>
+                      <td class="is-num">${ch.talents.join("/")}</td>
+                      <td>${esc(ch.weapon.name)} <span class="gg-muted">精${ch.weapon.refine}</span></td>
+                      <td>${esc(ch.setSummary)}</td>
+                      <td class="is-num">${ch.presetsCount}</td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div ${annoAttrs("R-03")}>
+          ${annoTag("R-03")}
+          ${renderCharacterInspector(activeChar, false)}
+        </div>
+      </div>
+    `;
+  }
+
+  // Plan C: Summary Strip + 4-col Wide Cards OR Focused Wide Detail View
+  const maxLvCount = CHARACTERS.filter((x) => x.level >= 90).length;
+  const growthCount = GROWTH_PLANS.filter((x) => x.kind === "character").length;
+  if (state.planCDetailOpen) {
+    return `
+      <div class="gg-row-between">
+        <button class="gg-btn is-sm" type="button" data-planc-back="1">${ICONS.chevronLeft}<span>返回持有名单</span></button>
+        <span class="gg-muted">持有名单 / ${esc(activeChar.name)}</span>
+      </div>
+      <div ${annoAttrs("R-03")}>
+        ${annoTag("R-03")}
+        ${renderCharacterInspector(activeChar, true)}
+      </div>
+    `;
+  }
+  return `
+    <div class="gg-stat-grid-4">
+      <div class="gg-card is-compact"><span class="gg-stat-k">已拥有角色</span><span class="gg-stat-v">${CHARACTERS.length} 名</span></div>
+      <div class="gg-card is-compact"><span class="gg-stat-k">90 级满级角色</span><span class="gg-stat-v">${maxLvCount} 名</span></div>
+      <div class="gg-card is-compact"><span class="gg-stat-k">养成队列中</span><span class="gg-stat-v">${growthCount} 名</span></div>
+      <div class="gg-card is-compact"><span class="gg-stat-k">已建圣遗物预设</span><span class="gg-stat-v">${PRESETS.length} 套</span></div>
+    </div>
+    ${toolbar}
+    <div class="gg-roster-grid-c">
+      ${list.map((ch) => `
+        <button class="gg-char-card" type="button" data-planc-open="${ch.id}">
+          <div class="gg-char-top">
+            <div class="gg-rarity-icon ${rarityClass(ch.rarity)}" style="width:44px;height:44px;font-size:16px;">${esc(ch.short)}</div>
+            <div style="flex:1;min-width:0;">
+              <div class="gg-char-name">${esc(ch.name)}</div>
+              <div class="gg-char-meta">${ch.rarity} 星 · ${ch.weaponType}</div>
+            </div>
+            <span class="gg-el-pill is-${ch.element}">${ch.elementLabel}</span>
+          </div>
+          <div class="gg-hairline"></div>
+          <div class="gg-row-between">
+            <span class="gg-char-body">Lv.${ch.level} · 突 ${ch.asc} · ${ch.cons} 命</span>
+            <span class="gg-char-meta">天赋 ${ch.talents.join("/")}</span>
+          </div>
+          <div class="gg-row-between">
+            <span class="gg-muted">${esc(ch.weapon.name)}（精${ch.weapon.refine}）</span>
+            <span class="gg-muted">${esc(ch.setSummary)}</span>
+          </div>
+        </button>
+      `).join("")}
+    </div>
+  `;
+}
+
+/* ===== Sub-Tab 2: Growth Planner ===== */
+function renderMaterialTable(rows) {
+  const filtered = state.onlyTodayDomain ? rows.filter((r) => r.todayOpen) : rows;
+  if (filtered.length === 0) {
+    return `<div class="gg-nested"><span class="gg-muted">今日秘境暂无缺口材料。</span></div>`;
+  }
+  return `
+    <div class="gg-table-wrap">
+      <table class="gg-table">
+        <thead>
+          <tr>
+            <th>材料名称</th>
+            <th>分类 / 来源</th>
+            <th>开放日</th>
+            <th class="is-num">需求</th>
+            <th class="is-num">背包库存</th>
+            <th class="is-num">缺口状态</th>
+            <th>资料</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filtered.map((m) => {
+            const shortfall = Math.max(0, m.need - m.stock);
+            const done = shortfall === 0;
+            return `
+              <tr>
+                <td>
+                  <div class="gg-row-wrap" style="gap:8px;flex-wrap:nowrap;">
+                    <div class="gg-rarity-icon ${rarityClass(m.rarity)}" style="width:24px;height:24px;font-size:11px;">${m.rarity}</div>
+                    <span style="font-weight:500;">${esc(m.name)}</span>
+                    ${m.todayOpen && !done ? `<span class="gg-pill is-accent">今日可刷</span>` : ""}
+                  </div>
+                </td>
+                <td><span class="gg-muted">${esc(m.cat)} · ${esc(m.domain)}</span></td>
+                <td><span class="gg-muted">${esc(m.openDays)}</span></td>
+                <td class="is-num">${fmtNum(m.need)}</td>
+                <td class="is-num">${fmtNum(m.stock)}</td>
+                <td class="is-num">
+                  ${done
+                    ? `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>已齐备</span>`
+                    : `<span class="gg-pill is-warning">缺 ${fmtNum(shortfall)}</span>`}
+                </td>
+                <td>
+                  <button class="gg-quiet-link" type="button" data-toast="查看材料资料：${esc(m.name)}">资料</button>
+                </td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderGrowthTab() {
+  const planItem = GROWTH_PLANS.find((p) => p.id === state.selectedGrowthId) || GROWTH_PLANS[0];
+  const allRows = getAggregatedMaterials();
+  const todayShortfallCount = allRows.filter((r) => r.todayOpen && r.shortfall > 0).length;
+
+  // Current baseline
+  if (state.plan === "current") {
+    return `
+      <div ${annoAttrs("R-04")} style="display:flex;flex-direction:column;gap:12px;">
+        ${annoTag("R-04")}
+        <div class="gg-seg">
+          <button class="gg-seg-item${state.growthKind !== "weapon" ? " is-active" : ""}" data-growth-kind="character" type="button">角色养成计划</button>
+          <button class="gg-seg-item${state.growthKind === "weapon" ? " is-active" : ""}" data-growth-kind="weapon" type="button">武器养成计划</button>
+        </div>
+        <div class="gg-card">
+          <h3 class="gg-card-title">${esc(planItem.name)}的养成计划</h3>
+          <span class="gg-muted">UID 100862048 · ${planItem.kind === "weapon" ? "武器" : "角色"}</span>
+          <div class="gg-nested">
+            <div class="gg-row-wrap">
+              <div class="gg-field"><span class="gg-field-label">当前等级</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.cur.level}" readonly></div>
+              <div class="gg-field"><span class="gg-field-label">当前突破阶段</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.cur.asc}" readonly></div>
+              <div class="gg-field"><span class="gg-field-label">当前普通攻击</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.cur.a}" readonly></div>
+              <div class="gg-field"><span class="gg-field-label">当前元素战技</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.cur.e}" readonly></div>
+              <div class="gg-field"><span class="gg-field-label">当前元素爆发</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.cur.q}" readonly></div>
+            </div>
+            <div class="gg-hairline"></div>
+            <div class="gg-row-wrap">
+              <div class="gg-field"><span class="gg-field-label">目标等级</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.tgt.level}" readonly></div>
+              <div class="gg-field"><span class="gg-field-label">目标突破阶段</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.tgt.asc}" readonly></div>
+              <div class="gg-field"><span class="gg-field-label">目标普通攻击</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.tgt.a}" readonly></div>
+              <div class="gg-field"><span class="gg-field-label">目标元素战技</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.tgt.e}" readonly></div>
+              <div class="gg-field"><span class="gg-field-label">目标元素爆发</span><input class="gg-input is-sm" style="width:96px;" value="${planItem.tgt.q}" readonly></div>
+            </div>
+          </div>
+          <div class="gg-nested">
+            <span class="gg-muted">采集时间：2026-12-26 18:45（UTC+8）· 刚刚</span>
+            <div class="gg-row-wrap">
+              ${planItem.materials.map((m) => {
+                const sf = Math.max(0, m.need - m.stock);
+                return `<div style="display:flex;flex-direction:column;gap:4px;">
+                  <span class="gg-body-txt">${esc(m.name)} · 需求 ${m.need} · 库存 ${m.stock} · 缺口 ${sf}</span>
+                  ${sf > 0 ? `<button class="gg-btn is-xs" type="button">查看${esc(m.name)}资料</button>` : ""}
+                </div>`;
+              }).join("")}
+            </div>
+          </div>
+          <div class="gg-action-row">
+            <button class="gg-btn gg-btn-primary is-sm" type="button" data-save-growth="${planItem.id}">保存养成计划</button>
+            <button class="gg-btn is-sm" type="button">关闭计划编辑</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="gg-card">
+            <h3 class="gg-card-title">已保存计划</h3>
+            ${GROWTH_PLANS.map((p) => `
+              <button class="gg-list-btn${p.id === planItem.id ? " is-selected" : ""}" type="button" data-select-growth="${p.id}">
+                <span>${esc(p.name)}</span>
+                <span class="gg-muted">等级 ${p.cur.level} → ${p.tgt.level}</span>
+              </button>
+            `).join("")}
+          </div>
+          <div class="gg-card">
+            <h3 class="gg-card-title">添加角色</h3>
+            <div class="gg-field-inline">
+              <span class="gg-field-label">搜索角色</span>
+              <input class="gg-input is-sm" placeholder="搜索角色名称或 ID" style="width:240px;">
+            </div>
+            <div class="gg-row-wrap">
+              ${CHARACTERS.slice(0, 6).map((ch) => `<button class="gg-btn is-sm" type="button" data-toast="打开 ${esc(ch.name)} 养成编辑">${esc(ch.name)}</button>`).join("")}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const isSummary = state.growthScope === "summary";
+  const rowsToShow = isSummary ? allRows : planItem.materials;
+  const totalMissingItems = rowsToShow.filter((m) => Math.max(0, m.need - m.stock) > 0).length;
+
+  const editorBlock = isSummary ? `
+    <div class="gg-card">
+      <div class="gg-card-head">
+        <div>
+          <h2 class="gg-detail-title">全部队列材料缺口汇总</h2>
+          <span class="gg-muted">已汇总 ${GROWTH_PLANS.filter((x) => x.included).length} 项计划 · 对比背包快照（今天 18:45）</span>
+        </div>
+        <div class="gg-action-row">
+          <button class="gg-chip${state.onlyTodayDomain ? " is-active" : ""}" type="button" data-toggle-today="1">${ICONS.calendar}<span>仅看今日可刷秘境（${todayShortfallCount}）</span></button>
+          <button class="gg-btn is-sm gg-btn-primary" type="button" data-toast="已按当前持有名单刷新全部计划起始练度">${ICONS.refresh}<span>同步持有名单练度</span></button>
+        </div>
+      </div>
+      <div class="gg-stat-grid-4">
+        <div class="gg-stat-tile"><span class="gg-stat-k">今日可刷缺口</span><span class="gg-stat-v">${todayShortfallCount} 项</span><span class="gg-stat-sub">周三 / 周六 / 周日开放</span></div>
+        <div class="gg-stat-tile"><span class="gg-stat-k">总缺口材料种类</span><span class="gg-stat-v">${totalMissingItems} 项</span><span class="gg-stat-sub">共 ${rowsToShow.length} 项所需材料</span></div>
+        <div class="gg-stat-tile"><span class="gg-stat-k">摩拉库存余量</span><span class="gg-stat-v">+40.5 万</span><span class="gg-stat-sub">库存 548 万 / 需求 507.5 万</span></div>
+        <div class="gg-stat-tile"><span class="gg-stat-k">经验书缺口</span><span class="gg-stat-v">28 本</span><span class="gg-stat-sub">大英雄的经验（玛薇卡）</span></div>
+      </div>
+      ${renderMaterialTable(rowsToShow)}
+    </div>
+  ` : `
+    <div class="gg-card">
+      <div class="gg-card-head">
+        <div class="gg-char-top">
+          <div class="gg-rarity-icon ${rarityClass(planItem.rarity)}" style="width:44px;height:44px;font-size:16px;">${esc(planItem.name.slice(0, 1))}</div>
+          <div>
+            <div class="gg-row-wrap">
+              <h2 class="gg-detail-title">${esc(planItem.name)}</h2>
+              <span class="gg-pill">${planItem.kind === "weapon" ? "武器养成" : "角色养成"}</span>
+              ${totalMissingItems === 0 ? `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>材料已全部齐备</span>` : `<span class="gg-pill is-warning">尚缺 ${totalMissingItems} 项材料</span>`}
+            </div>
+            <span class="gg-muted">背包材料快照：2026-12-26 18:45 · 对比库存自动计算缺口</span>
+          </div>
+        </div>
+        <div class="gg-action-row">
+          <button class="gg-btn is-sm" type="button" data-sync-growth-cur="${planItem.id}">从持有名单同步当前</button>
+          <button class="gg-btn is-sm gg-btn-primary" type="button" data-save-growth="${planItem.id}">保存养成计划</button>
+        </div>
+      </div>
+
+      <div class="gg-nested" style="gap:10px;">
+        <div class="gg-row-between">
+          <span style="font-size:13px;font-weight:500;">目标进度设定</span>
+          <div class="gg-row-wrap">
+            <span class="gg-muted">快速目标：</span>
+            <button class="gg-chip" type="button" data-growth-preset="80">80 级未突</button>
+            <button class="gg-chip${planItem.tgt.level === 90 ? " is-active" : ""}" type="button" data-growth-preset="90">90 级满突</button>
+            ${planItem.kind === "character" ? `<button class="gg-chip" type="button" data-growth-preset="t10">关键天赋 10 级</button>` : ""}
+          </div>
+        </div>
+        <div class="gg-row-wrap" style="gap:14px;">
+          <div class="gg-field">
+            <span class="gg-field-label">当前 → 目标等级</span>
+            <div class="gg-row-wrap">
+              <span class="gg-pill">Lv.${planItem.cur.level}（突 ${planItem.cur.asc}）</span>
+              <span class="gg-muted">→</span>
+              <div class="gg-stepper">
+                <button type="button" data-step-growth="level:-10" ${planItem.tgt.level <= planItem.cur.level ? "disabled" : ""}>-</button>
+                <span class="gg-stepper-val">${planItem.tgt.level}</span>
+                <button type="button" data-step-growth="level:+10" ${planItem.tgt.level >= 90 ? "disabled" : ""}>+</button>
+              </div>
+            </div>
+          </div>
+          ${planItem.kind === "character" ? `
+            <div class="gg-field">
+              <span class="gg-field-label">普通攻击 (${planItem.cur.a} → 目标)</span>
+              <div class="gg-stepper">
+                <button type="button" data-step-growth="a:-1" ${planItem.tgt.a <= planItem.cur.a ? "disabled" : ""}>-</button>
+                <span class="gg-stepper-val">${planItem.tgt.a}</span>
+                <button type="button" data-step-growth="a:+1" ${planItem.tgt.a >= 10 ? "disabled" : ""}>+</button>
+              </div>
+            </div>
+            <div class="gg-field">
+              <span class="gg-field-label">元素战技 (${planItem.cur.e} → 目标)</span>
+              <div class="gg-stepper">
+                <button type="button" data-step-growth="e:-1" ${planItem.tgt.e <= planItem.cur.e ? "disabled" : ""}>-</button>
+                <span class="gg-stepper-val">${planItem.tgt.e}</span>
+                <button type="button" data-step-growth="e:+1" ${planItem.tgt.e >= 10 ? "disabled" : ""}>+</button>
+              </div>
+            </div>
+            <div class="gg-field">
+              <span class="gg-field-label">元素爆发 (${planItem.cur.q} → 目标)</span>
+              <div class="gg-stepper">
+                <button type="button" data-step-growth="q:-1" ${planItem.tgt.q <= planItem.cur.q ? "disabled" : ""}>-</button>
+                <span class="gg-stepper-val">${planItem.tgt.q}</span>
+                <button type="button" data-step-growth="q:+1" ${planItem.tgt.q >= 10 ? "disabled" : ""}>+</button>
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      </div>
+
+      <div class="gg-row-between">
+        <div class="gg-row-wrap">
+          <h3 class="gg-card-title" style="font-size:14px;">材料缺口明细</h3>
+          <span class="gg-muted">${planItem.kind === "weapon" ? "精锻用魔矿" : "大英雄的经验"}：需求 ${planItem.expBooks.needHero} · 库存 ${planItem.expBooks.stockHero}${planItem.expBooks.shortfallHero > 0 ? ` · 缺 ${planItem.expBooks.shortfallHero}` : "（已齐备）"}</span>
+        </div>
+        <button class="gg-chip${state.onlyTodayDomain ? " is-active" : ""}" type="button" data-toggle-today="1">${ICONS.calendar}<span>仅看今日可刷</span></button>
+      </div>
+      ${renderMaterialTable(rowsToShow)}
+    </div>
+  `;
+
+  // Plan A: Left Queue + Right Editor/Summary
+  if (state.plan === "planA") {
+    return `
+      <div ${annoAttrs("R-04")}>
+        ${annoTag("R-04")}
+        <div class="gg-split-queue">
+          <div class="gg-card">
+            <div class="gg-card-head">
+              <h3 class="gg-card-title">养成队列</h3>
+              <span class="gg-muted">${GROWTH_PLANS.length} 项</span>
+            </div>
+            <button class="gg-list-btn${isSummary ? " is-selected" : ""}" type="button" data-growth-scope="summary">
+              <div style="display:flex;flex-direction:column;gap:2px;">
+                <span style="font-weight:600;">全部队列材料汇总</span>
+                <span class="gg-muted">今日可刷缺口 ${todayShortfallCount} 项</span>
+              </div>
+              <span class="gg-pill is-accent">汇总</span>
+            </button>
+            <div class="gg-hairline"></div>
+            <div class="gg-seg" style="width:100%;">
+              <button class="gg-seg-item${state.growthKind === "all" ? " is-active" : ""}" data-growth-kind="all" type="button" style="flex:1;">全部</button>
+              <button class="gg-seg-item${state.growthKind === "character" ? " is-active" : ""}" data-growth-kind="character" type="button" style="flex:1;">角色</button>
+              <button class="gg-seg-item${state.growthKind === "weapon" ? " is-active" : ""}" data-growth-kind="weapon" type="button" style="flex:1;">武器</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              ${GROWTH_PLANS.filter((p) => state.growthKind === "all" || p.kind === state.growthKind).map((p) => {
+                const miss = p.materials.filter((m) => m.need > m.stock).length;
+                const sel = !isSummary && p.id === planItem.id;
+                return `
+                  <button class="gg-list-btn${sel ? " is-selected" : ""}" type="button" data-select-growth="${p.id}">
+                    <div class="gg-row-wrap" style="gap:8px;flex-wrap:nowrap;min-width:0;">
+                      <div class="gg-rarity-icon ${rarityClass(p.rarity)}" style="width:30px;height:30px;font-size:12px;">${esc(p.name.slice(0, 1))}</div>
+                      <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+                        <span style="font-weight:500;">${esc(p.name)}</span>
+                        <span class="gg-muted">Lv.${p.cur.level} → ${p.tgt.level}${p.kind === "character" ? ` · ${p.tgt.a}/${p.tgt.e}/${p.tgt.q}` : ""}</span>
+                      </div>
+                    </div>
+                    ${miss === 0
+                      ? `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>已齐</span>`
+                      : `<span class="gg-pill is-warning">缺 ${miss}</span>`}
+                  </button>
+                `;
+              }).join("")}
+            </div>
+            <div class="gg-hairline"></div>
+            <div class="gg-field">
+              <span class="gg-field-label">添加养成对象（角色或武器）</span>
+              <div class="gg-row-wrap" style="flex-wrap:nowrap;">
+                <input class="gg-input is-sm" placeholder="搜索角色或武器名称" style="flex:1;min-width:0;">
+                <button class="gg-btn is-sm" type="button" data-toast="从资料库选择添加至养成队列">添加</button>
+              </div>
+            </div>
+          </div>
+          ${editorBlock}
+        </div>
+      </div>
+    `;
+  }
+
+  // Plan B: Top Horizontal Queue Strip + Compact Side-by-Side Table Matrix
+  if (state.plan === "planB") {
+    return `
+      <div ${annoAttrs("R-04")} style="display:flex;flex-direction:column;gap:12px;">
+        ${annoTag("R-04")}
+        <div class="gg-toolbar">
+          <div class="gg-toolbar-group">
+            <span class="gg-field-label">当前视图</span>
+            <button class="gg-chip${isSummary ? " is-active" : ""}" type="button" data-growth-scope="summary">全部队列汇总（${GROWTH_PLANS.length}）</button>
+            ${GROWTH_PLANS.map((p) => `
+              <button class="gg-chip${!isSummary && p.id === planItem.id ? " is-active" : ""}" type="button" data-select-growth="${p.id}">
+                ${esc(p.name)}（${p.cur.level}→${p.tgt.level}）
+              </button>
+            `).join("")}
+          </div>
+          <div class="gg-toolbar-group">
+            <input class="gg-input is-sm" placeholder="搜索并加入新对象" style="width:170px;">
+            <button class="gg-btn is-sm" type="button" data-toast="添加到养成队列">${ICONS.plus}<span>加入队列</span></button>
+          </div>
+        </div>
+        ${editorBlock}
+      </div>
+    `;
+  }
+
+  // Plan C: StepIndicator 3-step guided flow
+  return `
+    <div ${annoAttrs("R-04")} style="display:flex;flex-direction:column;gap:12px;">
+      ${annoTag("R-04")}
+      <div class="gg-steps">
+        <div class="gg-step is-done"><span class="gg-step-num">${ICONS.check}</span><span>1. 选择养成队列（${GROWTH_PLANS.length} 项）</span></div>
+        <span class="gg-step-line"></span>
+        <div class="gg-step${!isSummary ? " is-active" : " is-done"}"><span class="gg-step-num">${isSummary ? ICONS.check : "2"}</span><span>2. 设定目标等级与天赋</span></div>
+        <span class="gg-step-line"></span>
+        <div class="gg-step${isSummary ? " is-active" : ""}"><span class="gg-step-num">3</span><span>3. 核对材料缺口与今日秘境</span></div>
+        <div style="margin-left:auto;" class="gg-seg">
+          <button class="gg-seg-item${!isSummary ? " is-active" : ""}" data-growth-scope="single" type="button">单角色设定</button>
+          <button class="gg-seg-item${isSummary ? " is-active" : ""}" data-growth-scope="summary" type="button">全部缺口汇总</button>
+        </div>
+      </div>
+      <div class="gg-row-wrap">
+        ${GROWTH_PLANS.map((p) => {
+          const miss = p.materials.filter((m) => m.need > m.stock).length;
+          return `
+            <button class="gg-chip${!isSummary && p.id === planItem.id ? " is-active" : ""}" type="button" data-select-growth="${p.id}">
+              <span>${esc(p.name)}</span>
+              <span class="gg-muted">Lv.${p.cur.level}→${p.tgt.level}</span>
+              ${miss === 0 ? `<span style="color:var(--gg-positive-icon);display:inline-flex;">${ICONS.check}</span>` : `<span style="color:var(--gg-warning-badge-ink);">缺${miss}</span>`}
+            </button>
+          `;
+        }).join("")}
+      </div>
+      ${editorBlock}
+    </div>
+  `;
+}
+
+/* ===== Sub-Tab 3: Artifact Presets, Wear & Optimizer ===== */
+function renderProxyBannerIfNeeded() {
+  const proxy = getEffectiveProxyStatus();
+  if (proxy.writable) return "";
+  return `
+    <div ${annoAttrs("R-06")}>
+      ${annoTag("R-06")}
+      <div class="gg-alert is-warning" role="alert">
+        <div class="gg-alert-main">
+          ${ICONS.alert}
+          <span><strong>${esc(proxy.label)}</strong>：${esc(proxy.detail)}</span>
+        </div>
+        <div class="gg-action-row">
+          <button class="gg-btn is-sm" type="button" data-toggle-proxy-sub="1">切换异常样例</button>
+          <button class="gg-btn is-sm gg-btn-primary" type="button" data-toast="${esc(proxy.actionLabel)}">${esc(proxy.actionLabel)}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderPresetDetailWorkspace(pr, proxy) {
+  const ch = CHARACTERS.find((x) => x.id === pr.charId) || CHARACTERS[0];
+  const hasAnomaly = pr.slots.some((s) => s.state === "missing" || s.state === "mismatch");
+  const wearDisabled = !proxy.writable;
+
+  if (state.presetEditorOpen && proxy.writable) {
+    const activeSlotObj = pr.slots[state.editorActiveSlot] || pr.slots[0];
+    return `
+      <div ${annoAttrs("R-08")}>
+        ${annoTag("R-08")}
+        <div class="gg-card">
+          <div class="gg-card-head">
+            <div>
+              <h2 class="gg-detail-title">编辑圣遗物预设 · ${esc(pr.charName)}</h2>
+              <span class="gg-muted">左侧选定部位，右侧直接从仓库替换，无需滚动</span>
+            </div>
+            <div class="gg-action-row">
+              <button class="gg-btn is-sm" type="button" data-close-editor="1">取消编辑</button>
+              <button class="gg-btn is-sm gg-btn-primary" type="button" data-save-editor="1">保存预设</button>
+            </div>
+          </div>
+          <label class="gg-field-inline">
+            <span class="gg-field-label" style="width:72px;">预设名称</span>
+            <input class="gg-input is-sm" value="${esc(pr.name)}" style="width:320px;">
+          </label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <span class="gg-field-label">五部位绑定（点击部位切换右侧仓库）</span>
+              ${pr.slots.map((s, idx) => `
+                <button class="gg-list-btn${idx === state.editorActiveSlot ? " is-selected" : ""}" type="button" data-editor-slot="${idx}">
+                  <div style="display:flex;flex-direction:column;gap:2px;">
+                    <span style="font-weight:500;">${s.slot} · ${esc(s.set)}${s.lv != null ? ` +${s.lv}` : ""}</span>
+                    <span class="gg-muted">${esc(s.main)} · 当前归属：${esc(s.owner)}</span>
+                  </div>
+                  <span class="gg-muted">选件</span>
+                </button>
+              `).join("")}
+            </div>
+            <div class="gg-nested" style="gap:8px;">
+              <div class="gg-row-between">
+                <strong style="font-size:13px;">仓库候选：${activeSlotObj.slot}</strong>
+                <div class="gg-action-row">
+                  <button class="gg-btn is-xs" type="button" data-toast="已填入${esc(pr.charName)}当前装备">填入当前</button>
+                  <button class="gg-btn is-xs" type="button" data-toast="已清空该部位为空位">设为空位</button>
+                </div>
+              </div>
+              <div class="gg-row-wrap">
+                <button class="gg-chip is-active" type="button">全部套装</button>
+                <button class="gg-chip" type="button">黄金剧团</button>
+                <button class="gg-chip" type="button">逐影猎人</button>
+                <button class="gg-chip" type="button">炽烈的炎之魔女</button>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                ${[
+                  { set: activeSlotObj.set, lv: 20, main: activeSlotObj.main, sub: "暴率 +10.5% · 暴伤 +14.8% · 充能 +5.8%", picked: true },
+                  { set: "逐影猎人", lv: 20, main: activeSlotObj.main, sub: "暴伤 +21.0% · 生命 +11.1% · 暴率 +3.5%", picked: false },
+                  { set: "绝缘之旗印", lv: 20, main: "元素充能", sub: "暴率 +7.4% · 暴伤 +19.4% · 攻击 +5.3%", picked: false }
+                ].map((cand) => `
+                  <div class="gg-slot-row" style="background:var(--gg-card);border:1px solid var(--gg-border);">
+                    <div class="gg-slot-row-main">
+                      <span style="font-size:13px;font-weight:500;">${esc(cand.set)} · +${cand.lv} · ${esc(cand.main)}</span>
+                      <span class="gg-muted">${esc(cand.sub)}</span>
+                    </div>
+                    <button class="gg-btn is-xs${cand.picked ? " is-active" : ""}" type="button" data-toast="已将${esc(cand.set)}绑定至${activeSlotObj.slot}">${cand.picked ? "已选" : "选择"}</button>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="gg-card" style="gap:14px;">
+      <div class="gg-card-head">
+        <div class="gg-char-top">
+          <div class="gg-rarity-icon ${rarityClass(ch.rarity)}" style="width:44px;height:44px;font-size:16px;">${esc(ch.short)}</div>
+          <div>
+            <div class="gg-row-wrap">
+              <h2 class="gg-detail-title">${esc(pr.name)}</h2>
+              <span class="gg-pill">${esc(pr.charName)}</span>
+              ${pr.lastOutcome
+                ? (pr.lastOutcome.status === "complete"
+                    ? `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>上次穿戴：已完成</span>`
+                    : `<span class="gg-pill is-warning">上次穿戴：${esc(pr.lastOutcome.label)}</span>`)
+                : `<span class="gg-pill">尚未穿戴</span>`}
+            </div>
+            <span class="gg-muted">${esc(pr.setSummary)}${pr.lastOutcome ? ` · ${pr.lastOutcome.time}（${pr.lastOutcome.note}）` : ""}</span>
+          </div>
+        </div>
+        <div class="gg-action-row">
+          <button class="gg-btn is-sm" type="button" data-open-editor="1" ${wearDisabled ? "disabled" : ""}>编辑预设</button>
+          <button class="gg-btn is-sm gg-btn-danger-quiet" type="button" data-delete-preset="${pr.id}" ${wearDisabled ? "disabled" : ""}>${ICONS.trash}<span>删除</span></button>
+          <button class="gg-btn is-sm ${proxy.writable ? "gg-btn-primary" : ""}" type="button" data-wear-preset="${pr.id}" ${wearDisabled ? "disabled" : ""}>
+            ${ICONS.play}<span>一键穿戴</span>
+          </button>
+        </div>
+      </div>
+
+      ${pr.conflictNote ? `
+        <div class="gg-nested" style="border:1px solid var(--gg-warning-border);background:var(--gg-warning-bg);color:var(--gg-warning-ink);flex-direction:row;align-items:center;justify-content:space-between;">
+          <span style="font-size:13px;">${ICONS.alert} ${esc(pr.conflictNote)}</span>
+          ${hasAnomaly ? `<span class="gg-pill is-warning">需检查绑定</span>` : `<span class="gg-pill is-info">涉及跨角色转移</span>`}
+        </div>
+      ` : ""}
+
+      <div class="gg-table-wrap">
+        <table class="gg-table">
+          <thead>
+            <tr>
+              <th>部位</th>
+              <th>预设绑定圣遗物</th>
+              <th>主词条</th>
+              <th>当前装备 / 归属</th>
+              <th class="is-num">校验状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pr.slots.map((s) => {
+              let badge = `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>就绪</span>`;
+              if (s.state === "borrow") badge = `<span class="gg-pill is-info">从${esc(s.owner)}转移</span>`;
+              else if (s.state === "empty") badge = `<span class="gg-pill">空位保留</span>`;
+              else if (s.state === "mismatch") badge = `<span class="gg-pill is-warning">指纹不符</span>`;
+              else if (s.state === "missing") badge = `<span class="gg-pill is-danger">实例缺失</span>`;
+              return `
+                <tr>
+                  <td style="font-weight:500;">${s.slot}</td>
+                  <td>${esc(s.set)}${s.lv != null ? ` <span class="gg-muted">+${s.lv}</span>` : ""}</td>
+                  <td>${esc(s.main)}</td>
+                  <td class="gg-muted">${esc(s.owner)}</td>
+                  <td class="is-num">${badge}</td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+
+      <div ${annoAttrs("R-07")}>
+        ${annoTag("R-07")}
+        <div class="gg-disclosure">
+          <button class="gg-disclosure-head" type="button" data-toggle-autorule="1" aria-expanded="${state.autoRuleOpen}">
+            <div class="gg-row-wrap">
+              <span>自动穿戴规则</span>
+              <span class="gg-pill ${pr.autoEnabled ? "is-accent" : ""}">${pr.autoEnabled ? "已开启" : "未开启"}</span>
+              <span class="gg-muted">场景：${pr.scenes.length ? pr.scenes.join("、") : "不限制"} · 队伍：${pr.teammates.length ? `${pr.charName} + ${pr.teammates.join("、")}` : "不限制"}</span>
+            </div>
+            <div class="gg-row-wrap">
+              ${!pr.globalAutoEnabled ? `<span class="gg-pill is-warning">等待首页全局总开关开启</span>` : ""}
+              <span style="display:inline-flex;color:var(--gg-muted-ink);">${state.autoRuleOpen ? ICONS.chevronDown : ICONS.chevronRight}</span>
+            </div>
+          </button>
+          ${state.autoRuleOpen ? `
+            <div class="gg-disclosure-body">
+              <div class="gg-row-between">
+                <div class="gg-row-wrap">
+                  <span style="font-size:13px;font-weight:500;">启用本预设自动穿戴</span>
+                  ${!pr.globalAutoEnabled ? `<button class="gg-quiet-link" type="button" data-toast="前往首页开启全局自动穿戴总开关">前往首页开启总开关</button>` : ""}
+                </div>
+                <button class="gg-switch${pr.autoEnabled ? " is-on" : ""}" type="button" data-toggle-preset-auto="${pr.id}" ${wearDisabled && !pr.autoEnabled ? "disabled" : ""} aria-label="切换自动穿戴"><span class="gg-switch-thumb"></span></button>
+              </div>
+              <div class="gg-hairline"></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                <div class="gg-field" style="gap:6px;">
+                  <span class="gg-field-label">触发场景条件</span>
+                  <div class="gg-row-wrap">
+                    <button class="gg-btn is-xs" type="button" data-toast="已捕获当前所在场景" ${wearDisabled ? "disabled" : ""}>加入当前所在场景</button>
+                    ${pr.scenes.map((sc) => `<span class="gg-pill is-accent">${esc(sc)}</span>`).join("")}
+                  </div>
+                </div>
+                <div class="gg-field" style="gap:6px;">
+                  <span class="gg-field-label">触发队伍条件（${esc(pr.charName)}固定入队 · 最多 3 名队友）</span>
+                  <div class="gg-row-wrap">
+                    ${["那维莱特", "枫原万叶", "希诺宁", "钟离", "班尼特"].map((tm) => {
+                      const on = pr.teammates.includes(tm);
+                      return `<button class="gg-chip${on ? " is-active" : ""}" type="button" data-toggle-teammate="${pr.id}:${tm}">${tm}</button>`;
+                    }).join("")}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderOptimizeSubView() {
+  return `
+    <div ${annoAttrs("R-05")} style="display:flex;flex-direction:column;gap:12px;">
+      ${annoTag("R-05")}
+      <div class="gg-toolbar">
+        <div class="gg-toolbar-group">
+          <label class="gg-field-inline"><span class="gg-field-label">使用场景</span><select class="gg-select is-sm"><option>深渊双队（优先级独占）</option><option>大世界通用（允许借用）</option></select></label>
+          <label class="gg-field-inline"><span class="gg-field-label">借装策略</span><select class="gg-select is-sm"><option>仅用闲置与本角色装备</option><option>允许借用其他角色装备</option></select></label>
+          <label class="gg-field-inline"><span class="gg-field-label">评分口径</span><select class="gg-select is-sm"><option>加权有效词条</option><option>归一化评分</option></select></label>
+        </div>
+        <div class="gg-toolbar-group">
+          <button class="gg-btn is-sm" type="button" data-toast="管理配装目标（3 名角色已启用）">配置目标（3）</button>
+          <button class="gg-btn is-sm gg-btn-primary" type="button" data-toast="已完成多角色配装优化计算">开始配装优化</button>
+        </div>
+      </div>
+
+      <div class="gg-card">
+        <div class="gg-card-head">
+          <h3 class="gg-card-title">五部位平均完成度与短板诊断</h3>
+          <span class="gg-muted">基于背包 412 件 5 星圣遗物求得</span>
+        </div>
+        <div class="gg-stat-grid-5">
+          ${PLANNER_DATA.slotCompletion.map((s) => `
+            <div class="gg-stat-tile" style="gap:6px;">
+              <div class="gg-row-between">
+                <span style="font-size:13px;font-weight:500;">${s.slot}</span>
+                ${s.weak ? `<span class="gg-pill is-warning">短板</span>` : `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>达标</span>`}
+              </div>
+              <div class="gg-progress"><div class="gg-progress-fill${s.weak ? " is-warning" : ""}" style="width:${s.pct}%;"></div></div>
+              <span class="gg-stat-sub">平均分 ${s.avg.toFixed(1)} / 100</span>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        ${PLANNER_DATA.results.map((r) => `
+          <div class="gg-card">
+            <div class="gg-card-head">
+              <div>
+                <div class="gg-row-wrap">
+                  <h3 class="gg-card-title">${esc(r.charName)} · ${esc(r.purpose)}</h3>
+                  <span class="gg-pill is-accent">优先级 ${r.priority}</span>
+                </div>
+                <span class="gg-muted">${esc(r.set)} · 较当前 ${r.deltaScore} 分（有效词条 ${r.deltaRolls}）</span>
+              </div>
+              <button class="gg-btn is-sm" type="button" data-save-opt-preset="${esc(r.charName)}">保存为预设</button>
+            </div>
+            <div class="gg-progress is-thin"><div class="gg-progress-fill" style="width:${r.completion}%;"></div></div>
+            <div class="gg-nested" style="gap:6px;">
+              ${r.slots.map((sl, i) => `
+                ${i > 0 ? '<div class="gg-hairline"></div>' : ""}
+                <div class="gg-row-between">
+                  <span class="gg-body-txt"><strong>${sl.slot}</strong> · ${esc(sl.text)}</span>
+                  <div class="gg-row-wrap">
+                    ${sl.weak ? `<span class="gg-pill is-warning">短板</span>` : ""}
+                    <span class="gg-muted">${sl.score.toFixed(1)} 分</span>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function renderResourceSubView() {
+  const res = PLANNER_DATA.resource;
+  return `
+    <div ${annoAttrs("R-05")} style="display:flex;flex-direction:column;gap:12px;">
+      ${annoTag("R-05")}
+      <div class="gg-toolbar">
+        <div class="gg-toolbar-group">
+          <label class="gg-field-inline"><span class="gg-field-label">目标角色</span><select class="gg-select is-sm"><option>胡桃 · 主输出</option><option>芙宁娜 · 后台输出</option></select></label>
+          <span class="gg-pill is-accent">祝圣之霜 ${res.elixirBudget}（来自当前背包）</span>
+          <span class="gg-pill is-accent">启圣之尘 ${res.dustBudget}（来自当前背包）</span>
+          <span class="gg-pill">圣言解明 ${res.progress}/6 · 节点 ${res.stage}/3</span>
+        </div>
+        <div class="gg-toolbar-group">
+          <button class="gg-btn is-sm" type="button" data-toast="已保存霜尘规划参数">保存设置</button>
+          <button class="gg-btn is-sm gg-btn-primary" type="button" data-toggle-longrun="1">${state.longRunOpen ? "收起刷本对照" : "展开 30 天刷本对照"}</button>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <div class="gg-card">
+          <div class="gg-card-head">
+            <h3 class="gg-card-title">祝圣之霜定制推荐</h3>
+            <span class="gg-muted">当前整套基准 ${res.baseline.toFixed(1)} 分</span>
+          </div>
+          <div class="gg-table-wrap">
+            <table class="gg-table">
+              <thead><tr><th>部位与目标词条</th><th class="is-num">消耗</th><th class="is-num">期望提升</th><th class="is-num">提升概率</th><th class="is-num">每霜收益</th></tr></thead>
+              <tbody>
+                ${res.elixirRows.map((r) => `
+                  <tr>
+                    <td><div style="font-weight:500;">${r.slot} · ${esc(r.main)}</div><div class="gg-muted">${esc(r.set)} · ${esc(r.subs)}</div></td>
+                    <td class="is-num">${r.cost}</td>
+                    <td class="is-num" style="font-weight:500;">${r.gain}</td>
+                    <td class="is-num">${r.prob}</td>
+                    <td class="is-num">${r.rate}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="gg-card">
+          <div class="gg-card-head">
+            <h3 class="gg-card-title">启圣之尘重塑推荐</h3>
+            <span class="gg-muted">锁定双暴副词条</span>
+          </div>
+          <div class="gg-table-wrap">
+            <table class="gg-table">
+              <thead><tr><th>重塑圣遗物</th><th class="is-num">消耗</th><th class="is-num">期望提升</th><th class="is-num">提升概率</th><th class="is-num">每尘收益</th></tr></thead>
+              <tbody>
+                ${res.dustRows.map((r) => `
+                  <tr>
+                    <td><div style="font-weight:500;">${esc(r.title)}</div><div class="gg-muted">${esc(r.init)} · 锁定 ${esc(r.lock)}</div></td>
+                    <td class="is-num">${r.cost}</td>
+                    <td class="is-num" style="font-weight:500;">${r.gain}</td>
+                    <td class="is-num">${r.prob}</td>
+                    <td class="is-num">${r.rate}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      ${state.longRunOpen ? `
+        <div class="gg-card">
+          <div class="gg-card-head">
+            <h3 class="gg-card-title">长期刷本对照（30 天 · 日均 180 树脂 · 预计 270 次秘境结算）</h3>
+            <span class="gg-muted">自然刷本期望 +2.64 · 提升概率 81.2%</span>
+          </div>
+          <div class="gg-stat-grid-4">
+            <div class="gg-stat-tile"><span class="gg-stat-k">立刻定制空之杯</span><span class="gg-stat-v">+3.42</span><span class="gg-stat-sub">提升概率 76.4%</span></div>
+            <div class="gg-stat-tile"><span class="gg-stat-k">刷 30 天后再定制</span><span class="gg-stat-v">+2.18</span><span class="gg-stat-sub">提升概率 62.0%</span></div>
+            <div class="gg-stat-tile"><span class="gg-stat-k">先刷后用合计提升</span><span class="gg-stat-v">+4.82</span><span class="gg-stat-sub">自然掉落 + 兜底定制</span></div>
+            <div class="gg-stat-tile"><span class="gg-stat-k">最大短板部位</span><span class="gg-stat-v">空之杯</span><span class="gg-stat-sub">改善整套概率 44.8%</span></div>
+          </div>
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
+function renderPresetsAndPlannerTab() {
+  const proxy = getEffectiveProxyStatus();
+
+  // Current baseline: Tab 3 is ONLY PlannerPanel (targets / optimize / resource), NO presets here!
+  if (state.plan === "current") {
+    return `
+      <div ${annoAttrs("R-05")} style="display:flex;flex-direction:column;gap:12px;">
+        ${annoTag("R-05")}
+        <div class="gg-seg">
+          <button class="gg-seg-item${state.presetSub !== "optimize" && state.presetSub !== "resource" ? " is-active" : ""}" data-preset-sub="presets" type="button">配装目标</button>
+          <button class="gg-seg-item${state.presetSub === "optimize" ? " is-active" : ""}" data-preset-sub="optimize" type="button">配装优化</button>
+          <button class="gg-seg-item${state.presetSub === "resource" ? " is-active" : ""}" data-preset-sub="resource" type="button">霜尘规划</button>
+        </div>
+        ${state.presetSub === "resource" ? renderResourceSubView() : state.presetSub === "optimize" ? renderOptimizeSubView() : `
+          <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px;">
+            <div class="gg-card">
+              <h3 class="gg-card-title">配装目标（现状：预设功能深埋在「角色列表 → 详情」底部）</h3>
+              ${PLANNER_DATA.results.map((r, i) => `
+                ${i > 0 ? '<div class="gg-hairline"></div>' : ""}
+                <div class="gg-row-between">
+                  <div>
+                    <div style="font-size:14px;font-weight:500;">${i + 1}. ${esc(r.charName)} · ${esc(r.purpose)}</div>
+                    <div class="gg-muted">${esc(r.set)}</div>
+                  </div>
+                  <div class="gg-action-row">
+                    <button class="gg-btn is-xs" type="button">上移</button>
+                    <button class="gg-btn is-xs" type="button">编辑</button>
+                    <button class="gg-btn is-xs gg-btn-danger-quiet" type="button">删除</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+            <div class="gg-card">
+              <h3 class="gg-card-title">添加角色目标</h3>
+              ${CHARACTERS.slice(3, 7).map((c) => `
+                <div class="gg-row-between">
+                  <span class="gg-body-txt">${esc(c.name)}</span>
+                  <button class="gg-btn is-xs" type="button">添加目标</button>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+          <div class="gg-card">
+            <h3 class="gg-card-title">提示：编辑配装目标在现状中会将 5 部位主词条与 10 个副词条权重全部平铺在页面下方</h3>
+            <div class="gg-action-row">
+              <button class="gg-btn gg-btn-primary is-sm" type="button" data-preset-sub="optimize">前往配装优化</button>
+            </div>
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  // Redesigned Plans A / B / C: Local flat SegmentedControl switches Presets / Optimize / Resource
+  const subBar = `
+    <div class="gg-row-between">
+      <div class="gg-seg" role="tablist" aria-label="配装子分区">
+        <button class="gg-seg-item${state.presetSub === "presets" ? " is-active" : ""}" data-preset-sub="presets" type="button">圣遗物预设与穿戴（${PRESETS.length}）</button>
+        <button class="gg-seg-item${state.presetSub === "optimize" ? " is-active" : ""}" data-preset-sub="optimize" type="button">多角色配装优化</button>
+        <button class="gg-seg-item${state.presetSub === "resource" ? " is-active" : ""}" data-preset-sub="resource" type="button">霜尘规划</button>
+      </div>
+      ${state.presetSub === "presets" ? `
+        <div class="gg-row-wrap">
+          <button class="gg-chip${state.presetCharFilter === "all" ? " is-active" : ""}" data-preset-char-filter="all" type="button">全部角色</button>
+          <button class="gg-chip${state.presetCharFilter === "furina" ? " is-active" : ""}" data-preset-char-filter="furina" type="button">芙宁娜</button>
+          <button class="gg-chip${state.presetCharFilter === "hutao" ? " is-active" : ""}" data-preset-char-filter="hutao" type="button">胡桃</button>
+          <button class="gg-chip${state.presetCharFilter === "raiden" ? " is-active" : ""}" data-preset-char-filter="raiden" type="button">雷电将军</button>
+          <button class="gg-btn is-sm" type="button" data-open-editor="1" ${!proxy.writable ? "disabled" : ""}>${ICONS.plus}<span>新建预设</span></button>
+        </div>
+      ` : ""}
+    </div>
+  `;
+
+  if (state.presetSub === "optimize") return `${subBar}${renderOptimizeSubView()}`;
+  if (state.presetSub === "resource") return `${subBar}${renderResourceSubView()}`;
+
+  const visiblePresets = state.presetCharFilter === "all"
+    ? PRESETS
+    : PRESETS.filter((x) => x.charId === state.presetCharFilter);
+  const activePreset = visiblePresets.find((x) => x.id === state.selectedPresetId) || visiblePresets[0] || PRESETS[0];
+  const proxyBanner = renderProxyBannerIfNeeded();
+
+  // Plan A: Master-Detail (Left Preset List + Right 5-Slot Comparison & Wear Workspace)
+  if (state.plan === "planA") {
+    return `
+      ${subBar}
+      ${proxyBanner}
+      <div ${annoAttrs("R-03")}>
+        ${annoTag("R-03")}
+        <div class="gg-split-preset">
+          <div class="gg-card">
+            <div class="gg-card-head">
+              <h3 class="gg-card-title">圣遗物预设列表</h3>
+              <span class="gg-muted">${visiblePresets.length} 套</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              ${visiblePresets.map((pr) => {
+                const sel = pr.id === activePreset.id;
+                const issue = pr.slots.some((s) => s.state === "missing" || s.state === "mismatch");
+                return `
+                  <button class="gg-list-btn${sel ? " is-selected" : ""}" type="button" data-select-preset="${pr.id}">
+                    <div style="display:flex;flex-direction:column;gap:3px;min-width:0;">
+                      <div class="gg-row-wrap" style="gap:6px;">
+                        <span style="font-weight:600;font-size:13px;">${esc(pr.name)}</span>
+                      </div>
+                      <span class="gg-muted">${esc(pr.charName)} · ${pr.autoEnabled ? "自动穿戴已开" : "手动穿戴"}</span>
+                    </div>
+                    ${issue
+                      ? `<span class="gg-pill is-warning">异常</span>`
+                      : pr.affectedChars.length > 0
+                        ? `<span class="gg-pill is-info">拆装</span>`
+                        : `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>就绪</span>`}
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+          ${renderPresetDetailWorkspace(activePreset, proxy)}
+        </div>
+      </div>
+    `;
+  }
+
+  // Plan B: Top Full-Width Preset DataTable + Bottom Comparison Inspector
+  if (state.plan === "planB") {
+    return `
+      ${subBar}
+      ${proxyBanner}
+      <div ${annoAttrs("R-10")}>
+        ${annoTag("R-10")}
+        <div class="gg-table-wrap">
+          <table class="gg-table">
+            <thead>
+              <tr>
+                <th>预设名称</th>
+                <th>所属角色</th>
+                <th>套装构成</th>
+                <th>自动穿戴</th>
+                <th>上次结果</th>
+                <th class="is-num">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${visiblePresets.map((pr) => {
+                const sel = pr.id === activePreset.id;
+                return `
+                  <tr class="is-clickable${sel ? " is-selected" : ""}" data-select-preset="${pr.id}" aria-selected="${sel}">
+                    <td style="font-weight:500;">${esc(pr.name)}</td>
+                    <td>${esc(pr.charName)}</td>
+                    <td class="gg-muted">${esc(pr.setSummary)}</td>
+                    <td>${pr.autoEnabled ? `<span class="gg-pill is-accent">已开启</span>` : `<span class="gg-muted">未开启</span>`}</td>
+                    <td>${pr.lastOutcome ? esc(pr.lastOutcome.label) : "未执行"}</td>
+                    <td class="is-num">
+                      <button class="gg-btn is-xs" type="button" data-wear-preset="${pr.id}" ${!proxy.writable ? "disabled" : ""}>穿戴</button>
+                    </td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      ${renderPresetDetailWorkspace(activePreset, proxy)}
+    `;
+  }
+
+  // Plan C: StepIndicator + 2-column Preset Cards + Selected Focus Workspace
+  return `
+    ${subBar}
+    <div class="gg-steps">
+      <div class="gg-step${proxy.writable ? " is-done" : " is-active"}"><span class="gg-step-num">${proxy.writable ? ICONS.check : "1"}</span><span>1. 游戏内代理：${esc(proxy.label)}</span></div>
+      <span class="gg-step-line"></span>
+      <div class="gg-step${proxy.writable ? " is-active" : ""}"><span class="gg-step-num">2</span><span>2. 核对预设五件套与冲突</span></div>
+      <span class="gg-step-line"></span>
+      <div class="gg-step"><span class="gg-step-num">3</span><span>3. 二次确认安全穿戴</span></div>
+    </div>
+    ${proxyBanner}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      ${visiblePresets.map((pr) => {
+        const sel = pr.id === activePreset.id;
+        return `
+          <button class="gg-char-card${sel ? " is-selected" : ""}" type="button" data-select-preset="${pr.id}">
+            <div class="gg-row-between">
+              <strong style="font-size:14px;">${esc(pr.name)}</strong>
+              <span class="gg-pill">${esc(pr.charName)}</span>
+            </div>
+            <div class="gg-char-meta">${esc(pr.setSummary)}</div>
+            <div class="gg-row-between">
+              <span class="gg-char-meta">${pr.autoEnabled ? "自动穿戴已开启" : "手动穿戴"} · ${pr.lastOutcome ? pr.lastOutcome.label : "未执行"}</span>
+              ${pr.conflictNote ? `<span class="gg-pill is-warning">需核对</span>` : `<span class="gg-pill is-positive-restrained"><span class="gg-pos-ico">${ICONS.check}</span>就绪</span>`}
+            </div>
+          </button>
+        `;
+      }).join("")}
+    </div>
+    ${renderPresetDetailWorkspace(activePreset, proxy)}
+  `;
+}
+
+/* ===== Main Page Render ===== */
+function renderPageShell() {
+  const shell = document.getElementById("ggPageShell");
+  const headerHtml = renderHeaderAndTabs();
+  let bodyHtml = "";
+  if (state.bizState === "empty") {
+    bodyHtml = renderEmptyView();
+  } else if (state.tab === "roster") {
+    bodyHtml = renderRosterTab();
+  } else if (state.tab === "growth") {
+    bodyHtml = renderGrowthTab();
+  } else {
+    bodyHtml = renderPresetsAndPlannerTab();
+  }
+  shell.innerHTML = `${headerHtml}${bodyHtml}`;
+}
+
+/* ===== Audit Strip & Live Invariant Metrics ===== */
+function renderHarnessUI() {
+  document.querySelectorAll("#planSeg .rv-btn").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.plan === state.plan);
+  });
+  document.querySelectorAll("#stateSeg .rv-btn").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.state === state.bizState);
+  });
+  document.querySelectorAll("#themeSeg .rv-btn").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.theme === state.theme);
+  });
+  document.querySelectorAll("#scaleSeg .rv-btn").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.scale === state.scaleMode);
+  });
+  document.getElementById("annoToggle").classList.toggle("is-on", state.showAnno);
+
+  const brief = PLAN_BRIEFS[state.plan];
+  const pill = document.getElementById("briefPill");
+  pill.textContent = brief.pill;
+  pill.classList.toggle("is-rec", brief.rec);
+  document.getElementById("briefText").textContent = brief.text;
+
+  // Count live primary buttons & alert banners inside #ggPageShell
+  const shell = document.getElementById("ggPageShell");
+  const primaryCount = shell.querySelectorAll(".gg-btn-primary").length;
+  const alertCount = shell.querySelectorAll(".gg-alert").length;
+  document.getElementById("briefMetrics").innerHTML = `
+    <span class="${primaryCount <= 1 ? "rv-metric-ok" : "rv-metric-warn"}">实心主按钮：${primaryCount} / 1</span>
+    <span>·</span>
+    <span class="${alertCount <= 1 ? "rv-metric-ok" : "rv-metric-warn"}">告警条：${alertCount} / 1</span>
+    <span>·</span>
+    <span class="rv-metric-ok">纯平零投影</span>
+  `;
+
+  // Audit chips
+  const chipsEl = document.getElementById("auditChips");
+  chipsEl.innerHTML = AUDIT_ITEMS.map((item) => `
+    <button class="rv-r-chip${state.selectedAnno === item.id ? " is-selected" : ""}" type="button" data-audit-select="${item.id}">
+      <span class="rv-r-id">${item.id}</span>
+      <span>${esc(item.title)}</span>
+      <span class="rv-r-bound">${esc(item.boundary)}</span>
+    </button>
+  `).join("");
+
+  const cur = AUDIT_ITEMS.find((x) => x.id === state.selectedAnno) || AUDIT_ITEMS[0];
+  document.getElementById("auditDetail").innerHTML = `
+    <div class="rv-audit-col"><span class="rv-audit-col-k">${cur.id} 现状问题</span><span class="rv-audit-col-v">${esc(cur.problem)}</span></div>
+    <div class="rv-audit-col"><span class="rv-audit-col-k">具体优化</span><span class="rv-audit-col-v">${esc(cur.fix)}</span></div>
+    <div class="rv-audit-col"><span class="rv-audit-col-k">能力边界</span><span class="rv-audit-col-v">${esc(cur.boundary)}</span></div>
+    <div class="rv-audit-col"><span class="rv-audit-col-k">待拍板取舍点</span><span class="rv-audit-col-v">${esc(cur.tradeoff)}</span></div>
+  `;
+}
+
+/* ===== Safe ConfirmDialog (Default focus on Cancel, Tab trap, Esc restore) ===== */
+function openConfirmModal(cfg, triggerEl) {
+  state.modal = cfg;
+  state.modalTriggerEl = triggerEl || document.activeElement;
+  document.getElementById("confirmTitle").textContent = cfg.title;
+  document.getElementById("confirmDesc").textContent = cfg.desc;
+  document.getElementById("confirmExtra").innerHTML = cfg.extraHtml || "";
+  const okBtn = document.getElementById("confirmOkBtn");
+  okBtn.textContent = cfg.confirmLabel || "确认";
+  okBtn.className = cfg.destructive ? "gg-btn gg-btn-danger" : "gg-btn gg-btn-primary";
+  document.getElementById("confirmBackdrop").classList.add("is-open");
+  // Safe default: ALWAYS focus Cancel button!
+  setTimeout(() => {
+    document.getElementById("confirmCancelBtn").focus();
+  }, 0);
+}
+
+function closeConfirmModal() {
+  if (!state.modal) return;
+  const trigger = state.modalTriggerEl;
+  state.modal = null;
+  state.modalTriggerEl = null;
+  document.getElementById("confirmBackdrop").classList.remove("is-open");
+  if (trigger && typeof trigger.focus === "function") {
+    trigger.focus();
+  }
+}
+
+/* ===== True 1920x1280 Stage Scaling ===== */
+function updateStageScale() {
+  const outer = document.getElementById("stageOuter");
+  const viewport = document.getElementById("stageViewport");
+  const ggWin = document.getElementById("ggWindow");
+  const readout = document.getElementById("scaleReadout");
+  if (!outer || !viewport || !ggWin) return;
+  if (state.scaleMode === "native") {
+    viewport.classList.add("is-native");
+    viewport.style.height = "";
+    ggWin.style.transform = "none";
+    readout.textContent = "1920×1280 · 100%";
+  } else {
+    viewport.classList.remove("is-native");
+    const avail = Math.max(320, outer.clientWidth);
+    const scale = Math.min(1, avail / 1920);
+    ggWin.style.transform = `scale(${scale})`;
+    viewport.style.height = `${Math.round(1280 * scale)}px`;
+    readout.textContent = `1920×1280 · ${Math.round(scale * 100)}%`;
+  }
+}
+
+function renderAll() {
+  renderShellChrome();
+  renderPageShell();
+  renderHarnessUI();
+  updateStageScale();
+}
+
+/* ===== Event Wiring ===== */
+function bindEvents() {
+  document.getElementById("planSeg").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-plan]");
+    if (!btn) return;
+    state.plan = btn.dataset.plan;
+    state.currentDrillDetail = false;
+    state.planCDetailOpen = false;
+    state.presetEditorOpen = false;
+    renderAll();
+  });
+
+  document.getElementById("stateSeg").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-state]");
+    if (!btn) return;
+    state.bizState = btn.dataset.state;
+    if (state.bizState === "growth_gap") {
+      state.tab = "growth";
+      state.growthScope = "summary";
+    } else if (state.bizState === "proxy_conflict") {
+      state.tab = "presets";
+      state.presetSub = "presets";
+      state.selectedPresetId = 104;
+      if (state.plan === "current") {
+        state.tab = "roster";
+        state.selectedCharId = "furina";
+        state.currentDrillDetail = true;
+      }
+    } else if (state.bizState === "normal") {
+      state.currentDrillDetail = false;
+    }
+    renderAll();
+  });
+
+  document.getElementById("themeSeg").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-theme]");
+    if (!btn) return;
+    state.theme = btn.dataset.theme;
+    renderAll();
+  });
+
+  document.getElementById("scaleSeg").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-scale]");
+    if (!btn) return;
+    state.scaleMode = btn.dataset.scale;
+    renderHarnessUI();
+    updateStageScale();
+  });
+
+  document.getElementById("annoToggle").addEventListener("click", () => {
+    state.showAnno = !state.showAnno;
+    renderAll();
+  });
+
+  document.getElementById("auditChips").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-audit-select]");
+    if (!btn) return;
+    const item = AUDIT_ITEMS.find((x) => x.id === btn.dataset.auditSelect);
+    if (!item) return;
+    state.selectedAnno = item.id;
+    state.showAnno = true;
+    state.bizState = item.state;
+    state.tab = item.tab;
+    if (item.id === "R-08") {
+      state.presetSub = "presets";
+      state.presetEditorOpen = true;
+    } else {
+      state.presetEditorOpen = false;
+    }
+    if (item.id === "R-05") {
+      state.presetSub = "optimize";
+    }
+    if (item.id === "R-07") {
+      state.presetSub = "presets";
+      state.autoRuleOpen = true;
+    }
+    renderAll();
+  });
+
+  document.getElementById("btnToggleSidebar").addEventListener("click", () => {
+    state.sidebarCollapsed = !state.sidebarCollapsed;
+    renderShellChrome();
+  });
+
+  document.getElementById("btnThemeTop").addEventListener("click", () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    renderAll();
+  });
+
+  document.getElementById("btnNotif").addEventListener("click", () => {
+    state.notifOpen = !state.notifOpen;
+    renderShellChrome();
+  });
+
+  document.getElementById("btnNotifReadAll").addEventListener("click", () => {
+    state.notifications.forEach((n) => { n.unread = false; });
+    renderShellChrome();
+  });
+
+  document.getElementById("btnNotifClear").addEventListener("click", () => {
+    state.notifications = [];
+    renderShellChrome();
+  });
+
+  document.getElementById("notifList").addEventListener("click", (e) => {
+    const item = e.target.closest("[data-notif-id]");
+    if (!item) return;
+    const target = state.notifications.find((n) => String(n.id) === item.dataset.notifId);
+    if (target) target.unread = false;
+    renderShellChrome();
+  });
+
+  // Delegated interactive events inside #ggPageShell
+  const shell = document.getElementById("ggPageShell");
+  shell.addEventListener("click", (e) => {
+    const pickAnno = e.target.closest("[data-anno-pick]");
+    if (pickAnno) {
+      e.stopPropagation();
+      state.selectedAnno = pickAnno.dataset.annoPick;
+      renderAll();
+      return;
+    }
+    const tabBtn = e.target.closest("[data-tab]");
+    if (tabBtn) {
+      state.tab = tabBtn.dataset.tab;
+      state.presetEditorOpen = false;
+      renderAll();
+      return;
+    }
+    const emptyBtn = e.target.closest("[data-empty-case]");
+    if (emptyBtn) {
+      state.emptySubCase = emptyBtn.dataset.emptyCase;
+      renderAll();
+      return;
+    }
+    const swState = e.target.closest("[data-switch-state]");
+    if (swState) {
+      state.bizState = swState.dataset.switchState;
+      renderAll();
+      return;
+    }
+    const elBtn = e.target.closest("[data-el-filter]");
+    if (elBtn) {
+      state.elFilter = elBtn.dataset.elFilter;
+      renderAll();
+      return;
+    }
+    const rarBtn = e.target.closest("[data-rarity-filter]");
+    if (rarBtn) {
+      state.rarityFilter = rarBtn.dataset.rarityFilter;
+      renderAll();
+      return;
+    }
+    if (e.target.closest("[data-clear-roster-filter]")) {
+      state.search = "";
+      state.elFilter = "all";
+      state.rarityFilter = "all";
+      state.weaponFilter = "all";
+      renderAll();
+      return;
+    }
+    const selChar = e.target.closest("[data-select-char]");
+    if (selChar) {
+      state.selectedCharId = selChar.dataset.selectChar;
+      renderAll();
+      return;
+    }
+    const curOpen = e.target.closest("[data-current-open]");
+    if (curOpen) {
+      state.selectedCharId = curOpen.dataset.currentOpen;
+      state.currentDrillDetail = true;
+      renderAll();
+      return;
+    }
+    if (e.target.closest("[data-current-back]")) {
+      state.currentDrillDetail = false;
+      renderAll();
+      return;
+    }
+    const planCOpen = e.target.closest("[data-planc-open]");
+    if (planCOpen) {
+      state.selectedCharId = planCOpen.dataset.plancOpen;
+      state.planCDetailOpen = true;
+      renderAll();
+      return;
+    }
+    if (e.target.closest("[data-planc-back]")) {
+      state.planCDetailOpen = false;
+      renderAll();
+      return;
+    }
+    const openGrowth = e.target.closest("[data-open-growth]");
+    if (openGrowth) {
+      state.tab = "growth";
+      state.growthScope = "single";
+      const match = GROWTH_PLANS.find((p) => p.id === openGrowth.dataset.openGrowth);
+      if (match) state.selectedGrowthId = match.id;
+      addNotification("已跳转养成计划", "可在右侧调整目标等级与天赋并查看缺口。");
+      renderAll();
+      return;
+    }
+    const openPresetChar = e.target.closest("[data-open-preset-char]");
+    if (openPresetChar) {
+      state.tab = "presets";
+      state.presetSub = "presets";
+      const cid = openPresetChar.dataset.openPresetChar;
+      const found = PRESETS.find((pr) => pr.charId === cid);
+      if (found) {
+        state.selectedPresetId = found.id;
+        state.presetCharFilter = cid;
+      } else {
+        state.presetCharFilter = "all";
+      }
+      renderAll();
+      return;
+    }
+    const gKind = e.target.closest("[data-growth-kind]");
+    if (gKind) {
+      state.growthKind = gKind.dataset.growthKind;
+      renderAll();
+      return;
+    }
+    const gScope = e.target.closest("[data-growth-scope]");
+    if (gScope) {
+      state.growthScope = gScope.dataset.growthScope;
+      renderAll();
+      return;
+    }
+    const selG = e.target.closest("[data-select-growth]");
+    if (selG) {
+      state.selectedGrowthId = selG.dataset.selectGrowth;
+      state.growthScope = "single";
+      renderAll();
+      return;
+    }
+    if (e.target.closest("[data-toggle-today]")) {
+      state.onlyTodayDomain = !state.onlyTodayDomain;
+      renderAll();
+      return;
+    }
+    const stepG = e.target.closest("[data-step-growth]");
+    if (stepG) {
+      const [field, deltaRaw] = stepG.dataset.stepGrowth.split(":");
+      const delta = Number(deltaRaw);
+      const item = GROWTH_PLANS.find((p) => p.id === state.selectedGrowthId);
+      if (item) {
+        if (field === "level") {
+          item.tgt.level = Math.max(item.cur.level, Math.min(90, item.tgt.level + delta));
+          item.tgt.asc = item.tgt.level >= 90 ? 6 : 5;
+        } else {
+          item.tgt[field] = Math.max(item.cur[field], Math.min(10, item.tgt[field] + delta));
+        }
+        renderAll();
+      }
+      return;
+    }
+    const presetG = e.target.closest("[data-growth-preset]");
+    if (presetG) {
+      const item = GROWTH_PLANS.find((p) => p.id === state.selectedGrowthId);
+      if (item) {
+        if (presetG.dataset.growthPreset === "80") { item.tgt.level = 80; item.tgt.asc = 5; }
+        if (presetG.dataset.growthPreset === "90") { item.tgt.level = 90; item.tgt.asc = 6; }
+        if (presetG.dataset.growthPreset === "t10") { item.tgt.e = 10; item.tgt.q = 10; }
+        renderAll();
+      }
+      return;
+    }
+    const syncCurG = e.target.closest("[data-sync-growth-cur]");
+    if (syncCurG) {
+      addNotification("已同步角色当前练度", "已按最新已拥有角色快照对齐当前等级与天赋起点。");
+      renderAll();
+      return;
+    }
+    const saveG = e.target.closest("[data-save-growth]");
+    if (saveG) {
+      const item = GROWTH_PLANS.find((p) => p.id === saveG.dataset.saveGrowth);
+      addNotification("养成计划已保存", `已保存${item ? item.name : ""}的养成计划（UID 100862048）。`);
+      renderAll();
+      return;
+    }
+    const pSub = e.target.closest("[data-preset-sub]");
+    if (pSub) {
+      state.presetSub = pSub.dataset.presetSub;
+      state.presetEditorOpen = false;
+      renderAll();
+      return;
+    }
+    const pCharF = e.target.closest("[data-preset-char-filter]");
+    if (pCharF) {
+      state.presetCharFilter = pCharF.dataset.presetCharFilter;
+      renderAll();
+      return;
+    }
+    const selPr = e.target.closest("[data-select-preset]");
+    if (selPr) {
+      state.selectedPresetId = Number(selPr.dataset.selectPreset);
+      state.presetEditorOpen = false;
+      renderAll();
+      return;
+    }
+    if (e.target.closest("[data-toggle-proxy-sub]")) {
+      state.proxySubState = state.proxySubState === "offline" ? "mismatch" : "offline";
+      renderAll();
+      return;
+    }
+    if (e.target.closest("[data-toggle-autorule]")) {
+      state.autoRuleOpen = !state.autoRuleOpen;
+      renderAll();
+      return;
+    }
+    const toggleAuto = e.target.closest("[data-toggle-preset-auto]");
+    if (toggleAuto) {
+      const pr = PRESETS.find((x) => x.id === Number(toggleAuto.dataset.togglePresetAuto));
+      if (pr) {
+        pr.autoEnabled = !pr.autoEnabled;
+        addNotification("自动穿戴设置已更新", `「${pr.name}」自动穿戴已${pr.autoEnabled ? "开启" : "关闭"}。`);
+        renderAll();
+      }
+      return;
+    }
+    const toggleTm = e.target.closest("[data-toggle-teammate]");
+    if (toggleTm) {
+      const [idStr, tm] = toggleTm.dataset.toggleTeammate.split(":");
+      const pr = PRESETS.find((x) => x.id === Number(idStr));
+      if (pr) {
+        const idx = pr.teammates.indexOf(tm);
+        if (idx >= 0) pr.teammates.splice(idx, 1);
+        else if (pr.teammates.length < 3) pr.teammates.push(tm);
+        renderAll();
+      }
+      return;
+    }
+    if (e.target.closest("[data-open-editor]")) {
+      state.presetEditorOpen = true;
+      renderAll();
+      return;
+    }
+    if (e.target.closest("[data-close-editor]")) {
+      state.presetEditorOpen = false;
+      renderAll();
+      return;
+    }
+    if (e.target.closest("[data-save-editor]")) {
+      state.presetEditorOpen = false;
+      addNotification("圣遗物预设已保存", "已更新五部位圣遗物绑定与指纹校验信息。");
+      renderAll();
+      return;
+    }
+    const edSlot = e.target.closest("[data-editor-slot]");
+    if (edSlot) {
+      state.editorActiveSlot = Number(edSlot.dataset.editorSlot);
+      renderAll();
+      return;
+    }
+    if (e.target.closest("[data-toggle-longrun]")) {
+      state.longRunOpen = !state.longRunOpen;
+      renderAll();
+      return;
+    }
+    const wearBtn = e.target.closest("[data-wear-preset]");
+    if (wearBtn) {
+      const pr = PRESETS.find((x) => x.id === Number(wearBtn.dataset.wearPreset));
+      if (!pr) return;
+      const affectLine = pr.affectedChars.length
+        ? `将从以下角色拆下并转移共享圣遗物：${pr.affectedChars.join("、")}。`
+        : "全部非空部位均处于闲置或已由本角色穿戴，无跨角色拆装。";
+      openConfirmModal({
+        title: `确认穿戴「${pr.name}」至 ${pr.charName}？`,
+        desc: `UID 100862048 · 将通过游戏内代理把非空部位实时穿戴到「${pr.charName}」，空位保持原装备不变。${affectLine}`,
+        confirmLabel: "确认穿戴",
+        destructive: false,
+        extraHtml: `<div class="gg-nested" style="gap:4px;">${pr.slots.map((s) => `<div class="gg-row-between"><span class="gg-body-txt">${s.slot} · ${esc(s.set)}</span><span class="gg-muted">${s.state === "missing" ? "缺失（跳过）" : s.state === "mismatch" ? "指纹不符（跳过）" : s.state === "empty" ? "保留原装备" : "将装备"}</span></div>`).join("")}</div>`,
+        onConfirm: () => {
+          pr.lastOutcome = { status: "complete", label: "已完成", time: "刚刚", note: "手动穿戴完成" };
+          addNotification("预设穿戴已执行", `已将「${pr.name}」穿戴至 ${pr.charName}。`);
+          renderAll();
+        }
+      }, wearBtn);
+      return;
+    }
+    const delBtn = e.target.closest("[data-delete-preset]");
+    if (delBtn) {
+      const pr = PRESETS.find((x) => x.id === Number(delBtn.dataset.deletePreset));
+      if (!pr) return;
+      openConfirmModal({
+        title: `删除预设「${pr.name}」？`,
+        desc: `UID 100862048 · 角色 ${pr.charName} · 预设「${pr.name}」。删除后无法恢复，该角色的其他预设与圣遗物仓库记录会保留。`,
+        confirmLabel: "删除预设",
+        destructive: true,
+        onConfirm: () => {
+          addNotification("圣遗物预设已删除", `已删除 ${pr.charName} 的预设「${pr.name}」（演示数据保留）。`);
+          renderAll();
+        }
+      }, delBtn);
+      return;
+    }
+    const saveOpt = e.target.closest("[data-save-opt-preset]");
+    if (saveOpt) {
+      const cname = saveOpt.dataset.saveOptPreset;
+      openConfirmModal({
+        title: `将「${cname}」优化结果保存为本地预设？`,
+        desc: `UID 100862048 · 将写入「${cname} · 配装优化方案」，不会直接修改游戏内当前装备。`,
+        confirmLabel: "保存预设",
+        destructive: false,
+        onConfirm: () => {
+          addNotification("优化方案已存为预设", `已在「圣遗物预设与穿戴」中保存 ${cname} 的新方案。`);
+          renderAll();
+        }
+      }, saveOpt);
+      return;
+    }
+    const toastBtn = e.target.closest("[data-toast]");
+    if (toastBtn) {
+      addNotification("交互动作回执", toastBtn.dataset.toast);
+      renderShellChrome();
+    }
+  });
+
+  shell.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "rosterSearchInput") {
+      state.search = e.target.value;
+      renderPageShell();
+      const inp = document.getElementById("rosterSearchInput");
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      renderHarnessUI();
+    }
+  });
+
+  shell.addEventListener("change", (e) => {
+    if (e.target && e.target.id === "weaponFilterSelect") {
+      state.weaponFilter = e.target.value;
+      renderAll();
+    } else if (e.target && e.target.id === "rosterSortSelect") {
+      state.sortBy = e.target.value;
+      renderAll();
+    }
+  });
+
+  // ConfirmDialog buttons & keyboard trap
+  document.getElementById("confirmCancelBtn").addEventListener("click", closeConfirmModal);
+  document.getElementById("confirmOkBtn").addEventListener("click", () => {
+    const fn = state.modal && state.modal.onConfirm;
+    closeConfirmModal();
+    if (typeof fn === "function") fn();
+  });
+  document.getElementById("confirmBackdrop").addEventListener("click", (e) => {
+    if (e.target.id === "confirmBackdrop") closeConfirmModal();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (state.modal) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeConfirmModal();
+        return;
+      }
+      if (e.key === "Tab") {
+        const cancelBtn = document.getElementById("confirmCancelBtn");
+        const okBtn = document.getElementById("confirmOkBtn");
+        const focusables = [cancelBtn, okBtn];
+        const idx = focusables.indexOf(document.activeElement);
+        e.preventDefault();
+        const next = e.shiftKey
+          ? focusables[(idx - 1 + focusables.length) % focusables.length]
+          : focusables[(idx + 1) % focusables.length];
+        next.focus();
+      }
+    } else if (state.notifOpen && e.key === "Escape") {
+      state.notifOpen = false;
+      renderShellChrome();
+      document.getElementById("btnNotif").focus();
+    }
+  });
+
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(() => updateStageScale());
+    ro.observe(document.getElementById("stageOuter"));
+  }
+  window.addEventListener("resize", updateStageScale);
+}
+
+bindEvents();
+renderAll();
+</script>
+</body>
+</html>

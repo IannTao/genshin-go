@@ -16,7 +16,7 @@ metadata:
 
 # 高保真可交互 HTML 预览稿
 
-前置：加载 [genshin-go-ui-rules](../genshin-go-ui-rules/SKILL.md)。本 skill 规定「怎么把预览稿做对」，唯一真源是仓库里的 `docs/design/shared/` 与 `docs/design/sample-home.html`；先读 `sample-home.html`（约 16 KB）与 `docs/design/README.md` 再动手，不要另起一套 CSS/JS 壳。规范与验收标准的唯一权威仍是仓库根目录 [DESIGN.md](../../../DESIGN.md)、[ui/design/tokens.ts](../../../ui/design/tokens.ts)、[GLOSSARY.md](../../../GLOSSARY.md) 与 [nsh-design-guides](../nsh-design-guides/SKILL.md)（含 [motion-gate.md](../nsh-design-guides/references/motion-gate.md)）；本 skill 不另立色板或数值。若当前分支尚无 `docs/design/shared/`、`docs/design/README.md` 等设计产物，先从 owner / 设计侧确认所在分支，不要凭空新建外壳。
+前置：加载 [genshin-go-ui-rules](../genshin-go-ui-rules/SKILL.md)。本 skill 规定「怎么把预览稿做对」，唯一真源是仓库里的 `docs/design/shared/` 与 `docs/design/sample-home.html`；先读 `sample-home.html`（约 16 KB）与 `docs/design/README.md` 再动手，不要另起一套 CSS/JS 壳。规范与验收标准的唯一权威仍是仓库根目录 [DESIGN.md](../../../DESIGN.md)、[ui/design/tokens.ts](../../../ui/design/tokens.ts)、[GLOSSARY.md](../../../GLOSSARY.md) 与 [nsh-design-guides](../nsh-design-guides/SKILL.md)（含 [motion-gate.md](../nsh-design-guides/references/motion-gate.md)）；本 skill 不另立色板或数值。公共底座、样板、索引与打包器均在仓库 `docs/design/` 内，直接按仓库相对路径使用与引用。
 
 ## 两档协作方式（先分档）
 
@@ -114,7 +114,7 @@ node docs/design/tools/bundle-inline.mjs docs/design/<page>.html <output.html>
 - 仅收录定稿与历史版本；新定稿命名沿用现有约定（如 `<page>-uiux-review-v3.html`、`<page>-uiux-plan-b-v5.html`、`home-daily-note-v1.html`）。
 - 新版本进顶层；被替代的旧版本移入 `docs/design/archive/`，保留原字节不手改历史稿。
 - 同步更新 `docs/design/README.md`：最新定稿表加一行（模块 / 预览稿相对链接 / 采用方案 / 关键定稿规则摘要 / 对应 Issue）并在「历史归档」表登记旧版。
-- 同步检查相对链接无断链；归档改动通常由 opencode 开发 worker 提交，确认 `git diff --stat` 只含预期文件（若当前分支尚无 `docs/design/` 归档文件，先与 owner / 设计侧确认归档分支与提交策略）。
+- 同步检查相对链接无断链；归档改动通常由 opencode 开发 worker 提交，确认 `git diff --stat` 只含预期文件；顶层定稿、`archive/` 与 `README.md` 均在仓库 `docs/design/` 内同仓维护。
 
 ## 交付前自检清单
 

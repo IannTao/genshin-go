@@ -24,7 +24,7 @@ metadata:
 先读最近页面的实现与规范，再下判断：
 
 - 页面 TSX（`ui/<page>/`）、桥接投影（`crates/workbench/src/*.rs` 中对应 projection）、共享原语 `ui/design/{tokens.ts, spacing.ts, typography.ts, components.tsx, icons.ts}`。
-- 规范：`DESIGN.md`、`GLOSSARY.md`、`nsh-design-guides`（含 motion-gate）、`docs/design/README.md` 中相邻页定稿规则（例如 #303 配装优化、#304 背包、#317 active 守卫等；若当前分支没有 `docs/design/README.md`，先向 owner / 设计侧确认设计归档所在分支）。
+- 规范：`DESIGN.md`、`GLOSSARY.md`、`nsh-design-guides`（含 motion-gate）、`docs/design/README.md` 中相邻页定稿规则与对应预览稿（例如 #303 配装优化、#304 背包、#317 active 守卫等；均在仓库 `docs/design/` 内直接查阅）。
 - **数据能力边界结论必须明确分三档**，防止设计出不存在的数据：
   1. 已有现成结构化字段（直接可用）；
   2. 仅能由前端/文案层表达（标注为 UI 标记，不声称是真实数据）；
@@ -69,7 +69,7 @@ metadata:
 
 - 仅 UI/UX 设计阶段使用 Gemini Helium（团队约定，仅在具备多 agent 协作工具时适用）：
   `orca orchestration worker-start --worktree new-child --repo Genshin-Go --agent antigravity --model gemini-4-helium --spec '...'`
-- spec 必含：任务目标与范围、只读边界（`git status` 为空、不启动真实游戏/不写真实数据）、产物输出目录（聊天 scratch、仓库已忽略的 `.scratch/` 或临时目录）与文件名、必须引用 `docs/design/shared/` 公共底座（或按「小微调局部补丁」说明；若当前分支没有公共底座，先确认设计分支）、真实示例数据与图片/图标规则、1920×1280 浅/深双主题与缩放切换、验收清单与回报格式（四段式：交付物/自检/未决取舍/证据）。
+- spec 必含：任务目标与范围、只读边界（`git status` 为空、不启动真实游戏/不写真实数据）、产物输出目录（聊天 scratch、仓库已忽略的 `.scratch/` 或临时目录）与文件名、必须引用仓库内 `docs/design/shared/` 公共底座（或按「小微调局部补丁」说明）、真实示例数据与图片/图标规则、1920×1280 浅/深双主题与缩放切换、验收清单与回报格式（四段式：交付物/自检/未决取舍/证据）。
 - worker 回报后由我打开产物核对（浅/深截图、控制条、对比切换、文件体积/打包校验），再整理给 owner。
 
 ## 常见坑

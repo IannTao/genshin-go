@@ -48,10 +48,10 @@
 ## 仓库路径说明
 
 - 所有路径均相对仓库根目录（仓库根从本文件是 `../../`，从 `.agents/skills/<name>/SKILL.md` 是 `../../../`）。
-- `docs/design/shared/`、`docs/design/sample-home.html`、`docs/design/tools/bundle-inline.mjs` 与 `docs/design/README.md` 等高保真预览稿产物由设计工作流维护；若当前分支尚未包含这些文件，先向 owner / 设计侧确认所在设计分支或归档位置，不要凭空新建。
+- `docs/design/` 是仓库内设计归档真源：`README.md` 索引、`sample-home.html` 活样板、`shared/` 公共底座、`tools/bundle-inline.mjs` 打包器、顶层 13 份最新定稿与 `archive/` 历史稿均随仓库维护，直接按仓库内相对路径使用与引用。
 - 验收截图等临时产物放在仓库已忽略的 `.scratch/`（如 `.scratch/ui-verify/<issue>-<slug>/`）或仓库外临时目录，不提交进仓库。
 
 ## 维护
 
-- owner 新增/修改规则时，先更新 `genshin-go-ui-rules`（带日期），再同步受影响的阶段 skill 与仓库规范文档（如 `DESIGN.md`；设计归档存在时同步 `docs/design/README.md`）。
-- 公共底座、打包器或仓库流程变化时，更新 `uiux-html-preview` 中对应命令与路径，并在 `docs/design/sample-home.html` 可用时以其为活样板复核一致性。
+- owner 新增/修改规则时，先更新 `genshin-go-ui-rules`（带日期），再同步受影响的阶段 skill 与仓库规范文档（如 `DESIGN.md`；并同步 `docs/design/README.md`）。
+- 公共底座、打包器或仓库流程变化时，更新 `uiux-html-preview` 中对应命令与路径，并以 `docs/design/sample-home.html` 为活样板复核一致性。

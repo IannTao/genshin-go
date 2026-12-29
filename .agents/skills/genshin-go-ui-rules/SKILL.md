@@ -68,4 +68,4 @@ metadata:
 
 - 发现设计文档互相打架或文档与代码不一致：列出冲突与证据交 owner 裁决（待拍板项），不擅自合并改写；按权威顺序先落地并说明。
 - 任何新增语义令牌/共享原语：先在 `ui/design/` 补齐并加 TSX 测试或视觉证据、同步 `DESIGN.md`，再回页面使用。
-- 本 skill 更新时机：owner 新拍板、新全站规则、或仓库规范变更时，先更新本文件（带日期）与受影响阶段 skill、仓库规范文档（如 `DESIGN.md`；设计归档存在时同步 `docs/design/README.md`）。
+- 本 skill 更新时机：owner 新拍板、新全站规则、或仓库规范变更时，先更新本文件（带日期）与受影响阶段 skill、仓库规范文档（如 `DESIGN.md`；并同步 `docs/design/README.md`）。
