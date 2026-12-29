@@ -1,0 +1,51 @@
+{
+  "format": "GOOD",
+  "version": 3,
+  "source": "Test-Export",
+  "metadata": {
+    "uid": "123450904",
+    "capturedAt": "2026-10-09T08:00:00+08:00"
+  },
+  "weapons": [
+    { "key": "WolfsGravestone", "level": 90, "ascension": 6, "refinement": 1, "location": "Traveler", "lock": true },
+    { "key": "WasterGreatsword", "level": 1, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 2, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 3, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 4, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 5, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 6, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 7, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 8, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 9, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 10, "ascension": 0, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 11, "ascension": 1, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 12, "ascension": 1, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 13, "ascension": 1, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 14, "ascension": 1, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 15, "ascension": 1, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 16, "ascension": 1, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 17, "ascension": 2, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 18, "ascension": 2, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 19, "ascension": 2, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 20, "ascension": 2, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 21, "ascension": 2, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 22, "ascension": 3, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 23, "ascension": 3, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 24, "ascension": 3, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 25, "ascension": 3, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 26, "ascension": 3, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 27, "ascension": 4, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 28, "ascension": 4, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 29, "ascension": 4, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 30, "ascension": 4, "refinement": 1, "location": null, "lock": false },
+    { "key": "WasterGreatsword", "level": 31, "ascension": 4, "refinement": 1, "location": null, "lock": false },
+    { "key": "DullBlade", "level": 20, "ascension": 1, "refinement": 1, "location": null, "lock": false },
+    { "key": "AmosBow", "level": 70, "ascension": 4, "refinement": 1, "location": null, "lock": false },
+    { "key": "StaffOfHoma", "level": 90, "ascension": 6, "refinement": 1, "location": null, "lock": false },
+    { "key": "SkywardAtlas", "level": 80, "ascension": 5, "refinement": 1, "location": null, "lock": false }
+  ],
+  "artifacts": [],
+  "materials": {
+    "Mora": 100
+  }
+}

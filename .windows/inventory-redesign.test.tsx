@@ -106,9 +106,12 @@ test("keeps the inventory redesign contracts in a real Windows window", async ()
   expect(app.shows("id:inventory-filter-rarity-all >> text:全部星级")).toBe(true);
   expect(app.shows("id:inventory-filter-weapon-type-all >> text:全类型")).toBe(true);
   expect(app.shows("id:inventory-filter-weapon-type-sword >> text:单手剑")).toBe(true);
+  expect(app.shows("id:inventory-filter-weapon-type-claymore >> text:双手剑")).toBe(true);
   expect(app.shows("id:inventory-filter-weapon-type-polearm >> text:长柄武器")).toBe(true);
   expect(app.shows("id:inventory-filter-weapon-type-bow >> text:弓")).toBe(true);
   expect(app.shows("id:inventory-filter-weapon-type-catalyst >> text:法器")).toBe(true);
+  const claymoreChip = requireLayout(app, "id:inventory-filter-weapon-type-claymore");
+  expect(claymoreChip.height).toBe(28);
   const lockedChip = requireLayout(app, "id:inventory-filter-locked-locked");
   expect(lockedChip.height).toBe(28);
   expect(app.shows("id:inventory-filter-locked-locked-icon")).toBe(true);
@@ -128,6 +131,7 @@ test("keeps the inventory redesign contracts in a real Windows window", async ()
     searchShell,
     rarityAll,
     requireLayout(app, "id:inventory-filter-weapon-type-all"),
+    claymoreChip,
     lockedChip,
     requireLayout(app, "id:inventory-filter-equipped-equipped"),
     sortSelect,

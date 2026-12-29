@@ -173,6 +173,7 @@ const SLOT_FILTERS = [
 const WEAPON_TYPE_FILTERS = [
   { value: "all", label: "全类型", query: "all" },
   { value: "sword", label: "单手剑", query: "单手剑" },
+  { value: "claymore", label: "双手剑", query: "双手剑" },
   { value: "polearm", label: "长柄武器", query: "长柄武器" },
   { value: "bow", label: "弓", query: "弓" },
   { value: "catalyst", label: "法器", query: "法器" },
@@ -189,22 +190,6 @@ function orderDisplayLabel(key: string): string {
     default:
       return "按品质";
   }
-}
-
-function rowMatchesQuery(row: InventoryRow, rawQuery: string): boolean {
-  const query = rawQuery.trim();
-  if (query === "") return true;
-  const lowered = query.toLowerCase();
-  return (
-    row.name.toLowerCase().includes(lowered) ||
-    row.key.toLowerCase().includes(lowered) ||
-    row.typeLabel.includes(query) ||
-    "武器".includes(query) ||
-    row.subtitle.includes(query) ||
-    row.detail.includes(query) ||
-    String(row.rarity) === query ||
-    `${row.rarity}星` === query
-  );
 }
 
 function pushReceipt(
@@ -3382,7 +3367,12 @@ export function InventoryPage(props: InventoryPageProps) {
     if (!props.active()) return null;
     props.uid();
     revision();
-    const request = {
+    const weaponType =
+      weaponTypeFilter() === "all"
+        ? undefined
+        : WEAPON_TYPE_FILTERS.find((item) => item.value === weaponTypeFilter())?.query ??
+          weaponTypeFilter();
+    return browseInventory({
       category: category(),
       order: order(),
       query: query(),
@@ -3395,64 +3385,8 @@ export function InventoryPage(props: InventoryPageProps) {
       set: setFilter(),
       locked: lockedFilter(),
       equipped: equippedFilter(),
-    };
-    if (category() === "weapons" && weaponTypeFilter() !== "all") {
-      const typeLabel =
-        WEAPON_TYPE_FILTERS.find((item) => item.value === weaponTypeFilter())?.query ??
-        weaponTypeFilter();
-      const collected: InventoryRow[] = [];
-      let first: InventoryBrowseResponse | null = null;
-      let currentPage = 0;
-      let pageCount = 1;
-      do {
-        const response = browseInventory({
-          ...request,
-          query: typeLabel,
-          page: currentPage,
-          pageSize: 60,
-        });
-        if (!response.available) return response;
-        if (first == null) first = response;
-        collected.push(
-          ...(response.rows ?? []).filter((row) => row.typeLabel === typeLabel),
-        );
-        pageCount = Math.max(1, response.pageCount ?? 1);
-        currentPage += 1;
-      } while (currentPage < pageCount && currentPage < 20);
-      if (first == null) return null;
-      const needle = query().trim();
-      const filtered =
-        needle === ""
-          ? collected
-          : collected.filter((row) => rowMatchesQuery(row, needle));
-      const total = filtered.length;
-      const localPageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-      const safePage = Math.min(page(), localPageCount - 1);
-      const start = safePage * PAGE_SIZE;
-      const rows = filtered.slice(start, start + PAGE_SIZE).map((row, offset) => ({
-        ...row,
-        position: start + offset,
-      }));
-      const orderName =
-        (first.orders ?? []).find((option) => option.key === order())?.label ??
-        orderDisplayLabel(order()).replace(/^按/, "");
-      const title = first.categoryLabel ?? "武器";
-      return {
-        ...first,
-        rows,
-        total,
-        page: safePage,
-        pageCount: localPageCount,
-        summary:
-          total === 0
-            ? null
-            : `${title} · 共 ${total} 项 · 第 ${safePage + 1}/${localPageCount} 页 · ${orderName}`,
-        emptyKind: total === 0 ? "no-match" : null,
-        emptyTitle: total === 0 ? `没有符合条件的${title}` : null,
-        emptyMessage: null,
-      };
-    }
-    return browseInventory(request);
+      weaponType,
+    });
   });
 
   const diffData = computed<InventoryDiffResponse | null>(() => {

@@ -31,6 +31,7 @@ export interface InventoryBrowseRequest {
   set?: string;
   locked?: string;
   equipped?: string;
+  weaponType?: string;
 }
 
 export function browseInventory(request: InventoryBrowseRequest): InventoryBrowseResponse {

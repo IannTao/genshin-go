@@ -343,6 +343,7 @@ struct BrowseFilters {
     rarity: Option<u8>,
     slot: Option<String>,
     set: Option<String>,
+    weapon_type: Option<String>,
     locked: Option<bool>,
     equipped: Option<bool>,
 }
@@ -374,6 +375,7 @@ impl BrowseFilters {
             rarity,
             slot: text("slot"),
             set: text("set"),
+            weapon_type: text("weaponType"),
             locked: state("locked", "locked", "unlocked"),
             equipped: state("equipped", "equipped", "unequipped"),
         }
@@ -383,6 +385,7 @@ impl BrowseFilters {
         self.rarity.is_some()
             || self.slot.is_some()
             || self.set.is_some()
+            || self.weapon_type.is_some()
             || self.locked.is_some()
             || self.equipped.is_some()
     }
@@ -399,6 +402,13 @@ impl BrowseFilters {
             return false;
         }
         if self.set.as_deref().is_some_and(|set| row.key != set) {
+            return false;
+        }
+        if self
+            .weapon_type
+            .as_deref()
+            .is_some_and(|weapon_type| row.type_label != weapon_type)
+        {
             return false;
         }
         if self.locked.is_some_and(|locked| row.locked != locked) {
@@ -3782,6 +3792,13 @@ mod tests {
         assert_eq!(weapon["locked"], true);
         let weapon_filter = BrowseFilters::from_request(&json!({ "locked": "locked" }));
         assert!(weapon_filter.matches(&weapon_rows[0]));
+        let polearm_filter = BrowseFilters::from_request(&json!({ "weaponType": "长柄武器" }));
+        assert!(polearm_filter.is_active());
+        assert!(polearm_filter.matches(&weapon_rows[0]));
+        let claymore_filter = BrowseFilters::from_request(&json!({ "weaponType": "双手剑" }));
+        assert!(claymore_filter.is_active());
+        assert!(!claymore_filter.matches(&weapon_rows[0]));
+        assert!(!BrowseFilters::from_request(&json!({ "weaponType": "all" })).is_active());
         assert!(matches!(
             parse_icon_category("characters"),
             Some(EncyclopediaCategory::Characters)
