@@ -443,7 +443,19 @@ if (-not [string]::IsNullOrWhiteSpace($NshWorker)) {
     switch ($NshWorker) {
         'Root' {
             Invoke-TimedWorkerNsh 'nsh check' 'NSH 根项目 nsh check' { nsh check }
-            Invoke-TimedWorkerNsh 'nsh test' 'NSH 根项目 nsh test' { nsh test }
+            # 根项目测试文件各自使用独立的 GENSHIN_GO_DATA_DIR，避免并发或前序文件遗留 UID/数据库状态。
+            Invoke-TimedWorkerNsh 'nsh test' 'NSH 根项目 nsh test' {
+                $rootDataDir = $env:GENSHIN_GO_DATA_DIR
+                $testFiles = @(Get-ChildItem -LiteralPath . -File | Where-Object { $_.Name -match '\.test\.tsx?$' } | Sort-Object Name)
+                if ($testFiles.Count -eq 0) { throw '未找到根项目测试文件' }
+                foreach ($testFile in $testFiles) {
+                    $fileDataDir = Join-Path $rootDataDir ('case-' + [IO.Path]::GetFileNameWithoutExtension($testFile.Name))
+                    New-Item -ItemType Directory -Path $fileDataDir -Force | Out-Null
+                    $env:GENSHIN_GO_DATA_DIR = $fileDataDir
+                    nsh test $testFile.Name -j 1
+                    if ($LASTEXITCODE -ne 0) { throw "nsh test $($testFile.Name) 失败（退出码 $LASTEXITCODE）" }
+                }
+            }
             exit 0
         }
         'Fixture' {
@@ -1291,7 +1303,8 @@ try {
             }
             $failedStages = [Collections.Generic.List[string]]::new()
             if ($rootWorker.ExitCode -eq 0) {
-                if (-not (Test-Path -LiteralPath (Join-Path $parallelRootDataDir 'launcher.sqlite3') -PathType Leaf)) {
+                $rootDatabases = @(Get-ChildItem -LiteralPath $parallelRootDataDir -Filter 'launcher.sqlite3' -File -Recurse -ErrorAction SilentlyContinue)
+                if ($rootDatabases.Count -eq 0) {
                     throw 'NSH 根组件测试未在临时应用数据目录创建数据库'
                 }
             } else {
@@ -1398,10 +1411,19 @@ try {
             $env:GENSHIN_GO_WISH_API_URL = "$($fixtureServer.BaseUrl)/gacha_info/api/getGachaLog"
             if ([string]::IsNullOrWhiteSpace($Filter)) {
                 Invoke-TimedStage -Name 'NSH 根项目 nsh test' -Body {
-                    nsh test
-                    if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
+                    # 根项目测试文件各自使用独立的 GENSHIN_GO_DATA_DIR，避免并发或前序文件遗留 UID/数据库状态。
+                    $testFiles = @(Get-ChildItem -LiteralPath . -File | Where-Object { $_.Name -match '\.test\.tsx?$' } | Sort-Object Name)
+                    if ($testFiles.Count -eq 0) { throw '未找到根项目测试文件' }
+                    foreach ($testFile in $testFiles) {
+                        $fileDataDir = Join-Path $testData ('case-' + [IO.Path]::GetFileNameWithoutExtension($testFile.Name))
+                        New-Item -ItemType Directory -Path $fileDataDir -Force | Out-Null
+                        $env:GENSHIN_GO_DATA_DIR = $fileDataDir
+                        nsh test $testFile.Name -j 1
+                        if ($LASTEXITCODE -ne 0) { throw "nsh test $($testFile.Name) 失败（退出码 $LASTEXITCODE）" }
+                    }
                 }
-                if (-not (Test-Path -LiteralPath (Join-Path $testData 'launcher.sqlite3') -PathType Leaf)) {
+                $rootDatabases = @(Get-ChildItem -LiteralPath $testData -Filter 'launcher.sqlite3' -File -Recurse -ErrorAction SilentlyContinue)
+                if ($rootDatabases.Count -eq 0) {
                     throw 'NSH 根组件测试未在临时应用数据目录创建数据库'
                 }
             } else {
