@@ -5,8 +5,9 @@
 .DESCRIPTION
     默认执行全量检查，顺序固定为：check-static.ps1（格式、零宽字符、架构分层、
     UI 规范、玩家文案反注释性/反实现泄露、数据目录隔离、文档链接）、Rust Clippy、
-    Rust 单元测试、脚本离线测试、NSH 根项目 nsh check / nsh test、NSH 隔离夹具 nsh check / nsh test。
-    全量只在合并前跑一次，结束时打印各阶段耗时汇总。
+    Rust 单元测试、脚本离线测试、NSH 根项目 nsh check / nsh test、NSH 隔离夹具 nsh check / nsh test，
+    以及 NSH 隐藏 Windows 阶段（根 .windows/*.test.tsx 与 tests/.fixture/.windows/*.test.tsx 逐文件隔离串行运行
+    nsh test --target windows）。全量只在合并前跑一次，结束时打印各阶段耗时汇总。
 
     -Fast 是开发中的默认快检：只跑 Rust Clippy 与 cargo test --lib，跳过
     check-static.ps1、脚本离线测试与全部 NSH 阶段；启动时会打印被跳过的阶段。
@@ -31,15 +32,22 @@
     NSH 子进程互锁。
 
 .PARAMETER OnlyNsh
-    只跑 NSH 根项目与隔离夹具的检查及测试，跳过 Rust 与脚本阶段。
+    只跑 NSH 根项目与隔离夹具的检查及测试（含隐藏 .windows 串行阶段），跳过 Rust 与脚本阶段。
 
 .PARAMETER Fast
     只跑 cargo clippy --locked --workspace --all-targets -- -D warnings 与
     cargo test --locked --lib，用于开发自测；不覆盖 NSH 与静态门禁。
 
 .PARAMETER Filter
-    传透给根项目 nsh test 的 --filter；-Fast 下 nsh test 被跳过，因此不能与 -Fast 同用。
-    带 -Filter 时只运行根项目 nsh test 且跳过隔离夹具，不启用 -ParallelNsh 并行。
+    传透给根项目每个 *.test.tsx 的 nsh test --filter（逐个文件使用独立 GENSHIN_GO_DATA_DIR，覆盖
+    App/Settings/Encyclopedia/Profile/Achievements/Plugins/Wishes 等拆分后的根测试）；-Fast 下 nsh test
+    被跳过，因此不能与 -Fast 同用。带 -Filter 时只运行根项目 nsh test 且跳过隔离夹具与隐藏 .windows 阶段，
+    不启用 -ParallelNsh 并行。
+
+.PARAMETER OnlyWindowsTests
+    只运行 NSH 隐藏 Windows 测试阶段（根 .windows/*.test.tsx 与 tests/.fixture/.windows/*.test.tsx），
+    逐文件隔离 GENSHIN_GO_DATA_DIR/APPDATA 串行运行 nsh test --target windows；用于定向验证隐藏用例，
+    不能与 -Fast / -OnlyNsh / -Changed / -Filter / -PlanOnly 同用。
 
 .PARAMETER ParallelNsh
     显式并行开关（兼容旧调用；未传 -SerialNsh 时已是默认行为）：未传 -Filter 时，
@@ -96,6 +104,7 @@ param(
     [string]$Filter,
     [switch]$ParallelNsh,
     [switch]$SerialNsh,
+    [switch]$OnlyWindowsTests,
     [switch]$Changed,
     [string]$BaseRef,
     [switch]$PlanOnly,
@@ -113,6 +122,9 @@ if ($Fast -and $OnlyNsh) {
 }
 if ($Fast -and -not [string]::IsNullOrWhiteSpace($Filter)) {
     throw '参数 -Fast 与 -Filter 不能同用：-Filter 只作用于根项目 nsh test，而 -Fast 会跳过 nsh test'
+}
+if ($OnlyWindowsTests -and ($Fast -or $OnlyNsh -or $Changed -or $PlanOnly -or -not [string]::IsNullOrWhiteSpace($Filter))) {
+    throw '参数 -OnlyWindowsTests 只运行隐藏 .windows 阶段，不能与 -Fast / -OnlyNsh / -Changed / -PlanOnly / -Filter 同用'
 }
 if ($ParallelNsh -and $SerialNsh) {
     throw '参数 -ParallelNsh 与 -SerialNsh 互斥：默认已并行运行 NSH 两段，请只保留其中一个或都不传'
@@ -412,6 +424,9 @@ function Invoke-CheckWindowsSelfTest {
         @{ Name = 'ui 与 Rust 混合'; Paths = @('ui/home/HomePage.tsx', 'crates/core/src/lib.rs'); Expected = 'Full' },
         @{ Name = '根 App.tsx'; Paths = @('App.tsx'); Expected = 'Full' },
         @{ Name = '夹具测试'; Paths = @('tests/.fixture/App.test.tsx'); Expected = 'Full' },
+        @{ Name = '隐藏窗口测试'; Paths = @('.windows/confirm-dialog.test.tsx'); Expected = 'Full' },
+        @{ Name = '夹具隐藏窗口测试'; Paths = @('tests/.fixture/.windows/tsx-controls.test.tsx'); Expected = 'Full' },
+        @{ Name = '拆分根测试'; Paths = @('Settings.test.tsx'); Expected = 'Full' },
         @{ Name = '工作流'; Paths = @('.github/workflows/windows.yml'); Expected = 'Full' },
         @{ Name = '无改动'; Paths = @(); Expected = 'DocsScripts' }
     )
@@ -948,6 +963,171 @@ function Remove-CheckTempDirectory([string]$Path) {
     Remove-Item -LiteralPath $resolved.FullName -Recurse -Force
 }
 
+function Clear-CaptureUiTempTests {
+    $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+    foreach ($directory in @(
+            $repoRoot,
+            (Join-Path $repoRoot '.windows'),
+            (Join-Path $repoRoot 'tests/.fixture'),
+            (Join-Path $repoRoot 'tests/.fixture/.windows'))) {
+        if (-not (Test-Path -LiteralPath $directory -PathType Container)) { continue }
+        foreach ($pattern in @('_capture_ui_*.test.tsx', '_capture_ui_*.test.ts', '_capture_fixture_*.test.tsx', '_capture_fixture_*.test.ts')) {
+            Get-ChildItem -LiteralPath $directory -File -Filter $pattern -ErrorAction SilentlyContinue | ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
+function Invoke-HiddenWindowsTests {
+    $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+    $envNames = @(
+        'GENSHIN_GO_DATA_DIR', 'APPDATA', 'GENSHIN_GO_PLUGIN_CATALOG', 'GENSHIN_GO_GAME_DATA',
+        'GENSHIN_GO_ENCYCLOPEDIA', 'GENSHIN_GO_ENCYCLOPEDIA_URL', 'GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH',
+        'GENSHIN_GO_IMAGE_CACHE_ORIGIN', 'GENSHIN_GO_CAPTURE_FIXTURE', 'GENSHIN_GO_APP_UPDATE_AUTO_CHECK',
+        'GENSHIN_GO_APP_UPDATE_URL', 'GENSHIN_GO_APP_UPDATE_APPLY', 'GENSHIN_GO_WISH_CACHE_FILE',
+        'GENSHIN_GO_WISH_API_URL', 'NSH_APP_DIR', 'CARGO_TARGET_DIR'
+    )
+    $savedEnv = @{}
+    foreach ($name in $envNames) {
+        $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
+    $createdDirs = [Collections.Generic.List[string]]::new()
+    $fixtureServer = $null
+    $setEnv = {
+        param([string]$Name, [AllowNull()][object]$Value)
+        if ($null -eq $Value) {
+            Remove-Item -LiteralPath "Env:$Name" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($Name, [string]$Value, 'Process')
+        }
+    }
+    try {
+        Clear-CaptureUiTempTests
+        $rootWindowsDir = Join-Path $repoRoot '.windows'
+        if (Test-Path -LiteralPath $rootWindowsDir -PathType Container) {
+            $files = @(Get-ChildItem -LiteralPath $rootWindowsDir -File |
+                    Where-Object { $_.Name -match '\.test\.tsx?$' -and $_.Name -notmatch '^_capture_' } |
+                    Sort-Object Name)
+            if ($files.Count -gt 0) {
+                Write-Host "隐藏 Windows 测试（根 .windows，$($files.Count) 个文件，逐文件隔离串行）"
+                $rootManifest = Get-Content -LiteralPath (Join-Path $repoRoot 'nsh.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+                $fixtureBodies = New-LoopbackFixtureBodies $encyclopedia ([string]$rootManifest.id) ([string]$rootManifest.version)
+                & $setEnv 'GENSHIN_GO_PLUGIN_CATALOG' ([IO.Path]::GetFullPath($pluginCatalog))
+                & $setEnv 'GENSHIN_GO_GAME_DATA' ([IO.Path]::GetFullPath($gameData))
+                & $setEnv 'GENSHIN_GO_ENCYCLOPEDIA' $null
+                & $setEnv 'GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH' 'off'
+                & $setEnv 'GENSHIN_GO_IMAGE_CACHE_ORIGIN' ''
+                & $setEnv 'GENSHIN_GO_CAPTURE_FIXTURE' ([IO.Path]::GetFullPath($captureFixture))
+                & $setEnv 'GENSHIN_GO_APP_UPDATE_AUTO_CHECK' 'off'
+                & $setEnv 'GENSHIN_GO_APP_UPDATE_APPLY' 'noop'
+                & $setEnv 'GENSHIN_GO_WISH_CACHE_FILE' ([IO.Path]::GetFullPath($wishCacheFile))
+                & $setEnv 'NSH_APP_DIR' $repoRoot
+                $seededRootFiles = @('playtime-dialog.test.tsx', 'settings-clear-cache.test.tsx')
+                foreach ($file in $files) {
+                    $dataDir = New-CheckTempDirectory 'genshin-go-hidden-root-data-'
+                    $roamDir = New-CheckTempDirectory 'genshin-go-hidden-root-appdata-'
+                    $createdDirs.Add($dataDir)
+                    $createdDirs.Add($roamDir)
+                    if ($seededRootFiles -contains $file.Name) {
+                        Push-Location $repoRoot
+                        try {
+                            cargo run --locked -p genshin-go-workbench --features fixture --example seed_ui_fixture -- $dataDir
+                            if ($LASTEXITCODE -ne 0) { throw "隐藏 Windows 测试预置 seed_ui_fixture 失败（$($file.Name)，退出码 $LASTEXITCODE）；修复：确认 .windows 预置用例仍匹配当前界面契约（见 docs/agents/testing-seams.md）" }
+                        } finally {
+                            Pop-Location
+                        }
+                    }
+                    & $setEnv 'GENSHIN_GO_DATA_DIR' $dataDir
+                    & $setEnv 'APPDATA' $roamDir
+                    $fileServer = $null
+                    try {
+                        $fileServer = [GenshinGoLoopbackFixture]::new($fixtureBodies.Encyclopedia, $fixtureBodies.Updates, $fixtureBodies.Asset, $fixtureBodies.Beta)
+                        & $setEnv 'GENSHIN_GO_ENCYCLOPEDIA_URL' "$($fileServer.BaseUrl)/encyclopedia-v3.json"
+                        & $setEnv 'GENSHIN_GO_APP_UPDATE_URL' "$($fileServer.BaseUrl)/latest.json"
+                        & $setEnv 'GENSHIN_GO_WISH_API_URL' "$($fileServer.BaseUrl)/gacha_info/api/getGachaLog"
+                        Push-Location $repoRoot
+                        try {
+                            nsh test ".windows/$($file.Name)" --target windows -j 1
+                            if ($LASTEXITCODE -ne 0) { throw "隐藏 Windows 测试 .windows/$($file.Name) 失败（退出码 $LASTEXITCODE）；修复：按当前界面契约更新或删除重复过期用例，见 docs/agents/testing-seams.md" }
+                        } finally {
+                            Pop-Location
+                        }
+                    } finally {
+                        if ($null -ne $fileServer) {
+                            try { $fileServer.Dispose() } catch {}
+                        }
+                    }
+                }
+            }
+        }
+        $fixtureRoot = Join-Path $repoRoot 'tests/.fixture'
+        $fixtureWindowsDir = Join-Path $fixtureRoot '.windows'
+        if (Test-Path -LiteralPath $fixtureWindowsDir -PathType Container) {
+            $files = @(Get-ChildItem -LiteralPath $fixtureWindowsDir -File |
+                    Where-Object { $_.Name -match '\.test\.tsx?$' -and $_.Name -notmatch '^_capture_' } |
+                    Sort-Object Name)
+            if ($files.Count -gt 0) {
+                Write-Host "隐藏 Windows 测试（tests/.fixture/.windows，$($files.Count) 个文件，逐文件隔离串行）"
+                & $setEnv 'GENSHIN_GO_GAME_DATA' ([IO.Path]::GetFullPath($gameData))
+                & $setEnv 'GENSHIN_GO_ENCYCLOPEDIA' ([IO.Path]::GetFullPath($encyclopedia))
+                & $setEnv 'GENSHIN_GO_IMAGE_CACHE_ORIGIN' ''
+                & $setEnv 'GENSHIN_GO_APP_UPDATE_AUTO_CHECK' 'off'
+                foreach ($name in @(
+                        'GENSHIN_GO_PLUGIN_CATALOG', 'GENSHIN_GO_ENCYCLOPEDIA_URL',
+                        'GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH', 'GENSHIN_GO_CAPTURE_FIXTURE',
+                        'GENSHIN_GO_APP_UPDATE_URL', 'GENSHIN_GO_APP_UPDATE_APPLY',
+                        'GENSHIN_GO_WISH_CACHE_FILE', 'GENSHIN_GO_WISH_API_URL', 'NSH_APP_DIR')) {
+                    & $setEnv $name $null
+                }
+                $projectTargetDir = Join-Path $repoRoot 'target'
+                $fixtureOwnTargetDir = Join-Path $repoRoot 'tests/.fixture/target'
+                $sharedFixtureTarget = [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable('CARGO_TARGET_DIR', 'Process')) -and
+                    -not (Test-Path -LiteralPath $fixtureOwnTargetDir -PathType Container)
+                if ($sharedFixtureTarget) {
+                    Write-Host '隐藏 Windows 夹具测试复用根项目 target/ 编译缓存'
+                    & $setEnv 'CARGO_TARGET_DIR' $projectTargetDir
+                }
+                foreach ($file in $files) {
+                    $dataDir = New-CheckTempDirectory 'genshin-go-hidden-fixture-data-'
+                    $roamDir = New-CheckTempDirectory 'genshin-go-hidden-fixture-appdata-'
+                    $createdDirs.Add($dataDir)
+                    $createdDirs.Add($roamDir)
+                    & $setEnv 'GENSHIN_GO_DATA_DIR' $dataDir
+                    & $setEnv 'APPDATA' $roamDir
+                    Push-Location $fixtureRoot
+                    try {
+                        nsh test ".windows/$($file.Name)" --target windows -j 1
+                        if ($LASTEXITCODE -ne 0) { throw "隐藏 Windows 测试 tests/.fixture/.windows/$($file.Name) 失败（退出码 $LASTEXITCODE）；修复：按当前夹具契约更新用例，见 docs/agents/testing-seams.md" }
+                    } finally {
+                        Pop-Location
+                    }
+                }
+            }
+        }
+    } finally {
+        Clear-CaptureUiTempTests
+        foreach ($name in $envNames) {
+            $savedValue = $savedEnv[$name]
+            if ($null -eq $savedValue) {
+                Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+            } else {
+                [Environment]::SetEnvironmentVariable($name, [string]$savedValue, 'Process')
+            }
+        }
+        if ($null -ne $fixtureServer) {
+            try { $fixtureServer.Dispose() } catch {}
+        }
+        $cleanupErrors = [Collections.Generic.List[string]]::new()
+        foreach ($directory in $createdDirs) {
+            try { Remove-CheckTempDirectory $directory } catch { $cleanupErrors.Add($_.Exception.Message) }
+        }
+        if ($cleanupErrors.Count -gt 0) {
+            throw "隐藏 Windows 测试清理临时目录失败：$($cleanupErrors -join '；')"
+        }
+    }
+}
+
 function Start-IsolatedNshWorker {
     param(
         [string]$Name,
@@ -1113,6 +1293,13 @@ try {
         $suppressStageSummary = $true
         Write-Host '只打印范围计划（-PlanOnly），未执行任何构建或测试'
         $global:LASTEXITCODE = 0
+        return
+    }
+
+    if ($OnlyWindowsTests) {
+        Invoke-TimedStage -Name 'NSH 隐藏 Windows 测试' -Body {
+            Invoke-HiddenWindowsTests
+        }
         return
     }
 
@@ -1428,8 +1615,16 @@ try {
                 }
             } else {
                 Invoke-TimedStage -Name 'NSH 根项目 nsh test（Filter）' -Body {
-                    nsh test App.test.tsx --filter $Filter
-                    if ($LASTEXITCODE -ne 0) { throw "nsh test 失败（退出码 $LASTEXITCODE）" }
+                    $rootFilter = $Filter
+                    $testFiles = @(Get-ChildItem -LiteralPath . -File | Where-Object { $_.Name -match '\.test\.tsx?$' } | Sort-Object Name)
+                    if ($testFiles.Count -eq 0) { throw '未找到根项目测试文件' }
+                    foreach ($testFile in $testFiles) {
+                        $fileDataDir = Join-Path $testData ('filter-' + [IO.Path]::GetFileNameWithoutExtension($testFile.Name))
+                        New-Item -ItemType Directory -Path $fileDataDir -Force | Out-Null
+                        $env:GENSHIN_GO_DATA_DIR = $fileDataDir
+                        nsh test $testFile.Name --filter $rootFilter -j 1
+                        if ($LASTEXITCODE -ne 0) { throw "nsh test $($testFile.Name) --filter 失败（退出码 $LASTEXITCODE）" }
+                    }
                 }
             }
         } finally {
@@ -1527,6 +1722,11 @@ try {
                 Remove-CheckTempDirectory $fixtureRoamingDir
                 Remove-CheckTempDirectory $fixtureDataDir
             }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($Filter)) {
+        Invoke-TimedStage -Name 'NSH 隐藏 Windows 测试' -Body {
+            Invoke-HiddenWindowsTests
         }
     }
 } finally {

@@ -69,5 +69,5 @@
 - 新增背包筛选器：只扩展 `InventoryFilters`、`INVENTORY_FILTER_KEYS`、默认值和工具栏 UI，使用 `actions.setFilter(key, value)`；禁止新增独立 `linkedSignal` 或手写 page/selection 重置。
 - 新增背包视图/弹窗状态：加入 `QueryState` 对应切片与 reducer action，通过 `workspace.ts` 的字段 `computed` 暴露给视图；禁止恢复 62-prop 浅转发壳或 `InventoryBrowser`。
 - 新增异步数据：在 `request-guard.ts` 上新增 lane，统一处理继续/失败/退订；不要在组件里另写 token + active 双守卫。
-- 防复发守卫：`./scripts/check-dead-code.ps1`（#346 统一接入 `check-static.ps1`）检查 `PresetsSection` 死代码未回潮、`InventoryPage.tsx` 保持薄入口、`linkedSignal` 仅存在于 `workspace.ts` 且数量为 1、无 `InventoryBrowser` 浅转发壳及文件规模阈值。
+- 防复发守卫：`./scripts/check-dead-code.ps1`（已由 `scripts/check-static.ps1` 调用，保留 `-SelfTest`）检查 `PresetsSection` 死代码未回潮、`InventoryPage.tsx` 保持薄入口、`linkedSignal` 仅存在于 `workspace.ts` 且数量为 1、无 `InventoryBrowser` 浅转发壳及文件规模阈值。总索引见 [docs/architecture/README.md](README.md)。
 - 行为与视觉契约：`./scripts/check-windows.ps1 -Changed`（或针对性 `nsh test`）、`tests/.fixture/tsx-inventory*.test.tsx`、`.windows/inventory-*.test.tsx`、`./scripts/capture-ui.ps1 -Seeded -Page inventory` 与 `./scripts/check-ui-golden.ps1 -Exact`。

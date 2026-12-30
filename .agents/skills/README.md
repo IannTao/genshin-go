@@ -21,6 +21,7 @@
 - TSX 与 NSH 原生开发：[nsh](./nsh/SKILL.md)、[rust-skills](./rust-skills/SKILL.md)
 - 抓包更新维护：[capture-game-update](./capture-game-update/SKILL.md)
 - 测试分层与生产隔离（何时 Rust 单测 / fixture / `WorkbenchDriver` / 真实窗口）：[docs/agents/testing-seams.md](../../docs/agents/testing-seams.md) 与 [ADR-0005](../../docs/adr/ADR-0005-production-test-isolation.md)
+- 架构文档/护栏/失败修复总索引：[docs/architecture/README.md](../../docs/architecture/README.md)；审阅用 [docs/agents/reviewer-checklist.md](../../docs/agents/reviewer-checklist.md)，派工 spec 用 [docs/agents/worker-spec-template.md](../../docs/agents/worker-spec-template.md)
 
 若本套方法与既有流程 skill 出现直接冲突（例如预览稿/方向对比的载体选择），按下方权威顺序执行并列出冲突交 owner 裁决，不擅自覆盖既有 skill。
 

@@ -11,6 +11,7 @@
   - 写清独立测试文件路径（`tests/.fixture/tsx-<page>-*.test.tsx`、`tests/.fixture/.windows/tsx-<page>-*.test.tsx`），不得要求在 `App.test.tsx` 尾部追加；
   - 写清依赖的前置票与允许复用的共享原语/资产，禁止顺手改 `ui/design/`、`assets/`、`crates/genshin-data-gen` 等共享范围；
   - UI 页面票开工前先读 `docs/design/` 中对应模块的定稿 HTML 与 `docs/design/README.md` 概览，按定稿对照实现与验收。
+  - 每张 worker spec 必须从 [worker-spec-template.md](worker-spec-template.md) 复制「防漂移必读」与「禁止模式」模板：按图标/响应式/Profile/强类型/圣遗物/夹具/米游社/背包触发领域点名架构文档，并写清允许删除对象与测试位置；worker 报告固定回答「删除了什么、加了什么护栏」。
 - **不要等前置全部合并才准备**：前置票还在 review/合入时，页面票的 spec、Issue、分支与 worktree 就可以先准备好；只有最终 rebase/合入依赖前置 commit，避免空等。
 
 ## 2. 共享资产与冲突纪律
@@ -21,22 +22,24 @@
 - **设计稿已纳入版本库**：`docs/design/` 下的 `README.md`、顶层 13 份定稿 HTML、`shared/`、`tools/` 与 `archive/` 16 份历史稿均已纳入 git 跟踪（已跟踪的 `icons/`、`screenshots/` 与 `filter-toolbar-audit.md` 保持不变）；fresh worktree 直接读取权威设计稿，不再依赖主仓未跟踪文件。UI 票必须读取对应 HTML 对照；`inventory-uiux-review-v3.html` 的武器类型筛选已补齐「双手剑」笔误（全类型/单手剑/双手剑/长柄武器/弓/法器 6 项）。
 - **每个页面新增独立测试文件**：优先新增 `tests/.fixture/tsx-<page>-*.test.tsx`（真实 Windows 交互放 `tests/.fixture/.windows/tsx-<page>-*.test.tsx`），不要都堆进巨型 `App.test.tsx`；`App.test.tsx` 只保留必要的最小改动，降低并行 rebase 冲突。
 - **自动门禁兜底**：`scripts/check-static.ps1` 会自动运行 `scripts/verify-generated-assets.mjs`，校验 `encyclopedia-v3.json` 与 `.deflate` 逐字节解压一致及末尾 checksum、`official-icon-overrides.json` 仅使用官方信任主机 HTTPS 图片，以及圣遗物 `twoPieceEffect` 与成就 `commission` 字段约束；不要绕过或手改校验脚本/资产来“修绿”。
+- **架构适应度函数零豁免（#346）**：`scripts/check-static.ps1` 自动运行 `scripts/check-architecture.ps1`（C1–C8：图标/响应式/Profile 阈值与修订、强类型契约、圣遗物/`local_db`、生产隔离、米游社共享客户端、文档/索引/AGENTS 指针）、`scripts/check-dead-code.ps1`、`scripts/check-native-types.ps1 -Check` 与 `nsh check`；新增/修改架构边界必须同时更新对应 `docs/architecture/*.md`、[docs/architecture/README.md](../../docs/architecture/README.md) 与本清单/guard。失败信息必须指向修复文档或生成命令，禁止加 allowlist 或删规则修绿。
 
 ## 3. 门禁与 Wave 节奏
 
 - **单票开发期按票分级快检**（worker 在分支内完成，**单票不跑完整 `./scripts/check-windows.ps1`**）：
-  - 通用：`./scripts/check-static.ps1`；改 UI 时再加 `./scripts/capture-ui.ps1 -Seeded` 采集并核对浅/深双主题状态截图；
-  - 触及 Rust/桥接：`./scripts/check-windows.ps1 -Fast`（Clippy + `cargo test --lib`）与受影响的夹具测试；
-  - 纯文档/脚本：`./scripts/check-static.ps1` + 对应脚本 `-SelfTest`；
+  - 通用：`./scripts/check-static.ps1`（已含架构护栏 C1–C8、死代码/规模、类型漂移、`nsh check`）；改 UI 时再加 `./scripts/capture-ui.ps1 -Seeded` 采集并核对浅/深双主题状态截图；
+  - 触及 Rust/桥接：`./scripts/check-windows.ps1 -Fast`（Clippy + `cargo test --lib`，覆盖 Rust 架构 guard）与受影响的夹具/隐藏 `.windows` 测试（可用 `./scripts/check-windows.ps1 -OnlyWindowsTests` 定向验证）；
+  - 纯文档/脚本：`./scripts/check-static.ps1` + 对应脚本 `-SelfTest`（含 `check-architecture.ps1 -SelfTest`、`check-static.ps1 -SelfTest`）；
   - 纯 `ui/` TS/TSX：`./scripts/check-windows.ps1 -Changed`（必要时 `-OnlyNsh`）并运行受影响 `.windows` / 夹具测试，避免无关全量 Rust 阶段。
 - **Wave 内按序 rebase**：同一 Wave 各票在独立分支/开发 worktree 完成并通过自身快检与 UI/UX 评审后，按依赖顺序 rebase 合到最新集成分支/暂存分支；普通 rebase 或小改动后只复跑 `./scripts/check-static.ps1` + 受影响定向测试，不重跑完整全量门禁。
 - **唯一集成窗口在最终 HEAD 跑一次全量**：同一 Wave 全部合入集成分支后，由协调者指定的唯一集成窗口在最终 HEAD 上独占运行一次完整 `./scripts/check-windows.ps1`，通过后一次推 `main`。禁止多个集成窗口并行运行全量门禁（`check-windows.ps1` 内置互斥锁作为兜底，但不得依赖锁排队）；失败时回退给对应票修复，只让受影响的票与集成窗口补跑，不把全量负担摊给每票。
-- **全量必须等结果再收尾**：集成窗口发起的 `check-windows.ps1` 必须等退出码与阶段耗时汇总出来后再 `worker_done`/汇报；不要在长跑检查仍在进行时提前结束 worker（长任务必须按第 6 节使用 `scripts/run-blocking.ps1` 等待）。
-- **现有开关**：`-Fast`（仅 Clippy + 单元测试）、`-Changed`（按改动面分级，`-PlanOnly` 预览、`-BaseRef` 指定基线）、`-OnlyNsh`、`-ParallelNsh`（根项目与隔离夹具 NSH 阶段用独立子进程并行，保持各自独立 `target/`）、`-Filter`（只跑根项目 `nsh test`）、`-SelfTest`（范围分类离线用例）。`-ParallelNsh` 的实际默认行为与后续新增开关以 `./scripts/check-windows.ps1` 脚本帮助及 `README.md` 为准。
+- **全量必须等结果再收尾**：集成窗口发起的 `check-windows.ps1` 必须等退出码与阶段耗时汇总出来后再 `worker_done`/汇报；不要在长跑检查仍在进行时提前结束 worker（长任务必须按第 6 节使用 `scripts/run-blocking.ps1` 等待，禁止后台未结束先结束回合）。
+- **隐藏 `.windows` 已纳入统一门禁**：根 `*.test.tsx` 按文件独立 `GENSHIN_GO_DATA_DIR` 运行；根 `.windows/*.test.tsx` 与 `tests/.fixture/.windows/*.test.tsx` 在独立串行阶段逐个文件运行 `nsh test <file> --target windows -j 1`，每文件隔离 `GENSHIN_GO_DATA_DIR`/`APPDATA` 并清理临时目录与 `_capture_ui_*` 文件（详见 [testing-seams.md](testing-seams.md)）。真实窗口测试不要并行互抢焦点或共享数据目录。
+- **现有开关**：`-Fast`（仅 Clippy + 单元测试）、`-Changed`（按改动面分级，`-PlanOnly` 预览、`-BaseRef` 指定基线）、`-OnlyNsh`、`-OnlyWindowsTests`（只跑隐藏 `.windows` 串行阶段做定向验证）、`-ParallelNsh`（根项目与隔离夹具 NSH 阶段用独立子进程并行，保持各自独立 `target/`）、`-Filter`（遍历根 `*.test.tsx` 按过滤名运行，不并行）、`-SelfTest`（范围分类离线用例）。`-ParallelNsh` 的实际默认行为与后续新增开关以 `./scripts/check-windows.ps1` 脚本帮助及 `README.md` 为准。
 
 ## 4. UI/UX 评审流水线
 
-- **分支完成即送审**：worker 完成实现、自检与真实截图后立刻向 UI/UX 负责人发送评审请求，不必等合并进 `main`；评审可与集成窗口并行。
+- **分支完成即送审**：worker 完成实现、自检与真实截图后立刻向 UI/UX 负责人发送评审请求，不必等合并进 `main`；评审可与集成窗口并行。审阅 agent 按 [reviewer-checklist.md](reviewer-checklist.md) 先跑机械检查，再审查判断性标准（第二份真相源、只测 helper、假 seam、缓存键遗漏 revision、bool 数据版本、删除测试与新 seam），发现新反模式先补规则再修票。
 - **设计稿与截图证据**：设计稿已纳入 `docs/design/` 作为唯一权威（规范与验收仍以 `DESIGN.md` 为准），UI 票必须读取对应 HTML 对照；关键状态截图矩阵见 `docs/design/screenshots/README.md`。评审请求固定包含 Issue 编号/链接、commit SHA、截图目录（`./scripts/capture-ui.ps1 -Seeded` 的默认浅/深主题 `1920×1280` 截图，以及关键状态 `active` / `empty` / `degraded` / `narrow` 的证据）、门禁摘要（`check-static`、受影响 `-Fast`/`.windows`/夹具测试、脚本自测的实际结果）。
 - **硬阻断（必须修后才能合入）**：违反全站硬规则（`DESIGN.md`/共享原语/颜色单源/字号/间距/圆角/伪图标/文案红线）、对比度不达标、有图必显未满足、内容遮挡/截断、数据契约或交互语义错误。发现问题直接回退给该票 worker 修复。双主题对比断言可复用 `tests/.fixture/tsx-primitives-wave1.test.tsx` 的 `channelLuminance`/`contrastRatio`/`resolvedColor` 辅助与 `tests/.fixture/.windows/tsx-encyclopedia-redesign.test.tsx` 的深浅主题切换断言模式，不引入新依赖。
 - **非阻塞建议进统一 polish 池**：不影响硬规则与数据契约的视觉润色建议统一记录到 polish 池，由后续批量票集中处理，避免阻塞当前 Wave。

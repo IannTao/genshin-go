@@ -75,4 +75,4 @@
 - 禁止在测试中依赖已移除的桥接内计数钩子；缓存命中用 `genshin_go_core::test_metrics` 的 SQLite 连接/读取计数或显式缓存键断言，夹具观测只经 `BridgeObservers`（`fixture` feature）注入。
 - 架构 guard：`crates/workbench/src/profile/architecture_tests.rs` 守卫单桥接行数/方法数（`profile_bridge.rs` ≤ 1900 行且 `NativeProfile` ≤ 32 方法、`planner/bridge.rs` ≤ 600 行且 `NativePlanner` ≤ 20 方法、`growth/bridge.rs` ≤ 1500 行且 `NativeGrowth` ≤ 8 方法）、禁止回堆 `planner_`/`growth_` 方法、禁止 `bool` 数据标记与桥接 SQL、禁止恢复计数钩子、强制 `ArtifactAnalysis` 修订键。
 - 修订矩阵单测：`profile_bridge_tests.rs` 覆盖 growth/planner/presets/data 与 roster/inventory 的键/命中矩阵及 TempDb 跨 interface 测试（预设增改、养成编辑、资料包热更新）；`inventory/analysis.rs` 单测覆盖 Triage/Enhance 对目标与数据修订的失效。
-- 本票未修改 `scripts/check-static.ps1`（留给 #346 接线）。建议 #346 把 `profile::architecture_tests`（或等价的静态扫描）纳入零豁免静态门禁，并检查 `profile_bridge.rs` 行数/方法数、`bool` 数据标记、桥接 SQL 与旧计数钩子。
+- 静态门禁接线：#346 已通过 `scripts/check-architecture.ps1` C3（由 `scripts/check-static.ps1` 零豁免调用）与 `profile::architecture_tests` 一起检查 `profile_bridge.rs`/`planner/bridge.rs`/`growth/bridge.rs` 行数与方法数、`bool` 数据标记、桥接 SQL/领域表名、`perf_metrics` 钩子、`DataRevision` 与修订键。总索引见 [docs/architecture/README.md](README.md)。

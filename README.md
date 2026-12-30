@@ -386,12 +386,25 @@ On Windows, run the local checks in PowerShell 7.2 or later:
 ./scripts/check-windows.ps1
 ```
 
-The script runs formatting, Clippy, the offline ticket synchronization tests,
-and the NSH checks and tests for both the root project and the interaction fixture.
-It prints each stage's duration and a summary table at the end. During development
-use `./scripts/check-windows.ps1 -Fast`, which runs only Clippy and
-`cargo test --locked --lib` and prints the stages it skipped. Use
-`./scripts/check-windows.ps1 -Changed` (optionally with `-BaseRef origin/main`) to
+The script runs `check-static.ps1` (including `scripts/check-architecture.ps1`
+C1–C8 guards, `scripts/check-dead-code.ps1`, `nsh check` and
+`./scripts/check-native-types.ps1 -Check`), Clippy, Rust unit tests including
+Rust architecture guards, the offline ticket synchronization tests, and the NSH
+checks and tests for both the root project and the interaction fixture.
+`check-windows.ps1` also runs a dedicated serial hidden-`.windows` stage: every
+root `.windows/*.test.tsx` and `tests/.fixture/.windows/*.test.tsx` file runs
+separately with `nsh test <file> --target windows -j 1` under its own temporary
+`GENSHIN_GO_DATA_DIR` and `APPDATA` (the seeded `playtime-dialog` and
+`settings-clear-cache` files receive `seed_ui_fixture` data, and the root group
+sets `NSH_APP_DIR` for `window-close`), then restores the environment and removes
+temporary directories and leftover `_capture_ui_*` / `_capture_fixture_*` files.
+The root `*.test.tsx` loop likewise gives every split root test file (App,
+Settings, Encyclopedia, Profile, Achievements, Plugins, Wishes) its own isolated
+data directory. It prints each stage's duration and a summary table at the end.
+During development use `./scripts/check-windows.ps1 -Fast`, which runs only
+Clippy and `cargo test --locked --lib` and prints the stages it skipped.
+`-OnlyWindowsTests` runs only the hidden-`.windows` stage for targeted
+verification. Use `./scripts/check-windows.ps1 -Changed` (optionally with `-BaseRef origin/main`) to
 classify the diff against `origin/main` plus working-tree changes: documentation or
 `scripts/` changes run static checks and offline script self-tests only; pure `ui/`
 TS/TSX changes skip Rust Clippy/unit tests and run static checks plus NSH stages;
@@ -407,8 +420,9 @@ directory, environment, temporary `APPDATA` directory and log files; the script
 replays both logs, checks both exit codes, and removes child processes, temporary
 directories and the loopback HTTP fixture on both success and failure. Pass
 `-SerialNsh` to force the strict serial path. `-Fast` skips all NSH stages so
-parallel NSH options do not apply, and `-Filter` only runs the root project's
-`nsh test` and never parallelizes with the fixture.
+parallel NSH options do not apply, and `-Filter` runs every root `*.test.tsx`
+file individually with `--filter` (each with its own data directory) and never
+parallelizes with the fixture or hidden-`.windows` stage.
 Optional local tools degrade gracefully: `cargo-nextest`, `sccache` and `lld-link`
 are detected and shown but never required; `-UseSccache` opts into an installed
 `sccache` explicitly (absent tools make that flag fail with installation guidance),
@@ -543,7 +557,7 @@ the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrad
 
 正式应用入口是根目录的 `App.tsx`（`nsh.json` 不再声明 Rust `"root"`），仅作为极薄转发挂载 `ui/App.tsx` 的 TSX 外壳：`BridgeHost` 先安装纯 Rust 服务与 `genshin-go/native` 桥接，通过 `Ready` 事件握手后再挂载 `AppShell`（48px 隐藏标题栏、主题/侧栏控制、账号卡片槽位、全局通知栏与按页导航）。TSX 源码统一收拢在 `ui/` 下：`ui/design/` 是按 [DESIGN.md](DESIGN.md) 收敛的共享设计系统（双主题语义色板、7 档字号、4px 网格、`<= 6px` 圆角、`stroke-width="2"` SVG 图标集与按钮/卡片/状态条/分段控件/开关/分页/表单行/`ConfirmDialog`/`ContentDialog` 原语；`ui/design/components.tsx` 为统一 barrel，单组件实现位于 `ui/design/components/`），`ui/shell/` 是应用外壳与设置页，`ui/wishes/` 是祈愿分析页（卡池总览、已垫与当次水位、虚拟化记录明细、UIGF 导入导出及资料跳转返回），共享原语的测试探针入口位于 `tests/.fixture/`，由 `scripts/check-static.ps1` 零豁免门禁校验。**游戏资料库**页在 `ui/encyclopedia/`（分类浏览、折叠筛选、跨类搜索、详情试算与返回栈），数据遍历与计算由 Rust 侧强类型 `EncyclopediaBridge`（`crates/workbench/src/encyclopedia/bridge.rs`，经 `genshin-go/native` 暴露）完成；其他页面可通过 `ui/encyclopedia/navigation.ts` 的 `openEncyclopediaDetail` / `EncyclopediaNavigationContext` 直达指定实体详情并返回来源页面。**账号管理**页在 `ui/account/AccountPage.tsx`（米游社扫码授权、账号检查与移除、UID 数据空间、社区签到与游戏签到日历），通过 `genshin-go/native` 的 `NativeAccount` 桥接共享 Rust 账号、UID 数据空间与签到服务。**首页**与**游戏管理**页在 `ui/home/` 与 `ui/game/`，通过强类型 `NativeHomeGame`（`crates/workbench/src/launcher/home_game_bridge.rs`，经 `genshin-go/native` 暴露）订阅游戏目录发现与确认、普通启动与内置抓包状态、下载安装/增量更新/预下载/校验修复任务、游玩时间统计与清空确认、每日签到摘要和圣遗物预设状态；页面切换或销毁时释放事件订阅。**祈愿分析**页在 `ui/wishes/`，统计、保底水位、筛选分页、记录投影与归档导入导出由 Rust 侧 `NativeWishes`（`crates/workbench/src/wishes/bridge.rs`）完成，不向 QuickJS 传递整包原始祈愿记录。**插件管理**页在 `ui/plugins/`（注入总开关与确认弹窗、内置游戏内代理独立开关、插件启停/删除、获取插件弹窗、动态配置表单），扫描、安装校验与配置读写由 Rust 侧 `NativePlugins` 桥接（`crates/workbench/src/plugins/bridge.rs`，经 `genshin-go/native` 暴露）承接并与 Rust 首页共享会话状态。**已拥有角色**页在 `ui/profile/`（持有名单、养成计划角色/武器子页签、圣遗物预设编辑与游戏内代理穿戴），通过 `NativeProfile`（`crates/workbench/src/profile_bridge.rs` 与 `crates/workbench/src/growth/bridge.rs`，经 `genshin-go/native` 暴露）完成角色/圣遗物名称与头像解析、养成材料筛选与库存缺口试算、预设绑定指纹校验和逐件穿戴回执，并复用 `ui/encyclopedia/navigation.ts` 的材料详情跳转与返回栈保留养成计划编辑态。全部 10 个工作台页面均已迁移至 TSX（`ui/` 下按页面分目录），`crates/workbench` 只承载纯 Rust 领域服务、桥接投影与 `feature = "fixture"` 的离线夹具注入；旧 Rust 页面面板、嵌入式 `Workbench` 与独立 `apps/desktop/src/main.rs` 入口均已移除。
 
-`App.test.tsx` 与 `nsh test` 现在针对 TSX 入口运行；`nsh check` 同时检查 Rust crate 与 TSX 类型。实时开发通过 `nsh run App.tsx`（隔离环境见下方 `dev-launch.ps1`）。
+根目录 `*.test.tsx`（`App`、`Settings`、`Encyclopedia`、`Profile`、`Achievements`、`Plugins`、`Wishes`）与 `nsh test` 现在针对 TSX 入口运行；`nsh check` 同时检查 Rust crate 与 TSX 类型。实时开发通过 `nsh run App.tsx`（隔离环境见下方 `dev-launch.ps1`）。架构文档、护栏清单与失败修复指引见 [docs/architecture/README.md](docs/architecture/README.md)。
 
 NSH-generated files stay in `.nsh/`: runner sources in `.nsh/rust/` and default packages in `.nsh/out/`.
 Cargo keeps its normal `target/` directory and respects your existing `CARGO_TARGET_DIR`.
