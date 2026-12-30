@@ -47,7 +47,7 @@ metadata:
 | 间距/圆角/层次 | `4px` 网格；圆角只 `2/4/6px`（胶囊 `999` 仅限 `ui/design/components/` 内语义类）；纯平 `1px` 发丝边、**零投影**；三层容器 `PAPER → Card → SURFACE/CONTROL/SUBTLE_CELL_BG` + `Hairline`，**禁卡片套卡片** |
 | 选中态 | 只用 `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` 表面并声明 `selected`；**禁前缘竖条/单侧边框/ACCENT 实心白字** |
 | 主次操作 | 同一视口/同一决策组最多 1 个 `primary` 实心主按钮；空态给唯一主引导 CTA；次操作 `Button variant="secondary"` 或安静链接；独立动作放 `ActionRow`，按钮/输入框绝不铺满整行（限宽输入）；危险确认走 `ConfirmDialog destructive` / `variant="danger"` |
-| 图标/徽标/物品图 | 图标只用 `ui/design/icons.ts` 的 Lucide `stroke-width=2` 常量（禁 emoji/字符伪图标/生图插画/彩色装饰图标壳）；`RarityIcon` 拥有 1–5 星槽、`PillBadge`/`RarityBadge`/`StatusDot` 拥有胶囊与圆点，业务 TSX 不自造；**游戏物品必须显示真实官方图**（`ProfileIcon`/ImageCache 等真实来源），展示游戏物品时同时给对应图像 |
+| 图标/徽标/物品图 | 图标只用 `ui/design/icons.ts` 的 Lucide `stroke-width=2` 常量（禁 emoji/字符伪图标/生图插画/彩色装饰图标壳）；`RarityIcon` 拥有 1–5 星槽、`PillBadge`/`RarityBadge`/`StatusDot` 拥有胶囊与圆点，业务 TSX 不自造；**游戏物品必须显示真实官方图**（`IconRef` / `ui/iconLoader.ts` / `NativeIcons` 真实来源，管线规则与禁止事项见 [docs/architecture/icon-pipeline.md](../../../docs/architecture/icon-pipeline.md)），展示游戏物品时同时给对应图像 |
 | 文案 | 遵循 `GLOSSARY.md` 规范玩家用语；**Copy gate 四问**：① 复读页面/卡片标题或控件？删；② 解释显而易见的操作（「点击后可…」「开启后将…」「保存后立即生效」）？删；③ 泄露实现（缓存/懒加载/离线占位/默认折叠/保存间隔/开发主机/隔离数据目录/UID 隔离）？删；④ 空态是教程？压成一句原因 + 唯一主 CTA。只保留高风险确认后果、可操作错误/禁用/只读原因、真实元数据 |
 | 数据密集界面 | 历史明细/日历/大量校验默认收进 `DisclosureSection`（默认收起）；列表行三层（标题→正文→元信息）；空闲不渲染「暂无…」横幅；表格/列表数字等宽；弹窗/浮层安全默认（`ConfirmDialog`/`ContentDialog`，焦点归还） |
 | 弹性与 DPI | 弹性容器内文本/子容器补 `flex:1, minWidth:0` 或 `flexWrap:'wrap'`；长路径/长名称给完整内容入口；兼容 Windows 100%/125%/150% 文本缩放，不写死截断中文的窄宽度 |

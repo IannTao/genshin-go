@@ -17,6 +17,7 @@
 - **业务术语与架构决策**：探索业务代码或撰写玩家文案前阅读 [GLOSSARY.md](GLOSSARY.md) 与相关 [docs/adr/](docs/adr/)；严格使用术语表规范名称并避免其排除词，与既有 ADR 冲突时显式指出而非静默覆盖。
 - **判断性代码标准**：[CODING_STANDARDS.md](CODING_STANDARDS.md)。
 - **UI/UX 规范**：修改或评审 `ui/`（TSX 界面与 [ui/design/tokens.ts](ui/design/tokens.ts)、[ui/design/components.tsx](ui/design/components.tsx) 共享设计系统）或 `crates/workbench/src/` 原生桥接层前阅读 [DESIGN.md](DESIGN.md)，并用 `./scripts/capture-ui.ps1 -Seeded` 核验 `1920×1280` 宽屏浅/深双主题真实截图（规范与验收清单见 `nsh-design-guides`，方向探索与视觉评审流程见 `ui-design-workflow`）。
+- **官方图标/图片槽位**：任何图标解析、缓存或 UI 图标槽位改动先读 [docs/architecture/icon-pipeline.md](docs/architecture/icon-pipeline.md)，只通过 `IconRef` / `ui/iconLoader.ts` / `NativeIcons` 接入共享缓存，禁止页面自建图标 Map 或桥接自建 `ImageCache`。
   - **文案红线（零注释性 UI 文案）**：任何新增或改写 `ui/` 文案及 `crates/workbench/src/` 桥接用户文案，禁止复述标题的副标题、替明显控件写“点击/开启后/保存后……”说明、泄露 UID 隔离/缓存/懒加载/离线占位/默认折叠/开发环境等实现细节、以及说教型空态段落；空态只保留简洁原因 + 唯一主 CTA，`ConfirmDialog.description` 只写高危对象/不可逆范围/数据保留说明，错误与禁用原因保持一短句可操作。规范与正反例见 [DESIGN.md](DESIGN.md) §06.4，由 `./scripts/check-static.ps1` 零豁免门禁与 `-SelfTest` 离线正反用例兜底；评审时逐句执行“删除复述/说明书/实现细节/说教”四问。
 - **Issue 跟踪**：GitHub 仓库 `IannTao/genshin-go`，见 [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) 与 [docs/agents/triage-labels.md](docs/agents/triage-labels.md)。
 - **米游社 game_record 共享客户端**：修改 `crates/core/src/miyoushe` 的 `daily_note`/`game_record` 或 `crates/workbench/src/daily_note.rs` 前先读 [docs/architecture/miyoushe-record-client.md](docs/architecture/miyoushe-record-client.md)；协议版本、请求头、设备指纹或风控码变更必须一次覆盖全部 `game_record` 端点并更新共享契约测试，禁止新增第二份版本常量、header 数组或进程级 `OnceLock` 缓存。

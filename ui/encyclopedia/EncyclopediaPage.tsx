@@ -69,7 +69,6 @@ import {
   browseEncyclopedia,
   detailEncyclopedia,
   encyclopediaStatus,
-  loadEncyclopediaIcon,
   refreshEncyclopedia,
   resetEncyclopediaCache,
   retryEncyclopedia,

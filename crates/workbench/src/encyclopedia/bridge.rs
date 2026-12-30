@@ -10,7 +10,6 @@ use super::{
     entities::{Character, CharacterDepots, Craft, TalentCost},
     keys::StatKey,
 };
-use crate::image_cache::ImageCache;
 use crate::local_db::LocalDb;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
@@ -31,7 +30,6 @@ const WEAPON_ORDER: [&str; 5] = ["单手剑", "双手剑", "长柄武器", "法�
 #[derive(Clone)]
 struct BridgeState {
     encyclopedia: Option<Encyclopedia>,
-    image_cache: Option<ImageCache>,
     db: Option<LocalDb>,
 }
 
@@ -39,19 +37,11 @@ thread_local! {
     static BRIDGE: RefCell<Option<BridgeState>> = const { RefCell::new(None) };
 }
 
-/// Shares the workbench's active encyclopedia snapshot, image cache and local
-/// database with the bridge module functions.
-pub(crate) fn install(
-    encyclopedia: Option<Encyclopedia>,
-    image_cache: Option<ImageCache>,
-    db: Option<LocalDb>,
-) {
+/// Shares the workbench's active encyclopedia snapshot and local database
+/// with the bridge module functions. Icon loading lives in `NativeIcons`.
+pub(crate) fn install(encyclopedia: Option<Encyclopedia>, db: Option<LocalDb>) {
     BRIDGE.with(|slot| {
-        *slot.borrow_mut() = Some(BridgeState {
-            encyclopedia,
-            image_cache,
-            db,
-        });
+        *slot.borrow_mut() = Some(BridgeState { encyclopedia, db });
     });
 }
 
@@ -59,24 +49,17 @@ fn bridge() -> BridgeState {
     BRIDGE.with(|slot| {
         let mut slot = slot.borrow_mut();
         if slot.is_none() {
-            let (encyclopedia, image_cache, db) =
-                match crate::local_db::AppDataDir::resolve_default() {
-                    Ok(directory) => (
-                        Encyclopedia::open(&directory).ok(),
-                        Some(ImageCache::open(&directory)),
-                        LocalDb::open(directory).ok(),
-                    ),
-                    Err(_) => (None, None, None),
-                };
-            *slot = Some(BridgeState {
-                encyclopedia,
-                image_cache,
-                db,
-            });
+            let (encyclopedia, db) = match crate::local_db::AppDataDir::resolve_default() {
+                Ok(directory) => (
+                    Encyclopedia::open(&directory).ok(),
+                    LocalDb::open(directory).ok(),
+                ),
+                Err(_) => (None, None),
+            };
+            *slot = Some(BridgeState { encyclopedia, db });
         }
         slot.as_ref().cloned().unwrap_or(BridgeState {
             encyclopedia: None,
-            image_cache: None,
             db: None,
         })
     })
@@ -124,21 +107,19 @@ impl EncyclopediaBridge {
         let opened = match crate::local_db::AppDataDir::resolve_default() {
             Ok(directory) => (
                 Encyclopedia::open(&directory).ok(),
-                Some(ImageCache::open(&directory)),
                 LocalDb::open(directory).ok(),
             ),
-            Err(_) => (None, None, None),
+            Err(_) => (None, None),
         };
         BRIDGE.with(|slot| {
             let mut slot = slot.borrow_mut();
             if let Some(state) = slot.as_mut() {
                 state.encyclopedia = opened.0;
-                state.db = opened.2;
+                state.db = opened.1;
             } else {
                 *slot = Some(BridgeState {
                     encyclopedia: opened.0,
-                    image_cache: opened.1,
-                    db: opened.2,
+                    db: opened.1,
                 });
             }
         });
@@ -561,49 +542,6 @@ impl EncyclopediaBridge {
             }
         }
         response
-    }
-
-    /// Loads and caches one official icon asset for an encyclopedia entry or
-    /// one of its variants (`slot`, `side`, `ascension`, `gacha`, `ability`).
-    /// Resolves to the cached file path, or `null` when unavailable.
-    pub async fn icon(request: Value) -> Option<String> {
-        let state = bridge();
-        let encyclopedia = state.encyclopedia?;
-        let data = encyclopedia.data().ok()?;
-        let category = category_from_key(request.get("category")?.as_str()?)?;
-        let entry = data.by_slug(category, request.get("slug")?.as_str()?)?;
-        let kind = request
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or("entry");
-        let url = match kind {
-            "slot" => crate::item_icon::entry_icon_url_for_slot(
-                &data,
-                entry,
-                request.get("slot").and_then(Value::as_str),
-            )?,
-            "side" => crate::item_icon::character_side_icon_url(&data, entry)?,
-            "ascension" => crate::item_icon::weapon_ascension_icon_url(&data, entry)?,
-            "gacha" => crate::item_icon::gacha_icon_url(
-                &data,
-                entry,
-                request.get("configId").and_then(Value::as_str),
-            )?,
-            "ability" => crate::item_icon::ability_icon_url(
-                &data,
-                entry,
-                request.get("iconName").and_then(Value::as_str)?,
-                request.get("configId").and_then(Value::as_str),
-                request.get("element").and_then(Value::as_str),
-            )?,
-            _ => crate::item_icon::entry_icon_url(&data, entry)?,
-        };
-        let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
-        let cache = state.image_cache?;
-        let outcome = cache.load(&url, placeholder).await;
-        outcome
-            .cached_path()
-            .map(|path| path.to_string_lossy().into_owned())
     }
 }
 
@@ -3264,7 +3202,7 @@ mod tests {
             };
             for row in rows {
                 let icon_name = row["iconName"].as_str().expect("iconName");
-                let url = crate::item_icon::ability_icon_url(
+                let url = crate::item_icon::ability_icon_url_for_name(
                     &data,
                     nahida_entry,
                     icon_name,
@@ -3302,7 +3240,7 @@ mod tests {
         let icon_name = pyro["talents"]["groups"][0]["iconName"]
             .as_str()
             .expect("Traveler skill iconName");
-        let skill = crate::item_icon::ability_icon_url(
+        let skill = crate::item_icon::ability_icon_url_for_name(
             &data,
             traveler,
             icon_name,
@@ -3310,7 +3248,7 @@ mod tests {
             Some("Pyro"),
         )
         .expect("Traveler Pyro skill URL");
-        let anemo = crate::item_icon::ability_icon_url(
+        let anemo = crate::item_icon::ability_icon_url_for_name(
             &data,
             traveler,
             icon_name,

@@ -1,20 +1,23 @@
 //! Icon cache, lazy roster rendering and hidden preset strip probe.
 import { Text, View, mount, Scroll, signal } from "nsh";
 import { Window } from "nsh/desktop";
-import { ProfileHost } from "genshin-go/native";
+import { FixtureMetrics, ProfileHost } from "genshin-go/native";
 import { ProfileIcon } from "../../ui/profile/parts";
 import { PresetsTab } from "../../ui/profile/PresetsTab";
 import { RosterPanel } from "../../ui/profile/RosterPanel";
-import {
-  profileBridgeCounters,
-  resetProfileBridgeCounters,
-} from "../../ui/profile/bridge";
+import { nativeIconFetcher, setIconFetcher } from "../../ui/iconLoader";
 import {
   emptyProfileSnapshot,
   type IconRef,
   type ProfileSnapshot,
   type RosterCard,
 } from "../../ui/profile/types";
+
+let iconRequests = 0;
+setIconFetcher((ref) => {
+  iconRequests += 1;
+  return nativeIconFetcher(ref);
+});
 
 const AMBER_ICON: IconRef = {
   kind: "gacha",
@@ -105,10 +108,16 @@ function Probe() {
   const alternateIcon = signal(false);
   const hiddenPresetsVisible = signal(false);
   const syntheticRosterVisible = signal(false);
-  const counters = signal(profileBridgeCounters());
+  const iconCounter = signal(0);
+  const plans = signal(0);
+  const dashboard = signal(0);
   const syntheticSnapshotValue = signal(syntheticSnapshot(90));
 
-  const refresh = () => counters.set(profileBridgeCounters());
+  const refresh = () => {
+    iconCounter.set(iconRequests);
+    plans.set(FixtureMetrics.profileGrowthPlansRequests());
+    dashboard.set(FixtureMetrics.profileGrowthDashboardRequests());
+  };
   const activeIcon = () => (alternateIcon() ? TRAVELER_ICON : AMBER_ICON);
 
   return (
@@ -131,7 +140,8 @@ function Probe() {
           <View
             testID="probe-reset"
             onPress={() => {
-              resetProfileBridgeCounters();
+              iconRequests = 0;
+              FixtureMetrics.resetProfileMetrics();
               refresh();
             }}
           >
@@ -173,13 +183,13 @@ function Probe() {
           }}
         >
           <View testID="probe-counter-icon">
-            <Text>{`icon=${counters().icon}`}</Text>
+            <Text>{`icon=${iconCounter()}`}</Text>
           </View>
           <View testID="probe-counter-plans">
-            <Text>{`plans=${counters().growthPlans}`}</Text>
+            <Text>{`plans=${plans()}`}</Text>
           </View>
           <View testID="probe-counter-dashboard">
-            <Text>{`dashboard=${counters().growthDashboard}`}</Text>
+            <Text>{`dashboard=${dashboard()}`}</Text>
           </View>
         </View>
         <If when={ready()}>

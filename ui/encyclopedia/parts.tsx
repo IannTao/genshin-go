@@ -2,7 +2,7 @@
 
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 
-import { Text, View, effect, reduceMotion, signal } from "nsh";
+import { Text, View, reduceMotion } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import {
   Card,
@@ -35,7 +35,7 @@ import {
 import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../design/motion";
 import { p } from "../design/tokens";
 import { BODY, META } from "../design/typography";
-import { loadEncyclopediaIcon } from "./bridge";
+import { useIconPath } from "../iconLoader";
 import type {
   ChipRef,
   EncyclopediaCategoryKey,
@@ -89,27 +89,16 @@ export function EntryImage(props: {
   accessibilityLabel?: string;
   testID?: string;
 }) {
-  const cached = signal<string | null>(null);
   const kind = props.kind ?? "entry";
-  effect(() => {
-    let active = true;
-    loadEncyclopediaIcon({
-      category: props.category,
-      slug: props.slug,
-      kind,
-      slot: props.slot,
-      iconName: props.iconName,
-      element: props.element,
-      configId: props.configId,
-    })
-      .then((path) => {
-        if (active && path) cached.set(path);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  });
+  const cached = useIconPath(() => ({
+    category: props.category,
+    slug: props.slug,
+    kind,
+    slot: props.slot,
+    iconName: props.iconName,
+    element: props.element,
+    configId: props.configId,
+  }));
   const suffix = props.testID ?? `encyclopedia-image-${props.category}-${props.slug}`;
   return (
     <RarityIcon

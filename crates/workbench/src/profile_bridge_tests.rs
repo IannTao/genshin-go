@@ -6,6 +6,7 @@ use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, GameProxyAccess, GameProxyPort, GameProxyStatus, ProxyConnection,
     protocol::{Artifact as AgentArtifact, ArtifactSlot},
 };
+use crate::image_cache::ImageCache;
 use crate::inventory::archive::{Artifact, Inventory, Substat, Weapon};
 use crate::local_db::TempDb;
 use crate::presets::auto_wear::AutoWearSession;
@@ -173,7 +174,6 @@ fn with_bridge_harness_port<T>(
             None,
             revisions,
             Some(encyclopedia),
-            None,
             proxy,
             auto_wear,
         );
@@ -1019,26 +1019,19 @@ async fn loopback_real_image_contract_covers_nahida_icon_kinds_and_overrides() -
     ];
     let mut urls = Vec::new();
     for request in &requests {
-        let (url, _) = resolve_profile_icon_asset(&data, request)
-            .ok_or_else(|| format!("unresolved icon request {request}"))?;
+        let url = crate::icon_bridge::resolve_icon_request(&data, request)
+            .map_err(|reason| format!("unresolved icon request {request}: {reason}"))?;
         assert!(
             crate::item_icon::trusted_https_url(&url).is_some(),
             "{request} => {url}"
         );
-        let outcome = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            cache.load(
-                &url,
-                crate::image_cache::Placeholder::new(ImageCategory::Character),
-            ),
-        )
-        .await
-        .map_err(|error| error.to_string())?;
+        let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), cache.load(&url))
+            .await
+            .map_err(|error| error.to_string())?;
         let path = outcome
             .cached_path()
             .ok_or_else(|| format!("{request} => {url} did not cache"))?;
         assert_eq!(std::fs::read(path).map_err(|error| error.to_string())?, png);
-        assert!(cache.cached_path_if_present(&url).is_some());
         urls.push((request.clone(), url));
     }
 
@@ -1402,8 +1395,8 @@ async fn old_cache_pack_ability_overrides_still_resolve_and_cache_real_images() 
         }
     }
     for (request, avatar) in &requests {
-        let (url, _) = resolve_profile_icon_asset(&data, request)
-            .ok_or_else(|| format!("unresolved old-pack icon request {request}"))?;
+        let url = crate::icon_bridge::resolve_icon_request(&data, request)
+            .map_err(|reason| format!("unresolved old-pack icon request {request}: {reason}"))?;
         assert!(
             crate::item_icon::trusted_https_url(&url).is_some(),
             "{request} => {url}"
@@ -1413,15 +1406,9 @@ async fn old_cache_pack_ability_overrides_still_resolve_and_cache_real_images() 
             "{request} must use the official ability override"
         );
         assert!(!url.contains("/equip/"), "{request} => {url}");
-        let outcome = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            cache.load(
-                &url,
-                crate::image_cache::Placeholder::new(ImageCategory::Character),
-            ),
-        )
-        .await
-        .map_err(|error| error.to_string())?;
+        let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), cache.load(&url))
+            .await
+            .map_err(|error| error.to_string())?;
         let path = outcome
             .cached_path()
             .ok_or_else(|| format!("{request} => {url} did not cache"))?;
@@ -1432,8 +1419,8 @@ async fn old_cache_pack_ability_overrides_still_resolve_and_cache_real_images() 
         .map_err(|_| "request log poisoned".to_owned())?
         .clone();
     for (request, avatar) in &requests {
-        let (url, _) = resolve_profile_icon_asset(&data, request)
-            .ok_or_else(|| format!("unresolved old-pack icon request {request}"))?;
+        let url = crate::icon_bridge::resolve_icon_request(&data, request)
+            .map_err(|reason| format!("unresolved old-pack icon request {request}: {reason}"))?;
         assert_ne!(&url, avatar);
         let parsed = url::Url::parse(&url).map_err(|error| error.to_string())?;
         assert!(

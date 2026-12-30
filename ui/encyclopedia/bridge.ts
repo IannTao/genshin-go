@@ -6,7 +6,6 @@ import type {
   DetailResponse,
   DetailState,
   EncyclopediaFilters,
-  EncyclopediaIconRequest,
   EncyclopediaSort,
   EncyclopediaTabKey,
   LinkTarget,
@@ -64,10 +63,4 @@ export function detailEncyclopedia(
   uid?: string | null,
 ): DetailResponse {
   return EncyclopediaBridge.detail({ ...target, state, uid: uid ?? null }) as DetailResponse;
-}
-
-export function loadEncyclopediaIcon(
-  request: EncyclopediaIconRequest,
-): Promise<string | null> {
-  return EncyclopediaBridge.icon(request) as Promise<string | null>;
 }

@@ -1,7 +1,7 @@
 //! Shared presentation primitives for the TSX owned-character page.
 
 import type { JSX, StyleProp, ViewStyle } from "nsh";
-import { Image, Text, View, effect, signal } from "nsh";
+import { Image, Text, View } from "nsh";
 import {
   Avatar,
   Card,
@@ -26,7 +26,7 @@ import {
 import { SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p, rarityIconColors } from "../design/tokens";
 import { BODY, CONTROL } from "../design/typography";
-import { peekProfileIcon, profileIconRefKey, requestProfileIcon } from "./icon_cache";
+import { useIconPath } from "../iconLoader";
 import type { IconRef } from "./types";
 
 export const ELEMENT_OPTIONS = [
@@ -60,33 +60,6 @@ function placeholderFor(kind: IconRef["kind"] | "missing", artifact: boolean): s
   return ICON_LAYERS;
 }
 
-function useProfileIconPath(icon: () => IconRef | null): () => string | null {
-  const cached = signal<string | null>(null);
-  let lastKey = "";
-  effect(() => {
-    const ref = icon();
-    const refKey = profileIconRefKey(ref);
-    if (refKey === lastKey) return;
-    lastKey = refKey;
-    const known = peekProfileIcon(ref);
-    cached.set(known?.status === "ready" ? known.path : null);
-    if (!ref || known) return;
-    let active = true;
-    requestProfileIcon(ref)
-      .then((result) => {
-        if (!active) return;
-        cached.set(result.status === "ready" ? result.path : null);
-      })
-      .catch(() => {
-        if (active) cached.set(null);
-      });
-    return () => {
-      active = false;
-    };
-  });
-  return cached;
-}
-
 /** Official cached icon with a rarity-tinted shared placeholder fallback. */
 export function ProfileIcon(props: {
   icon: () => IconRef | null;
@@ -98,7 +71,7 @@ export function ProfileIcon(props: {
   circle?: boolean;
   accessibilityLabel?: string;
 }) {
-  const cached = useProfileIconPath(props.icon);
+  const cached = useIconPath(props.icon);
   const rarity = () => props.icon()?.rarity ?? null;
   const kind = () => props.icon()?.kind ?? "missing";
   return (
@@ -131,7 +104,7 @@ export function ProfilePortrait(props: {
   minHeight?: number;
   accessibilityLabel?: string;
 }) {
-  const cached = useProfileIconPath(props.icon);
+  const cached = useIconPath(props.icon);
   const rarity = () => props.icon()?.rarity ?? null;
   const kind = () => props.icon()?.kind ?? "missing";
   const colors = () => rarityIconColors(p(), rarity());
@@ -200,7 +173,7 @@ export function ProfileAvatar(props: {
   accessibilityLabel?: string;
   selected?: boolean;
 }) {
-  const cached = useProfileIconPath(props.icon);
+  const cached = useIconPath(props.icon);
   const rarity = () => props.icon()?.rarity ?? null;
   return (
     <Avatar

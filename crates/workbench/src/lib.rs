@@ -43,6 +43,8 @@ pub mod game_sign_in;
 mod growth;
 mod hex;
 #[cfg(target_os = "windows")]
+mod icon_bridge;
+#[cfg(target_os = "windows")]
 mod image_cache;
 mod instance;
 #[cfg(target_os = "windows")]
@@ -51,6 +53,8 @@ mod inventory;
 pub use inventory::bridge::InventoryBridge;
 #[cfg(target_os = "windows")]
 mod item_icon;
+#[cfg(target_os = "windows")]
+pub use icon_bridge::NativeIcons;
 pub mod launcher;
 pub use bridge_host::{BridgeHost, BridgeHostEvent};
 pub use launcher::{NativeHomeGame, NativeSettings};

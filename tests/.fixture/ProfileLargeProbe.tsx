@@ -4,10 +4,13 @@ import { Text, View, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { FixtureMetrics, ProfileHost } from "genshin-go/native";
 import { ProfilePage } from "../../ui/profile/ProfilePage";
-import {
-  profileBridgeCounters,
-  resetProfileBridgeCounters,
-} from "../../ui/profile/bridge";
+import { nativeIconFetcher, setIconFetcher } from "../../ui/iconLoader";
+
+let iconRequests = 0;
+setIconFetcher((ref) => {
+  iconRequests += 1;
+  return nativeIconFetcher(ref);
+});
 
 FixtureMetrics.useLargeProfileFixture();
 
@@ -32,11 +35,10 @@ function Probe() {
 
   const refresh = () => {
     fixtureInfo.set(FixtureMetrics.profileFixtureInfo());
-    const bridge = profileBridgeCounters();
-    icon.set(bridge.icon);
-    plans.set(bridge.growthPlans);
-    dashboard.set(bridge.growthDashboard);
-    selectCalls.set(bridge.selectCharacter);
+    icon.set(iconRequests);
+    plans.set(FixtureMetrics.profileGrowthPlansRequests());
+    dashboard.set(FixtureMetrics.profileGrowthDashboardRequests());
+    selectCalls.set(FixtureMetrics.profileSelectRequests());
     connections.set(FixtureMetrics.profileStoreConnections());
     decodes.set(FixtureMetrics.profileStoreJsonDecodes());
     rows.set(FixtureMetrics.profileStoreRows());
@@ -70,7 +72,7 @@ function Probe() {
           <View
             testID="probe-reset"
             onPress={() => {
-              resetProfileBridgeCounters();
+              iconRequests = 0;
               FixtureMetrics.resetProfileMetrics();
               refresh();
             }}

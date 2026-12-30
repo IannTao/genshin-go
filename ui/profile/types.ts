@@ -2,6 +2,9 @@
 
 import type { EncyclopediaCategoryKey } from "../encyclopedia/types";
 import type { BadgeTone } from "../design/components";
+import type { ProfileIconRef } from "../iconLoader";
+
+export type IconRef = ProfileIconRef;
 
 export interface ProfileNotice {
   tone: string;
@@ -16,32 +19,6 @@ export interface ProfileStatus {
   stale: boolean;
   staleLabel: string | null;
 }
-
-export type IconRef =
-  | {
-      kind: "character";
-      key: string;
-      configId?: string | null;
-      rarity?: number | null;
-    }
-  | {
-      kind: "gacha";
-      key: string;
-      configId?: string | null;
-      rarity?: number | null;
-    }
-  | { kind: "weapon"; key: string; rarity?: number | null }
-  | { kind: "artifact"; setKey: string; slot: string; rarity: number }
-  | { kind: "item"; key: string; rarity?: number | null }
-  | {
-      kind: "skill" | "passive" | "constellation";
-      key: string;
-      configId?: string | null;
-      element?: string | null;
-      slot?: string | null;
-      index?: string | null;
-      rarity?: number | null;
-    };
 
 export interface RosterWeapon {
   key: string;

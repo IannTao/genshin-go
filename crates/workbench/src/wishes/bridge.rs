@@ -12,9 +12,8 @@ use super::port::{
 use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
 use super::sync::SyncError;
-use crate::encyclopedia::{Category, Data, Encyclopedia};
+use crate::encyclopedia::{Data, Encyclopedia};
 use crate::error_text::{Notice, danger};
-use crate::image_cache::ImageCache;
 use crate::local_db::{ArchiveBucket, LocalDb};
 use crate::page_window::PageWindow;
 use crate::profile::Profile;
@@ -96,7 +95,6 @@ pub(crate) struct WishesBridge {
     profile: Signal<Profile>,
     revision: Signal<u64>,
     encyclopedia: Option<Encyclopedia>,
-    image_cache: Option<ImageCache>,
     settings: Settings,
     pool_order: Signal<Vec<String>>,
     last_sync: Signal<BTreeMap<String, String>>,
@@ -133,7 +131,6 @@ impl WishesBridge {
         profile: Signal<Profile>,
         revision: Signal<u64>,
         encyclopedia: Option<Encyclopedia>,
-        image_cache: Option<ImageCache>,
         wish_sync: Rc<dyn WishSyncPort>,
         settings: Settings,
     ) -> Self {
@@ -145,7 +142,6 @@ impl WishesBridge {
             profile,
             revision,
             encyclopedia,
-            image_cache,
             settings,
             pool_order: signal(pool_order),
             last_sync: signal(last_sync),
@@ -1442,22 +1438,6 @@ fn detail_row_json(wish: &Wish, watermark: &str, data: Option<&Data>) -> Value {
     })
 }
 
-fn category_from_key(key: &str) -> Option<Category> {
-    match key {
-        "characters" => Some(Category::Characters),
-        "weapons" => Some(Category::Weapons),
-        "artifact-sets" => Some(Category::ArtifactSets),
-        "materials" => Some(Category::Materials),
-        "domains" => Some(Category::Domains),
-        "enemies" => Some(Category::Enemies),
-        "achievements" => Some(Category::Achievements),
-        "achievement-groups" => Some(Category::AchievementGroups),
-        "foods" => Some(Category::Foods),
-        "crafts" => Some(Category::Crafts),
-        _ => None,
-    }
-}
-
 /// TSX-facing wishes statistics, chapter import/export and detail bridge.
 #[module]
 pub struct NativeWishes;
@@ -1512,24 +1492,6 @@ impl NativeWishes {
             || json!({ "ok": false, "error": "本机祈愿数据暂不可用" }),
             |bridge| bridge.detail(&request),
         )
-    }
-
-    /// Loads and caches one wish item icon by encyclopedia category and slug.
-    #[must_use]
-    pub async fn icon(category: String, slug: String) -> Option<String> {
-        let bridge = current_bridge()?;
-        let encyclopedia = bridge.encyclopedia?;
-        let data = encyclopedia.data().ok()?;
-        let category = category_from_key(&category)?;
-        let entry = data.by_slug(category, &slug)?;
-        let url = crate::item_icon::entry_icon_url(&data, entry)?;
-        let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
-        let cache = bridge.image_cache?;
-        cache
-            .load(&url, placeholder)
-            .await
-            .cached_path()
-            .map(|path| path.to_string_lossy().into_owned())
     }
 
     /// Opens the native UIGF file picker and returns the chosen path or error.

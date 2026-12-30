@@ -131,6 +131,21 @@ impl FixtureMetrics {
         genshin_go_workbench::fixture::profile_last_select_ms()
     }
 
+    /// Returns the number of profile character-select requests in this window.
+    pub fn profile_select_requests() -> u32 {
+        genshin_go_workbench::fixture::profile_select_requests()
+    }
+
+    /// Returns the number of growth plans requests in this window.
+    pub fn profile_growth_plans_requests() -> u32 {
+        genshin_go_workbench::fixture::profile_growth_plans_requests()
+    }
+
+    /// Returns the number of growth dashboard requests in this window.
+    pub fn profile_growth_dashboard_requests() -> u32 {
+        genshin_go_workbench::fixture::profile_growth_dashboard_requests()
+    }
+
     /// Returns the optional screenshot output directory.
     pub fn profile_screenshot_dir() -> String {
         genshin_go_workbench::fixture::profile_screenshot_dir()
@@ -152,6 +167,7 @@ fn native(registry: &mut Registry) {
         registry.module::<genshin_go_workbench::EncyclopediaBridge>();
         registry.module::<genshin_go_workbench::InventoryBridge>();
         registry.module::<genshin_go_workbench::AchievementsBridge>();
+        registry.module::<genshin_go_workbench::NativeIcons>();
         registry.module::<genshin_go_workbench::NativeWishes>();
         registry.module::<genshin_go_workbench::NativeProfile>();
     }

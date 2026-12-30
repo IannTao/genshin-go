@@ -2,7 +2,7 @@
 //! artifact set popover, substat growth bars and the permanent detail inspector.
 
 import type { ViewRef } from "nsh";
-import { Scroll, Text, View, effect, reduceMotion, signal } from "nsh";
+import { Scroll, Text, View, reduceMotion, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import {
   Avatar,
@@ -41,7 +41,7 @@ import {
 import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../design/motion";
 import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
-import { loadInventoryIcon } from "./bridge";
+import { useIconPath } from "../iconLoader";
 import type {
   InventoryArtifactDetail,
   InventoryIconRequest,
@@ -49,12 +49,6 @@ import type {
   InventoryLinkRef,
   InventorySetOption,
 } from "./types";
-
-const iconPathCache = new Map<string, string | null>();
-
-function cacheKey(icon: InventoryIconRequest): string {
-  return `${icon.category}|${icon.key}|${icon.slot ?? ""}`;
-}
 
 function kindIcon(kind: string): string {
   switch (kind) {
@@ -87,47 +81,7 @@ export function ItemIcon(props: {
   size?: number;
   accessibilityLabel?: string;
 }) {
-  const initialKey = props.icon ? cacheKey(props.icon) : null;
-  const cached = signal<string | null>(
-    initialKey ? iconPathCache.get(initialKey) ?? null : null,
-  );
-  effect(() => {
-    const icon = props.icon;
-    let active = true;
-    if (!icon) {
-      Promise.resolve().then(() => {
-        if (active) cached.set(null);
-      });
-      return () => {
-        active = false;
-      };
-    }
-    const key = cacheKey(icon);
-    const existing = iconPathCache.get(key);
-    if (existing !== undefined) {
-      Promise.resolve().then(() => {
-        if (active) cached.set(existing);
-      });
-      return () => {
-        active = false;
-      };
-    }
-    Promise.resolve().then(() => {
-      if (active) cached.set(null);
-    });
-    loadInventoryIcon(icon)
-      .then((path) => {
-        const resolved = path ?? null;
-        iconPathCache.set(key, resolved);
-        if (active) cached.set(resolved);
-      })
-      .catch(() => {
-        iconPathCache.set(key, null);
-      });
-    return () => {
-      active = false;
-    };
-  });
+  const cached = useIconPath(() => props.icon);
   return (
     <RarityIcon
       rarity={props.rarity}
@@ -149,47 +103,7 @@ export function OwnerAvatar(props: {
   testID?: string;
   accessibilityLabel?: string;
 }) {
-  const initialKey = props.icon ? cacheKey(props.icon) : null;
-  const cached = signal<string | null>(
-    initialKey ? iconPathCache.get(initialKey) ?? null : null,
-  );
-  effect(() => {
-    const icon = props.icon;
-    let active = true;
-    if (!icon) {
-      Promise.resolve().then(() => {
-        if (active) cached.set(null);
-      });
-      return () => {
-        active = false;
-      };
-    }
-    const key = cacheKey(icon);
-    const existing = iconPathCache.get(key);
-    if (existing !== undefined) {
-      Promise.resolve().then(() => {
-        if (active) cached.set(existing);
-      });
-      return () => {
-        active = false;
-      };
-    }
-    Promise.resolve().then(() => {
-      if (active) cached.set(null);
-    });
-    loadInventoryIcon(icon)
-      .then((path) => {
-        const resolved = path ?? null;
-        iconPathCache.set(key, resolved);
-        if (active) cached.set(resolved);
-      })
-      .catch(() => {
-        iconPathCache.set(key, null);
-      });
-    return () => {
-      active = false;
-    };
-  });
+  const cached = useIconPath(() => props.icon);
   return (
     <Avatar
       size={props.size ?? 24}

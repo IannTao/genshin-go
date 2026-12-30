@@ -1,9 +1,9 @@
 //! Home real-time daily note card, cached icon slots and detail content dialog.
 
 import type { ViewRef } from "nsh";
-import { Image, Text, View, effect, reduceMotion, signal } from "nsh";
+import { Image, Text, View, reduceMotion, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { NativeHomeGame, type HomeDailyNoteSnapshot } from "genshin-go/native";
+import type { HomeDailyNoteSnapshot } from "genshin-go/native";
 import {
   Avatar,
   Button,
@@ -43,9 +43,8 @@ import {
 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../design/typography";
+import { useIconPath } from "../iconLoader";
 import type { PageKey } from "../shell/navigation";
-
-const iconPathCache = new Map<string, string | null>();
 
 function toBadgeTone(tone: string): BadgeTone {
   switch (tone) {
@@ -63,26 +62,6 @@ function toBadgeTone(tone: string): BadgeTone {
   }
 }
 
-async function requestDailyNoteIcon(request: unknown): Promise<string | null> {
-  const value = await (NativeHomeGame.dailyNoteIcon(request) as Promise<unknown>);
-  if (typeof value === "string") return value;
-  if (value && typeof value === "object") {
-    const record = value as { status?: unknown; path?: unknown };
-    if (record.status === "ready" && typeof record.path === "string") {
-      return record.path;
-    }
-  }
-  return null;
-}
-
-function slotIconKey(slot: string): string {
-  return `slot|${slot}`;
-}
-
-function avatarIconKey(url: string): string {
-  return `avatar|${url}`;
-}
-
 /** Cached official item icon slot for one daily note metric row. */
 function DailyNoteSlotIcon(props: {
   slot: "resin" | "expedition" | "home_coin" | "commission" | "lixing";
@@ -91,28 +70,7 @@ function DailyNoteSlotIcon(props: {
   boxed?: boolean;
   warning?: boolean;
 }) {
-  const key = slotIconKey(props.slot);
-  const cached = signal<string | null>(iconPathCache.get(key) ?? null);
-  effect(() => {
-    const existing = iconPathCache.get(key);
-    if (existing !== undefined) {
-      cached.set(existing);
-      return;
-    }
-    let active = true;
-    requestDailyNoteIcon({ kind: "slot", slot: props.slot })
-      .then((path) => {
-        iconPathCache.set(key, path);
-        if (active) cached.set(path);
-      })
-      .catch(() => {
-        iconPathCache.set(key, null);
-        if (active) cached.set(null);
-      });
-    return () => {
-      active = false;
-    };
-  });
+  const cached = useIconPath(() => ({ kind: "slot", slot: props.slot }));
   const boxed = () => props.boxed === true;
   const warning = () => props.warning === true;
   const box = () => (boxed() ? 28 : 24);
@@ -164,35 +122,9 @@ function DailyNoteSlotIcon(props: {
 }
 
 function DailyNoteAvatar(props: { index: number; url: string | null | undefined }) {
-  const url = () => props.url ?? "";
-  const cached = signal<string | null>(
-    props.url ? iconPathCache.get(avatarIconKey(props.url)) ?? null : null,
-  );
-  effect(() => {
-    const current = url();
-    if (!current) {
-      cached.set(null);
-      return;
-    }
-    const key = avatarIconKey(current);
-    const existing = iconPathCache.get(key);
-    if (existing !== undefined) {
-      cached.set(existing);
-      return;
-    }
-    let active = true;
-    requestDailyNoteIcon({ kind: "expedition_avatar", url: current })
-      .then((path) => {
-        iconPathCache.set(key, path);
-        if (active) cached.set(path);
-      })
-      .catch(() => {
-        iconPathCache.set(key, null);
-        if (active) cached.set(null);
-      });
-    return () => {
-      active = false;
-    };
+  const cached = useIconPath(() => {
+    const current = props.url ?? "";
+    return current ? { kind: "expedition_avatar", url: current } : null;
   });
   return (
     <View testID={`home-note-detail-avatar-${props.index}`}>

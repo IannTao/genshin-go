@@ -82,7 +82,6 @@ import {
   diffInventorySnapshots,
   exportInventorySnapshot,
   loadInventoryEnhance,
-  loadInventoryIcon,
   loadInventoryTriage,
   pickInventoryFile,
   previewInventoryImport,

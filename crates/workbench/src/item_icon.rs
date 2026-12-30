@@ -12,7 +12,6 @@ use crate::encyclopedia::{
     Category, Data, EntryRef,
     entities::{ArtifactSet, Character, CharacterDepots, Element, SkillDepot},
 };
-use crate::image_cache::{ImageCategory, ImageElement, Placeholder};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::OnceLock};
 
@@ -210,36 +209,45 @@ pub(crate) fn ability_icon_url_by_kind(
     character_icon_url(data, entry, config_id)
 }
 
-/// Legacy icon-name entry point kept for callers without ability identity.
-pub(crate) fn ability_icon_url(
+/// Resolves one ability icon by stable identity (skill slot, passive index or
+/// constellation level), deriving the pack icon name from the selected depot.
+pub(crate) fn ability_icon_url_for_kind(
     data: &Data,
     entry: EntryRef,
-    icon_name: &str,
+    ability: AbilityKind,
     config_id: Option<&str>,
     element: Option<&str>,
 ) -> Option<String> {
     let character = data.character(entry)?;
-    if let Some(url) = ability_override_url(character, icon_name, element) {
-        return Some(url);
-    }
-    let icon_name = icon_name.trim();
-    if !is_safe_asset_name(icon_name) {
-        return None;
-    }
-    character_icon_url(data, entry, config_id)
+    let (depot, _) = selected_skill_depot(character, element)?;
+    let icon_name = match ability {
+        AbilityKind::Skill(AbilitySlot::NormalAttack) => depot.normal_attack.icon_name.as_str(),
+        AbilityKind::Skill(AbilitySlot::ElementalSkill) => depot.elemental_skill.icon_name.as_str(),
+        AbilityKind::Skill(AbilitySlot::ElementalBurst) => depot.elemental_burst.icon_name.as_str(),
+        AbilityKind::Passive(index) => depot.passives.get(index)?.icon_name.as_str(),
+        AbilityKind::Constellation(level) => depot
+            .constellations
+            .iter()
+            .find(|row| row.level == level)?
+            .icon_name
+            .as_str(),
+    };
+    ability_icon_url_by_kind(data, entry, ability, icon_name, config_id, element)
 }
 
-fn ability_override_url(
+/// Resolves the ability identity for one pack `iconName` so legacy callers
+/// still go through the same identity-based override and avatar fallback rule.
+pub(crate) fn ability_kind_for_icon_name(
     character: &Character,
     icon_name: &str,
     element: Option<&str>,
-) -> Option<String> {
+) -> Option<AbilityKind> {
     let icon_name = icon_name.trim();
     if icon_name.is_empty() {
         return None;
     }
     let (depot, _) = selected_skill_depot(character, element)?;
-    let ability = [
+    [
         (AbilitySlot::NormalAttack, &depot.normal_attack),
         (AbilitySlot::ElementalSkill, &depot.elemental_skill),
         (AbilitySlot::ElementalBurst, &depot.elemental_burst),
@@ -262,8 +270,27 @@ fn ability_override_url(
             (constellation.icon_name.trim() == icon_name)
                 .then_some(AbilityKind::Constellation(constellation.level))
         })
-    })?;
-    ability_override_url_for_kind(character, ability, element)
+    })
+}
+
+/// Resolves an ability icon by pack `iconName` through the identity-based
+/// override table and official avatar fallback.
+pub(crate) fn ability_icon_url_for_name(
+    data: &Data,
+    entry: EntryRef,
+    icon_name: &str,
+    config_id: Option<&str>,
+    element: Option<&str>,
+) -> Option<String> {
+    let character = data.character(entry)?;
+    if let Some(ability) = ability_kind_for_icon_name(character, icon_name, element) {
+        return ability_icon_url_by_kind(data, entry, ability, icon_name, config_id, element);
+    }
+    let icon_name = icon_name.trim();
+    if !is_safe_asset_name(icon_name) {
+        return None;
+    }
+    character_icon_url(data, entry, config_id)
 }
 
 fn ability_override_url_for_kind(
@@ -680,47 +707,6 @@ pub(crate) fn resolve_wish_entry(
         return Some(entry);
     }
     None
-}
-
-/// Returns a sensible fallback placeholder for one encyclopedia entry.
-pub(crate) fn placeholder_for_entry(data: &Data, entry: EntryRef) -> Placeholder {
-    let mut placeholder = Placeholder::new(match entry.category() {
-        Category::Characters => ImageCategory::Character,
-        Category::Weapons => ImageCategory::Weapon,
-        Category::ArtifactSets => ImageCategory::Artifact,
-        Category::Materials => ImageCategory::Material,
-        Category::Domains => ImageCategory::Domain,
-        Category::Enemies => ImageCategory::Enemy,
-        Category::Achievements | Category::AchievementGroups => ImageCategory::Achievement,
-        Category::Foods => ImageCategory::Food,
-        Category::Crafts => ImageCategory::Craft,
-    });
-    let rarity = match entry.category() {
-        Category::ArtifactSets => data
-            .artifact_set(entry)
-            .and_then(|set| set.rarities.iter().map(|rarity| rarity.value()).max()),
-        _ => data
-            .rarity(entry)
-            .map(crate::encyclopedia::entities::Rarity::value),
-    };
-    if let Some(rarity) = rarity {
-        placeholder = placeholder.with_rarity(rarity);
-    }
-    if let Some(element) = data
-        .character(entry)
-        .and_then(|character| character.element)
-    {
-        placeholder = placeholder.with_element(match element {
-            super::encyclopedia::entities::Element::Pyro => ImageElement::Pyro,
-            super::encyclopedia::entities::Element::Hydro => ImageElement::Hydro,
-            super::encyclopedia::entities::Element::Anemo => ImageElement::Anemo,
-            super::encyclopedia::entities::Element::Electro => ImageElement::Electro,
-            super::encyclopedia::entities::Element::Dendro => ImageElement::Dendro,
-            super::encyclopedia::entities::Element::Cryo => ImageElement::Cryo,
-            super::encyclopedia::entities::Element::Geo => ImageElement::Geo,
-        });
-    }
-    placeholder
 }
 
 pub(crate) fn entry_good_key(data: &Data, entry: EntryRef) -> Option<&str> {

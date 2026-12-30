@@ -11,7 +11,6 @@ use crate::game_proxy::{
     EquippedSlot, GameProxyAccess, GameProxyStatus,
     protocol::{Artifact as AgentArtifact, ArtifactSlot},
 };
-use crate::image_cache::{ImageCache, ImageCategory, ImageOutcome, Placeholder};
 use crate::inventory::{ArtifactEntry, EquipmentProjection, EquippedArtifact, stat_label};
 use crate::local_db::LocalDb;
 use crate::presets::{
@@ -168,7 +167,6 @@ struct Shared {
     load_error: Option<String>,
     revisions: RoleDataRevisions,
     encyclopedia: Option<Encyclopedia>,
-    image_cache: Option<ImageCache>,
     game_proxy: GameProxyAccess,
     auto_wear: AutoWearSession,
     cached_snapshot: RefCell<Option<Value>>,
@@ -213,6 +211,9 @@ pub(crate) mod perf_metrics {
         planner: u64,
         roster_cards: u64,
         details: u64,
+        select_requests: u64,
+        growth_plans: u64,
+        growth_dashboard: u64,
     }
 
     thread_local! {
@@ -221,6 +222,9 @@ pub(crate) mod perf_metrics {
             planner: 0,
             roster_cards: 0,
             details: 0,
+            select_requests: 0,
+            growth_plans: 0,
+            growth_dashboard: 0,
         }) };
         static LAST_SELECT_MS: Cell<u64> = const { Cell::new(0) };
     }
@@ -264,6 +268,30 @@ pub(crate) mod perf_metrics {
 
     pub(crate) fn record_detail() {
         update(|counters| counters.details += 1);
+    }
+
+    pub(crate) fn record_select_request() {
+        update(|counters| counters.select_requests += 1);
+    }
+
+    pub(crate) fn record_growth_plans() {
+        update(|counters| counters.growth_plans += 1);
+    }
+
+    pub(crate) fn record_growth_dashboard() {
+        update(|counters| counters.growth_dashboard += 1);
+    }
+
+    #[cfg(feature = "fixture")]
+    pub(crate) fn bridge_requests() -> (u64, u64, u64) {
+        COUNTERS.with(|cell| {
+            let counters = cell.get();
+            (
+                counters.select_requests,
+                counters.growth_plans,
+                counters.growth_dashboard,
+            )
+        })
     }
 
     pub(crate) fn record_select_duration(elapsed: Duration) {
@@ -312,17 +340,12 @@ struct Description {
 
 impl ProfileBridge {
     /// Creates the per-shell profile bridge over the shared workbench services.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one constructor wires the shared workbench profile services at the shell boundary"
-    )]
     pub(crate) fn new(
         db: Result<LocalDb, String>,
         profile: Signal<Profile>,
         load_error: Option<String>,
         revisions: RoleDataRevisions,
         encyclopedia: Option<Encyclopedia>,
-        image_cache: Option<ImageCache>,
         game_proxy: GameProxyAccess,
         auto_wear: AutoWearSession,
     ) -> Self {
@@ -332,7 +355,6 @@ impl ProfileBridge {
             load_error,
             revisions,
             encyclopedia,
-            image_cache,
             game_proxy,
             auto_wear,
             cached_snapshot: RefCell::new(None),
@@ -3342,194 +3364,6 @@ pub(crate) fn mount_notifications() {
     });
 }
 
-struct ProfileIconTarget {
-    cache: ImageCache,
-    url: String,
-    placeholder: Placeholder,
-}
-
-fn resolve_profile_icon(request: &Value) -> Result<ProfileIconTarget, &'static str> {
-    let bridge = current_bridge().ok_or("unavailable")?;
-    let encyclopedia = bridge.0.encyclopedia.as_ref().ok_or("unavailable")?.clone();
-    let data = encyclopedia.data().map_err(|_| "unavailable")?;
-    let cache = bridge.0.image_cache.as_ref().ok_or("unavailable")?.clone();
-    let Some((url, placeholder)) = resolve_profile_icon_asset(&data, request) else {
-        let is_gacha = request.get("kind").and_then(Value::as_str) == Some("gacha");
-        return Err(if is_gacha {
-            "splash_unavailable"
-        } else {
-            "unresolved"
-        });
-    };
-    Ok(ProfileIconTarget {
-        cache,
-        url,
-        placeholder,
-    })
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "one icon resolver keeps every profile icon kind together"
-)]
-fn resolve_profile_icon_asset(data: &Data, request: &Value) -> Option<(String, Placeholder)> {
-    let kind = request
-        .get("kind")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let (url, placeholder) = match kind {
-        "character" => {
-            let key = request.get("key").and_then(Value::as_str)?;
-            let entry = data
-                .by_good_key(key)
-                .filter(|entry| entry.category() == EncyclopediaCategory::Characters)?;
-            let config_id = request.get("configId").and_then(Value::as_str);
-            let url = crate::item_icon::character_icon_url(data, entry, config_id)?;
-            let placeholder = crate::item_icon::placeholder_for_entry(data, entry);
-            (url, placeholder)
-        }
-        "gacha" => {
-            let key = request.get("key").and_then(Value::as_str)?;
-            let entry = data
-                .by_good_key(key)
-                .filter(|entry| entry.category() == EncyclopediaCategory::Characters)?;
-            let config_id = request.get("configId").and_then(Value::as_str);
-            let url = crate::item_icon::gacha_icon_url(data, entry, config_id)?;
-            let placeholder = crate::item_icon::placeholder_for_entry(data, entry);
-            (url, placeholder)
-        }
-        "weapon" => {
-            let key = request.get("key").and_then(Value::as_str)?;
-            let entry =
-                crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Weapons, key)?;
-            let url = crate::item_icon::entry_icon_url(data, entry)?;
-            let placeholder = crate::item_icon::placeholder_for_entry(data, entry);
-            (url, placeholder)
-        }
-        "item" => {
-            let key = request.get("key").and_then(Value::as_str)?;
-            let entry =
-                crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Materials, key)?;
-            let url = crate::item_icon::entry_icon_url(data, entry)?;
-            let placeholder = crate::item_icon::placeholder_for_entry(data, entry);
-            (url, placeholder)
-        }
-        "skill" | "passive" | "constellation" => {
-            use crate::item_icon::{AbilityKind, AbilitySlot};
-
-            let key = request.get("key").and_then(Value::as_str)?;
-            let entry =
-                crate::item_icon::resolve_item_entry(data, EncyclopediaCategory::Characters, key)?;
-            let character = data.character(entry)?;
-            let element = request.get("element").and_then(Value::as_str);
-            let depot = data_skill_depot(character, element)?;
-            let (ability, icon_name) = match kind {
-                "skill" => match request.get("slot").and_then(Value::as_str) {
-                    Some("normalAttack") => (
-                        AbilityKind::Skill(AbilitySlot::NormalAttack),
-                        depot.normal_attack.icon_name.as_str(),
-                    ),
-                    Some("elementalSkill") => (
-                        AbilityKind::Skill(AbilitySlot::ElementalSkill),
-                        depot.elemental_skill.icon_name.as_str(),
-                    ),
-                    Some("elementalBurst") => (
-                        AbilityKind::Skill(AbilitySlot::ElementalBurst),
-                        depot.elemental_burst.icon_name.as_str(),
-                    ),
-                    _ => return None,
-                },
-                "passive" => {
-                    let index = request
-                        .get("index")
-                        .and_then(Value::as_str)
-                        .and_then(|value| value.parse::<usize>().ok())?;
-                    let passive = depot.passives.get(index)?;
-                    (AbilityKind::Passive(index), passive.icon_name.as_str())
-                }
-                _ => {
-                    let level = request.get("level").and_then(Value::as_u64).or_else(|| {
-                        request.get("index").and_then(|value| {
-                            value.as_u64().or_else(|| {
-                                value.as_str().and_then(|text| text.parse::<u64>().ok())
-                            })
-                        })
-                    })?;
-                    let level = u8::try_from(level).ok()?;
-                    let constellation =
-                        depot.constellations.iter().find(|row| row.level == level)?;
-                    (
-                        AbilityKind::Constellation(level),
-                        constellation.icon_name.as_str(),
-                    )
-                }
-            };
-            let url = crate::item_icon::ability_icon_url_by_kind(
-                data,
-                entry,
-                ability,
-                icon_name,
-                request.get("configId").and_then(Value::as_str),
-                element,
-            )?;
-            let rarity = request
-                .get("rarity")
-                .and_then(Value::as_u64)
-                .and_then(|value| u8::try_from(value).ok())
-                .unwrap_or(5);
-            let placeholder = Placeholder::new(ImageCategory::Character).with_rarity(rarity);
-            (url, placeholder)
-        }
-        "artifact" => {
-            let set_key = request.get("setKey").and_then(Value::as_str)?;
-            let slot = request.get("slot").and_then(Value::as_str)?;
-            let rarity = request
-                .get("rarity")
-                .and_then(Value::as_u64)
-                .and_then(|value| u8::try_from(value).ok())
-                .unwrap_or(5);
-            let entry = crate::item_icon::resolve_item_entry(
-                data,
-                EncyclopediaCategory::ArtifactSets,
-                set_key,
-            );
-            let placeholder = entry.map_or_else(
-                || Placeholder::new(ImageCategory::Artifact).with_rarity(rarity),
-                |entry| crate::item_icon::placeholder_for_entry(data, entry),
-            );
-            let url = entry.and_then(|entry| {
-                crate::item_icon::entry_icon_url_for_slot(data, entry, Some(slot))
-            })?;
-            (url, placeholder)
-        }
-        _ => return None,
-    };
-    Some((url, placeholder))
-}
-
-fn profile_icon_outcome_json(outcome: ImageOutcome) -> Value {
-    match outcome {
-        ImageOutcome::Cached(path) => json!({
-            "status": "ready",
-            "path": path.to_string_lossy().into_owned(),
-            "reason": Value::Null,
-        }),
-        ImageOutcome::Placeholder { failure, .. } => json!({
-            "status": "failed",
-            "path": Value::Null,
-            "reason": failure.code(),
-        }),
-    }
-}
-
-fn profile_icon_missing_json(reason: &'static str) -> Value {
-    json!({
-        "status": "missing",
-        "path": Value::Null,
-        "reason": reason,
-    })
-}
-
 /// Native owned-character roster and growth-plan service.
 #[module]
 pub struct NativeProfile;
@@ -3569,20 +3403,12 @@ impl NativeProfile {
         });
     }
 
-    /// Loads one official character or artifact icon and returns its status.
-    pub(crate) async fn icon(request: Value) -> Value {
-        match resolve_profile_icon(&request) {
-            Ok(target) => {
-                profile_icon_outcome_json(target.cache.load(&target.url, target.placeholder).await)
-            }
-            Err(reason) => profile_icon_missing_json(reason),
-        }
-    }
-
     /// Selects one roster character and opens its detail view.
     pub(crate) fn select_character(identity: String, _cx: &mut ModuleCx) -> Value {
         #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
         let started = std::time::Instant::now();
+        #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
+        perf_metrics::record_select_request();
         let snapshot = with_bridge(|bridge| {
             *bridge.0.selected.borrow_mut() = Some(identity);
         });
@@ -4875,6 +4701,8 @@ impl NativeProfile {
 
     /// Projects the full growth dashboard for the active UID and plan kinds.
     pub(crate) fn growth_dashboard(uid: String) -> Value {
+        #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
+        perf_metrics::record_growth_dashboard();
         let Some(bridge) = current_bridge() else {
             return json!({ "ok": false, "error": "unavailable" });
         };
@@ -4939,6 +4767,8 @@ impl NativeProfile {
 
     /// Lists saved growth plans for one explicit UID and plan kind.
     pub(crate) fn growth_plans(kind: String, uid: String) -> Value {
+        #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
+        perf_metrics::record_growth_plans();
         let Some(bridge) = current_bridge() else {
             return json!({ "ok": false, "error": "unavailable" });
         };
@@ -5256,29 +5086,30 @@ mod tests {
 
     #[test]
     fn icon_bridge_reports_ready_missing_and_classified_failure_statuses() {
-        let ready =
-            profile_icon_outcome_json(ImageOutcome::Cached(PathBuf::from("C:\\cache\\a.png")));
+        let ready = crate::icon_bridge::icon_outcome_json(
+            crate::image_cache::ImageOutcome::Cached(PathBuf::from("C:\\cache\\a.png")),
+        );
         assert_eq!(ready["status"], "ready");
         assert!(ready["path"].as_str().is_some());
         assert!(ready["reason"].is_null());
 
-        let missing = profile_icon_missing_json("unresolved");
+        let missing = crate::icon_bridge::icon_missing_json("unresolved");
         assert_eq!(missing["status"], "missing");
         assert!(missing["path"].is_null());
         assert_eq!(missing["reason"], "unresolved");
 
-        let failed = profile_icon_outcome_json(ImageOutcome::Placeholder {
-            svg: String::new(),
-            failure: crate::image_cache::ImageFailure::HttpStatus(404),
-        });
+        let failed =
+            crate::icon_bridge::icon_outcome_json(crate::image_cache::ImageOutcome::Unavailable(
+                crate::image_cache::ImageFailure::HttpStatus(404),
+            ));
         assert_eq!(failed["status"], "failed");
         assert!(failed["path"].is_null());
         assert_eq!(failed["reason"], "not_found");
 
-        let offline = profile_icon_outcome_json(ImageOutcome::Placeholder {
-            svg: String::new(),
-            failure: crate::image_cache::ImageFailure::Offline,
-        });
+        let offline =
+            crate::icon_bridge::icon_outcome_json(crate::image_cache::ImageOutcome::Unavailable(
+                crate::image_cache::ImageFailure::Offline,
+            ));
         assert_eq!(offline["reason"], "offline");
     }
 
@@ -5290,8 +5121,8 @@ mod tests {
             "key": "KamisatoAyaka",
             "configId": "10000002",
         });
-        let (character_url, _) =
-            resolve_profile_icon_asset(&data, &character_request).ok_or("missing character url")?;
+        let character_url = crate::icon_bridge::resolve_icon_request(&data, &character_request)
+            .map_err(str::to_owned)?;
         assert!(character_url.ends_with("/character_icon/UI_AvatarIcon_Ayaka.png"));
 
         let gacha_request = json!({
@@ -5299,8 +5130,8 @@ mod tests {
             "key": "KamisatoAyaka",
             "configId": "10000002",
         });
-        let (gacha_url, _) =
-            resolve_profile_icon_asset(&data, &gacha_request).ok_or("missing gacha url")?;
+        let gacha_url = crate::icon_bridge::resolve_icon_request(&data, &gacha_request)
+            .map_err(str::to_owned)?;
         assert_ne!(gacha_url, character_url);
         assert!(!gacha_url.contains("/character_icon/"));
         assert!(!gacha_url.contains("UI_AvatarIcon_"));
@@ -5310,8 +5141,9 @@ mod tests {
             "key": "Traveler",
             "configId": "10000005",
         });
-        assert!(
-            resolve_profile_icon_asset(&data, &traveler_gacha_request).is_none(),
+        assert_eq!(
+            crate::icon_bridge::resolve_icon_request(&data, &traveler_gacha_request),
+            Err("splash_unavailable"),
             "Traveler has no verified splash and must resolve to a missing state"
         );
 
@@ -5323,8 +5155,8 @@ mod tests {
             "configId": "10000002",
             "rarity": 5,
         });
-        let (skill_url, _) =
-            resolve_profile_icon_asset(&data, &skill_request).ok_or("missing skill url")?;
+        let skill_url = crate::icon_bridge::resolve_icon_request(&data, &skill_request)
+            .map_err(str::to_owned)?;
         assert!(crate::item_icon::trusted_https_url(&skill_url).is_some());
         assert!(!skill_url.contains("/equip/"));
 
@@ -5336,8 +5168,9 @@ mod tests {
             "index": "1",
             "rarity": 5,
         });
-        let (constellation_url, _) = resolve_profile_icon_asset(&data, &constellation_request)
-            .ok_or("missing index-only constellation url")?;
+        let constellation_url =
+            crate::icon_bridge::resolve_icon_request(&data, &constellation_request)
+                .map_err(str::to_owned)?;
         assert!(crate::item_icon::trusted_https_url(&constellation_url).is_some());
         assert!(!constellation_url.contains("/equip/"));
         Ok(())

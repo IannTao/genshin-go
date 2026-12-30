@@ -174,6 +174,24 @@ pub fn profile_last_select_ms() -> u32 {
     u32::try_from(crate::profile_bridge::perf_metrics::last_select_ms()).unwrap_or(u32::MAX)
 }
 
+/// Returns the number of profile character-select requests in this window.
+#[must_use]
+pub fn profile_select_requests() -> u32 {
+    u32::try_from(crate::profile_bridge::perf_metrics::bridge_requests().0).unwrap_or(u32::MAX)
+}
+
+/// Returns the number of growth plans requests in this window.
+#[must_use]
+pub fn profile_growth_plans_requests() -> u32 {
+    u32::try_from(crate::profile_bridge::perf_metrics::bridge_requests().1).unwrap_or(u32::MAX)
+}
+
+/// Returns the number of growth dashboard requests in this window.
+#[must_use]
+pub fn profile_growth_dashboard_requests() -> u32 {
+    u32::try_from(crate::profile_bridge::perf_metrics::bridge_requests().2).unwrap_or(u32::MAX)
+}
+
 /// Returns the optional screenshot output directory for real-window tests.
 #[must_use]
 pub fn profile_screenshot_dir() -> String {
