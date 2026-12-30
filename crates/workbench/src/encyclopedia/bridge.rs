@@ -1,5 +1,7 @@
 //! Strongly typed projection bridge for the TSX game library page.
 //!
+//! Shared notice/tone conventions follow \`docs/architecture/reactive-bridge.md\`.
+//!
 //! Every browse query, filter, page window, Chinese search and character or
 //! weapon calculation runs in Rust over the shared validated snapshot. Only
 //! the current page, grouped search hits and one detail projection cross into

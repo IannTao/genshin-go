@@ -38,6 +38,7 @@ import {
 } from "../design/spacing";
 import { ICON_COMMISSION, ICON_EYE_OFF, ICON_HEART } from "../design/icons";
 import { p } from "../design/tokens";
+import { asTone } from "../design/tone";
 import { BODY, META } from "../design/typography";
 import {
   MOTION_DRAWER_ENTER_MS,
@@ -149,7 +150,7 @@ function pushReceipt(
   testID: string,
 ) {
   pushNotification({
-    tone: notice.tone,
+    tone: asTone(notice.tone),
     title:
       notice.tone === "danger" || notice.tone === "warning"
         ? failureTitle

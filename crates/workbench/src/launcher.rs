@@ -1162,7 +1162,6 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         wishes_bridge.install();
         crate::wishes::bridge::mount_notifications();
         profile_bridge.install();
-        profile_bridge.prime_cache();
         crate::profile_bridge::mount_notifications();
     }
     if let Some(bridge) = plugins_bridge {

@@ -3,7 +3,7 @@
 //! community/game sign-in cards over the native account bridge.
 
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { Clipboard, Image, Scroll, Text, View, effect, signal, windowSize } from "nsh";
+import { Clipboard, Image, Scroll, Text, View, cleanup, effect, signal, windowSize } from "nsh";
 import {
   NativeAccount,
   type AccountSnapshot,
@@ -12,6 +12,7 @@ import {
   type UidSpaceSnapshot,
 } from "genshin-go/native";
 import type { PageKey } from "../shell/navigation";
+import { accountStore } from "../shell/native-stores";
 import {
   AlertBanner,
   Avatar,
@@ -75,6 +76,7 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
+import { asTone } from "../design/tone";
 import { BODY, CARD_HEADING, CONTROL, DETAIL_TITLE, META } from "../design/typography";
 import { pushNotification } from "../shell/notifications";
 
@@ -152,21 +154,6 @@ function dayChipStatus(value: string): StatusChipStatus {
       return "danger";
     default:
       return "pending";
-  }
-}
-
-function notificationToneFromNotice(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-    case "positive":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-    case "negative":
-      return "danger";
-    default:
-      return "neutral";
   }
 }
 
@@ -1545,7 +1532,7 @@ function ScanDialog(props: { snap: SnapshotAccessor; actions: AccountActions }) 
 
 /** TSX account management page mounted inside the workbench shell. */
 export function AccountPage(props: { collapsed: boolean; onNavigate: (page: PageKey) => void }) {
-  const snapshot = signal<AccountSnapshot | null>(null);
+  const snapshot = accountStore.snapshot;
   const uidAnchor = signal<ViewRef | null>(null);
   const emptyCreateOpen = signal(false);
   const uidDraft = signal("");
@@ -1569,8 +1556,7 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
     gameTone: "",
     scanKind: "idle",
   };
-  const apply = (next: AccountSnapshot) => {
-    snapshot.set(next);
+  const report = (next: AccountSnapshot) => {
     const previous = last;
     const current = {
       initialized: true,
@@ -1602,7 +1588,7 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
       if (!message) return;
       if (message.startsWith("正在")) return;
       notifyReceipt({
-        tone: notificationToneFromNotice(tone),
+        tone: asTone(tone),
         title,
         message,
         source,
@@ -1632,7 +1618,7 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
       current.communityLabel !== ""
     ) {
       notifyReceipt({
-        tone: notificationToneFromNotice(current.communityTone),
+        tone: asTone(current.communityTone),
         title: "社区签到",
         message: current.communityLabel,
         source: "account-community",
@@ -1645,13 +1631,17 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
       current.gameLabel !== ""
     ) {
       notifyReceipt({
-        tone: notificationToneFromNotice(current.gameTone),
+        tone: asTone(current.gameTone),
         title: "游戏签到",
         message: current.gameLabel,
         source: "account-game",
         testID: "notification-account-game",
       });
     }
+  };
+  cleanup(accountStore.watch(report));
+  const apply = (next: AccountSnapshot) => {
+    accountStore.apply(next);
   };
   const run = (action: Promise<AccountSnapshot>) => {
     action.then(apply).catch(() => {});
@@ -1687,32 +1677,6 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
       .then(apply)
       .catch(() => {});
   };
-  effect(() => {
-    let active = true;
-    let token: number | null = null;
-    let delivered = false;
-    NativeAccount.subscribe((next) => {
-      delivered = true;
-      if (active) apply(next);
-    })
-      .then((subscription) => {
-        if (!active) {
-          NativeAccount.unsubscribe(subscription.token);
-          return;
-        }
-        token = subscription.token;
-        if (!delivered) apply(subscription.snapshot);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      if (token !== null) {
-        const current = token;
-        token = null;
-        NativeAccount.unsubscribe(current);
-      }
-    };
-  });
   return (
     <View
       style={{

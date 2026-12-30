@@ -6,6 +6,7 @@ import {
   Scroll,
   Text,
   View,
+  cleanup,
   effect,
   lifecycle,
   signal,
@@ -55,7 +56,10 @@ import {
   SPACE_5,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
+import { asTone } from "../design/tone";
+import { useNativeStore } from "../shell/native-store";
+import { pluginsStore } from "../shell/native-stores";
 import {
   BODY,
   CARD_HEADING,
@@ -174,19 +178,6 @@ function activeSelection(
     return { builtin: true, plugin: null };
   }
   return { builtin: false, plugin: null };
-}
-
-function receiptTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
 }
 
 function statusTitle(message: string): string {
@@ -344,7 +335,8 @@ function ListRow(props: {
 }
 
 export function PluginsPage(props: { active: () => boolean; collapsed: boolean }) {
-  const snapshot = signal<PluginsSnapshot | null>(null);
+  const snapshot = pluginsStore.snapshot;
+  useNativeStore(pluginsStore, () => props.active());
   const enableConfirm = signal(false);
   const disableBuiltinConfirm = signal(false);
   const deleteTarget = signal<InstalledPluginSnapshot | null>(null);
@@ -353,7 +345,7 @@ export function PluginsPage(props: { active: () => boolean; collapsed: boolean }
   const urlConfirmOpen = signal(false);
   const urlDraft = signal("");
   const localDraft = signal("");
-  const draftsReady = signal(false);
+  let draftsReady = false;
   const lastPickedLocal = signal("");
   const selectedKey = signal("");
   const selectedTab = signal<InspectorTab>("config");
@@ -372,7 +364,7 @@ export function PluginsPage(props: { active: () => boolean; collapsed: boolean }
   const reportChanges = (previous: PluginsSnapshot, next: PluginsSnapshot) => {
     if (next.status && next.status.message !== previous.status?.message) {
       pushNotification({
-        tone: receiptTone(next.status.tone),
+        tone: asTone(next.status.tone),
         title: statusTitle(next.status.message),
         message: next.status.message,
         source: "plugins",
@@ -384,7 +376,7 @@ export function PluginsPage(props: { active: () => boolean; collapsed: boolean }
       next.acquireNotice.message !== previous.acquireNotice?.message
     ) {
       pushNotification({
-        tone: receiptTone(next.acquireNotice.tone),
+        tone: asTone(next.acquireNotice.tone),
         title: "插件安装",
         message: next.acquireNotice.message,
         source: "plugins",
@@ -393,12 +385,9 @@ export function PluginsPage(props: { active: () => boolean; collapsed: boolean }
     }
   };
 
-  const apply = (next: PluginsSnapshot) => {
-    const current = snapshot();
-    if (current && next.revision < current.revision) return;
-    snapshot.set(next);
-    if (!draftsReady()) {
-      draftsReady.set(true);
+  const project = (next: PluginsSnapshot) => {
+    if (!draftsReady) {
+      draftsReady = true;
       urlDraft.set(next.acquireUrl);
       localDraft.set(next.acquireLocal);
       lastPickedLocal.set(next.acquireLocal);
@@ -421,6 +410,7 @@ export function PluginsPage(props: { active: () => boolean; collapsed: boolean }
     if (previous) reportChanges(previous, next);
     previousSnapshot = next;
   };
+  cleanup(pluginsStore.watch(project));
 
   const run = (
     action: Promise<PluginsSnapshot>,
@@ -429,7 +419,7 @@ export function PluginsPage(props: { active: () => boolean; collapsed: boolean }
     action
       .then((next) => {
         const beforeStatus = snapshot()?.status?.message ?? null;
-        apply(next);
+        pluginsStore.apply(next);
         if (!receipt) return;
         const failed =
           next.status != null &&
@@ -468,7 +458,7 @@ export function PluginsPage(props: { active: () => boolean; collapsed: boolean }
     NativePlugins.updatePluginSetting(dirName, section, value)
       .then((next) => {
         const beforeStatus = snapshot()?.status?.message ?? null;
-        apply(next);
+        pluginsStore.apply(next);
         const failed =
           next.status != null &&
           next.status.message !== beforeStatus &&
@@ -568,22 +558,6 @@ export function PluginsPage(props: { active: () => boolean; collapsed: boolean }
       },
     },
   };
-
-  effect(() => {
-    let active = true;
-    let delivered = false;
-    NativePlugins.subscribe((next) => {
-      delivered = true;
-      if (active) apply(next);
-    })
-      .then((initial) => {
-        if (active && !delivered) apply(initial);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  });
 
   effect(() => {
     if (props.active() && lifecycle() === "active") {

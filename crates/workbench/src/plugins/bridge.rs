@@ -1,5 +1,8 @@
 //! Native plugin management service bridge consumed by the TSX Plugins page.
 //!
+//! Reactive publishing and listener lifecycle follow
+//! `docs/architecture/reactive-bridge.md` through `reactive_bridge`.
+//!
 //! The bridge projects the shared [`PluginsSession`] and game-proxy status
 //! into one serializable snapshot and accepts fire-and-forget actions over
 //! `genshin-go/native`. Actions return the resulting snapshot so presses render
@@ -8,25 +11,14 @@
 //! the subscribed TSX listener.
 
 use super::{CatalogState, PluginMeta, PluginSettings, PluginsSession, SettingKind, SettingsPanel};
-use crate::error_text::Notice;
+use crate::error_text::{Notice, NoticeSnapshot};
 use crate::game_proxy::{
     AGENT_PROTOCOL_VERSION, AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, DisabledReason,
     GameProxyAccess, GameProxyStatus,
 };
-use crate::tone::Tone;
+use crate::reactive_bridge::{self, ReactiveChannel};
 use nsh_core::prelude::*;
-use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
-
-/// Player-facing notice crossed to the TSX plugins page.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub(crate) struct PluginBridgeNotice {
-    /// Semantic tone: `neutral`, `accent`, `warning` or `danger`.
-    pub tone: String,
-    /// Player-facing message.
-    pub message: String,
-}
 
 /// One selectable choice of an enum plugin setting.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -249,7 +241,7 @@ pub(crate) struct PluginsSnapshot {
     /// Settings panels of expanded plugins.
     pub settings_panels: Vec<PluginSettingsPanelSnapshot>,
     /// Page-level save or directory notice.
-    pub status: Option<PluginBridgeNotice>,
+    pub status: Option<NoticeSnapshot>,
     /// Whether the acquisition dialog requested a catalog load.
     pub acquiring: bool,
     /// Direct link or local path draft mirrored from the session.
@@ -261,7 +253,7 @@ pub(crate) struct PluginsSnapshot {
     /// Optional download percentage (0–100) while an archive transfer runs.
     pub acquire_progress: Option<u32>,
     /// Acquisition dialog progress or result notice.
-    pub acquire_notice: Option<PluginBridgeNotice>,
+    pub acquire_notice: Option<NoticeSnapshot>,
     /// Preset plugin catalog state.
     pub catalog: PluginCatalogSnapshot,
     /// Latest startup load log, when a launch has been recorded.
@@ -274,14 +266,29 @@ pub(crate) struct PluginsSnapshot {
 pub(crate) struct PluginsBridge {
     session: PluginsSession,
     proxy: GameProxyAccess,
-    revision: Rc<Cell<u64>>,
 }
 
-#[derive(Clone, Default)]
-struct BridgeSlot(Option<PluginsBridge>);
+pub(crate) struct PluginsChannel;
 
-#[derive(Clone, Default)]
-struct ListenerSlot(Option<Callback<PluginsSnapshot>>);
+impl ReactiveChannel for PluginsChannel {
+    type Bridge = PluginsBridge;
+    type Snapshot = PluginsSnapshot;
+
+    fn stamp(snapshot: &PluginsSnapshot, revision: u64) -> PluginsSnapshot {
+        let mut stamped = snapshot.clone();
+        stamped.revision = revision;
+        stamped
+    }
+}
+
+/// Result of subscribing a listener; the token releases only this listener.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct PluginsSubscription {
+    /// Subscription token required by `unsubscribe`.
+    pub token: u32,
+    /// Snapshot at subscription time.
+    pub snapshot: PluginsSnapshot,
+}
 
 /// Native plugin management service exposed to the TSX plugins page.
 #[module]
@@ -290,16 +297,12 @@ pub struct NativePlugins;
 impl PluginsBridge {
     /// Wraps the shared plugin session and game-proxy view.
     pub(crate) fn new(session: PluginsSession, proxy: GameProxyAccess) -> Self {
-        Self {
-            session,
-            proxy,
-            revision: Rc::new(Cell::new(0)),
-        }
+        Self { session, proxy }
     }
 
     /// Installs the shared bridge for native module actions.
     pub(crate) fn install(&self) {
-        global::<BridgeSlot>().set(BridgeSlot(Some(self.clone())));
+        reactive_bridge::install::<PluginsChannel>(self.clone());
     }
 
     #[expect(
@@ -307,8 +310,6 @@ impl PluginsBridge {
         reason = "one snapshot projection joins installed plugins, load order, catalog comparison and startup log"
     )]
     fn snapshot(&self) -> PluginsSnapshot {
-        let revision = self.revision.get().wrapping_add(1);
-        self.revision.set(revision);
         let state = self.session.plugin_state.get();
         let open_settings = self.session.settings_open.get();
         let plugins = self.session.plugins.get();
@@ -422,7 +423,7 @@ impl PluginsBridge {
                     .collect(),
             });
         PluginsSnapshot {
-            revision,
+            revision: 0,
             available,
             injection_enabled: state.injection_enabled,
             builtin: BuiltinAgentSnapshot {
@@ -462,7 +463,7 @@ impl PluginsBridge {
                 .status_message
                 .get()
                 .as_ref()
-                .map(bridge_notice),
+                .map(Notice::snapshot),
             acquiring: self.session.acquiring.get(),
             acquire_url: self.session.acquire_url.get(),
             acquire_local: self.session.acquire_local.get(),
@@ -473,7 +474,7 @@ impl PluginsBridge {
                 .acquire_notice
                 .get()
                 .as_ref()
-                .map(bridge_notice),
+                .map(Notice::snapshot),
             catalog,
             load_log,
             skipped_dirs,
@@ -659,13 +660,6 @@ fn builtin_agent_status_text(status: &GameProxyStatus) -> &'static str {
     }
 }
 
-fn bridge_notice(notice: &Notice) -> PluginBridgeNotice {
-    PluginBridgeNotice {
-        tone: tone_key(notice.tone()).to_owned(),
-        message: notice.message().to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -779,52 +773,18 @@ mod tests {
     }
 }
 
-const fn tone_key(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Neutral => "neutral",
-        Tone::Accent => "accent",
-        Tone::Warning => "warning",
-        Tone::Danger => "danger",
-    }
-}
-
 /// Installs the effect that forwards asynchronous plugin changes to the TSX
 /// listener. Call once while the native bridge host mounts.
 pub(crate) fn mount_notifications() {
-    let last = stored(Option::<PluginsSnapshot>::None);
-    effect(move || {
-        let listener = global::<ListenerSlot>().get().0;
-        let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
-            return;
-        };
-        let snapshot = bridge.snapshot();
-        let changed = last.with(|previous| {
-            if previous.as_ref() == Some(&snapshot) {
-                false
-            } else {
-                *previous = Some(snapshot.clone());
-                true
-            }
-        });
-        if changed && let Some(listener) = listener {
-            listener.post(snapshot);
-        }
-    });
-}
-
-fn current_snapshot() -> PluginsSnapshot {
-    global::<BridgeSlot>()
-        .get_untracked()
-        .0
-        .map_or_else(PluginsSnapshot::default, |bridge| bridge.snapshot())
+    reactive_bridge::mount_notifications::<PluginsChannel>(PluginsBridge::snapshot);
 }
 
 fn with_bridge(change: impl FnOnce(&PluginsBridge)) -> PluginsSnapshot {
-    let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
-        return PluginsSnapshot::default();
-    };
-    change(&bridge);
-    bridge.snapshot()
+    reactive_bridge::with_bridge::<PluginsChannel>(
+        PluginsSnapshot::default(),
+        change,
+        PluginsBridge::snapshot,
+    )
 }
 
 #[module]
@@ -837,9 +797,18 @@ impl NativePlugins {
     pub(crate) fn subscribe(
         listener: Callback<PluginsSnapshot>,
         _cx: &mut ModuleCx,
-    ) -> PluginsSnapshot {
-        global::<ListenerSlot>().set(ListenerSlot(Some(listener)));
-        current_snapshot()
+    ) -> PluginsSubscription {
+        let (token, snapshot) = reactive_bridge::subscribe::<PluginsChannel>(
+            listener,
+            PluginsSnapshot::default(),
+            PluginsBridge::snapshot,
+        );
+        PluginsSubscription { token, snapshot }
+    }
+
+    /// Releases the listener registered under `token`.
+    pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
+        reactive_bridge::unsubscribe::<PluginsChannel>(token);
     }
 
     /// Re-scans the local plugins directory.

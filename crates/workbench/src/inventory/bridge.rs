@@ -1,5 +1,8 @@
 //! Strongly typed projection bridge for the TSX inventory snapshot page.
 //!
+//! Notice, tone and page-window projections follow
+//! `docs/architecture/reactive-bridge.md`.
+//!
 //! Snapshot history, category filtering, search, sorting, import previews and
 //! writes stay in Rust. Only the current page of resolved item cards and the
 //! lightweight status/history projection cross into `QuickJS`.
@@ -11,13 +14,13 @@ use super::{
     slot_label, stat_label,
     store::{self, Header, ImportEffect},
 };
-use crate::tone::Tone;
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
-    error_text::{Notice, danger, local_db},
+    error_text::{Notice, danger, local_db, notice_value},
     item_icon,
     launcher::MiyoushePort,
     local_db::{GrantScope, LocalDb},
+    page_window::PageWindow,
     profile::{Profile, snapshot_time_from_raw},
 };
 use artifact_engine::{
@@ -127,19 +130,9 @@ fn bridge() -> InventoryState {
         })
 }
 
-fn notice_json(notice: &Notice) -> Value {
-    let tone = match notice.tone() {
-        Tone::Neutral => "neutral",
-        Tone::Accent => "accent",
-        Tone::Warning => "warning",
-        Tone::Danger => "danger",
-    };
-    json!({ "tone": tone, "message": notice.message() })
-}
-
 fn danger_json(message: impl AsRef<str>) -> Value {
     let notice = danger(message);
-    notice_json(&notice)
+    notice_value(&notice)
 }
 
 fn reset_triage_settings_for(db: &LocalDb, uid: &str) -> Result<TriageSettings, String> {
@@ -1089,7 +1082,7 @@ fn sync_json(bridge: &InventoryState, profile: &Profile) -> Value {
                 .message
                 .as_ref()
                 .filter(|(uid, _)| uid == &account.uid)
-                .map(|(_, notice)| notice_json(notice));
+                .map(|(_, notice)| notice_value(notice));
             json!({
                 "available": true,
                 "accountUid": account.uid,
@@ -1541,24 +1534,27 @@ fn build_analysis_projection(
             })
             .collect::<Vec<_>>();
         let total = matched.len();
-        let page_count = total.div_ceil(PAGE_SIZE).max(1);
-        let current_page = page.min(page_count.saturating_sub(1));
-        let start = current_page.saturating_mul(PAGE_SIZE);
-        let end = (start + PAGE_SIZE).min(total);
-        let rows = matched
-            .get(start..end)
-            .unwrap_or(&[])
+        let window = PageWindow::new(total, PAGE_SIZE, page);
+        let rows = window
+            .slice(&matched)
             .iter()
             .enumerate()
             .map(|(offset, (index, (result, artifact)))| {
-                triage_row_json(start + offset, *index, artifact, result, data, labels)
+                triage_row_json(
+                    window.start + offset,
+                    *index,
+                    artifact,
+                    result,
+                    data,
+                    labels,
+                )
             })
             .collect::<Vec<_>>();
         json!({
             "filter": filter,
             "total": total,
-            "page": current_page,
-            "pageCount": page_count,
+            "page": window.index,
+            "pageCount": window.pages,
             "pageSize": PAGE_SIZE,
             "rows": rows,
         })
@@ -1979,14 +1975,15 @@ impl InventoryBridge {
             .and_then(Value::as_u64)
             .and_then(|value| usize::try_from(value).ok())
             .unwrap_or(0);
-        let history_pages = history_total.div_ceil(HISTORY_PAGE_SIZE).max(1);
-        let history_page = requested_history_page.min(history_pages - 1);
-        let history_start = history_page * HISTORY_PAGE_SIZE;
+        let history_window =
+            PageWindow::new(history_total, HISTORY_PAGE_SIZE, requested_history_page);
+        let history_page = history_window.index;
+        let history_pages = history_window.pages;
         let history_items = history
             .iter()
             .enumerate()
-            .skip(history_start)
-            .take(HISTORY_PAGE_SIZE)
+            .skip(history_window.start)
+            .take(history_window.end - history_window.start)
             .map(|(index, header)| history_json(header, index))
             .collect::<Vec<_>>();
         let category = parse_category(
@@ -2127,21 +2124,20 @@ impl InventoryBridge {
             .and_then(|value| usize::try_from(value).ok())
             .unwrap_or(PAGE_SIZE)
             .clamp(1, MAX_PAGE_SIZE);
-        let page_count = total.div_ceil(page_size).max(1);
         let requested_page = request
             .get("page")
             .and_then(Value::as_u64)
             .and_then(|value| usize::try_from(value).ok())
             .unwrap_or(0);
-        let page = requested_page.min(page_count - 1);
-        let start = page.saturating_mul(page_size);
-        let end = (start + page_size).min(total);
+        let window = PageWindow::new(total, page_size, requested_page);
+        let page = window.index;
+        let page_count = window.pages;
         let page_rows = indices
-            .get(start..end)
+            .get(window.start..window.end)
             .unwrap_or(&[])
             .iter()
             .enumerate()
-            .map(|(offset, &index)| row_json(&rows[index], start + offset))
+            .map(|(offset, &index)| row_json(&rows[index], window.start + offset))
             .collect::<Vec<_>>();
         let no_match = !query.is_empty() || filters.is_active();
         let empty_kind = if total == 0 {
@@ -2657,7 +2653,7 @@ impl InventoryBridge {
                 return json!({
                     "ok": false,
                     "status": "cancelled",
-                    "message": notice_json(&notice),
+                    "message": notice_value(&notice),
                 });
             }
             Err(error) => {
@@ -2688,7 +2684,7 @@ impl InventoryBridge {
                     "ok": true,
                     "status": "saved",
                     "path": path.display().to_string(),
-                    "message": notice_json(&notice),
+                    "message": notice_value(&notice),
                     "weapons": exported.weapons,
                     "artifacts": exported.artifacts,
                     "materials": exported.materials,
@@ -2737,7 +2733,7 @@ impl InventoryBridge {
             .trim_matches('"');
         if path.is_empty() {
             let notice = Notice::warning("请先选择背包快照文件");
-            return json!({ "ok": false, "message": notice_json(&notice) });
+            return json!({ "ok": false, "message": notice_value(&notice) });
         }
         let path_value = Path::new(path);
         let archive = match Archive::read(path_value) {
@@ -2991,7 +2987,7 @@ impl InventoryBridge {
                     "已导入 UID {} 的背包快照。导入前备份：{paths}",
                     preview.plan.uid,
                 ));
-                json!({ "ok": true, "message": notice_json(&notice), "backups": backups.iter().map(|path| path.display().to_string()).collect::<Vec<_>>() })
+                json!({ "ok": true, "message": notice_value(&notice), "backups": backups.iter().map(|path| path.display().to_string()).collect::<Vec<_>>() })
             }
             Err(error) => json!({
                 "ok": false,
@@ -3008,7 +3004,7 @@ impl InventoryBridge {
             || bridge.preview.borrow_mut().take().is_some();
         if had_pending {
             let notice = Notice::info("已取消背包快照导入，本机背包记录未变更");
-            json!({ "message": notice_json(&notice) })
+            json!({ "message": notice_value(&notice) })
         } else {
             json!({ "message": Value::Null })
         }
@@ -3093,12 +3089,12 @@ impl InventoryBridge {
         {
             let notice = Notice::warning("米游社授权已变化，本次材料同步结果未写入。");
             bridge.sync.borrow_mut().message = Some((uid.clone(), notice.clone()));
-            return json!({ "ok": false, "message": notice_json(&notice) });
+            return json!({ "ok": false, "message": notice_value(&notice) });
         }
         if bridge.changes.get() != starting_revision {
             let notice = Notice::warning("本机历史已变化，本次材料同步结果未写入，请重新同步。");
             bridge.sync.borrow_mut().message = Some((uid.clone(), notice.clone()));
-            return json!({ "ok": false, "message": notice_json(&notice) });
+            return json!({ "ok": false, "message": notice_value(&notice) });
         }
         match result {
             Ok(materials) => {
@@ -3131,19 +3127,19 @@ impl InventoryBridge {
                             account.uid
                         ));
                         bridge.sync.borrow_mut().message = Some((uid, notice.clone()));
-                        json!({ "ok": true, "message": notice_json(&notice) })
+                        json!({ "ok": true, "message": notice_value(&notice) })
                     }
                     Err(error) => {
                         let notice = danger(format!("保存米游社材料失败：{}", local_db(&error)));
                         bridge.sync.borrow_mut().message = Some((uid, notice.clone()));
-                        json!({ "ok": false, "message": notice_json(&notice) })
+                        json!({ "ok": false, "message": notice_value(&notice) })
                     }
                 }
             }
             Err(error) => {
                 let notice = danger(format!("米游社材料同步失败：{}", local_db(&error)));
                 bridge.sync.borrow_mut().message = Some((uid, notice.clone()));
-                json!({ "ok": false, "message": notice_json(&notice) })
+                json!({ "ok": false, "message": notice_value(&notice) })
             }
         }
     }
@@ -3168,7 +3164,7 @@ impl InventoryBridge {
         if let Some(uid) = active_uid {
             state.message = Some((uid, notice.clone()));
         }
-        json!({ "message": notice_json(&notice) })
+        json!({ "message": notice_value(&notice) })
     }
 }
 

@@ -1,5 +1,6 @@
 //! Typed projections crossed between the Rust inventory bridge and TSX.
 
+import type { Notice } from "../design/tone";
 import type { EncyclopediaCategoryKey } from "../encyclopedia/types";
 
 export type InventoryCategoryKey = "weapons" | "artifacts" | "materials";
@@ -9,10 +10,7 @@ export type InventoryArtifactViewKey = "all" | "triage" | "filters" | "enhance";
 export type InventoryItemViewKey = "grid" | "table";
 export type InventoryChoiceFilter = "all" | string;
 
-export interface InventoryNotice {
-  tone: "neutral" | "accent" | "warning" | "danger";
-  message: string;
-}
+export type InventoryNotice = Notice;
 
 export interface InventoryIconRequest {
   category: EncyclopediaCategoryKey;

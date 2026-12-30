@@ -2,14 +2,12 @@
 
 import type { EncyclopediaCategoryKey } from "../encyclopedia/types";
 import type { BadgeTone } from "../design/components";
+import type { Notice } from "../design/tone";
 import type { ProfileIconRef } from "../iconLoader";
 
 export type IconRef = ProfileIconRef;
 
-export interface ProfileNotice {
-  tone: string;
-  message: string;
-}
+export type ProfileNotice = Notice;
 
 export interface ProfileStatus {
   known: boolean;
@@ -536,10 +534,7 @@ export interface CharacterDetail {
   presets: PresetsSnapshot;
 }
 
-export interface PlannerNotice {
-  tone: string;
-  message: string;
-}
+export type PlannerNotice = Notice;
 
 export interface PlannerOption {
   value: string;

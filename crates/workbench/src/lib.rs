@@ -79,6 +79,7 @@ mod profile_bridge;
 pub mod profile_fixture_seed;
 #[cfg(target_os = "windows")]
 pub use profile_bridge::NativeProfile;
+mod reactive_bridge;
 mod role_data;
 #[cfg(target_os = "windows")]
 pub mod roster;

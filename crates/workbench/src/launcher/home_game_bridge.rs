@@ -1,5 +1,8 @@
 //! Strongly typed native bridge for the TSX Home and Game Management pages.
 //!
+//! Reactive publishing and listener lifecycle follow
+//! `docs/architecture/reactive-bridge.md` through `reactive_bridge`.
+//!
 //! The workbench keeps ownership of every directory, install, launch, capture,
 //! playtime and preset state machine. This module projects their current state
 //! into one typed snapshot and exposes fire-and-forget actions over
@@ -22,12 +25,13 @@ use crate::playtime::PlaytimeSession;
 #[cfg(target_os = "windows")]
 use crate::presets::auto_wear::AutoWearSession;
 use crate::profile::Profile;
+use crate::reactive_bridge::{self, ReactiveChannel};
 #[cfg(target_os = "windows")]
 use crate::{community_sign_in::CommunitySignIn, game_sign_in::GameSignIn};
 use genshin_go_core::model::UidOverviewMetrics;
 use nsh_core::prelude::*;
 
-use std::{cell::Cell, path::Path, rc::Rc};
+use std::{path::Path, rc::Rc};
 
 /// One discovered official installation candidate and its config version.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
@@ -393,14 +397,11 @@ pub(crate) struct HomeGameBridge {
     daily_note: DailyNoteSession,
 }
 
-#[derive(Clone, Default)]
-struct BridgeSlot(Option<HomeGameBridge>);
+pub(crate) struct HomeGameChannel;
 
-#[derive(Clone, Default)]
-struct ListenerSlot(Vec<(u32, Callback<HomeGameSnapshot>)>);
-
-thread_local! {
-    static NEXT_TOKEN: Cell<u32> = const { Cell::new(1) };
+impl ReactiveChannel for HomeGameChannel {
+    type Bridge = HomeGameBridge;
+    type Snapshot = HomeGameSnapshot;
 }
 
 impl HomeGameBridge {
@@ -459,7 +460,7 @@ impl HomeGameBridge {
 
     /// Installs this bridge into the ambient native module slot.
     pub(crate) fn install(&self) {
-        global::<BridgeSlot>().set(BridgeSlot(Some(self.clone())));
+        reactive_bridge::install::<HomeGameChannel>(self.clone());
     }
 
     fn snapshot(&self) -> HomeGameSnapshot {
@@ -714,45 +715,15 @@ impl HomeGameBridge {
 /// Called once from the native bridge host so the effect is owned by
 /// the mounted workbench and disposed with it.
 pub(crate) fn mount_notifications() {
-    let last = stored(Option::<HomeGameSnapshot>::None);
-    effect(move || {
-        let listeners = global::<ListenerSlot>().get().0;
-        if listeners.is_empty() {
-            return;
-        }
-        let Some(bridge) = global::<BridgeSlot>().get().0 else {
-            return;
-        };
-        let snapshot = bridge.snapshot();
-        let changed = last.with(|previous| {
-            if previous.as_ref() == Some(&snapshot) {
-                false
-            } else {
-                *previous = Some(snapshot.clone());
-                true
-            }
-        });
-        if changed {
-            for (_, listener) in &listeners {
-                listener.post(snapshot.clone());
-            }
-        }
-    });
-}
-
-fn current_snapshot() -> HomeGameSnapshot {
-    global::<BridgeSlot>()
-        .get_untracked()
-        .0
-        .map_or_else(HomeGameSnapshot::default, |bridge| bridge.snapshot())
+    reactive_bridge::mount_notifications::<HomeGameChannel>(HomeGameBridge::snapshot);
 }
 
 fn with_bridge(change: impl FnOnce(&HomeGameBridge)) -> HomeGameSnapshot {
-    let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
-        return HomeGameSnapshot::default();
-    };
-    change(&bridge);
-    bridge.snapshot()
+    reactive_bridge::with_bridge::<HomeGameChannel>(
+        HomeGameSnapshot::default(),
+        change,
+        HomeGameBridge::snapshot,
+    )
 }
 
 fn pick_directory_flow(directory: &DirectoryControls, owner: Owner) {
@@ -811,25 +782,17 @@ impl NativeHomeGame {
         listener: Callback<HomeGameSnapshot>,
         _cx: &mut ModuleCx,
     ) -> HomeGameSubscription {
-        let token = NEXT_TOKEN.with(|next| {
-            let token = next.get();
-            next.set(token.wrapping_add(1).max(1));
-            token
-        });
-        let mut slot = global::<ListenerSlot>().get_untracked();
-        slot.0.push((token, listener));
-        global::<ListenerSlot>().set(slot);
-        HomeGameSubscription {
-            token,
-            snapshot: current_snapshot(),
-        }
+        let (token, snapshot) = reactive_bridge::subscribe::<HomeGameChannel>(
+            listener,
+            HomeGameSnapshot::default(),
+            HomeGameBridge::snapshot,
+        );
+        HomeGameSubscription { token, snapshot }
     }
 
     /// Releases the listener registered under `token`.
     pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
-        let mut slot = global::<ListenerSlot>().get_untracked();
-        slot.0.retain(|(id, _)| *id != token);
-        global::<ListenerSlot>().set(slot);
+        reactive_bridge::unsubscribe::<HomeGameChannel>(token);
     }
 
     /// Requests one community sign-in retry or reward-delivery check from Home.

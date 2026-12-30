@@ -3,12 +3,11 @@
 export type PoolKey = "standard" | "character" | "weapon" | "chronicled" | "beginner";
 export type RarityKey = "five" | "four" | "three" | "unknown";
 export type TierKey = "good" | "mid" | "high";
-export type NoticeTone = "neutral" | "accent" | "warning" | "danger";
+import type { Notice } from "../design/tone";
 
-export interface BridgeNotice {
-  tone: NoticeTone;
-  message: string;
-}
+export type { NoticeTone } from "../design/tone";
+
+export type BridgeNotice = Notice;
 
 export interface LinkProjection {
   category: string;

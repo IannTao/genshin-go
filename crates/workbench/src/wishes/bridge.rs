@@ -1,5 +1,8 @@
 //! Strongly typed projection bridge for the TSX wishes page.
 //!
+//! Reactive publishing and listener lifecycle follow
+//! `docs/architecture/reactive-bridge.md` through `reactive_bridge`.
+//!
 //! Statistics, pity labels, filtering, pagination, item-name resolution and
 //! record projections run in Rust over the shared local database snapshot.
 //! Only the current overview or detail page crosses into `QuickJS`; the raw
@@ -13,12 +16,12 @@ use super::statistics::{self, PityRecord, PoolStatistics, RecordFilter};
 use super::store;
 use super::sync::SyncError;
 use crate::encyclopedia::{Data, Encyclopedia};
-use crate::error_text::{Notice, danger};
+use crate::error_text::{Notice, danger, notice_value};
 use crate::local_db::{ArchiveBucket, LocalDb};
 use crate::page_window::PageWindow;
 use crate::profile::Profile;
+use crate::reactive_bridge::{self, ReactiveChannel};
 use crate::settings::Settings;
-use crate::tone::Tone;
 use chrono::{Duration, Utc};
 use nsh_core::element::{open_url, pick_paths};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
@@ -103,26 +106,23 @@ pub(crate) struct WishesBridge {
     sync_cancel: Rc<RefCell<Option<Rc<Cell<bool>>>>>,
     loaded: Rc<RefCell<Option<LoadedRecords>>>,
     pending: Rc<RefCell<Option<PendingImport>>>,
-    snapshot_revision: Rc<Cell<u64>>,
     profile_mirror: Rc<RefCell<Profile>>,
     revision_mirror: Rc<Cell<u64>>,
 }
 
-#[derive(Default)]
-struct ListenerSlot {
-    token: u32,
-    listener: Option<Callback<Value>>,
-}
+pub(crate) struct WishesChannel;
 
-thread_local! {
-    static BRIDGE: RefCell<Option<WishesBridge>> = const { RefCell::new(None) };
-    static LISTENER: RefCell<ListenerSlot> = const {
-        RefCell::new(ListenerSlot {
-            token: 0,
-            listener: None,
-        })
-    };
-    static NEXT_TOKEN: Cell<u32> = const { Cell::new(1) };
+impl ReactiveChannel for WishesChannel {
+    type Bridge = WishesBridge;
+    type Snapshot = Value;
+
+    fn stamp(snapshot: &Value, revision: u64) -> Value {
+        let mut stamped = snapshot.clone();
+        if let Some(object) = stamped.as_object_mut() {
+            object.insert("revision".to_owned(), Value::from(revision));
+        }
+        stamped
+    }
 }
 
 impl WishesBridge {
@@ -150,20 +150,17 @@ impl WishesBridge {
             sync_cancel: Rc::new(RefCell::new(None)),
             loaded: Rc::new(RefCell::new(None)),
             pending: Rc::new(RefCell::new(None)),
-            snapshot_revision: Rc::new(Cell::new(0)),
             profile_mirror: Rc::new(RefCell::new(Profile::default())),
             revision_mirror: Rc::new(Cell::new(0)),
         }
     }
 
     pub(crate) fn install(&self) {
-        BRIDGE.with(|slot| *slot.borrow_mut() = Some(self.clone()));
+        reactive_bridge::install::<WishesChannel>(self.clone());
     }
 
-    fn next_snapshot_revision(&self) -> u64 {
-        let next = self.snapshot_revision.get().wrapping_add(1);
-        self.snapshot_revision.set(next);
-        next
+    fn published_snapshot(&self) -> Value {
+        reactive_bridge::publish::<WishesChannel>(&self.snapshot())
     }
 
     fn data(&self) -> Option<std::sync::Arc<Data>> {
@@ -199,7 +196,6 @@ impl WishesBridge {
         let revision = self.revision.get();
         *self.profile_mirror.borrow_mut() = profile.clone();
         self.revision_mirror.set(revision);
-        let snapshot_revision = self.next_snapshot_revision();
         let sync = self.sync_view.get().projection();
         let pool_order = self.pool_order.get();
         let last_sync = self.last_sync.get();
@@ -210,7 +206,7 @@ impl WishesBridge {
         };
         let Some(uid) = profile.active_uid.clone() else {
             return json!({
-                "revision": snapshot_revision,
+                "revision": 0_u64,
                 "dataRevision": revision,
                 "activeUid": Value::Null,
                 "uids": uids,
@@ -227,7 +223,7 @@ impl WishesBridge {
         };
         if let Err(error) = &self.db {
             return json!({
-                "revision": snapshot_revision,
+                "revision": 0_u64,
                 "dataRevision": revision,
                 "activeUid": uid,
                 "uids": uids,
@@ -246,7 +242,7 @@ impl WishesBridge {
             Ok(loaded) => loaded,
             Err(error) => {
                 return json!({
-                    "revision": snapshot_revision,
+                    "revision": 0_u64,
                     "dataRevision": revision,
                     "activeUid": uid,
                     "uids": uids,
@@ -278,7 +274,7 @@ impl WishesBridge {
             .collect::<Vec<_>>();
         if total == 0 {
             return json!({
-                "revision": snapshot_revision,
+                "revision": 0_u64,
                 "dataRevision": revision,
                 "activeUid": uid,
                 "uids": uids,
@@ -302,7 +298,7 @@ impl WishesBridge {
                     .map(|pool| pool_card_json(pool, pools.get(&pool), data.as_deref()))
                     .collect::<Vec<_>>();
                 json!({
-                    "revision": snapshot_revision,
+                    "revision": 0_u64,
                     "dataRevision": revision,
                     "activeUid": uid,
                     "uids": uids,
@@ -322,7 +318,7 @@ impl WishesBridge {
                 })
             }
             Err(error) => json!({
-                "revision": snapshot_revision,
+                "revision": 0_u64,
                 "dataRevision": revision,
                 "activeUid": uid,
                 "uids": uids,
@@ -548,7 +544,7 @@ impl WishesBridge {
         if path.is_empty() {
             return json!({
                 "status": "message",
-                "notice": notice_json(&Notice::warning("请先选择 UIGF 文件")),
+                "notice": notice_value(&Notice::warning("请先选择 UIGF 文件")),
             });
         }
         let archive = match Archive::read(Path::new(path)) {
@@ -556,14 +552,14 @@ impl WishesBridge {
             Err(error) => {
                 return json!({
                     "status": "message",
-                    "notice": notice_json(&danger(error)),
+                    "notice": notice_value(&danger(error)),
                 });
             }
         };
         if archive.groups.is_empty() {
             return json!({
                 "status": "message",
-                "notice": notice_json(&Notice::warning("该文件不包含原神祈愿记录")),
+                "notice": notice_value(&Notice::warning("该文件不包含原神祈愿记录")),
             });
         }
         let profile = self.profile.get_untracked();
@@ -617,13 +613,13 @@ impl WishesBridge {
         let Some(group) = archive.groups.get(index) else {
             return json!({
                 "status": "message",
-                "notice": notice_json(&danger("未找到对应的原神记录组")),
+                "notice": notice_value(&danger("未找到对应的原神记录组")),
             });
         };
         let Some(uid) = effective_target(&archive, index, &profile, &target) else {
             return json!({
                 "status": "message",
-                "notice": notice_json(&Notice::warning("请选择目标游戏 UID")),
+                "notice": notice_value(&Notice::warning("请选择目标游戏 UID")),
             });
         };
         let db = match &self.db {
@@ -631,7 +627,7 @@ impl WishesBridge {
             Err(error) => {
                 return json!({
                     "status": "message",
-                    "notice": notice_json(&danger(error)),
+                    "notice": notice_value(&danger(error)),
                 });
             }
         };
@@ -640,7 +636,7 @@ impl WishesBridge {
             Err(error) => {
                 return json!({
                     "status": "message",
-                    "notice": notice_json(&danger(error)),
+                    "notice": notice_value(&danger(error)),
                 });
             }
         };
@@ -648,7 +644,7 @@ impl WishesBridge {
             *self.pending.borrow_mut() = None;
             return json!({
                 "status": "closed",
-                "notice": notice_json(&Notice::info(format!(
+                "notice": notice_value(&Notice::info(format!(
                     "{}。没有可导入的新增记录，本机祈愿记录未变更",
                     plan.summary()
                 ))),
@@ -661,13 +657,13 @@ impl WishesBridge {
                 self.revision.update(|revision| *revision += 1);
                 json!({
                     "status": "imported",
-                    "notice": notice_json(&Notice::success(plan.result_summary(&backup))),
-                    "snapshot": self.snapshot(),
+                    "notice": notice_value(&Notice::success(plan.result_summary(&backup))),
+                    "snapshot": self.published_snapshot(),
                 })
             }
             Err(error) => json!({
                 "status": "message",
-                "notice": notice_json(&danger(format!("导入失败：{error}"))),
+                "notice": notice_value(&danger(format!("导入失败：{error}"))),
             }),
         }
     }
@@ -677,7 +673,7 @@ impl WishesBridge {
         if had_pending {
             json!({
                 "status": "cancelled",
-                "notice": notice_json(&Notice::info("已取消 UIGF 导入，本机祈愿记录未变更")),
+                "notice": notice_value(&Notice::info("已取消 UIGF 导入，本机祈愿记录未变更")),
             })
         } else {
             json!({ "status": "none", "notice": Value::Null })
@@ -691,12 +687,12 @@ impl WishesBridge {
     fn export_default(&self) -> Value {
         let Some(db) = self.db.as_ref().ok() else {
             return json!({
-                "notice": notice_json(&danger("本机数据暂不可用，无法导出祈愿记录")),
+                "notice": notice_value(&danger("本机数据暂不可用，无法导出祈愿记录")),
             });
         };
         let Some(uid) = self.profile.get_untracked().active_uid else {
             return json!({
-                "notice": notice_json(&Notice::warning("请先选择游戏 UID")),
+                "notice": notice_value(&Notice::warning("请先选择游戏 UID")),
             });
         };
         let folder = db.app_data().bucket_dir(ArchiveBucket::WishExports);
@@ -746,8 +742,8 @@ impl WishesBridge {
         let Some(values) = order.as_array() else {
             return json!({
                 "ok": false,
-                "notice": notice_json(&Notice::warning("卡池顺序格式无效")),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&Notice::warning("卡池顺序格式无效")),
+                "snapshot": self.published_snapshot(),
             });
         };
         let requested = values
@@ -764,13 +760,13 @@ impl WishesBridge {
                 json!({
                     "ok": true,
                     "notice": Value::Null,
-                    "snapshot": self.snapshot(),
+                    "snapshot": self.published_snapshot(),
                 })
             }
             Err(error) => json!({
                 "ok": false,
-                "notice": notice_json(&danger(format!("保存卡池顺序失败：{error}"))),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&danger(format!("保存卡池顺序失败：{error}"))),
+                "snapshot": self.published_snapshot(),
             }),
         }
     }
@@ -779,15 +775,15 @@ impl WishesBridge {
         let Some(db) = self.db.as_ref().ok() else {
             return json!({
                 "status": "error",
-                "notice": notice_json(&danger("本机数据暂不可用，无法清空祈愿记录")),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&danger("本机数据暂不可用，无法清空祈愿记录")),
+                "snapshot": self.published_snapshot(),
             });
         };
         let Some(uid) = self.profile.get_untracked().active_uid else {
             return json!({
                 "status": "error",
-                "notice": notice_json(&Notice::warning("请先选择游戏 UID")),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&Notice::warning("请先选择游戏 UID")),
+                "snapshot": self.published_snapshot(),
             });
         };
         match store::clear(db, &uid) {
@@ -799,8 +795,8 @@ impl WishesBridge {
                     "status": "cleared",
                     "backup": cleared.backup.display().to_string(),
                     "removed": cleared.removed,
-                    "notice": notice_json(&Notice::success(cleared.result_summary(&uid))),
-                    "snapshot": self.snapshot(),
+                    "notice": notice_value(&Notice::success(cleared.result_summary(&uid))),
+                    "snapshot": self.published_snapshot(),
                 })
             }
             Err(error) => {
@@ -811,8 +807,8 @@ impl WishesBridge {
                 };
                 json!({
                     "status": "error",
-                    "notice": notice_json(&notice),
-                    "snapshot": self.snapshot(),
+                    "notice": notice_value(&notice),
+                    "snapshot": self.published_snapshot(),
                 })
             }
         }
@@ -822,8 +818,8 @@ impl WishesBridge {
         let Some(db) = self.db.as_ref().ok() else {
             return json!({
                 "ok": false,
-                "notice": notice_json(&danger("本机数据暂不可用，无法切换 UID")),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&danger("本机数据暂不可用，无法切换 UID")),
+                "snapshot": self.published_snapshot(),
             });
         };
         match db.select_uid(uid, false) {
@@ -833,13 +829,13 @@ impl WishesBridge {
                 json!({
                     "ok": true,
                     "notice": Value::Null,
-                    "snapshot": self.snapshot(),
+                    "snapshot": self.published_snapshot(),
                 })
             }
             Err(error) => json!({
                 "ok": false,
-                "notice": notice_json(&danger(error)),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&danger(error)),
+                "snapshot": self.published_snapshot(),
             }),
         }
     }
@@ -854,8 +850,8 @@ impl WishesBridge {
                 "status": "busy",
                 "code": "busy",
                 "cachedUid": Value::Null,
-                "notice": notice_json(&Notice::warning("正在同步祈愿记录，请稍候")),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&Notice::warning("正在同步祈愿记录，请稍候")),
+                "snapshot": self.published_snapshot(),
             });
         }
         let db = match &self.db {
@@ -865,8 +861,8 @@ impl WishesBridge {
                     "status": "error",
                     "code": "local_data",
                     "cachedUid": Value::Null,
-                    "notice": notice_json(&danger(error)),
-                    "snapshot": self.snapshot(),
+                    "notice": notice_value(&danger(error)),
+                    "snapshot": self.published_snapshot(),
                 });
             }
         };
@@ -916,8 +912,8 @@ impl WishesBridge {
                 "status": "cancelled",
                 "code": "cancelled",
                 "cachedUid": Value::Null,
-                "notice": notice_json(&notice),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&notice),
+                "snapshot": self.published_snapshot(),
             });
         }
         let mut fetched = match result {
@@ -940,8 +936,8 @@ impl WishesBridge {
                     "status": status,
                     "code": code,
                     "cachedUid": cached_uid,
-                    "notice": notice_json(&notice),
-                    "snapshot": self.snapshot(),
+                    "notice": notice_value(&notice),
+                    "snapshot": self.published_snapshot(),
                 });
             }
         };
@@ -954,8 +950,8 @@ impl WishesBridge {
                 "cachedUid": Value::Null,
                 "added": 0,
                 "uid": Value::Null,
-                "notice": notice_json(&notice),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&notice),
+                "snapshot": self.published_snapshot(),
             });
         };
         let current_profile = self.profile.get_untracked();
@@ -972,8 +968,8 @@ impl WishesBridge {
                 "status": "error",
                 "code": "uid_mismatch",
                 "cachedUid": uid,
-                "notice": notice_json(&notice),
-                "snapshot": self.snapshot(),
+                "notice": notice_value(&notice),
+                "snapshot": self.published_snapshot(),
             });
         }
         if let Some(data) = self.data() {
@@ -998,8 +994,8 @@ impl WishesBridge {
                     "cachedUid": Value::Null,
                     "added": added,
                     "uid": uid,
-                    "notice": notice_json(&notice),
-                    "snapshot": self.snapshot(),
+                    "notice": notice_value(&notice),
+                    "snapshot": self.published_snapshot(),
                 })
             }
             Err(error) => {
@@ -1014,8 +1010,8 @@ impl WishesBridge {
                     "status": "error",
                     "code": if mismatch { "uid_mismatch" } else { "storage_error" },
                     "cachedUid": Value::Null,
-                    "notice": notice_json(&notice),
-                    "snapshot": self.snapshot(),
+                    "notice": notice_value(&notice),
+                    "snapshot": self.published_snapshot(),
                 })
             }
         }
@@ -1023,7 +1019,7 @@ impl WishesBridge {
 }
 
 fn current_bridge() -> Option<WishesBridge> {
-    BRIDGE.with(|slot| slot.borrow().clone())
+    reactive_bridge::current_bridge::<WishesChannel>()
 }
 
 fn default_snapshot() -> Value {
@@ -1047,41 +1043,7 @@ fn default_snapshot() -> Value {
 /// Installs the effect forwarding profile, revision and statistics changes to
 /// the subscribed TSX wishes page. Call once while the workbench mounts.
 pub(crate) fn mount_notifications() {
-    let last = stored(Option::<Value>::None);
-    effect(move || {
-        let listener = LISTENER.with(|slot| slot.borrow().listener.clone());
-        let Some(bridge) = current_bridge() else {
-            return;
-        };
-        let snapshot = bridge.snapshot();
-        let changed = last.with(|previous| {
-            if previous.as_ref() == Some(&snapshot) {
-                false
-            } else {
-                *previous = Some(snapshot.clone());
-                true
-            }
-        });
-        if changed && let Some(listener) = listener {
-            listener.post(snapshot);
-        }
-    });
-}
-
-fn notice_json(notice: &Notice) -> Value {
-    json!({
-        "tone": tone_key(notice.tone()),
-        "message": notice.message(),
-    })
-}
-
-const fn tone_key(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Neutral => "neutral",
-        Tone::Accent => "accent",
-        Tone::Warning => "warning",
-        Tone::Danger => "danger",
-    }
+    reactive_bridge::mount_notifications::<WishesChannel>(WishesBridge::snapshot);
 }
 
 fn enrich_synced_item_ids(data: &Data, wishes: &mut [Wish]) {
@@ -1105,7 +1067,7 @@ fn export_notice(db: &LocalDb, uid: &str, folder: &Path) -> Value {
         Ok(path) => Notice::success(format!("UID {uid} 的祈愿记录已导出：{}", path.display())),
         Err(error) => danger(format!("导出失败：{error}")),
     };
-    notice_json(&notice)
+    notice_value(&notice)
 }
 
 fn default_target(archive: &Archive, index: usize, profile: &Profile) -> String {
@@ -1451,34 +1413,22 @@ impl NativeWishes {
     /// Subscribes to profile, revision, sync and statistics changes, returning
     /// the subscription token and current snapshot.
     pub(crate) fn subscribe(listener: Callback<Value>, _cx: &mut ModuleCx) -> Value {
-        let token = NEXT_TOKEN.with(|next| {
-            let token = next.get();
-            next.set(token.wrapping_add(1).max(1));
-            token
-        });
-        LISTENER.with(|slot| {
-            *slot.borrow_mut() = ListenerSlot {
-                token,
-                listener: Some(listener),
-            };
-        });
-        let snapshot = current_bridge().map_or_else(default_snapshot, |bridge| bridge.snapshot());
+        let (token, snapshot) = reactive_bridge::subscribe::<WishesChannel>(
+            listener,
+            default_snapshot(),
+            WishesBridge::snapshot,
+        );
         json!({"token": token, "snapshot": snapshot})
     }
 
     /// Releases the listener registered under `token`.
     pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
-        LISTENER.with(|slot| {
-            let mut current = slot.borrow_mut();
-            if current.token == token {
-                *current = ListenerSlot::default();
-            }
-        });
+        reactive_bridge::unsubscribe::<WishesChannel>(token);
     }
 
     /// Returns the current overview snapshot.
     pub(crate) fn get_snapshot(_cx: &mut ModuleCx) -> Value {
-        current_bridge().map_or_else(default_snapshot, |bridge| bridge.snapshot())
+        reactive_bridge::current::<WishesChannel>(default_snapshot(), WishesBridge::snapshot)
     }
 
     /// Returns one filtered detail page projected from the cached history.
@@ -1527,7 +1477,7 @@ impl NativeWishes {
             || {
                 json!({
                     "status": "message",
-                    "notice": notice_json(&danger("本机祈愿数据暂不可用")),
+                    "notice": notice_value(&danger("本机祈愿数据暂不可用")),
                 })
             },
             |bridge| bridge.start_import(&path),
@@ -1592,7 +1542,7 @@ impl NativeWishes {
         let Some(uid) = bridge.profile_mirror.borrow().active_uid.clone() else {
             return json!({
                 "cancelled": false,
-                "notice": notice_json(&Notice::warning("请先选择游戏 UID")),
+                "notice": notice_value(&Notice::warning("请先选择游戏 UID")),
             });
         };
         let db = match &bridge.db {
@@ -1600,7 +1550,7 @@ impl NativeWishes {
             Err(error) => {
                 return json!({
                     "cancelled": false,
-                    "notice": notice_json(&danger(error)),
+                    "notice": notice_value(&danger(error)),
                 });
             }
         };
@@ -1618,7 +1568,7 @@ impl NativeWishes {
                 log::warn!("选择 UIGF 导出目录失败：{error}");
                 json!({
                     "cancelled": false,
-                    "notice": notice_json(&danger("无法打开目录选择窗口，请稍后重试。")),
+                    "notice": notice_value(&danger("无法打开目录选择窗口，请稍后重试。")),
                 })
             }
         }
@@ -1632,7 +1582,7 @@ impl NativeWishes {
                 "status": "error",
                 "code": "local_data",
                 "cachedUid": Value::Null,
-                "notice": notice_json(&danger("本机祈愿数据暂不可用")),
+                "notice": notice_value(&danger("本机祈愿数据暂不可用")),
                 "snapshot": default_snapshot(),
             });
         };
@@ -1654,7 +1604,7 @@ impl NativeWishes {
             || {
                 json!({
                     "ok": false,
-                    "notice": notice_json(&danger("本机祈愿数据暂不可用")),
+                    "notice": notice_value(&danger("本机祈愿数据暂不可用")),
                     "snapshot": default_snapshot(),
                 })
             },
@@ -1668,7 +1618,7 @@ impl NativeWishes {
             || {
                 json!({
                     "status": "error",
-                    "notice": notice_json(&danger("本机祈愿数据暂不可用")),
+                    "notice": notice_value(&danger("本机祈愿数据暂不可用")),
                     "snapshot": default_snapshot(),
                 })
             },
@@ -1682,7 +1632,7 @@ impl NativeWishes {
             || {
                 json!({
                     "ok": false,
-                    "notice": notice_json(&danger("本机祈愿数据暂不可用")),
+                    "notice": notice_value(&danger("本机祈愿数据暂不可用")),
                     "snapshot": default_snapshot(),
                 })
             },

@@ -20,10 +20,10 @@ function asSnapshotPromise(value: unknown): Promise<ProfileSnapshot> {
 
 export function subscribeProfile(
   listener: (snapshot: ProfileSnapshot) => void,
-): ProfileSubscription {
+): Promise<ProfileSubscription> {
   return NativeProfile.subscribe((value: unknown) => {
     listener(value as ProfileSnapshot);
-  }) as ProfileSubscription;
+  }) as Promise<ProfileSubscription>;
 }
 
 export function unsubscribeProfile(token: number): void {

@@ -27,6 +27,7 @@ import {
   SPACE_6,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
+import { asTone } from "../design/tone";
 import { BODY, CONTROL, META } from "../design/typography";
 
 const MAX_SESSION_NOTIFICATIONS = 30;
@@ -147,19 +148,6 @@ export function resetNotificationCenter() {
   centerOpen.set(false);
 }
 
-function snapshotTone(tone: string | undefined): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
-
 /**
  * Records launch and built-in capture transitions from consecutive Home/Game
  * bridge snapshots so navigating away from Home never drops the receipt.
@@ -175,7 +163,7 @@ export function observeHomeGameSnapshot(
   ) {
     const receipt = next.dailyNote.receipt;
     pushNotification({
-      tone: snapshotTone(receipt.tone),
+      tone: asTone(receipt.tone),
       title: receipt.title,
       message: receipt.message,
       source: "daily-note",
@@ -200,7 +188,7 @@ export function observeHomeGameSnapshot(
     next.installation.message.message !== previous.installation.message?.message &&
     next.installation.message.tone !== "neutral"
   ) {
-    const tone = snapshotTone(next.installation.message.tone);
+    const tone = asTone(next.installation.message.tone);
     pushNotification({
       tone,
       title:
@@ -236,7 +224,7 @@ export function observeHomeGameSnapshot(
     nextPhase === "idle" &&
     next.capture.message != null
   ) {
-    const tone = snapshotTone(next.capture.message.tone);
+    const tone = asTone(next.capture.message.tone);
     const title =
       tone === "danger"
         ? "内置抓包同步异常"

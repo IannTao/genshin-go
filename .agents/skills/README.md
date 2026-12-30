@@ -51,6 +51,7 @@
 - `docs/design/` 是仓库内设计归档真源：`README.md` 索引、`sample-home.html` 活样板、`shared/` 公共底座、`tools/bundle-inline.mjs` 打包器、顶层 13 份最新定稿与 `archive/` 历史稿均随仓库维护，直接按仓库内相对路径使用与引用。
 - 验收截图等临时产物放在仓库已忽略的 `.scratch/`（如 `.scratch/ui-verify/<issue>-<slug>/`）或仓库外临时目录，不提交进仓库。
 - 背包页状态与异步请求架构见 [docs/architecture/inventory-workspace.md](../../docs/architecture/inventory-workspace.md)：新筛选器/背包功能必须扩展 `QueryState` 与共用 request guard，禁止新增孤立 `linkedSignal`、手写选中失效清单或恢复 `InventoryBrowser` 转发壳。
+- 原生桥接响应式发布与 TSX 订阅生命周期见 [docs/architecture/reactive-bridge.md](../../docs/architecture/reactive-bridge.md)：Rust 桥接统一经 `reactive_bridge` 发布纯快照，TSX 统一经 `native-store.ts`/`native-stores.ts` 订阅并共享壳层单订阅，Notice/tone 统一使用 `ui/design/tone.ts` 与 Rust `tone.rs`/`error_text.rs`。
 
 ## 维护
 
