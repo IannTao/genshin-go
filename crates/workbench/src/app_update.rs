@@ -15,8 +15,8 @@ mod install;
 
 pub(crate) use install::{HELPER_FLAG, run_helper};
 
-use crate::local_db::AppDataDir;
 use futures_util::StreamExt as _;
+use genshin_go_core::local_db::AppDataDir;
 use genshin_go_core::{
     http::{
         Client as HttpClient, Config as HttpConfig, Error as HttpError, StreamTransport as _,
@@ -467,7 +467,7 @@ impl AppUpdateService {
     /// archive that no longer exists.
     pub(crate) fn open(app_data: &AppDataDir) -> Result<Self, String> {
         let config = AppUpdateConfig::from_environment()?;
-        let isolated_data_dir = crate::local_db::data_dir_is_isolated();
+        let isolated_data_dir = genshin_go_core::local_db::data_dir_is_isolated();
         let service = Self::with_config(app_data.root().join("updates"), config, isolated_data_dir);
         service.cleanup();
         Ok(service)

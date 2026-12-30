@@ -2,7 +2,7 @@ use super::{
     AutoWear, AutoWearSummary, Automation, GlobalAutoWear, Preset, PresetDraft, PresetSlotBinding,
     Slot, WearOutcome, WearResult,
 };
-use crate::local_db::{DbError, LocalDb, ReadTx, WriteTx};
+use genshin_go_core::local_db::{DbError, LocalDb, ReadTx, WriteTx};
 use rusqlite::params;
 use std::collections::HashSet;
 
@@ -141,6 +141,12 @@ pub(crate) fn delete_preset(db: &LocalDb, uid: &str, preset_id: i64) -> Result<(
     })
 }
 
+/// Primary-key lookup of one preset owned by `uid`; never scans the UID's presets.
+pub(super) const READ_PRESET_SQL: &str =
+    "SELECT id, uid, character_guid, config_id, character_name, name
+     FROM artifact_presets
+     WHERE id = ?2 AND uid = ?1";
+
 /// Loads one preset owned by `uid`.
 pub(crate) fn read_preset(
     db: &LocalDb,
@@ -148,10 +154,9 @@ pub(crate) fn read_preset(
     preset_id: i64,
 ) -> Result<Option<Preset>, String> {
     db.read(|tx| {
-        load_presets(tx, uid, None).map(|mut presets| {
-            presets.retain(|preset| preset.id == preset_id);
-            presets.pop()
-        })
+        tx.query_optional(READ_PRESET_SQL, params![uid, preset_id], preset_row)?
+            .map(|row| hydrate(tx, row))
+            .transpose()
     })
 }
 

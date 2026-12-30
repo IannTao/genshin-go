@@ -21,6 +21,7 @@
 - TSX 与 NSH 原生开发：[nsh](./nsh/SKILL.md)、[rust-skills](./rust-skills/SKILL.md)
 - 抓包更新维护：[capture-game-update](./capture-game-update/SKILL.md)
 - 测试分层与生产隔离（何时 Rust 单测 / fixture / `WorkbenchDriver` / 真实窗口）：[docs/agents/testing-seams.md](../../docs/agents/testing-seams.md) 与 [ADR-0005](../../docs/adr/ADR-0005-production-test-isolation.md)
+- Seam 存在条件、删除/保留决策与防复发（C9）：[docs/architecture/seams.md](../../docs/architecture/seams.md) 与 [docs/agents/seam-review-checklist.md](../../docs/agents/seam-review-checklist.md)；`codebase-design` 词汇（deep module / shallow facade / seam）作为设计/评审默认参考，禁止纯透传重导出、单实现 `dyn` trait 与重复测试夹具
 
 若本套方法与既有流程 skill 出现直接冲突（例如预览稿/方向对比的载体选择），按下方权威顺序执行并列出冲突交 owner 裁决，不擅自覆盖既有 skill。
 

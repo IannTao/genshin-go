@@ -26,10 +26,10 @@ use crate::error_text::{Notice, danger};
 use crate::{
     capture::{game_data::GameData, login_keys::DispatchKeys, pipeline::Pipeline, source},
     launcher::{CaptureProgress, CaptureSession, CapturedFrame, DesktopHost, GameProcess},
-    local_db::LocalDb,
     profile::Profile,
     role_data::{RoleDataChanges, RoleDataRevisions},
 };
+use genshin_go_core::local_db::LocalDb;
 
 use diagnosis::{ACHIEVEMENT_GUIDE, Diagnosis};
 use store::{Counts, Saved, Saver};

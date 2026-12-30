@@ -15,6 +15,7 @@
 ## 实证保留的判断性规范（按需读取）
 
 - **业务术语与架构决策**：探索业务代码或撰写玩家文案前阅读 [GLOSSARY.md](GLOSSARY.md) 与相关 [docs/adr/](docs/adr/)；严格使用术语表规范名称并避免其排除词，与既有 ADR 冲突时显式指出而非静默覆盖。
+- **Seam 边界与删除测试（C9）**：新增或修改 trait/`dyn` adapter、重导出文件、共享测试夹具与核心读查询前先读 [docs/architecture/seams.md](docs/architecture/seams.md) 与 [docs/agents/seam-review-checklist.md](docs/agents/seam-review-checklist.md)；seam 只允许存在于真实变化点或可替换测试 adapter，禁止纯透传重导出、单实现 `dyn` trait、重复 `FakeCatalog` 与无 `WHERE` 全 UID 扫描；`artifact-engine` 测试夹具统一从 `test_support.rs` 引入；运行 `./scripts/check-seams.ps1` 与 `./scripts/check-dead-code.ps1`（均含 `-SelfTest`）。
 - **判断性代码标准**：[CODING_STANDARDS.md](CODING_STANDARDS.md)。
 - **UI/UX 规范**：修改或评审 `ui/`（TSX 界面与 [ui/design/tokens.ts](ui/design/tokens.ts)、[ui/design/components.tsx](ui/design/components.tsx) 共享设计系统）或 `crates/workbench/src/` 原生桥接层前阅读 [DESIGN.md](DESIGN.md)，并用 `./scripts/capture-ui.ps1 -Seeded` 核验 `1920×1280` 宽屏浅/深双主题真实截图（规范与验收清单见 `nsh-design-guides`，方向探索与视觉评审流程见 `ui-design-workflow`）。
 - **原生桥接强类型契约与生成类型**：任何 `genshin-go/native` 桥接请求/响应字段改动先读 [docs/architecture/native-bridge-typing.md](docs/architecture/native-bridge-typing.md)；Rust `#[derive(JsObject)]` 是单一事实源，`nsh check` 生成 `.nsh/types/genshin-go/native.d.ts` 并更新受控快照 `types/genshin-go-native.d.ts`（`./scripts/check-native-types.ps1 -Sync` / `-Check`）。改桥接字段必须同步类型生成并过 `nsh check`/`tsc`，禁止新增返回 `serde_json::Value` 的原生模块契约方法（架构 guard 白名单为空，覆盖 achievements/encyclopedia/inventory/wishes/profile/planner/growth/icons），禁止重引入浅层 `ui/**/bridge.ts` 或在 `types.ts` 重复手写 DTO，不得用 `as` 强转绕过类型检查。

@@ -12,10 +12,10 @@ use crate::game_install::{
     DirectoryTaskControl, DirectoryTaskKind, DirectoryTaskOperation, DirectoryTaskRequest,
     InstallSession, PendingDirectoryTask,
 };
-use crate::game_proxy::{GameProxyAccess, GameProxyPort};
-use crate::local_db::{AppDataDir, LocalDb};
 use crate::role_data::RoleDataRevisions;
 use crate::settings::Settings;
+use genshin_go_core::game_proxy::{GameProxyAccess, GameProxyPort};
+use genshin_go_core::local_db::{AppDataDir, LocalDb};
 use genshin_go_core::settings::OnCloseBehavior;
 use launch::GameLauncher;
 use nsh_core::desktop::QuitMode;
@@ -621,7 +621,7 @@ impl WorkbenchRuntime {
             local_db,
             miyoushe,
             desktop,
-            game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            game_proxy: Rc::new(genshin_go_core::game_proxy::NoopGameProxyPort),
             settings,
             #[cfg(target_os = "windows")]
             wish_sync: None,
@@ -641,7 +641,7 @@ impl WorkbenchRuntime {
             local_db: Ok(db),
             miyoushe: Rc::new(NoopMiyoushePort),
             desktop: None,
-            game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            game_proxy: Rc::new(genshin_go_core::game_proxy::NoopGameProxyPort),
             settings,
             #[cfg(target_os = "windows")]
             wish_sync: None,
@@ -668,7 +668,7 @@ impl WorkbenchRuntime {
             local_db,
             miyoushe: Rc::new(NoopMiyoushePort),
             desktop: None,
-            game_proxy: Rc::new(crate::game_proxy::NoopGameProxyPort),
+            game_proxy: Rc::new(genshin_go_core::game_proxy::NoopGameProxyPort),
             settings,
             #[cfg(target_os = "windows")]
             wish_sync: None,
@@ -1072,7 +1072,7 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         let launch = GameLauncher::new(
             host.clone(),
             state,
-            Rc::new(plugins.clone()),
+            plugins.clone(),
             #[cfg(target_os = "windows")]
             capture,
         );

@@ -16,8 +16,8 @@ use super::LibraryServices;
 #[cfg(target_os = "windows")]
 use crate::app_update::AppUpdateService;
 use crate::error_text::{Notice, danger, local_db};
-use crate::local_db::AppDataDir;
 use crate::settings::Settings;
+use genshin_go_core::local_db::AppDataDir;
 use genshin_go_core::settings::{AppUpdateSettings, LauncherSettings, ThemePreference};
 use nsh_core::prelude::*;
 use std::path::PathBuf;

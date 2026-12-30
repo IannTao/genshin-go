@@ -1,5 +1,5 @@
 use super::{Kind, Plan};
-use crate::local_db::{DbError, LocalDb, ReadTx, WriteTx};
+use genshin_go_core::local_db::{DbError, LocalDb, ReadTx, WriteTx};
 use rusqlite::params;
 use std::collections::BTreeMap;
 

@@ -19,8 +19,8 @@ use artifact_engine::{
     scoring::ScoringEngine,
 };
 
-use crate::local_db::LocalDb;
 use crate::role_data::{DataRevision, current_stamp};
+use genshin_go_core::local_db::LocalDb;
 
 /// Maximum number of cached `(uid, snapshot_id)` analysis entries.
 pub(crate) const MAX_CACHE_ENTRIES: usize = 2;

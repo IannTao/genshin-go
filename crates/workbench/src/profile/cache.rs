@@ -9,11 +9,11 @@
 //!
 //! Ownership and dependency matrix: `docs/architecture/profile-domain.md`.
 
-use crate::game_proxy::GameProxyStatus;
 use crate::inventory::EquipmentProjection;
-use crate::local_db::LocalDb;
 use crate::role_data::DataRevision;
-use crate::roster::{self, Roster};
+use genshin_go_core::game_proxy::GameProxyStatus;
+use genshin_go_core::local_db::LocalDb;
+use genshin_go_core::roster::{self, Roster};
 use serde_json::Value;
 use std::{cell::RefCell, rc::Rc};
 

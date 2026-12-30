@@ -1,7 +1,7 @@
 //! Windows login-item controller: focus-driven refresh and asynchronous
 //! enable/disable transitions for the startup card.
 
-use super::super::{DesktopHost, LoginItemRead, LoginItemState, LoginItemWrite};
+use super::super::{DesktopHost, LoginItemState};
 use crate::error_text::{Notice, danger};
 use nsh_core::element::desktop::current_window;
 use nsh_core::prelude::*;
@@ -31,24 +31,6 @@ fn status_text(view: LoginItemView) -> &'static str {
         LoginItemView::Enabled => "已开启：登录 Windows 后自动启动。",
         LoginItemView::Disabled => "未开启。",
         LoginItemView::Unavailable => "不可用：当前运行方式不支持开机自启。",
-    }
-}
-
-/// Narrow async seam over the desktop host's login-item operations.
-trait LoginItemHost {
-    fn login_item(&self) -> LoginItemRead;
-    fn set_login_item(&self, enabled: bool) -> LoginItemWrite;
-}
-
-struct DesktopLoginHost(Rc<dyn DesktopHost>);
-
-impl LoginItemHost for DesktopLoginHost {
-    fn login_item(&self) -> LoginItemRead {
-        self.0.login_item()
-    }
-
-    fn set_login_item(&self, enabled: bool) -> LoginItemWrite {
-        self.0.set_login_item(enabled)
     }
 }
 
@@ -132,16 +114,15 @@ impl LoginItemModel {
 /// Owns the startup card's login-item state and async transitions.
 #[derive(Clone)]
 pub(super) struct LoginItemController {
-    host: Option<Rc<dyn LoginItemHost>>,
+    host: Option<Rc<dyn DesktopHost>>,
     model: Signal<LoginItemModel>,
     refresh: Signal<u64>,
 }
 
 impl LoginItemController {
     pub(super) fn new(desktop: Option<Rc<dyn DesktopHost>>) -> Self {
-        let host = desktop.map(|host| Rc::new(DesktopLoginHost(host)) as Rc<dyn LoginItemHost>);
         Self {
-            host,
+            host: desktop,
             model: signal(LoginItemModel::new()),
             refresh: signal(0),
         }

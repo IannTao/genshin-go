@@ -2,12 +2,36 @@
 
 use std::collections::BTreeMap;
 
-use genshin_data::keys::{ArtifactSetKey, SlotKey, StatKey};
+use genshin_data::{
+    entities::Element,
+    keys::{ArtifactSetKey, CharacterKey, SlotKey, StatKey},
+};
 
 use crate::{
-    builds::{BuildTarget, MainStatWeight, SetConstraint},
+    builds::{ArtifactCatalog, BuildTarget, MainStatWeight, SetConstraint, SetEffects},
     model::{Artifact, ArtifactId, ArtifactSubstat},
 };
+
+/// Single test catalog shared by build-target, template, and triage tests.
+#[derive(Clone, Default)]
+pub(crate) struct FakeCatalog {
+    pub(crate) characters: BTreeMap<CharacterKey, Option<Element>>,
+    pub(crate) sets: BTreeMap<ArtifactSetKey, SetEffects>,
+}
+
+impl ArtifactCatalog for FakeCatalog {
+    fn has_character(&self, key: &CharacterKey) -> bool {
+        self.characters.contains_key(key)
+    }
+
+    fn character_element(&self, key: &CharacterKey) -> Option<Element> {
+        self.characters.get(key).copied().flatten()
+    }
+
+    fn set_effects(&self, key: &ArtifactSetKey) -> Option<SetEffects> {
+        self.sets.get(key).copied()
+    }
+}
 
 pub(crate) fn stat_key(raw: &str) -> StatKey {
     StatKey::from_key(raw).expect("valid stat key fixture")

@@ -647,27 +647,8 @@ fn fallback_substats(role: BuildRole) -> BTreeMap<StatKey, u8> {
 mod tests {
     use super::*;
     use crate::builds::SetEffects;
+    use crate::test_support::FakeCatalog;
     use std::collections::BTreeSet;
-
-    #[derive(Clone, Default)]
-    struct FakeCatalog {
-        characters: BTreeMap<CharacterKey, Option<Element>>,
-        sets: BTreeMap<ArtifactSetKey, SetEffects>,
-    }
-
-    impl ArtifactCatalog for FakeCatalog {
-        fn has_character(&self, key: &CharacterKey) -> bool {
-            self.characters.contains_key(key)
-        }
-
-        fn character_element(&self, key: &CharacterKey) -> Option<Element> {
-            self.characters.get(key).copied().flatten()
-        }
-
-        fn set_effects(&self, key: &ArtifactSetKey) -> Option<SetEffects> {
-            self.sets.get(key).copied()
-        }
-    }
 
     fn registry_catalog() -> FakeCatalog {
         let mut catalog = FakeCatalog::default();

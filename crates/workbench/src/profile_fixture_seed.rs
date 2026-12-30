@@ -2,9 +2,9 @@
 
 use crate::encyclopedia::Data;
 use crate::inventory::archive::{Artifact, Inventory, Substat, Weapon};
-use crate::local_db::LocalDb;
 use crate::presets::{PresetDraft, PresetSlotBinding, Slot};
-use crate::roster::{Character, Talent};
+use genshin_go_core::local_db::LocalDb;
+use genshin_go_core::roster::{Character, Talent};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn maxed_resource_piece(
@@ -155,7 +155,7 @@ pub fn seed_ui_profile(db: &LocalDb, uid: &str) -> Result<(), String> {
         ]),
     };
     crate::inventory::save_captured_inventory(db, uid, &inventory, 1_760_000_000_000)?;
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         db,
         uid,
         &[
@@ -326,7 +326,13 @@ pub fn seed_large_profile(
             row
         })
         .collect();
-    crate::roster::save_captured(db, uid, &characters, 1_760_000_000_000, 1_760_000_001_000)?;
+    genshin_go_core::roster::save_captured(
+        db,
+        uid,
+        &characters,
+        1_760_000_000_000,
+        1_760_000_001_000,
+    )?;
 
     let mut weapons = Vec::new();
     let mut artifacts = Vec::new();
@@ -550,7 +556,7 @@ pub fn seed_contract_profile(db: &LocalDb, uid: &str, data: &Data) -> Result<(),
         ]),
     };
     crate::inventory::save_captured_inventory(db, uid, &inventory, 1_760_000_000_000)?;
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         db,
         uid,
         &[nahida, amber],
