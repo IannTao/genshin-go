@@ -170,6 +170,10 @@ test(
     ).toBe(resolvedColor(LIGHT.navActiveInk));
     await app.press("id:encyclopedia-only-completed");
     await app.waitFor("id:encyclopedia-list");
+    // Move hover off the chip so the theme assertions read its resting card
+    // surface instead of the controlHoverBg hover layer.
+    await app.hover("id:encyclopedia-search-shell");
+    await app.wait(40);
 
     // Both the toolbar card and the completed chip repaint on theme switch.
     await app.setColorScheme("dark");
