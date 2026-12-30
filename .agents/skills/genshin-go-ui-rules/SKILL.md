@@ -56,8 +56,8 @@ metadata:
 
 ## 门禁与证据
 
-- 仓库门禁（由开发方/实现 worker 跑，验收时核对结果）：`./scripts/check-static.ps1`（零豁免：硬编码色、7 档外字号、4px 外间距、>6px 圆角、伪图标、高危 Dialog 绕过、文档断链、动效/主题红线，以及 `scripts/check-architecture.ps1` 的 C1–C8 架构护栏与 `check-dead-code.ps1`/`check-native-types.ps1 -Check`）、`nsh check`、`cargo test --locked --workspace --lib`、`./scripts/capture-ui.ps1 -Seeded -Page <page>`（1920×1280 浅/深双主题截图）、`./scripts/check-windows.ps1 -Fast` / 全量（集成窗口串行跑；根 `*.test.tsx` 与根/夹具 `.windows` 隐藏真实窗口测试均按文件隔离运行）。
-- 架构文档、禁止事项、护栏清单与失败修复指引总入口：[docs/architecture/README.md](../../../docs/architecture/README.md)；审阅机械项与判断性标准见 [docs/agents/reviewer-checklist.md](../../../docs/agents/reviewer-checklist.md)。
+- 仓库门禁（由开发方/实现 worker 跑，验收时核对结果）：`./scripts/check-static.ps1`（零豁免：硬编码色、7 档外字号、4px 外间距、>6px 圆角、伪图标、高危 Dialog 绕过、文档断链、动效/主题红线，以及 `scripts/check-architecture.ps1` 的 C1–C8 架构护栏、`scripts/check-seams.ps1` C9 seam 护栏与 `check-dead-code.ps1`/`check-native-types.ps1 -Check`）、`nsh check`、`cargo test --locked --workspace --lib`、`./scripts/capture-ui.ps1 -Seeded -Page <page>`（1920×1280 浅/深双主题截图）、`./scripts/check-windows.ps1 -Fast` / 全量（集成窗口串行跑；根 `*.test.tsx` 与根/夹具 `.windows` 隐藏真实窗口测试均按文件隔离运行）。
+- 架构文档、禁止事项、护栏清单与失败修复指引总入口：[docs/architecture/README.md](../../../docs/architecture/README.md)；C9 seam/删除测试见 [docs/architecture/seams.md](../../../docs/architecture/seams.md) 与 [docs/agents/seam-review-checklist.md](../../../docs/agents/seam-review-checklist.md)；审阅机械项与判断性标准见 [docs/agents/reviewer-checklist.md](../../../docs/agents/reviewer-checklist.md)。
 - 视觉证据：必须打开真实截图逐张看（预览稿看 HTML 自身双主题/缩放；实装看 1920×1280 浅/深截图与重点状态）。测试通过不证明视觉对齐/对比度正确。
 - 收口检查清单（`nsh-design-guides`）：逐组汇报「通过 / 已修 / 未验证」——
   - Copy gate（四问）

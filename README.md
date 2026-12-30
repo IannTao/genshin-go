@@ -387,7 +387,8 @@ On Windows, run the local checks in PowerShell 7.2 or later:
 ```
 
 The script runs `check-static.ps1` (including `scripts/check-architecture.ps1`
-C1–C8 guards, `scripts/check-dead-code.ps1`, `nsh check` and
+C1–C8 guards, `scripts/check-seams.ps1` C9 seam/deletion guards,
+`scripts/check-dead-code.ps1`, `nsh check` and
 `./scripts/check-native-types.ps1 -Check`), Clippy, Rust unit tests including
 Rust architecture guards, the offline ticket synchronization tests, and the NSH
 checks and tests for both the root project and the interaction fixture.

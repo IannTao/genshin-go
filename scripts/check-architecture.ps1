@@ -710,9 +710,10 @@ function Get-ArchitectureViolations([string]$root) {
     } else {
         foreach ($needle in @(
                 'icon-pipeline.md', 'reactive-bridge.md', 'profile-domain.md', 'native-bridge-typing.md',
-                'artifact-model.md', 'miyoushe-record-client.md', 'inventory-workspace.md',
+                'artifact-model.md', 'miyoushe-record-client.md', 'inventory-workspace.md', 'seams.md',
+                'seam-review-checklist.md',
                 'ADR-0005-production-test-isolation.md', '0008-role-data-notifications.md',
-                'testing-seams.md', 'reviewer-checklist.md', 'seams.md', 'check-native-types.ps1'
+                'testing-seams.md', 'reviewer-checklist.md', 'check-native-types.ps1', 'check-seams.ps1'
             )) {
             if (-not $indexText.Contains($needle)) {
                 Add-Violation $violations '总览' $indexRel 0 "总览缺少指针：$needle" '在 docs/architecture/README.md 补齐 C1-C9 文档/ADR/生成命令/guard 索引'
@@ -723,10 +724,11 @@ function Get-ArchitectureViolations([string]$root) {
             'docs/architecture/icon-pipeline.md', 'docs/architecture/reactive-bridge.md',
             'docs/architecture/profile-domain.md', 'docs/architecture/native-bridge-typing.md',
             'docs/architecture/artifact-model.md', 'docs/architecture/miyoushe-record-client.md',
-            'docs/architecture/inventory-workspace.md',
+            'docs/architecture/inventory-workspace.md', 'docs/architecture/seams.md',
             'docs/adr/ADR-0005-production-test-isolation.md', 'docs/adr/0008-role-data-notifications.md',
             'docs/agents/testing-seams.md', 'docs/agents/parallel-development-playbook.md',
-            'docs/agents/reviewer-checklist.md', 'docs/agents/worker-spec-template.md')) {
+            'docs/agents/reviewer-checklist.md', 'docs/agents/worker-spec-template.md',
+            'docs/agents/seam-review-checklist.md')) {
         if (-not (Test-Path -LiteralPath (Join-Path $root $requiredDoc) -PathType Leaf)) {
             Add-Violation $violations '总览' $requiredDoc 0 '缺少架构/协作权威文档' '恢复该文档并保持 docs/architecture/README.md 的索引有效'
         }
@@ -737,7 +739,8 @@ function Get-ArchitectureViolations([string]$root) {
     } else {
         foreach ($keyword in @(
                 'docs/architecture/README.md', 'icon-pipeline', 'reactive-bridge', 'profile-domain',
-                'native-bridge-typing', 'artifact-model', 'miyoushe-record-client', 'testing-seams'
+                'native-bridge-typing', 'artifact-model', 'miyoushe-record-client', 'testing-seams',
+                'seams.md', 'seam-review-checklist'
             )) {
             if (-not $agents.Contains($keyword)) {
                 Add-Violation $violations '总览' 'AGENTS.md' 0 "AGENTS.md 缺少架构关键词指针：$keyword" '保持 AGENTS.md 稀疏并用关键词指针指向 docs/architecture/README.md 与对应文档'

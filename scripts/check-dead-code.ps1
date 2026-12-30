@@ -2,8 +2,8 @@
 <#
 .SYNOPSIS
     Lightweight dead-code and refactor-guard checks for the inventory workspace
-    (#341) plus zero-use design primitive guards (#345). Kept standalone for
-    #346 to wire into scripts/check-static.ps1.
+    (#341) plus zero-use design primitive guards (#345). Wired into
+    scripts/check-static.ps1 and scripts/check-windows.ps1 offline self-tests (#346).
 #>
 param(
     [switch]$SelfTest
@@ -162,6 +162,7 @@ $root = Get-RepoRoot
 $violations = Get-Violations $root
 if ($violations.Count -gt 0) {
     $violations | ForEach-Object { Write-Host $_ }
-    throw "检测到 $($violations.Count) 处死代码/规模回归"
+    throw "检测到 $($violations.Count) 处死代码/规模回归；先读 docs/architecture/inventory-workspace.md、docs/architecture/seams.md 与 docs/agents/seam-review-checklist.md，拆分/删除死代码并保持共享设计原语有生产调用方"
 }
 Write-Host '死代码与规模守卫通过（InventoryPage 薄入口 / 单一 linkedSignal / RosterPanel 无 PresetsSection / 无零使用或已删除设计原语）'
+exit 0

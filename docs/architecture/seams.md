@@ -21,7 +21,7 @@
 | `read_preset` 全 UID 扫描 | 仍存在：`load_presets(tx, uid, None)` 后在内存 `retain` | 已改为参数化主键查询 | `WHERE id = ?2 AND uid = ?1`（参数 `[uid, preset_id]`），见下节 |
 | 已由前波消失的项 | `equipped_*`、影子表/影子模型、旧 `ImageCache` 副本、`PresetsSection` 等已由 C1–C8 删除 | 如实记录，不重复处理 | 不再恢复；仍由对应架构文档与门禁防守 |
 
-> 未修改 `scripts/check-static.ps1` / `scripts/check-windows.ps1`（统一接线归 #346），未改动 `types/genshin-go-native.d.ts` 生成契约（Rust 桥接签名未变）。
+> 本票未修改 `scripts/check-static.ps1` / `scripts/check-windows.ps1`（统一接线由 #346 完成：`check-seams.ps1` / `check-dead-code.ps1` 已接入 `check-static.ps1` 静态阶段与脚本离线自测）；未改动 `types/genshin-go-native.d.ts` 生成契约（Rust 桥接签名未变）。
 
 ## `read_preset` 查询路径与门禁
 
@@ -72,9 +72,9 @@ WHERE id = ?2 AND uid = ?1
 5. **测试夹具单一来源**：`artifact-engine` 测试统一从 `crate::test_support` 引入 `FakeCatalog`、`artifact`、`crit_target` 等，不再在测试模块内复制夹具；其他 crate 的 `test_support` 同理。
 6. **Worker / Reviewer 约束**：见 [docs/agents/seam-review-checklist.md](../agents/seam-review-checklist.md)。worker spec 必须写「优先删除而不是保留『以后可能用到』的间接层」，reviewer 按删除测试逐项检查新 seam。
 7. **脚本与自测**：
-   - `./scripts/check-seams.ps1 -SelfTest` / `./scripts/check-seams.ps1`（通过输出摘要并退出 0；违规打印清单并非零退出）
+   - `./scripts/check-seams.ps1 -SelfTest` / `./scripts/check-seams.ps1`（通过输出摘要并退出 0；违规打印清单并非零退出并指向本文）
    - `./scripts/check-dead-code.ps1 -SelfTest` / `./scripts/check-dead-code.ps1`
-   - 两者均为独立脚本，**建议 #346 接线**到 `scripts/check-static.ps1`（在静态阶段末尾以 `pwsh -NoProfile -File` 调用，并把 `-SelfTest` 纳入脚本自测）。
+   - 两者均已由 #346 接入 `scripts/check-static.ps1` 静态阶段（失败信息指向本文与 [seam-review-checklist.md](../agents/seam-review-checklist.md)），并把两者的 `-SelfTest` 纳入 `check-static.ps1 -SelfTest` 与 `check-windows.ps1` 脚本离线自测阶段。
 
 ## 设计笔记（codebase-design）
 

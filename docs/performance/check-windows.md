@@ -8,7 +8,7 @@
 ## 阶段耗时与汇总
 
 `check-windows.ps1` 现在为每个实际执行的阶段计时，并在结尾（成功、失败或提前返回时）打印
-「阶段耗时汇总」：静态检查（含 `check-architecture.ps1` C1–C8、`check-dead-code.ps1` 与类型快照校验）、
+「阶段耗时汇总」：静态检查（含 `check-architecture.ps1` C1–C8、`check-seams.ps1` C9、`check-dead-code.ps1` 与类型快照校验）、
 Rust Clippy、Rust 单元测试、各脚本离线自测、NSH 根项目 `nsh check` / `nsh test`、NSH 隔离夹具
 `nsh check` / `nsh test`，以及独立串行的 NSH 隐藏 Windows 阶段（根/夹具 `.windows/*.test.tsx`
 逐文件隔离运行 `nsh test --target windows`）都单独列一行。并行 NSH 模式由子进程通过内部标记把根项目

@@ -2,8 +2,8 @@
 <#
 .SYNOPSIS
     Architecture seam guards for C9 (#345): pure passthrough re-exports,
-    single-implementation dyn traits, and core lookup SQL scans. Kept standalone
-    for #346 to wire into scripts/check-static.ps1.
+    single-implementation dyn traits, and core lookup SQL scans. Wired into
+    scripts/check-static.ps1 and scripts/check-windows.ps1 offline self-tests (#346).
 #>
 param(
     [switch]$SelfTest
@@ -261,6 +261,7 @@ $root = Get-RepoRoot
 $violations = Get-Violations $root
 if ($violations.Count -gt 0) {
     $violations | ForEach-Object { Write-Host $_ }
-    throw "检测到 $($violations.Count) 处 seam 规则回归"
+    throw "检测到 $($violations.Count) 处 seam 规则回归；先读 docs/architecture/seams.md 与 docs/agents/seam-review-checklist.md，优先删除透传/单实现 dyn，或补真实第二 adapter/测试 fake，并保持 read_preset 主键查询与查询计划测试"
 }
 Write-Host 'seam 守卫通过（无纯透传重导出 / 无单实现 dyn trait / read_preset 主键查询门禁）'
+exit 0

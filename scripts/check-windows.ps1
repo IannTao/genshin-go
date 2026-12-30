@@ -1336,6 +1336,13 @@ try {
             ./scripts/check-static.ps1 -SelfTest
             if ($LASTEXITCODE -ne 0) { throw "静态门禁玩家文案规则离线自测失败（退出码 $LASTEXITCODE）" }
         }
+        Invoke-TimedStage -Name 'Seam 与死代码守卫离线自测' -Body {
+            Write-Host 'Seam 与死代码守卫离线自测'
+            ./scripts/check-seams.ps1 -SelfTest
+            if ($LASTEXITCODE -ne 0) { throw "Seam 守卫离线自测失败（退出码 $LASTEXITCODE）" }
+            ./scripts/check-dead-code.ps1 -SelfTest
+            if ($LASTEXITCODE -ne 0) { throw "死代码守卫离线自测失败（退出码 $LASTEXITCODE）" }
+        }
         Invoke-TimedStage -Name 'Issue 同步脚本离线测试' -Body {
             Write-Host 'Issue 同步脚本离线测试'
             ./docs/specs/test-launcher-ticket-sync.ps1
