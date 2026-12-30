@@ -518,7 +518,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
     notice.set(null);
   };
 
-  const syncAllFromRoster = () => {
+  const syncAllFromRoster = async () => {
     const uid = activeUid() ?? props.snapshot().activeUid ?? "";
     if (!uid) return;
     const cards = props.snapshot().roster.cards;
@@ -546,7 +546,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
         String(card.talents[1] ?? 1),
         String(card.talents[2] ?? 1),
       ];
-      const response = growthSave({
+      const response = await growthSave({
         uid,
         kind: "character",
         itemKey: plan.key,
@@ -585,11 +585,11 @@ export function GrowthPanel(props: GrowthPanelProps) {
     }
   };
 
-  const savePlan = () => {
+  const savePlan = async () => {
     const plan = selected();
     const uid = activeUid() ?? props.snapshot().activeUid ?? "";
     if (!plan || !uid) return;
-    const response = growthSave({
+    const response = await growthSave({
       uid,
       kind: plan.kind,
       itemKey: plan.key,
@@ -610,11 +610,11 @@ export function GrowthPanel(props: GrowthPanelProps) {
     }
   };
 
-  const deletePlan = () => {
+  const deletePlan = async () => {
     const plan = deletingPlan();
     const uid = activeUid() ?? props.snapshot().activeUid ?? "";
     if (!plan || !uid) return;
-    const response = growthDelete(uid, plan.kind, plan.key);
+    const response = await growthDelete(uid, plan.kind, plan.key);
     if (response.ok) {
       refreshData(uid);
       if (selected()?.kind === plan.kind && selected()?.key === plan.key) {

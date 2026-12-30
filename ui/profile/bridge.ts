@@ -1,6 +1,7 @@
-//! Thin typed wrapper around the Rust `NativeProfile` service module.
+//! Thin typed wrapper around the Rust profile-domain modules
+//! (`docs/architecture/profile-domain.md`: NativeProfile / NativePlanner / NativeGrowth).
 
-import { NativeProfile } from "genshin-go/native";
+import { NativeGrowth, NativePlanner, NativeProfile } from "genshin-go/native";
 import type {
   GrowthDashboardResponse,
   GrowthEditorResponse,
@@ -170,16 +171,16 @@ export function growthDelete(
   uid: string,
   kind: GrowthKind,
   key: string,
-): GrowthSaveResponse {
-  return NativeProfile.growthDelete(kind, key, uid) as GrowthSaveResponse;
+): Promise<GrowthSaveResponse> {
+  return NativeGrowth.delete(kind, key, uid) as Promise<GrowthSaveResponse>;
 }
 
 export function growthDashboard(uid: string): GrowthDashboardResponse {
-  return NativeProfile.growthDashboard(uid) as GrowthDashboardResponse;
+  return NativeGrowth.dashboard(uid) as GrowthDashboardResponse;
 }
 
 export function growthPlans(kind: GrowthKind, uid: string): GrowthPlansResponse {
-  return NativeProfile.growthPlans(kind, uid) as GrowthPlansResponse;
+  return NativeGrowth.plans(kind, uid) as GrowthPlansResponse;
 }
 
 export function growthSearch(
@@ -187,7 +188,7 @@ export function growthSearch(
   query: string,
   page: number,
 ): GrowthSearchResponse {
-  return NativeProfile.growthSearch(kind, query, page) as GrowthSearchResponse;
+  return NativeGrowth.search(kind, query, page) as GrowthSearchResponse;
 }
 
 export function growthEditor(
@@ -195,7 +196,7 @@ export function growthEditor(
   key: string,
   uid: string,
 ): GrowthEditorResponse {
-  return NativeProfile.growthEditor(kind, key, uid) as GrowthEditorResponse;
+  return NativeGrowth.editor(kind, key, uid) as GrowthEditorResponse;
 }
 
 export function growthPreview(request: {
@@ -205,7 +206,7 @@ export function growthPreview(request: {
   current: string[];
   target: string[];
 }): GrowthPreviewResponse {
-  return NativeProfile.growthPreview(request) as GrowthPreviewResponse;
+  return NativeGrowth.preview(request) as GrowthPreviewResponse;
 }
 
 export function growthSave(request: {
@@ -214,8 +215,8 @@ export function growthSave(request: {
   itemKey: string;
   current: string[];
   target: string[];
-}): GrowthSaveResponse {
-  return NativeProfile.growthSave(request) as GrowthSaveResponse;
+}): Promise<GrowthSaveResponse> {
+  return NativeGrowth.save(request) as Promise<GrowthSaveResponse>;
 }
 
 export interface PlannerRunRequest {
@@ -226,29 +227,29 @@ export interface PlannerRunRequest {
 }
 
 export function plannerAddTarget(identity: string): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerAddTarget({ identity }));
+  return asSnapshotPromise(NativePlanner.addTarget({ identity }));
 }
 
 export function plannerUpdateTarget(request: Record<string, unknown>): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerUpdateTarget(request));
+  return asSnapshotPromise(NativePlanner.updateTarget(request));
 }
 
 export function plannerSetTargetEnabled(
   targetId: string,
   enabled: boolean,
 ): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerSetTargetEnabled({ targetId, enabled }));
+  return asSnapshotPromise(NativePlanner.setTargetEnabled({ targetId, enabled }));
 }
 
 export function plannerMoveTarget(
   targetId: string,
   direction: "up" | "down",
 ): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerMoveTarget({ targetId, direction }));
+  return asSnapshotPromise(NativePlanner.moveTarget({ targetId, direction }));
 }
 
 export function plannerDeleteTarget(targetId: string): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerDeleteTarget({ targetId }));
+  return asSnapshotPromise(NativePlanner.deleteTarget({ targetId }));
 }
 
 export function plannerAddScenario(request: {
@@ -256,7 +257,7 @@ export function plannerAddScenario(request: {
   equipment: string;
   allocation: string;
 }): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerAddScenario(request));
+  return asSnapshotPromise(NativePlanner.addScenario(request));
 }
 
 export function plannerUpdateScenario(request: {
@@ -265,19 +266,19 @@ export function plannerUpdateScenario(request: {
   equipment: string;
   allocation: string;
 }): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerUpdateScenario(request));
+  return asSnapshotPromise(NativePlanner.updateScenario(request));
 }
 
 export function plannerDeleteScenario(scenarioId: string): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerDeleteScenario({ scenarioId }));
+  return asSnapshotPromise(NativePlanner.deleteScenario({ scenarioId }));
 }
 
 export function plannerRun(request: PlannerRunRequest): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerRun(request));
+  return asSnapshotPromise(NativePlanner.run(request));
 }
 
 export function plannerCancel(): void {
-  plannerCancelCall(NativeProfile.plannerCancel());
+  plannerCancelCall(NativePlanner.cancel());
 }
 
 function plannerCancelCall(value: unknown): void {
@@ -288,15 +289,15 @@ function plannerCancelCall(value: unknown): void {
 }
 
 export function plannerSavePreset(targetId: string): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerSavePreset({ targetId }));
+  return asSnapshotPromise(NativePlanner.savePreset({ targetId }));
 }
 
 export function plannerSavePresetConfirm(): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerSavePresetConfirm());
+  return asSnapshotPromise(NativePlanner.savePresetConfirm());
 }
 
 export function plannerSavePresetCancel(): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerSavePresetCancel());
+  return asSnapshotPromise(NativePlanner.savePresetCancel());
 }
 
 export interface PlannerResourceRefreshRequest {
@@ -329,27 +330,27 @@ export interface PlannerResourceLongRequest {
 export function plannerResourceRefresh(
   request: PlannerResourceRefreshRequest,
 ): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerResourceRefresh(request));
+  return asSnapshotPromise(NativePlanner.resourceRefresh(request));
 }
 
 export function plannerResourceSave(
   request: PlannerResourceSaveRequest,
 ): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerResourceSave(request));
+  return asSnapshotPromise(NativePlanner.resourceSave(request));
 }
 
 export function plannerResourceLong(
   request: PlannerResourceLongRequest,
 ): Promise<ProfileSnapshot> {
-  return asSnapshotPromise(NativeProfile.plannerResourceLong(request));
+  return asSnapshotPromise(NativePlanner.resourceLong(request));
 }
 
 export function plannerResourceCancel(): void {
-  plannerCancelCall(NativeProfile.plannerResourceCancel());
+  plannerCancelCall(NativePlanner.resourceCancel());
 }
 
 export function plannerResourceProgress(): Promise<{ active: boolean; progress: number }> {
-  return NativeProfile.plannerResourceProgress() as Promise<{
+  return NativePlanner.resourceProgress() as Promise<{
     active: boolean;
     progress: number;
   }>;

@@ -49,6 +49,8 @@ pub mod game_proxy;
 pub mod game_sign_in;
 #[cfg(target_os = "windows")]
 mod growth;
+#[cfg(target_os = "windows")]
+pub use growth::bridge::NativeGrowth;
 mod hex;
 #[cfg(target_os = "windows")]
 mod icon_bridge;
@@ -75,6 +77,8 @@ mod native_environment;
 mod page_window;
 #[cfg(target_os = "windows")]
 mod planner;
+#[cfg(target_os = "windows")]
+pub use planner::bridge::NativePlanner;
 #[cfg(target_os = "windows")]
 mod playtime;
 pub mod plugins;

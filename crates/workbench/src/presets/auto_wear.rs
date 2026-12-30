@@ -9,6 +9,7 @@ use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Encyclopedia},
     game_proxy::{GameProxyAccess, WearReport, protocol::AgentEvent},
     local_db::LocalDb,
+    role_data::{RoleDataChanges, RoleDataRevisions},
 };
 use nsh_core::element::desktop::on_app_quit;
 use nsh_core::prelude::*;
@@ -646,7 +647,7 @@ pub(crate) struct AutoWearSession {
     state: Signal<GlobalAutoWear>,
     confirming: Signal<bool>,
     error: Signal<Option<String>>,
-    presets_revision: Signal<u64>,
+    revisions: RoleDataRevisions,
     stopped: Rc<Cell<bool>>,
     tracker: Rc<RefCell<TriggerTracker>>,
 }
@@ -658,6 +659,7 @@ impl AutoWearSession {
         db: Option<LocalDb>,
         proxy: GameProxyAccess,
         encyclopedia: Option<Encyclopedia>,
+        revisions: RoleDataRevisions,
     ) -> Self {
         Self {
             db,
@@ -666,7 +668,7 @@ impl AutoWearSession {
             state: signal(GlobalAutoWear::default()),
             confirming: signal(false),
             error: signal(None),
-            presets_revision: signal(0_u64),
+            revisions,
             stopped: Rc::new(Cell::new(false)),
             tracker: Rc::new(RefCell::new(TriggerTracker::default())),
         }
@@ -677,6 +679,7 @@ impl AutoWearSession {
         db: Option<LocalDb>,
         proxy: GameProxyAccess,
         encyclopedia: Option<Encyclopedia>,
+        revisions: RoleDataRevisions,
     ) -> Self {
         let (initial, initial_error) = match db.as_ref() {
             Some(db) => match global_auto_wear(db) {
@@ -692,7 +695,7 @@ impl AutoWearSession {
             state: signal(initial),
             confirming: signal(false),
             error: signal(initial_error),
-            presets_revision: signal(0_u64),
+            revisions,
             stopped: Rc::new(Cell::new(false)),
             tracker: Rc::new(RefCell::new(TriggerTracker::default())),
         };
@@ -740,11 +743,6 @@ impl AutoWearSession {
     /// Returns the latest user-facing error or offline notice, if any.
     pub(crate) fn error(&self) -> Option<String> {
         self.error.get()
-    }
-
-    /// Returns the shared revision signal bumped after preset automation or auto wear updates.
-    pub(crate) fn presets_revision(&self) -> Signal<u64> {
-        self.presets_revision
     }
 
     /// Handles one click on the home global automatic wear switch.
@@ -802,7 +800,7 @@ impl AutoWearSession {
     /// Clears deduplication state after a per-preset automation change and refreshes cards.
     pub(crate) fn notify_preset_automation_changed(&self) {
         self.tracker.borrow_mut().invalidate_evaluation();
-        self.presets_revision.update(|revision| *revision += 1);
+        self.revisions.notify(RoleDataChanges::presets_only());
     }
 
     /// Stops automatic wear permanently and disconnects the agent pipe.
@@ -873,7 +871,7 @@ impl AutoWearSession {
                     state.last_summary = Some(summary);
                 });
                 self.error.set(None);
-                self.presets_revision.update(|revision| *revision += 1);
+                self.revisions.notify(RoleDataChanges::presets_only());
             }
             Ok(None) => {}
             Err(error) => {

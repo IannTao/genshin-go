@@ -11,7 +11,7 @@
 | `crates/artifact-engine/src/model.rs` | `upgrade_state_for`：初始词条数与可用强化 roll 的唯一权威推导；`Artifact::upgrade_state` 与快照 adapter 共用 |
 | `crates/core/src/inventory/store.rs` | 只经由 `snapshot` 读取圣遗物；`snapshot_weapon_count`、`snapshot_artifact_counts`、`snapshot_material`、`snapshot_counts_by_uid` 提供 `ReadTx` 统计 |
 | `crates/core/src/artifact.rs` | 将 `ArtifactSnapshotEntry` 转换为 `artifact_engine::Artifact`，不再自行解码 `artifacts_json` |
-| `crates/workbench/src/profile_bridge.rs` | `artifacts_json` 与 `static_stats_json` 直接消费 `ArtifactSnapshotEntry` 切片，不再从 JSON `Value` 反解属性 |
+| `crates/workbench/src/profile/projection.rs` | `artifacts_json` 与 `static_stats_json` 直接消费 `ArtifactSnapshotEntry` 切片，不再从 JSON `Value` 反解属性（C3 从 `profile_bridge.rs` 拆出的纯投影模块，缓存/修订见 [profile-domain.md](profile-domain.md)） |
 
 ### 唯一性约束
 

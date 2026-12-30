@@ -119,10 +119,112 @@ pub fn profile_image_not_found_count() -> u32 {
     profile_images::not_found_count()
 }
 
+mod profile_metrics {
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Default)]
+    struct Counters {
+        snapshots: u64,
+        planner: u64,
+        roster_cards: u64,
+        details: u64,
+        select_requests: u64,
+        growth_plans: u64,
+        growth_dashboard: u64,
+    }
+
+    thread_local! {
+        static COUNTERS: Cell<Counters> = const {
+            Cell::new(Counters {
+                snapshots: 0,
+                planner: 0,
+                roster_cards: 0,
+                details: 0,
+                select_requests: 0,
+                growth_plans: 0,
+                growth_dashboard: 0,
+            })
+        };
+        static LAST_SELECT_MS: Cell<u64> = const { Cell::new(0) };
+    }
+
+    fn update(change: impl FnOnce(&mut Counters)) {
+        COUNTERS.with(|cell| {
+            let mut counters = cell.get();
+            change(&mut counters);
+            cell.set(counters);
+        });
+    }
+
+    pub(super) fn reset() {
+        update(|counters| *counters = Counters::default());
+        LAST_SELECT_MS.with(|cell| cell.set(0));
+    }
+
+    pub(super) fn snapshot() -> (u64, u64, u64, u64) {
+        COUNTERS.with(|cell| {
+            let counters = cell.get();
+            (
+                counters.snapshots,
+                counters.planner,
+                counters.roster_cards,
+                counters.details,
+            )
+        })
+    }
+
+    pub(super) fn record_snapshot() {
+        update(|counters| counters.snapshots += 1);
+    }
+
+    pub(super) fn record_planner() {
+        update(|counters| counters.planner += 1);
+    }
+
+    pub(super) fn record_roster_card() {
+        update(|counters| counters.roster_cards += 1);
+    }
+
+    pub(super) fn record_detail() {
+        update(|counters| counters.details += 1);
+    }
+
+    pub(super) fn record_select_request() {
+        update(|counters| counters.select_requests += 1);
+    }
+
+    pub(super) fn record_growth_plans() {
+        update(|counters| counters.growth_plans += 1);
+    }
+
+    pub(super) fn record_growth_dashboard() {
+        update(|counters| counters.growth_dashboard += 1);
+    }
+
+    pub(super) fn bridge_requests() -> (u64, u64, u64) {
+        COUNTERS.with(|cell| {
+            let counters = cell.get();
+            (
+                counters.select_requests,
+                counters.growth_plans,
+                counters.growth_dashboard,
+            )
+        })
+    }
+
+    pub(super) fn record_select_duration_ms(ms: u64) {
+        LAST_SELECT_MS.with(|cell| cell.set(ms));
+    }
+
+    pub(super) fn last_select_ms() -> u64 {
+        LAST_SELECT_MS.with(Cell::get)
+    }
+}
+
 /// Resets the thread-local store and profile projection counters.
 pub fn reset_profile_metrics() {
     genshin_go_core::test_metrics::reset();
-    crate::profile_bridge::perf_metrics::reset();
+    profile_metrics::reset();
 }
 
 /// Returns SQLite connections opened in the current measurement window.
@@ -146,49 +248,49 @@ pub fn profile_store_rows() -> u32 {
 /// Returns snapshot projections in the current measurement window.
 #[must_use]
 pub fn profile_snapshot_count() -> u32 {
-    u32::try_from(crate::profile_bridge::perf_metrics::snapshot().0).unwrap_or(u32::MAX)
+    u32::try_from(profile_metrics::snapshot().0).unwrap_or(u32::MAX)
 }
 
 /// Returns planner recomputes in the current measurement window.
 #[must_use]
 pub fn profile_planner_recompute_count() -> u32 {
-    u32::try_from(crate::profile_bridge::perf_metrics::snapshot().1).unwrap_or(u32::MAX)
+    u32::try_from(profile_metrics::snapshot().1).unwrap_or(u32::MAX)
 }
 
 /// Returns roster card projections in the current measurement window.
 #[must_use]
 pub fn profile_roster_card_count() -> u32 {
-    u32::try_from(crate::profile_bridge::perf_metrics::snapshot().2).unwrap_or(u32::MAX)
+    u32::try_from(profile_metrics::snapshot().2).unwrap_or(u32::MAX)
 }
 
 /// Returns detail projections in the current measurement window.
 #[must_use]
 pub fn profile_detail_projection_count() -> u32 {
-    u32::try_from(crate::profile_bridge::perf_metrics::snapshot().3).unwrap_or(u32::MAX)
+    u32::try_from(profile_metrics::snapshot().3).unwrap_or(u32::MAX)
 }
 
 /// Returns the last character-select bridge duration in milliseconds.
 #[must_use]
 pub fn profile_last_select_ms() -> u32 {
-    u32::try_from(crate::profile_bridge::perf_metrics::last_select_ms()).unwrap_or(u32::MAX)
+    u32::try_from(profile_metrics::last_select_ms()).unwrap_or(u32::MAX)
 }
 
 /// Returns the number of profile character-select requests in this window.
 #[must_use]
 pub fn profile_select_requests() -> u32 {
-    u32::try_from(crate::profile_bridge::perf_metrics::bridge_requests().0).unwrap_or(u32::MAX)
+    u32::try_from(profile_metrics::bridge_requests().0).unwrap_or(u32::MAX)
 }
 
 /// Returns the number of growth plans requests in this window.
 #[must_use]
 pub fn profile_growth_plans_requests() -> u32 {
-    u32::try_from(crate::profile_bridge::perf_metrics::bridge_requests().1).unwrap_or(u32::MAX)
+    u32::try_from(profile_metrics::bridge_requests().1).unwrap_or(u32::MAX)
 }
 
 /// Returns the number of growth dashboard requests in this window.
 #[must_use]
 pub fn profile_growth_dashboard_requests() -> u32 {
-    u32::try_from(crate::profile_bridge::perf_metrics::bridge_requests().2).unwrap_or(u32::MAX)
+    u32::try_from(profile_metrics::bridge_requests().2).unwrap_or(u32::MAX)
 }
 
 /// Returns the optional screenshot output directory for real-window tests.
@@ -1262,6 +1364,14 @@ fn bridge_observers() -> crate::bridge_observers::BridgeObservers {
     crate::bridge_observers::BridgeObservers::default()
         .with_inventory_browse(Rc::new(record_inventory_browse))
         .with_achievements_browse(Rc::new(record_achievements_browse))
+        .with_profile_snapshot(Rc::new(profile_metrics::record_snapshot))
+        .with_profile_planner(Rc::new(profile_metrics::record_planner))
+        .with_profile_roster_card(Rc::new(profile_metrics::record_roster_card))
+        .with_profile_detail(Rc::new(profile_metrics::record_detail))
+        .with_profile_select_request(Rc::new(profile_metrics::record_select_request))
+        .with_profile_select_duration(Rc::new(profile_metrics::record_select_duration_ms))
+        .with_growth_plans_request(Rc::new(profile_metrics::record_growth_plans))
+        .with_growth_dashboard_request(Rc::new(profile_metrics::record_growth_dashboard))
 }
 
 /// Events emitted by the isolated fixture host.

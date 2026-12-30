@@ -172,19 +172,25 @@ fn artifact_snapshot_has_one_parse_seam_and_no_shadow_models()
     assert!(snapshot.contains("pub struct ArtifactSnapshotEntry"));
     assert!(snapshot.contains("pub fn decode_artifacts_json"));
 
+    let profile_projection = sources
+        .iter()
+        .find(|(path, _)| path == "crates/workbench/src/profile/projection.rs")
+        .map(|(_, content)| content)
+        .ok_or("missing profile projection source")?;
+    let static_stats_start = profile_projection
+        .find("fn static_stats_json(")
+        .ok_or("missing static_stats_json")?;
+    let signature = &profile_projection[static_stats_start..static_stats_start + 180];
+    assert!(
+        signature.contains("artifacts: &[ArtifactSnapshotEntry]"),
+        "static_stats_json must consume typed snapshot entries"
+    );
+    assert!(!profile_projection.contains("artifacts.get(\"slots\")"));
     let profile_bridge = sources
         .iter()
         .find(|(path, _)| path == "crates/workbench/src/profile_bridge.rs")
         .map(|(_, content)| content)
         .ok_or("missing profile bridge source")?;
-    let static_stats_start = profile_bridge
-        .find("fn static_stats_json(")
-        .ok_or("missing static_stats_json")?;
-    let signature = &profile_bridge[static_stats_start..static_stats_start + 180];
-    assert!(
-        signature.contains("artifacts: &[ArtifactSnapshotEntry]"),
-        "static_stats_json must consume typed snapshot entries"
-    );
     assert!(!profile_bridge.contains("artifacts.get(\"slots\")"));
 
     let evaluation = sources
