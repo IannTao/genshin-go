@@ -29,12 +29,11 @@ use genshin_go_core::model::{
     DailyNoteTransformer,
 };
 use nsh_core::prelude::*;
-use sha2::{Digest, Sha256};
 use std::{
     cell::{Cell, RefCell},
     path::{Path, PathBuf},
     rc::Rc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime},
 };
 
 pub mod profile;
@@ -230,11 +229,11 @@ pub fn reset_achievements_browse_count() {
     ACHIEVEMENTS_BROWSE_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
 }
 
-pub(crate) fn record_inventory_browse() {
+fn record_inventory_browse() {
     INVENTORY_BROWSE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
-pub(crate) fn record_achievements_browse() {
+fn record_achievements_browse() {
     ACHIEVEMENTS_BROWSE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -267,54 +266,39 @@ fn claimed(completion: Completion) -> SignInResult {
     }
 }
 
-fn seed_daily_note_fixture_images(app_data: &AppDataDir) -> Result<(), String> {
-    let cache_dir = app_data.image_cache_dir();
-    let objects = cache_dir.join("objects");
-    std::fs::create_dir_all(&objects).map_err(|error| error.to_string())?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs());
-    let mut entries = serde_json::Map::new();
-    let mut write_entry = |url: &str, encoded: &str| -> Result<(), String> {
-        let bytes = STANDARD
-            .decode(encoded)
-            .map_err(|error| error.to_string())?;
-        let digest = Sha256::digest(url.as_bytes());
-        let key = crate::hex::encode_lower(&digest);
-        std::fs::write(objects.join(format!("{key}.png")), &bytes)
-            .map_err(|error| error.to_string())?;
-        entries.insert(
-            url.to_owned(),
-            serde_json::json!({
-                "key": key,
-                "extension": "png",
-                "bytes": bytes.len(),
-                "lastAccessed": now,
-            }),
-        );
-        Ok(())
-    };
+fn daily_note_fixture_image_entries() -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut entries = Vec::with_capacity(SLOT_ICONS.len() + AVATARS.len());
     for (url, encoded) in SLOT_ICONS {
-        write_entry(url, encoded)?;
+        entries.push((
+            url.to_owned(),
+            STANDARD
+                .decode(encoded)
+                .map_err(|error| error.to_string())?,
+        ));
     }
     for (index, encoded) in AVATARS.iter().enumerate() {
-        write_entry(
-            &format!(
+        entries.push((
+            format!(
                 "https://act-webstatic.mihoyo.com/hk4e/e20200928calculate/item_avatar_side_icon_u1536f/avatar-{}.png",
                 index + 1
             ),
-            encoded,
-        )?;
+            STANDARD
+                .decode(encoded)
+                .map_err(|error| error.to_string())?,
+        ));
     }
-    let index = serde_json::json!({
-        "limitBytes": 256_u64 * 1024 * 1024,
-        "entries": entries,
-    });
-    std::fs::write(
-        cache_dir.join("index.json"),
-        serde_json::to_vec(&index).map_err(|error| error.to_string())?,
-    )
-    .map_err(|error| error.to_string())
+    Ok(entries)
+}
+
+/// Seeds the daily-note and avatar fixture icons into an isolated image cache
+/// through `ImageCache`'s own persistence API (ADR-0005).
+pub fn seed_daily_note_fixture_images(app_data: &AppDataDir) -> Result<(), String> {
+    let entries = daily_note_fixture_image_entries()?;
+    let refs = entries
+        .iter()
+        .map(|(url, bytes)| (url.as_str(), bytes.as_slice()))
+        .collect::<Vec<_>>();
+    crate::image_cache::ImageCache::seed_fixture_images(app_data, &refs)
 }
 
 fn fixture_expedition(
@@ -1270,7 +1254,14 @@ fn fixture_runtime(
         settings,
         wish_sync: Some(wish_sync),
         image_cache_origin: None,
+        bridge_observers: bridge_observers(),
     }
+}
+
+fn bridge_observers() -> crate::bridge_observers::BridgeObservers {
+    crate::bridge_observers::BridgeObservers::default()
+        .with_inventory_browse(Rc::new(record_inventory_browse))
+        .with_achievements_browse(Rc::new(record_achievements_browse))
 }
 
 /// Events emitted by the isolated fixture host.

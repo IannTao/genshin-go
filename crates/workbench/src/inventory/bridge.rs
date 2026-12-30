@@ -48,6 +48,8 @@ pub(crate) struct BridgeServices {
     pub(crate) revision: Signal<u64>,
     pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
     pub(crate) miyoushe: Rc<dyn MiyoushePort>,
+    #[cfg(feature = "fixture")]
+    pub(crate) observers: crate::bridge_observers::BridgeObservers,
 }
 
 struct PendingImport {
@@ -83,6 +85,8 @@ struct InventoryState {
     sync: Rc<RefCell<SyncState>>,
     triage_cache: Rc<RefCell<TriageCache>>,
     enhance_cache: Rc<RefCell<EnhanceCache>>,
+    #[cfg(feature = "fixture")]
+    observers: crate::bridge_observers::BridgeObservers,
 }
 
 thread_local! {
@@ -103,6 +107,8 @@ pub(crate) fn install(services: BridgeServices) {
         sync: Rc::new(RefCell::new(SyncState::default())),
         triage_cache: Rc::new(RefCell::new(TriageCache::default())),
         enhance_cache: Rc::new(RefCell::new(EnhanceCache::default())),
+        #[cfg(feature = "fixture")]
+        observers: services.observers,
     };
     BRIDGE.with(|slot| {
         *slot.borrow_mut() = Some(bridge);
@@ -124,6 +130,8 @@ fn bridge() -> InventoryState {
             sync: Rc::new(RefCell::new(SyncState::default())),
             triage_cache: Rc::new(RefCell::new(TriageCache::default())),
             enhance_cache: Rc::new(RefCell::new(EnhanceCache::default())),
+            #[cfg(feature = "fixture")]
+            observers: crate::bridge_observers::BridgeObservers::default(),
         })
 }
 
@@ -1938,9 +1946,9 @@ impl InventoryBridge {
         reason = "one projection keeps validation, history, filtering, rows and sync state together"
     )]
     pub fn browse(request: Value) -> Value {
-        #[cfg(feature = "fixture")]
-        crate::fixture::record_inventory_browse();
         let bridge = bridge();
+        #[cfg(feature = "fixture")]
+        bridge.observers.inventory_browse();
         if let Some(error) = snapshot_error(&bridge) {
             return empty_or_unavailable(error);
         }

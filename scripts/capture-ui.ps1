@@ -729,6 +729,7 @@ $previousEncyclopediaAutoRefresh = $env:GENSHIN_GO_ENCYCLOPEDIA_AUTO_REFRESH
 $previousImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
 $previousAppUpdateAutoCheck = $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK
+$previousFixedSignInDay = $env:GENSHIN_GO_FIXED_SIGN_IN_DAY
 
 $runId = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $tempTestName = "_capture_ui_$runId.test.tsx"
@@ -1445,9 +1446,12 @@ try {
     $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $imageServer.BaseUrl
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $captureFixture
     $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = 'off'
+    # Keep the native sign-in clock on the same Beijing date as the fixed JS
+    # capture clock (2026-12-29 at UTC+8) without affecting production runs.
+    $env:GENSHIN_GO_FIXED_SIGN_IN_DAY = '20816'
 
     if ($Seeded) {
-        & cargo run --locked -p genshin-go-workbench --example seed_ui_fixture -- $createdDirectory.FullName
+        & cargo run --locked -p genshin-go-workbench --features fixture --example seed_ui_fixture -- $createdDirectory.FullName
         if ($LASTEXITCODE -ne 0) {
             throw "seed_ui_fixture 夹具初始化失败（退出码 $LASTEXITCODE）"
         }
@@ -1629,6 +1633,7 @@ try {
     $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN = $previousImageCacheOrigin
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
     $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = $previousAppUpdateAutoCheck
+    $env:GENSHIN_GO_FIXED_SIGN_IN_DAY = $previousFixedSignInDay
     if ($null -ne $imageServer) {
         $imageServer.Dispose()
     }

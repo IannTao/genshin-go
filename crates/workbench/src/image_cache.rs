@@ -546,11 +546,36 @@ impl ImageCache {
         }
     }
 
+    /// Seeds one cached image for deterministic fixture/UI tests without any network.
+    ///
+    /// Kept behind `test`/`fixture` so production builds never expose cache
+    /// pre-seeding or private `index.json` shortcuts (ADR-0005).
+    #[cfg(any(test, feature = "fixture"))]
+    pub(crate) fn preload_for_fixture(&self, url: &str, bytes: &[u8]) -> Option<PathBuf> {
+        let extension = image_extension(bytes)?;
+        self.store(url, bytes, extension, unix_now())
+    }
+
     /// Seeds one cached image for deterministic UI tests without any network.
     #[cfg(test)]
     pub(crate) fn preload_for_test(&self, url: &str, bytes: &[u8]) -> Option<PathBuf> {
-        let extension = image_extension(bytes)?;
-        self.store(url, bytes, extension, unix_now())
+        self.preload_for_fixture(url, bytes)
+    }
+
+    /// Seeds several cached images through the cache's own object/index
+    /// persistence path for isolated fixtures and seeded screenshots.
+    #[cfg(any(test, feature = "fixture"))]
+    pub(crate) fn seed_fixture_images(
+        app_data: &AppDataDir,
+        entries: &[(&str, &[u8])],
+    ) -> Result<(), String> {
+        let cache = Self::open_configured(app_data, None);
+        for (url, bytes) in entries {
+            if cache.preload_for_fixture(url, bytes).is_none() {
+                return Err(format!("无法预置夹具图片缓存：{url}"));
+            }
+        }
+        Ok(())
     }
 
     /// Persists pending cache-hit access timestamps immediately.

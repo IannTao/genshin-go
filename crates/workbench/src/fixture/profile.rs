@@ -295,6 +295,7 @@ pub fn ProfileHost(cx: Scope<ProfileHostEvent>) -> impl IntoElement {
         #[cfg(target_os = "windows")]
         wish_sync: None,
         image_cache_origin: Some(image_origin),
+        bridge_observers: super::bridge_observers(),
     };
     crate::launcher::install_bridge_runtime(runtime);
     effect(move || cx.emit(ProfileHostEvent::Ready));
