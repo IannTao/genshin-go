@@ -17,7 +17,6 @@ import {
   RarityBadge,
   RarityIcon,
   focusRing,
-  type BadgeTone,
 } from "../design/components";
 import {
   ICON_CHECK,
@@ -40,6 +39,7 @@ import {
 } from "../design/spacing";
 import { MOTION_HOVER_MS, MOTION_NONE_MS } from "../design/motion";
 import { p } from "../design/tokens";
+import { asBadgeTone } from "../design/tone";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { useIconPath } from "../iconLoader";
 import type {
@@ -399,27 +399,6 @@ export function SetFilterPopover(props: {
   );
 }
 
-function badgeTone(tone: string): BadgeTone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "positive":
-      return "positive";
-    case "negative":
-      return "negative";
-    case "info":
-      return "info";
-    case "warning":
-      return "warning";
-    case "highlight":
-      return "highlight";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
-
 /** Compact four-substat growth distribution for detail surfaces. */
 export function SubstatDistribution(props: {
   detail: InventoryArtifactDetail;
@@ -721,7 +700,7 @@ export function ItemInspector(props: {
                   >
                     <PillBadge
                       label={conclusion().label}
-                      tone={badgeTone(conclusion().tone)}
+                      tone={asBadgeTone(conclusion().tone)}
                     />
                     <If when={conclusion().targetLabel != null}>
                       <Text

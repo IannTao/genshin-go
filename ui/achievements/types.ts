@@ -1,11 +1,9 @@
 //! Typed projections crossed between the Rust achievements bridge and TSX.
 
+import type { Notice } from "../design/tone";
 import type { EncyclopediaCategoryKey } from "../encyclopedia/types";
 
-export interface AchievementNotice {
-  tone: "neutral" | "accent" | "warning" | "danger";
-  message: string;
-}
+export type AchievementNotice = Notice;
 
 export interface AchievementLinkRef {
   category: EncyclopediaCategoryKey;

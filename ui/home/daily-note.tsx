@@ -19,7 +19,6 @@ import {
   ProgressBar,
   SubtleCell,
   focusRing,
-  type BadgeTone,
 } from "../design/components";
 import {
   ICON_CHECK_CIRCLE,
@@ -42,25 +41,10 @@ import {
   SPACE_4,
 } from "../design/spacing";
 import { p } from "../design/tokens";
+import { asBadgeTone } from "../design/tone";
 import { BODY, CARD_HEADING, CONTROL, META, PAGE_TITLE } from "../design/typography";
 import { useIconPath } from "../iconLoader";
 import type { PageKey } from "../shell/navigation";
-
-function toBadgeTone(tone: string): BadgeTone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "positive":
-      return "positive";
-    case "warning":
-      return "warning";
-    case "danger":
-    case "negative":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
 
 /** Cached official item icon slot for one daily note metric row. */
 function DailyNoteSlotIcon(props: {
@@ -408,7 +392,7 @@ export function DailyNoteDetailDialog(props: {
           testID="home-note-detail-badge"
           textTestID="home-note-detail-badge-text"
           label={note().badgeLabel}
-          tone={toBadgeTone(note().badgeTone)}
+          tone={asBadgeTone(note().badgeTone)}
         />
       </View>
       <View
@@ -707,7 +691,7 @@ export function DailyNoteCard(props: {
           testID="home-note-badge"
           textTestID="home-note-badge-text"
           label={note().badgeLabel}
-          tone={toBadgeTone(note().badgeTone)}
+          tone={asBadgeTone(note().badgeTone)}
         />
         <View style={{ flex: 1, minWidth: 0 }} />
         <If when={!unbound()}>

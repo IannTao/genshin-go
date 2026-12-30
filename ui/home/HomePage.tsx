@@ -24,7 +24,6 @@ import {
   SubtleCell,
   ToggleSwitch,
   pushToast,
-  type BadgeTone,
 } from "../design/components";
 import {
   ICON_CHEVRON_RIGHT,
@@ -45,6 +44,7 @@ import {
   SPACE_7,
 } from "../design/spacing";
 import { p } from "../design/tokens";
+import { asBadgeTone } from "../design/tone";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { openNotificationCenter } from "../shell/notifications";
@@ -55,22 +55,6 @@ export interface HomePageProps {
   active: () => boolean;
   collapsed: boolean;
   onNavigate: (page: PageKey) => void;
-}
-
-function toBadgeTone(tone: string): BadgeTone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "positive":
-      return "positive";
-    case "warning":
-      return "warning";
-    case "danger":
-    case "negative":
-      return "danger";
-    default:
-      return "neutral";
-  }
 }
 
 function savedPathText(savedText: string): string {
@@ -712,7 +696,7 @@ function SignInCard(props: {
             testID="home-signin-badge"
             textTestID="home-signin-badge-text"
             label={signIn().badgeLabel}
-            tone={toBadgeTone(signIn().badgeTone)}
+            tone={asBadgeTone(signIn().badgeTone)}
           />
         </View>
         <If
@@ -1044,7 +1028,7 @@ function PresetCard(props: {
               testID="home-preset-badge"
               textTestID="home-preset-badge-text"
               label={preset().label}
-              tone={toBadgeTone(preset().tone)}
+              tone={asBadgeTone(preset().tone)}
             />
           </View>
         </View>

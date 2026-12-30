@@ -1,5 +1,8 @@
 //! Strongly typed native service bridge for the TSX owned-character page.
 //!
+//! Reactive publishing and listener lifecycle follow
+//! `docs/architecture/reactive-bridge.md` through `reactive_bridge`.
+//!
 //! Roster loading, encyclopedia item resolution, artifact warehouse queries,
 //! preset validation and in-game agent wear commands all stay in Rust. The
 //! bridge projects lightweight display rows to TSX and keeps the transient
@@ -18,6 +21,7 @@ use crate::presets::{
     auto_wear::{self, AutoWearSession},
 };
 use crate::profile::Profile;
+use crate::reactive_bridge::{self, ReactiveChannel};
 use crate::role_data::RoleDataRevisions;
 use crate::roster::{self, Character};
 use artifact_engine::{FarmControl, FarmProgress, ResourceEngine};
@@ -189,16 +193,11 @@ struct Shared {
 #[derive(Clone)]
 pub(crate) struct ProfileBridge(Rc<Shared>);
 
-#[derive(Clone, Default)]
-struct ListenerSlot {
-    token: u32,
-    listener: Option<Callback<Value>>,
-}
+pub(crate) struct ProfileChannel;
 
-thread_local! {
-    static BRIDGE: RefCell<Option<ProfileBridge>> = const { RefCell::new(None) };
-    static LISTENER: RefCell<ListenerSlot> = RefCell::new(ListenerSlot::default());
-    static NEXT_TOKEN: Cell<u32> = const { Cell::new(1) };
+impl ReactiveChannel for ProfileChannel {
+    type Bridge = ProfileBridge;
+    type Snapshot = Value;
 }
 
 #[cfg(all(any(test, feature = "fixture"), target_os = "windows"))]
@@ -377,12 +376,11 @@ impl ProfileBridge {
 
     /// Installs this bridge into the ambient native module slot.
     pub(crate) fn install(&self) {
-        BRIDGE.with(|slot| {
-            *slot.borrow_mut() = Some(self.clone());
-        });
+        reactive_bridge::install::<ProfileChannel>(self.clone());
     }
 
     /// Recomputes and caches the first snapshot while the native reactive context is active.
+    #[cfg(test)]
     pub(crate) fn prime_cache(&self) {
         *self.0.cached_snapshot.borrow_mut() = Some(self.compute_snapshot());
     }
@@ -3290,7 +3288,7 @@ fn read_current_preset(target: &Target, preset_id: i64) -> Option<Preset> {
 }
 
 fn current_bridge() -> Option<ProfileBridge> {
-    BRIDGE.with(|slot| slot.borrow().clone())
+    reactive_bridge::current_bridge::<ProfileChannel>()
 }
 
 fn planner_context(bridge: &ProfileBridge) -> Result<(String, LocalDb), String> {
@@ -3312,13 +3310,7 @@ fn planner_context(bridge: &ProfileBridge) -> Result<(String, LocalDb), String> 
 }
 
 fn current_snapshot() -> Value {
-    current_bridge().map_or_else(empty_snapshot, |bridge| bridge.snapshot())
-}
-
-fn cached_current_snapshot() -> Value {
-    current_bridge().map_or_else(empty_snapshot, |bridge| {
-        bridge.cached_snapshot().unwrap_or_else(empty_snapshot)
-    })
+    reactive_bridge::current::<ProfileChannel>(empty_snapshot(), ProfileBridge::snapshot)
 }
 
 fn empty_snapshot() -> Value {
@@ -3334,34 +3326,16 @@ fn empty_snapshot() -> Value {
 }
 
 fn with_bridge(change: impl FnOnce(&ProfileBridge)) -> Value {
-    let Some(bridge) = current_bridge() else {
-        return empty_snapshot();
-    };
-    change(&bridge);
-    bridge.snapshot()
+    reactive_bridge::with_bridge::<ProfileChannel>(
+        empty_snapshot(),
+        change,
+        ProfileBridge::snapshot,
+    )
 }
 
 /// Installs the effect that forwards external profile changes to the TSX listener.
 pub(crate) fn mount_notifications() {
-    let last = stored(Option::<Value>::None);
-    effect(move || {
-        let listener = LISTENER.with(|slot| slot.borrow().listener.clone());
-        let Some(bridge) = current_bridge() else {
-            return;
-        };
-        let snapshot = bridge.snapshot();
-        let changed = last.with(|previous| {
-            if previous.as_ref() == Some(&snapshot) {
-                false
-            } else {
-                *previous = Some(snapshot.clone());
-                true
-            }
-        });
-        if changed && let Some(listener) = listener {
-            listener.post(snapshot);
-        }
-    });
+    reactive_bridge::mount_notifications::<ProfileChannel>(ProfileBridge::snapshot);
 }
 
 /// Native owned-character roster and growth-plan service.
@@ -3374,33 +3348,22 @@ pub struct NativeProfile;
     reason = "native module actions receive request arguments by value from TSX"
 )]
 impl NativeProfile {
-    /// Subscribes to profile changes and returns the subscription token with the cached snapshot.
-    pub(crate) fn subscribe(listener: Callback<Value>) -> Value {
-        let token = NEXT_TOKEN.with(|next| {
-            let token = next.get();
-            next.set(token.wrapping_add(1).max(1));
-            token
-        });
-        LISTENER.with(|slot| {
-            *slot.borrow_mut() = ListenerSlot {
-                token,
-                listener: Some(listener),
-            };
-        });
+    /// Subscribes to profile changes and returns the subscription token with the current snapshot.
+    pub(crate) fn subscribe(listener: Callback<Value>, _cx: &mut ModuleCx) -> Value {
+        let (token, snapshot) = reactive_bridge::subscribe::<ProfileChannel>(
+            listener,
+            empty_snapshot(),
+            ProfileBridge::snapshot,
+        );
         json!({
             "token": token,
-            "snapshot": cached_current_snapshot(),
+            "snapshot": snapshot,
         })
     }
 
     /// Releases the listener registered under `token`.
-    pub(crate) fn unsubscribe(token: u32) {
-        LISTENER.with(|slot| {
-            let mut current = slot.borrow_mut();
-            if current.token == token {
-                *current = ListenerSlot::default();
-            }
-        });
+    pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
+        reactive_bridge::unsubscribe::<ProfileChannel>(token);
     }
 
     /// Selects one roster character and opens its detail view.

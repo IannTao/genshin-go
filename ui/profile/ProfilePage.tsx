@@ -1,7 +1,7 @@
 //! TSX owned-character page: my characters, growth plans, artifact presets and wear.
 
 import { View } from "nsh";
-import { effect, Scroll, cleanup, signal, windowSize } from "nsh";
+import { effect, Scroll, signal, windowSize } from "nsh";
 import {
   AlertBanner,
   Button,
@@ -23,7 +23,9 @@ import {
 import { p } from "../design/tokens";
 import { ICON_REFRESH } from "../design/icons";
 import type { PageKey } from "../shell/navigation";
-import { selectProfileCharacter, subscribeProfile, unsubscribeProfile } from "./bridge";
+import { useNativeStore } from "../shell/native-store";
+import { profileStore } from "../shell/native-stores";
+import { selectProfileCharacter } from "./bridge";
 import { GrowthPanel } from "./GrowthPanel";
 import { PresetsTab } from "./PresetsTab";
 import { RosterPanel } from "./RosterPanel";
@@ -42,7 +44,8 @@ export interface ProfilePageProps {
 
 /** TSX owned-character page kept mounted while other pages are shown. */
 export function ProfilePage(props: ProfilePageProps) {
-  const snapshot = signal<ProfileSnapshot>(emptyProfileSnapshot());
+  const fallbackSnapshot = emptyProfileSnapshot();
+  const snapshot = () => profileStore.snapshot() ?? fallbackSnapshot;
   const tab = signal<ProfileTab>("roster");
   const growthFocus = signal<string | null>(null);
   const presetFocus = signal<string | null>(null);
@@ -55,7 +58,9 @@ export function ProfilePage(props: ProfilePageProps) {
     if (next.tab === "growth") growthFocus.set(null);
     props.onIntentConsumed?.();
   });
-  const apply = (next: ProfileSnapshot) => snapshot.set(next);
+  const apply = (next: ProfileSnapshot) => {
+    profileStore.apply(next);
+  };
   const run = (action: Promise<ProfileSnapshot>) => {
     selectionToken += 1;
     pendingIdentity.set(null);
@@ -90,9 +95,7 @@ export function ProfilePage(props: ProfilePageProps) {
     );
   };
 
-  const subscription = subscribeProfile((next) => snapshot.set(next));
-  snapshot.set(subscription.snapshot);
-  cleanup(() => unsubscribeProfile(subscription.token));
+  useNativeStore(profileStore);
 
   const activeUid = () => snapshot().activeUid;
   const pageActive = () => props.active?.() ?? true;

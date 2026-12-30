@@ -2,7 +2,7 @@
 //! bridge — General & Startup, Storage & Data, App Updates, About & Thanks.
 
 import type { JSX, ViewRef } from "nsh";
-import { Clipboard, Scroll, Text, View, effect, signal, windowSize } from "nsh";
+import { Clipboard, Scroll, Text, View, cleanup, signal, windowSize } from "nsh";
 import { NativeSettings, type SettingsSnapshot } from "genshin-go/native";
 import {
   Button,
@@ -40,7 +40,9 @@ import {
   SPACE_4,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
+import { asTone, isAlertTone } from "../design/tone";
+import { settingsStore } from "./native-stores";
 import { BODY, CONTROL, META } from "../design/typography";
 import { ICON_COPY, ICON_FOLDER, ICON_REFRESH } from "../design/icons";
 import { pushNotification } from "../shell/notifications";
@@ -105,24 +107,6 @@ interface SettingsActions {
   performResetEncyclopedia: () => void;
   setImageCacheLimit: (limitMb: number) => void;
   clearImageCache: () => void;
-}
-
-function receiptTone(tone: string | undefined): Tone {
-  switch (tone) {
-    case "accent":
-    case "positive":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
-
-function isAlertTone(tone: string | undefined): boolean {
-  return tone === "danger" || tone === "warning";
 }
 
 interface AlertEntry {
@@ -1632,8 +1616,8 @@ function AboutTab(
 
 export function SettingsPage(props: { collapsed: boolean }) {
   const tab = signal<TabKey>("general");
-  const snapshot = signal<SettingsSnapshot | null>(null);
-  const draftsReady = signal(false);
+  const snapshot = settingsStore.snapshot;
+  let draftsReady = false;
   const widthDraft = signal("1920");
   const heightDraft = signal("1280");
   const resetUpdateOpen = signal(false);
@@ -1668,7 +1652,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
   ) => {
     const meta = dataReceiptMeta(kind, message);
     pushNotification({
-      tone: receiptTone(tone),
+      tone: asTone(tone),
       title: meta.title,
       message,
       source: "settings",
@@ -1692,7 +1676,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
     const nextLogin = next.general.login.message;
     if (nextLogin && nextLogin.message !== beforeLogin) {
       pushNotification({
-        tone: receiptTone(nextLogin.tone),
+        tone: asTone(nextLogin.tone),
         title: "开机自启",
         message: nextLogin.message,
         source: "settings",
@@ -1704,7 +1688,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
     const nextAdmin = next.general.admin.notice;
     if (nextAdmin && nextAdmin.message !== beforeAdmin) {
       pushNotification({
-        tone: receiptTone(nextAdmin.tone),
+        tone: asTone(nextAdmin.tone),
         title: "管理员启动",
         message: nextAdmin.message,
         source: "settings",
@@ -1716,7 +1700,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
     const nextUpdateMessage = next.update.message;
     if (nextUpdateMessage && nextUpdateMessage.message !== beforeUpdateMessage) {
       pushNotification({
-        tone: receiptTone(nextUpdateMessage.tone),
+        tone: asTone(nextUpdateMessage.tone),
         title: "应用更新",
         message: nextUpdateMessage.message,
         source: "settings",
@@ -1746,7 +1730,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
       (nextRefresh.message !== beforeRefresh || refreshFinished)
     ) {
       pushNotification({
-        tone: receiptTone(nextRefresh.tone),
+        tone: asTone(nextRefresh.tone),
         title: "游戏资料包",
         message: nextRefresh.message,
         source: "settings",
@@ -1758,7 +1742,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
     const nextImage = next.library.imageMessage;
     if (nextImage && nextImage.message !== beforeImage) {
       pushNotification({
-        tone: receiptTone(nextImage.tone),
+        tone: asTone(nextImage.tone),
         title: "图片缓存",
         message: nextImage.message,
         source: "settings",
@@ -1767,19 +1751,21 @@ export function SettingsPage(props: { collapsed: boolean }) {
     }
   };
 
+  cleanup(
+    settingsStore.watch((next) => {
+      if (!draftsReady) {
+        draftsReady = true;
+        widthDraft.set(String(next.general.windowWidth));
+        heightDraft.set(String(next.general.windowHeight));
+        handledDataRevision = next.revision;
+      }
+      const previous = previousSnapshot;
+      if (previous) reportChanges(previous, next);
+      previousSnapshot = next;
+    }),
+  );
   const apply = (next: SettingsSnapshot) => {
-    const current = snapshot();
-    if (current && next.revision < current.revision) return;
-    const previous = previousSnapshot;
-    snapshot.set(next);
-    if (!draftsReady()) {
-      draftsReady.set(true);
-      widthDraft.set(String(next.general.windowWidth));
-      heightDraft.set(String(next.general.windowHeight));
-      handledDataRevision = next.revision;
-    }
-    if (previous) reportChanges(previous, next);
-    previousSnapshot = next;
+    settingsStore.apply(next);
   };
 
   const run = (action: Promise<SettingsSnapshot>) => {
@@ -1795,7 +1781,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
         const notice = next.general.windowMessage;
         if (notice) {
           pushNotification({
-            tone: receiptTone(notice.tone),
+            tone: asTone(notice.tone),
             title: "窗口大小",
             message: notice.message,
             source: "settings",
@@ -1900,7 +1886,7 @@ export function SettingsPage(props: { collapsed: boolean }) {
           const notice = next.general.advancedMessage;
           if (notice) {
             pushNotification({
-              tone: receiptTone(notice.tone),
+              tone: asTone(notice.tone),
               title: "更新状态",
               message: notice.message,
               source: "settings",
@@ -1931,33 +1917,6 @@ export function SettingsPage(props: { collapsed: boolean }) {
     setImageCacheLimit: (limitMb) => run(NativeSettings.setImageCacheLimit(limitMb)),
     clearImageCache: () => run(NativeSettings.clearImageCache()),
   };
-
-  effect(() => {
-    let active = true;
-    let token: number | null = null;
-    let delivered = false;
-    NativeSettings.subscribe((next) => {
-      delivered = true;
-      if (active) apply(next);
-    })
-      .then((subscription) => {
-        if (!active) {
-          NativeSettings.unsubscribe(subscription.token);
-          return;
-        }
-        token = subscription.token;
-        if (!delivered) apply(subscription.snapshot);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      if (token !== null) {
-        const current = token;
-        token = null;
-        NativeSettings.unsubscribe(current);
-      }
-    };
-  });
 
   return (
     <View style={{ flex: 1, minHeight: 0, minWidth: 0, backgroundColor: p().paper }}>

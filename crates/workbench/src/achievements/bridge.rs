@@ -1,5 +1,8 @@
 //! Strongly typed projection bridge for the TSX achievement management page.
 //!
+//! Notice, tone and page-window projections follow
+//! `docs/architecture/reactive-bridge.md`.
+//!
 //! The offline catalog, record merge, filters, group search and paging all run
 //! in Rust. TSX receives one lightweight page projection plus toggles, UIAF
 //! import/export actions and small dialog metadata.
@@ -8,11 +11,11 @@ use super::{
     archive::{Archive, Record},
     store,
 };
-use crate::tone::Tone;
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data},
-    error_text::{Notice, danger},
+    error_text::{Notice, danger, notice_value},
     local_db::{ArchiveBucket, LocalDb},
+    page_window::PageWindow,
 };
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
@@ -80,19 +83,9 @@ fn bridge() -> AchievementsState {
         })
 }
 
-fn notice_json(notice: &Notice) -> Value {
-    let tone = match notice.tone() {
-        Tone::Neutral => "neutral",
-        Tone::Accent => "accent",
-        Tone::Warning => "warning",
-        Tone::Danger => "danger",
-    };
-    json!({ "tone": tone, "message": notice.message() })
-}
-
 fn danger_json(message: impl AsRef<str>) -> Value {
     let notice = danger(message);
-    notice_json(&notice)
+    notice_value(&notice)
 }
 
 #[derive(Clone)]
@@ -963,12 +956,6 @@ fn group_json(entries: &Entries, id: u32, matching: &[Row], data: Option<&Data>)
     })
 }
 
-fn page_window(total: usize, per_page: usize, page: usize) -> (usize, usize) {
-    let pages = total.div_ceil(per_page).max(1);
-    let page = page.min(pages - 1);
-    (page, pages)
-}
-
 fn catalog_json(
     version: &str,
     total_achievements: usize,
@@ -1095,12 +1082,12 @@ impl AchievementsBridge {
             .and_then(|value| usize::try_from(value).ok())
             .unwrap_or(PAGE_SIZE)
             .clamp(1, MAX_PAGE_SIZE);
-        let (page, page_count) = page_window(scope.groups.len(), page_size, requested_page);
-        let start = page * page_size;
-        let end = (start + page_size).min(scope.groups.len());
+        let window = PageWindow::new(scope.groups.len(), page_size, requested_page);
+        let page = window.index;
+        let page_count = window.pages;
         let groups = scope
             .groups
-            .get(start..end)
+            .get(window.start..window.end)
             .unwrap_or(&[])
             .iter()
             .map(|(id, matching)| group_json(&entries, *id, matching, Some(data.as_ref())))
@@ -1284,7 +1271,7 @@ impl AchievementsBridge {
             .trim_matches('"');
         if path.is_empty() {
             let notice = Notice::warning("请先选择 UIAF 文件");
-            return json!({ "ok": false, "message": notice_json(&notice) });
+            return json!({ "ok": false, "message": notice_value(&notice) });
         }
         let archive = match Archive::read(Path::new(path)) {
             Ok(archive) => Rc::new(archive),
@@ -1380,13 +1367,13 @@ impl AchievementsBridge {
         };
         let Some(uid) = uid.filter(|uid| !uid.trim().is_empty()) else {
             let notice = danger("导入失败：请选择导入目标 UID");
-            return json!({ "ok": false, "message": notice_json(&notice) });
+            return json!({ "ok": false, "message": notice_value(&notice) });
         };
         let preview = match store::preview(&db, &uid, &pending.archive) {
             Ok(preview) => preview,
             Err(error) => {
                 let notice = danger(format!("导入失败：{error}"));
-                return json!({ "ok": false, "message": notice_json(&notice) });
+                return json!({ "ok": false, "message": notice_value(&notice) });
             }
         };
         if !preview.has_changes() {
@@ -1400,7 +1387,7 @@ impl AchievementsBridge {
                 "changed": false,
                 "summary": preview.summary(),
                 "overlap": preview.overlap(),
-                "message": notice_json(&notice),
+                "message": notice_value(&notice),
             });
         }
         match store::import(&db, &preview) {
@@ -1420,12 +1407,12 @@ impl AchievementsBridge {
                     "backupPath": backup.display().to_string(),
                     "summary": preview.summary(),
                     "overlap": preview.overlap(),
-                    "message": notice_json(&notice),
+                    "message": notice_value(&notice),
                 })
             }
             Err(error) => {
                 let notice = danger(format!("导入失败：{error}"));
-                json!({ "ok": false, "message": notice_json(&notice) })
+                json!({ "ok": false, "message": notice_value(&notice) })
             }
         }
     }
@@ -1458,18 +1445,18 @@ impl AchievementsBridge {
             });
         let Some(uid) = uid else {
             let notice = danger("请先选择游戏 UID");
-            return json!({ "ok": false, "message": notice_json(&notice) });
+            return json!({ "ok": false, "message": notice_value(&notice) });
         };
         let folder = db.app_data().bucket_dir(ArchiveBucket::AchievementExports);
         match store::export(&db, &uid, &folder) {
             Ok(path) => {
                 let notice =
                     Notice::success(format!("UID {uid} 的 UIAF 已导出：{}", path.display()));
-                json!({ "ok": true, "path": path.display().to_string(), "message": notice_json(&notice) })
+                json!({ "ok": true, "path": path.display().to_string(), "message": notice_value(&notice) })
             }
             Err(error) => {
                 let notice = danger(format!("导出失败：{error}"));
-                json!({ "ok": false, "message": notice_json(&notice) })
+                json!({ "ok": false, "message": notice_value(&notice) })
             }
         }
     }
@@ -1482,7 +1469,7 @@ impl AchievementsBridge {
             json!({ "ok": true })
         } else {
             let notice = Notice::warning("无法打开浏览器，请检查默认浏览器设置后重试。");
-            json!({ "ok": false, "message": notice_json(&notice) })
+            json!({ "ok": false, "message": notice_value(&notice) })
         }
     }
 }

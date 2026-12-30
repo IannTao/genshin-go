@@ -178,9 +178,7 @@ fn with_bridge_harness_port<T>(
             auto_wear,
         );
         bridge.install();
-        let result = test(&bridge, profile_signal, revisions);
-        BRIDGE.with(|slot| *slot.borrow_mut() = None);
-        result
+        test(&bridge, profile_signal, revisions)
     });
     owner.dispose();
     result

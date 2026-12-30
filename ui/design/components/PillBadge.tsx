@@ -10,18 +10,9 @@ import { RADIUS_CAPSULE, SPACE_1, SPACE_2 } from "../spacing";
 import { p } from "../tokens";
 import { META } from "../typography";
 
-export type BadgeTone =
-  | "neutral"
-  | "accent"
-  | "positive"
-  | "negative"
-  | "info"
-  | "warning"
-  | "highlight"
-  | "danger"
-  | "pending"
-  | "limited"
-  | "offBanner";
+import type { BadgeTone } from "../tone";
+
+export type { BadgeTone } from "../tone";
 
 interface BadgeLook {
   background: string;

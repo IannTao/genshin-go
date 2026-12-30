@@ -4,6 +4,9 @@
 //! TSX modules must read colors from `palette()` here instead of writing raw
 //! hex values or rgb()/hsl() expressions.
 import { colorScheme } from "nsh";
+import type { Tone } from "./tone";
+
+export type { Tone } from "./tone";
 
 export interface Palette {
   paper: string;
@@ -319,8 +322,6 @@ export const DARK: Palette = {
     "#8aa9c4",
   ],
 };
-
-export type Tone = "neutral" | "accent" | "warning" | "danger";
 
 /** Reactive palette for the current effective light/dark appearance. */
 export function p(): Palette {

@@ -1,15 +1,12 @@
 //! The TSX desktop workbench shell: hidden title bar, navigation rail,
 //! account card, global notification bar and the routed TSX pages.
 
-import { LayoutAnimation, Scroll, Text, View, colorScheme, effect, reduceMotion, setColorScheme, signal } from "nsh";
+import { LayoutAnimation, Scroll, Text, View, cleanup, colorScheme, reduceMotion, setColorScheme, signal } from "nsh";
 import { TitleBar, Button as BaseButton } from "nsh/base";
 import {
-  NativeAccount,
   NativeHomeGame,
   NativeSettings,
-  type AccountSnapshot,
   type HomeGameSnapshot,
-  type HomeGameSubscription,
   type SettingsSnapshot,
 } from "genshin-go/native";
 import {
@@ -42,18 +39,24 @@ import {
   TOPBAR_HEIGHT,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
+import { asTone } from "../design/tone";
 import { BODY, CONTROL, META } from "../design/typography";
 import { MOTION_LAYOUT_MS } from "../design/motion";
 import { AccountPage } from "../account/AccountPage";
 import { MAIN_PAGES, PAGES, type PageKey } from "./navigation";
-import { GlobalNotificationBar } from "./notifications";
 import {
   NotificationCenter,
   observeHomeGameSnapshot,
 } from "./notification-center";
+import {
+  accountStore,
+  homeGameStore,
+  resetNativeStores,
+  settingsStore,
+} from "./native-stores";
+import { useNativeStore } from "./native-store";
 import { PluginsPage } from "../plugins/PluginsPage";
 import { SettingsPage } from "./SettingsPage";
-import { UidContext } from "./uid";
 import { AchievementsPage } from "../achievements/AchievementsPage";
 import { EncyclopediaPage } from "../encyclopedia/EncyclopediaPage";
 import { WishesPage } from "../wishes/WishesPage";
@@ -84,21 +87,6 @@ interface AccountSummary {
   tone: Tone;
   statusTitle: string;
   statusSubtitle: string;
-}
-
-function asTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-    case "positive":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-    case "negative":
-      return "danger";
-    default:
-      return "neutral";
-  }
 }
 
 function TopBar(props: {
@@ -451,10 +439,13 @@ export function AppShell() {
   const profileIntent = signal<{ tab: "roster" | "growth"; nonce: number } | null>(null);
   let profileIntentSeq = 0;
   const runtimeReady = signal(true);
-  const homeSnapshot = signal<HomeGameSnapshot>(
-    NativeHomeGame.emptySnapshot() as HomeGameSnapshot,
-  );
+  const emptyHomeSnapshot = NativeHomeGame.emptySnapshot() as HomeGameSnapshot;
+  const homeSnapshot = () => homeGameStore.snapshot() ?? emptyHomeSnapshot;
   let previousHomeSnapshot: HomeGameSnapshot | null = null;
+  resetNativeStores();
+  useNativeStore(homeGameStore);
+  useNativeStore(settingsStore);
+  useNativeStore(accountStore);
 
   const navigate = (next: PageKey) => {
     if (page() !== next) {
@@ -617,53 +608,24 @@ export function AppShell() {
     }
   };
 
-  effect(() => {
-    let active = true;
-    let homeToken: number | null = null;
-    let homeDelivered = false;
-    const applyHomeSnapshot = (next: HomeGameSnapshot) => {
+  cleanup(
+    homeGameStore.watch((next) => {
       observeHomeGameSnapshot(previousHomeSnapshot, next);
       previousHomeSnapshot = next;
-      homeSnapshot.set(next);
-    };
-    NativeHomeGame.subscribe((next: HomeGameSnapshot) => {
-      homeDelivered = true;
-      if (active) applyHomeSnapshot(next);
-    })
-      .then((subscription: HomeGameSubscription) => {
-        if (!active) {
-          NativeHomeGame.unsubscribe(subscription.token);
-          return;
-        }
-        homeToken = subscription.token;
-        if (!homeDelivered) applyHomeSnapshot(subscription.snapshot);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      if (homeToken !== null) {
-        const token = homeToken;
-        homeToken = null;
-        NativeHomeGame.unsubscribe(token);
-      }
-    };
-  });
+    }),
+  );
 
   const applyHomeGame = (action: Promise<HomeGameSnapshot>) => {
     action
       .then((next) => {
-        homeSnapshot.set(next);
+        homeGameStore.apply(next);
       })
       .catch(() => {});
   };
 
-  effect(() => {
-    let active = true;
-    let settingsToken: number | null = null;
-    let accountToken: number | null = null;
-    let settingsDelivered = false;
-    let accountDelivered = false;
-    const applyAccountSnapshot = (next: AccountSnapshot) => {
+  cleanup(settingsStore.watch((next) => applySettings(next)));
+  cleanup(
+    accountStore.watch((next) => {
       const sidebar = next.sidebar;
       applyAccount({
         title: sidebar.title,
@@ -672,47 +634,8 @@ export function AppShell() {
         statusTitle: sidebar.statusTitle,
         statusSubtitle: sidebar.statusSubtitle,
       });
-    };
-    NativeSettings.subscribe((next: SettingsSnapshot) => {
-      settingsDelivered = true;
-      if (active) applySettings(next);
-    })
-      .then((subscription) => {
-        if (!active) {
-          NativeSettings.unsubscribe(subscription.token);
-          return;
-        }
-        settingsToken = subscription.token;
-        if (!settingsDelivered) applySettings(subscription.snapshot);
-      })
-      .catch(() => {});
-    NativeAccount.subscribe((next: AccountSnapshot) => {
-      accountDelivered = true;
-      if (active) applyAccountSnapshot(next);
-    })
-      .then((subscription) => {
-        if (!active) {
-          NativeAccount.unsubscribe(subscription.token);
-          return;
-        }
-        accountToken = subscription.token;
-        if (!accountDelivered) applyAccountSnapshot(subscription.snapshot);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      if (settingsToken !== null) {
-        const token = settingsToken;
-        settingsToken = null;
-        NativeSettings.unsubscribe(token);
-      }
-      if (accountToken !== null) {
-        const token = accountToken;
-        accountToken = null;
-        NativeAccount.unsubscribe(token);
-      }
-    };
-  });
+    }),
+  );
 
   const toggleSidebar = () => {
     const next = !collapsed();
@@ -726,7 +649,9 @@ export function AppShell() {
     }
     collapsed.set(next);
     NativeSettings.setSidebarCollapsed(next)
-      .then((snapshot: SettingsSnapshot) => applySettings(snapshot))
+      .then((snapshot: SettingsSnapshot) => {
+        if (settingsStore.apply(snapshot)) applySettings(snapshot);
+      })
       .catch(() => {});
   };
 
@@ -735,13 +660,14 @@ export function AppShell() {
     theme.set(next);
     setColorScheme(next);
     NativeSettings.setTheme(next)
-      .then((snapshot: SettingsSnapshot) => applySettings(snapshot))
+      .then((snapshot: SettingsSnapshot) => {
+        if (settingsStore.apply(snapshot)) applySettings(snapshot);
+      })
       .catch(() => {});
   };
 
   return (
-    <UidContext.Provider value={uid}>
-      <EncyclopediaNavigationContext.Provider value={encyclopediaNavigation}>
+    <EncyclopediaNavigationContext.Provider value={encyclopediaNavigation}>
       <View
         testID="launcher-root"
         style={{
@@ -779,7 +705,6 @@ export function AppShell() {
               backgroundColor: p().paper,
             }}
           >
-            <GlobalNotificationBar />
             <View style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative" }}>
               <View
                 style={{
@@ -922,7 +847,6 @@ export function AppShell() {
         </View>
         <ToastStack />
       </View>
-      </EncyclopediaNavigationContext.Provider>
-    </UidContext.Provider>
+    </EncyclopediaNavigationContext.Provider>
   );
 }

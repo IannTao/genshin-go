@@ -1,5 +1,8 @@
 //! Native account service bridge consumed by the TSX account page.
 //!
+//! Reactive publishing and listener lifecycle follow
+//! `docs/architecture/reactive-bridge.md` through `reactive_bridge`.
+//!
 //! The bridge exposes one complete read model (`AccountSnapshot`) and
 //! fire-and-forget actions over `genshin-go/native`. Actions return the
 //! resulting snapshot so presses render the updated state at once, while the
@@ -10,26 +13,16 @@
 use super::overview;
 use super::{AccountControls, Scan, qr_image};
 use crate::community_sign_in::CommunitySignIn;
-use crate::error_text::{Notice, danger};
+use crate::error_text::{Notice, NoticeSnapshot, danger};
 use crate::game_sign_in::GameSignIn;
 use crate::launcher::MiyoushePort;
 use crate::local_db::LocalDb;
 use crate::profile::{Profile, validate_uid};
+use crate::reactive_bridge::{self, ReactiveChannel};
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
-use crate::tone::Tone;
 use nsh_core::prelude::*;
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-
-/// Player-facing notice crossed to the TSX account page.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub(crate) struct NoticeSnapshot {
-    /// Semantic tone: `neutral`, `accent`, `warning` or `danger`.
-    pub tone: String,
-    /// Player-facing message.
-    pub message: String,
-}
 
 /// One primary action offered in the account page header.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -373,14 +366,11 @@ pub(crate) struct AccountBridge {
     history_managing: Signal<bool>,
 }
 
-#[derive(Clone, Default)]
-struct BridgeSlot(Option<AccountBridge>);
+pub(crate) struct AccountChannel;
 
-#[derive(Clone, Default)]
-struct ListenerSlot(Vec<(u32, Callback<AccountSnapshot>)>);
-
-thread_local! {
-    static NEXT_LISTENER_TOKEN: Cell<u32> = const { Cell::new(1) };
+impl ReactiveChannel for AccountChannel {
+    type Bridge = AccountBridge;
+    type Snapshot = AccountSnapshot;
 }
 
 /// Result of subscribing a listener; the token releases only this listener.
@@ -428,7 +418,7 @@ impl AccountBridge {
 
     /// Installs the bridge into the current app surface for module calls.
     pub(crate) fn install(&self) {
-        global::<BridgeSlot>().set(BridgeSlot(Some(self.clone())));
+        reactive_bridge::install::<AccountChannel>(self.clone());
     }
 
     #[expect(
@@ -501,7 +491,7 @@ impl AccountBridge {
             sidebar,
             header,
             scan: scan_snapshot,
-            message: self.controls.message.get().as_ref().map(notice_snapshot),
+            message: self.controls.message.get().as_ref().map(Notice::snapshot),
             authorization,
             overview,
             spaces,
@@ -511,7 +501,7 @@ impl AccountBridge {
                 status_tone: community.status_tone.to_owned(),
                 reward_label: community.reward_label,
                 total_label: community.total_label,
-                notice: community.notice.as_ref().map(notice_snapshot),
+                notice: community.notice.as_ref().map(Notice::snapshot),
                 needs_renewal: community.needs_renewal,
                 retry_label: community.retry_label,
                 action_label: community.action_label,
@@ -536,7 +526,7 @@ impl AccountBridge {
                 visible: game.visible,
                 status_label: game.status_label,
                 status_tone: game.status_tone.to_owned(),
-                save_error: game.save_error.as_ref().map(notice_snapshot),
+                save_error: game.save_error.as_ref().map(Notice::snapshot),
                 character_uid: game.character_uid,
                 month_value: game.month_value,
                 reward_value: game.reward_value,
@@ -572,7 +562,7 @@ impl AccountBridge {
             .overview
             .refresh_notice_value()
             .as_ref()
-            .map(notice_snapshot);
+            .map(Notice::snapshot);
         if state.active_uid.is_none() && state.account.is_none() {
             return OverviewSnapshot {
                 empty: true,
@@ -693,7 +683,7 @@ impl AccountBridge {
                 .collect(),
             history_uid: active_uid,
             history_managing: self.history_managing.get(),
-            message: self.spaces_message.get().as_ref().map(notice_snapshot),
+            message: self.spaces_message.get().as_ref().map(Notice::snapshot),
         }
     }
 
@@ -889,61 +879,18 @@ fn data_overview_snapshot(
     }
 }
 
-fn notice_snapshot(notice: &Notice) -> NoticeSnapshot {
-    NoticeSnapshot {
-        tone: tone_key(notice.tone()).to_owned(),
-        message: notice.message().to_owned(),
-    }
-}
-
-const fn tone_key(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Neutral => "neutral",
-        Tone::Accent => "accent",
-        Tone::Warning => "warning",
-        Tone::Danger => "danger",
-    }
-}
-
 /// Installs the effect that forwards asynchronous account changes to the TSX
 /// listener. Call once while the native bridge host mounts.
 pub(crate) fn mount_notifications() {
-    let last = stored(Option::<AccountSnapshot>::None);
-    effect(move || {
-        let listeners = global::<ListenerSlot>().get().0;
-        let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
-            return;
-        };
-        let snapshot = bridge.snapshot();
-        let changed = last.with(|previous| {
-            if previous.as_ref() == Some(&snapshot) {
-                false
-            } else {
-                *previous = Some(snapshot.clone());
-                true
-            }
-        });
-        if changed {
-            for (_, listener) in &listeners {
-                listener.post(snapshot.clone());
-            }
-        }
-    });
-}
-
-fn current_snapshot() -> AccountSnapshot {
-    global::<BridgeSlot>()
-        .get_untracked()
-        .0
-        .map_or_else(AccountSnapshot::default, |bridge| bridge.snapshot())
+    reactive_bridge::mount_notifications::<AccountChannel>(AccountBridge::snapshot);
 }
 
 fn with_bridge(change: impl FnOnce(&AccountBridge)) -> AccountSnapshot {
-    let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
-        return AccountSnapshot::default();
-    };
-    change(&bridge);
-    bridge.snapshot()
+    reactive_bridge::with_bridge::<AccountChannel>(
+        AccountSnapshot::default(),
+        change,
+        AccountBridge::snapshot,
+    )
 }
 
 #[module]
@@ -957,25 +904,17 @@ impl NativeAccount {
         listener: Callback<AccountSnapshot>,
         _cx: &mut ModuleCx,
     ) -> AccountSubscription {
-        let token = NEXT_LISTENER_TOKEN.with(|next| {
-            let token = next.get();
-            next.set(token.wrapping_add(1).max(1));
-            token
-        });
-        let mut slot = global::<ListenerSlot>().get_untracked();
-        slot.0.push((token, listener));
-        global::<ListenerSlot>().set(slot);
-        AccountSubscription {
-            token,
-            snapshot: current_snapshot(),
-        }
+        let (token, snapshot) = reactive_bridge::subscribe::<AccountChannel>(
+            listener,
+            AccountSnapshot::default(),
+            AccountBridge::snapshot,
+        );
+        AccountSubscription { token, snapshot }
     }
 
     /// Releases the listener registered under `token`.
     pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
-        let mut slot = global::<ListenerSlot>().get_untracked();
-        slot.0.retain(|(id, _)| *id != token);
-        global::<ListenerSlot>().set(slot);
+        reactive_bridge::unsubscribe::<AccountChannel>(token);
     }
 
     /// Toggles the inline UID management drawer.

@@ -1,5 +1,7 @@
 //! Lightweight growth-plan projections and calculations consumed by the TSX page.
 //!
+//! Shared page-window projections follow `docs/architecture/reactive-bridge.md`.
+//!
 //! The catalog, per-level requirement math, stock comparison and persistence all
 //! remain in Rust; TSX receives only computed display rows and link identities.
 
@@ -7,6 +9,7 @@ use super::{CapturedStock, Catalog, Experience, Item, Kind, Plan, Progress, requ
 use crate::encyclopedia::{Data, EntryRef};
 use crate::error_text::{danger, local_db};
 use crate::local_db::LocalDb;
+use crate::page_window::PageWindow;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -191,13 +194,11 @@ pub(crate) fn search(data: &Data, kind_key: &str, query: &str, page: usize) -> V
         })
         .collect::<Vec<_>>();
     let total = matches.len();
-    let pages = total.div_ceil(PAGE_SIZE).max(1);
-    let page = page.min(pages - 1);
-    let start = page.saturating_mul(PAGE_SIZE);
-    let end = start.saturating_add(PAGE_SIZE).min(total);
-    let items = matches
-        .get(start..end)
-        .unwrap_or(&[])
+    let window = PageWindow::new(total, PAGE_SIZE, page);
+    let page = window.index;
+    let pages = window.pages;
+    let items = window
+        .slice(&matches)
         .iter()
         .map(|item| {
             json!({

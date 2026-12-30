@@ -1,11 +1,9 @@
+import type { Notice } from "../tone";
 import { AlertBanner } from "./AlertBanner";
 import { noticeTone } from "./internal";
 
 /** Structural notice shape shared by native bridge notice projections. */
-export interface NoticeValue {
-  tone: string;
-  message: string;
-}
+export type NoticeValue = Notice;
 
 /**
  * Renders a bridge `{ tone, message }` notice through the shared AlertBanner.

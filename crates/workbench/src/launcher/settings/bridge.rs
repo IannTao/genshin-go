@@ -1,5 +1,8 @@
 //! Native settings service bridge consumed by the TSX Settings page.
 //!
+//! Reactive publishing and listener lifecycle follow
+//! `docs/architecture/reactive-bridge.md` through `reactive_bridge`.
+//!
 //! The bridge exposes one read model (`SettingsSnapshot`) and fire-and-forget
 //! actions over `genshin-go/native`. Actions return the resulting snapshot so
 //! presses render the persisted state at once, while the mounted workbench
@@ -15,25 +18,15 @@ use super::format_megabytes;
 use super::{format_time, megabyte, progress_percent};
 #[cfg(target_os = "windows")]
 use crate::app_update::UpdatePhase;
-use crate::error_text::Notice;
+use crate::error_text::{Notice, NoticeSnapshot};
 #[cfg(target_os = "windows")]
 use crate::image_cache::CacheLimit;
-use crate::tone::Tone;
+use crate::reactive_bridge::{self, ReactiveChannel};
 use genshin_go_core::settings::{
     LogLevel, OnCloseBehavior, ThemePreference, UpdateChannel, WindowSettings,
 };
 use nsh_core::prelude::*;
-use std::cell::Cell;
 use std::rc::Rc;
-
-/// Player-facing notice crossed to the TSX settings page.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub(crate) struct BridgeNotice {
-    /// Semantic tone: `neutral`, `accent`, `warning` or `danger`.
-    pub tone: String,
-    /// Player-facing message.
-    pub message: String,
-}
 
 /// Login-item state shown in the startup card.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -45,7 +38,7 @@ pub(crate) struct LoginItemSnapshot {
     /// Player-facing explanation of the current login-item state.
     pub status_text: String,
     /// Optional operation error or progress notice.
-    pub message: Option<BridgeNotice>,
+    pub message: Option<NoticeSnapshot>,
 }
 
 /// Administrator-launch state shown in the startup card.
@@ -58,7 +51,7 @@ pub(crate) struct AdminLaunchSnapshot {
     /// Player-facing explanation of the elevation state.
     pub status_text: String,
     /// Optional elevation result notice.
-    pub notice: Option<BridgeNotice>,
+    pub notice: Option<NoticeSnapshot>,
     /// Whether the explicit administrator restart action can run now.
     pub can_restart: bool,
 }
@@ -77,9 +70,9 @@ pub(crate) struct GeneralSnapshot {
     /// Saved window height in points.
     pub window_height: u32,
     /// Transient window-size save notice.
-    pub window_message: Option<BridgeNotice>,
+    pub window_message: Option<NoticeSnapshot>,
     /// Settings load or save notice.
-    pub notice: Option<BridgeNotice>,
+    pub notice: Option<NoticeSnapshot>,
     /// Resolved data directory path, or `不可用`.
     pub data_dir: String,
     /// Resolved logs directory path, or `不可用`.
@@ -87,7 +80,7 @@ pub(crate) struct GeneralSnapshot {
     /// Compact database size text.
     pub database_size: String,
     /// Data and diagnostics action notice.
-    pub data_message: Option<BridgeNotice>,
+    pub data_message: Option<NoticeSnapshot>,
     /// Whether a diagnostics export is being prepared.
     pub export_busy: bool,
     /// Persisted log level: `error`, `warn`, `info` or `debug`.
@@ -95,7 +88,7 @@ pub(crate) struct GeneralSnapshot {
     /// Whether the advanced options card is expanded.
     pub advanced_expanded: bool,
     /// Advanced options action notice.
-    pub advanced_message: Option<BridgeNotice>,
+    pub advanced_message: Option<NoticeSnapshot>,
     /// System login-item state.
     pub login: LoginItemSnapshot,
     /// Administrator-launch state.
@@ -120,7 +113,7 @@ pub(crate) struct UpdateSnapshot {
     /// Player-facing status line.
     pub status: String,
     /// Optional failure or transient update notice.
-    pub message: Option<BridgeNotice>,
+    pub message: Option<NoticeSnapshot>,
     /// Trimmed release notes preview, limited to six lines.
     pub notes_preview: String,
     /// Whether the release notes are expanded.
@@ -163,7 +156,7 @@ pub(crate) struct LibrarySnapshot {
     /// Whether resetting the downloaded encyclopedia cache is allowed.
     pub reset_enabled: bool,
     /// Encyclopedia refresh action notice.
-    pub refresh_message: Option<BridgeNotice>,
+    pub refresh_message: Option<NoticeSnapshot>,
     /// Image cache usage text.
     pub image_used_text: String,
     /// Image cache bytes in use.
@@ -173,7 +166,7 @@ pub(crate) struct LibrarySnapshot {
     /// Image cache usage percentage from 0 to 100.
     pub image_progress: f32,
     /// Image cache action notice.
-    pub image_message: Option<BridgeNotice>,
+    pub image_message: Option<NoticeSnapshot>,
     /// Whether clearing the image cache is enabled.
     pub image_clear_enabled: bool,
 }
@@ -222,17 +215,19 @@ pub(crate) struct SettingsBridge {
     desktop: Option<Rc<dyn DesktopHost>>,
     login: super::startup::LoginItemController,
     app_version: String,
-    revision: Rc<Cell<u64>>,
 }
 
-#[derive(Clone, Default)]
-struct BridgeSlot(Option<SettingsBridge>);
+pub(crate) struct SettingsChannel;
 
-#[derive(Clone, Default)]
-struct ListenerSlot(Vec<(u32, Callback<SettingsSnapshot>)>);
+impl ReactiveChannel for SettingsChannel {
+    type Bridge = SettingsBridge;
+    type Snapshot = SettingsSnapshot;
 
-thread_local! {
-    static NEXT_LISTENER_TOKEN: Cell<u32> = const { Cell::new(1) };
+    fn stamp(snapshot: &SettingsSnapshot, revision: u64) -> SettingsSnapshot {
+        let mut stamped = snapshot.clone();
+        stamped.revision = revision;
+        stamped
+    }
 }
 
 /// Result of subscribing a listener; the token releases only this listener.
@@ -258,18 +253,15 @@ impl SettingsBridge {
             desktop,
             login,
             app_version: crate::app_version::version(),
-            revision: Rc::new(Cell::new(0)),
         }
     }
 
     /// Native settings service action returning the resulting snapshot.
     pub(crate) fn install(&self) {
-        global::<BridgeSlot>().set(BridgeSlot(Some(self.clone())));
+        reactive_bridge::install::<SettingsChannel>(self.clone());
     }
 
     fn snapshot(&self) -> SettingsSnapshot {
-        let revision = self.revision.get().wrapping_add(1);
-        self.revision.set(revision);
         let preferences = self.runtime.preferences();
         let settings = self.runtime.store().settings();
         let window = preferences.window_size();
@@ -283,8 +275,8 @@ impl SettingsBridge {
                 .window_size_message()
                 .get()
                 .as_ref()
-                .map(bridge_notice),
-            notice: preferences.notice().as_ref().map(bridge_notice),
+                .map(Notice::snapshot),
+            notice: preferences.notice().as_ref().map(Notice::snapshot),
             data_dir: preferences
                 .data_dir()
                 .map_or_else(|| "不可用".to_owned(), |path| path.display().to_string()),
@@ -296,16 +288,16 @@ impl SettingsBridge {
                 .data_message_signal()
                 .get()
                 .as_ref()
-                .map(bridge_notice),
+                .map(Notice::snapshot),
             export_busy: preferences.is_export_busy(),
             log_level: log_level_key(settings.logging.level).to_owned(),
             advanced_expanded: preferences.advanced_expanded(),
-            advanced_message: preferences.advanced_notice().as_ref().map(bridge_notice),
+            advanced_message: preferences.advanced_notice().as_ref().map(Notice::snapshot),
             login: LoginItemSnapshot {
                 enabled: self.login.enabled(),
                 busy: self.login.is_busy(),
                 status_text: self.login.status_text().to_owned(),
-                message: self.login.message().as_ref().map(bridge_notice),
+                message: self.login.message().as_ref().map(Notice::snapshot),
             },
             admin: AdminLaunchSnapshot {
                 enabled: preferences.launch_as_admin_enabled(),
@@ -314,7 +306,7 @@ impl SettingsBridge {
                 notice: preferences
                     .launch_as_admin_notice()
                     .as_ref()
-                    .map(bridge_notice),
+                    .map(Notice::snapshot),
                 can_restart: preferences.launch_as_admin_enabled()
                     && !preferences.launch_as_admin_busy()
                     && self
@@ -324,7 +316,7 @@ impl SettingsBridge {
             },
         };
         SettingsSnapshot {
-            revision,
+            revision: 0,
             app_version: self.app_version.clone(),
             general,
             update: update_snapshot(&self.runtime),
@@ -336,58 +328,23 @@ impl SettingsBridge {
 /// Installs the effect that forwards asynchronous settings changes to the TSX
 /// listener. Call once while the native bridge host mounts.
 pub(crate) fn mount_notifications() {
-    let last = stored(Option::<SettingsSnapshot>::None);
-    effect(move || {
-        let listeners = global::<ListenerSlot>().get().0;
-        let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
-            return;
-        };
-        let snapshot = bridge.snapshot();
-        let changed = last.with(|previous| {
-            if previous.as_ref() == Some(&snapshot) {
-                false
-            } else {
-                *previous = Some(snapshot.clone());
-                true
-            }
-        });
-        if changed {
-            for (_, listener) in &listeners {
-                listener.post(snapshot.clone());
-            }
-        }
-    });
+    reactive_bridge::mount_notifications::<SettingsChannel>(SettingsBridge::snapshot);
 }
 
+#[cfg(not(target_os = "windows"))]
 fn current_snapshot() -> SettingsSnapshot {
-    global::<BridgeSlot>()
-        .get_untracked()
-        .0
-        .map_or_else(SettingsSnapshot::default, |bridge| bridge.snapshot())
+    reactive_bridge::current::<SettingsChannel>(
+        SettingsSnapshot::default(),
+        SettingsBridge::snapshot,
+    )
 }
 
 fn with_bridge(change: impl FnOnce(&SettingsBridge)) -> SettingsSnapshot {
-    let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
-        return SettingsSnapshot::default();
-    };
-    change(&bridge);
-    bridge.snapshot()
-}
-
-fn bridge_notice(notice: &Notice) -> BridgeNotice {
-    BridgeNotice {
-        tone: tone_key(notice.tone()).to_owned(),
-        message: notice.message().to_owned(),
-    }
-}
-
-const fn tone_key(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Neutral => "neutral",
-        Tone::Accent => "accent",
-        Tone::Warning => "warning",
-        Tone::Danger => "danger",
-    }
+    reactive_bridge::with_bridge::<SettingsChannel>(
+        SettingsSnapshot::default(),
+        change,
+        SettingsBridge::snapshot,
+    )
 }
 
 const fn theme_key(theme: ThemePreference) -> &'static str {
@@ -506,7 +463,7 @@ fn update_snapshot(runtime: &SettingsRuntime) -> UpdateSnapshot {
             channel: channel_key(update.channel()).to_owned(),
             phase: phase_key(state.phase).to_owned(),
             status: update.status_text(),
-            message: update.message().as_ref().map(bridge_notice),
+            message: update.message().as_ref().map(Notice::snapshot),
             notes_preview: update_notes_preview(&state),
             notes_expanded: update.notes_expanded(),
             skip_version: update_skip_version(&state),
@@ -553,7 +510,7 @@ fn library_snapshot(runtime: &SettingsRuntime) -> LibrarySnapshot {
                 .refresh_message_signal()
                 .get()
                 .as_ref()
-                .map(bridge_notice),
+                .map(Notice::snapshot),
             image_used_text: format!(
                 "已用 {} / {}",
                 format_megabytes(used),
@@ -566,7 +523,7 @@ fn library_snapshot(runtime: &SettingsRuntime) -> LibrarySnapshot {
                 .cache_message_signal()
                 .get()
                 .as_ref()
-                .map(bridge_notice),
+                .map(Notice::snapshot),
             image_clear_enabled: used > 0,
         };
     }
@@ -586,25 +543,17 @@ impl NativeSettings {
         listener: Callback<SettingsSnapshot>,
         _cx: &mut ModuleCx,
     ) -> SettingsSubscription {
-        let token = NEXT_LISTENER_TOKEN.with(|next| {
-            let token = next.get();
-            next.set(token.wrapping_add(1).max(1));
-            token
-        });
-        let mut slot = global::<ListenerSlot>().get_untracked();
-        slot.0.push((token, listener));
-        global::<ListenerSlot>().set(slot);
-        SettingsSubscription {
-            token,
-            snapshot: current_snapshot(),
-        }
+        let (token, snapshot) = reactive_bridge::subscribe::<SettingsChannel>(
+            listener,
+            SettingsSnapshot::default(),
+            SettingsBridge::snapshot,
+        );
+        SettingsSubscription { token, snapshot }
     }
 
     /// Releases the listener registered under `token`.
     pub(crate) fn unsubscribe(token: u32, _cx: &mut ModuleCx) {
-        let mut slot = global::<ListenerSlot>().get_untracked();
-        slot.0.retain(|(id, _)| *id != token);
-        global::<ListenerSlot>().set(slot);
+        reactive_bridge::unsubscribe::<SettingsChannel>(token);
     }
 
     /// Native settings service action returning the resulting snapshot.

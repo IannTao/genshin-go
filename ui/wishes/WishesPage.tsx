@@ -10,6 +10,7 @@ import {
   View,
   computed,
   createAnimatedValue,
+  cleanup,
   effect,
   reduceMotion,
   signal,
@@ -69,12 +70,15 @@ import {
   WISHES_TOOLBAR_SEPARATOR_HEIGHT,
 } from "../design/spacing";
 import { p, type Tone } from "../design/tokens";
+import { asTone } from "../design/tone";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { SPRING_DISCLOSURE, SPRING_DRAG_SETTLE } from "../design/motion";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import { useIconPath } from "../iconLoader";
 import type { PageKey } from "../shell/navigation";
 import { pushNotification } from "../shell/notifications";
+import { useNativeStore } from "../shell/native-store";
+import { wishesStore } from "../shell/native-stores";
 import {
   cancelImport,
   cancelWishSync,
@@ -92,9 +96,7 @@ import {
   setWishesPoolOrder,
   startImport,
   startWishSync,
-  subscribeWishes,
   switchWishesUid,
-  unsubscribeWishes,
 } from "./bridge";
 import type {
   BridgeNotice,
@@ -221,19 +223,6 @@ function clampRatio(ratio: number): number {
 
 function percentWidth(ratio: number): `${number}%` {
   return `${Math.round(clampRatio(ratio) * 1000) / 10}%` as `${number}%`;
-}
-
-function receiptTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-      return "danger";
-    default:
-      return "neutral";
-  }
 }
 
 function normalizePoolOrder(order: readonly string[]): PoolKey[] {
@@ -872,7 +861,7 @@ export interface WishesPageProps {
 }
 
 export function WishesPage(props: WishesPageProps) {
-  const snapshot = signal<WishesSnapshot | null>(null);
+  const snapshot = wishesStore.snapshot;
   const contentWidth = signal(1040);
   const poolFilter = signal<string | null>(null);
   const rarityFilter = signal<string | null>(null);
@@ -948,7 +937,7 @@ export function WishesPage(props: WishesPageProps) {
     testID: string,
   ) => {
     pushNotification({
-      tone: receiptTone(notice.tone),
+      tone: asTone(notice.tone),
       title,
       message: notice.message,
       source: "wishes",
@@ -963,7 +952,7 @@ export function WishesPage(props: WishesPageProps) {
     inline = true,
   ) => {
     pushReceipt(title, notice, testID);
-    const tone = receiptTone(notice.tone);
+    const tone = asTone(notice.tone);
     if (inline && (tone === "danger" || tone === "warning")) {
       message.set(notice);
     }
@@ -981,17 +970,14 @@ export function WishesPage(props: WishesPageProps) {
     clearImport();
   };
 
-  const applySnapshot = (next: WishesSnapshot) => {
+  const syncSnapshot = (next: WishesSnapshot) => {
     const key = `${next.activeUid ?? ""}|${next.dataRevision}`;
     const dataChanged = key !== lastDataKey;
     const uidChanged = lastUid !== next.activeUid;
-    snapshot.set(next);
-    if (dataChanged || uidChanged || poolOrder().length === 0) {
-      poolOrder.set(normalizePoolOrder(next.poolOrder ?? []));
-    }
     if (!dataChanged && !uidChanged) return;
     lastDataKey = key;
     lastUid = next.activeUid;
+    poolOrder.set(normalizePoolOrder(next.poolOrder ?? []));
     poolFilter.set(null);
     rarityFilter.set(null);
     query.set("");
@@ -1018,33 +1004,12 @@ export function WishesPage(props: WishesPageProps) {
     clearPendingState();
   };
 
-  effect(() => {
-    if (!props.active()) return;
-    let active = true;
-    let delivered = false;
-    let token: number | null = null;
-    subscribeWishes((next) => {
-      delivered = true;
-      if (active) applySnapshot(next);
-    })
-      .then((subscription) => {
-        if (!active) {
-          unsubscribeWishes(subscription.token);
-          return;
-        }
-        token = subscription.token;
-        if (!delivered) applySnapshot(subscription.snapshot);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      if (token !== null) {
-        const current = token;
-        token = null;
-        unsubscribeWishes(current);
-      }
-    };
-  });
+  const applySnapshot = (next: WishesSnapshot) => {
+    wishesStore.apply(next);
+  };
+
+  useNativeStore(wishesStore, () => props.active());
+  cleanup(wishesStore.watch(syncSnapshot));
 
   effect(() => {
     if (props.active()) refreshSnapshot();
@@ -1184,7 +1149,7 @@ export function WishesPage(props: WishesPageProps) {
     if (notice && (notice.tone === "danger" || notice.tone === "warning")) {
       return {
         testID: "wish-notice",
-        tone: receiptTone(notice.tone),
+        tone: asTone(notice.tone),
         message: notice.message,
       };
     }

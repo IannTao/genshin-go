@@ -68,7 +68,8 @@ import {
   SPACE_5,
   SPACE_7,
 } from "../design/spacing";
-import { p, type Tone } from "../design/tokens";
+import { p } from "../design/tokens";
+import { asTone } from "../design/tone";
 import {
   BODY,
   CARD_HEADING,
@@ -116,20 +117,6 @@ const FRESH_STEPS: readonly StepIndicatorStep[] = [
   { label: "下载安装" },
   { label: "完成" },
 ];
-
-function receiptTone(tone: string): Tone {
-  switch (tone) {
-    case "accent":
-      return "accent";
-    case "warning":
-      return "warning";
-    case "danger":
-    case "negative":
-      return "danger";
-    default:
-      return "neutral";
-  }
-}
 
 function savedInvalid(ins: InstallationSnapshot): boolean {
   return ins.savedState === "invalid" || ins.savedError != null;
@@ -2351,6 +2338,7 @@ export function GamePage(props: GamePageProps) {
   let previousSnapshot: HomeGameSnapshot | null = null;
 
   effect(() => {
+    if (!props.active()) return;
     const snap = controller.snapshot();
     const ins = snap.installation;
     if (!receiptSeen) {
@@ -2360,7 +2348,7 @@ export function GamePage(props: GamePageProps) {
       lastReceiptSeq = ins.receiptSeq;
       if (ins.receipt) {
         pushNotification({
-          tone: receiptTone(ins.receipt.tone),
+          tone: asTone(ins.receipt.tone),
           title: "游戏目录",
           message: ins.receipt.message,
           source: "game",
