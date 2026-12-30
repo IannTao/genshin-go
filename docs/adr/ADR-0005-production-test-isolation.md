@@ -22,7 +22,7 @@
 2. **缓存预置只走 `ImageCache` 内部 API**
    - fixture 与 seeded screenshot 需要预置图片时调用 `ImageCache::seed_fixture_images` / `preload_for_fixture`（`test`/`fixture` 条件下暴露），不得手写 `objects/` 与 `index.json`。
 3. **生产桥接不直接引用 fixture**
-   - `achievements/bridge.rs`、`inventory/bridge.rs`、`icon_bridge.rs` 等生产路径不得出现 `crate::fixture::record_*` 或 fixture 观测回调；观测只留在 `profile_bridge::perf_metrics` 等独立 `feature = "fixture"` 模块或 fixture host 内。
+   - `achievements/bridge.rs`、`inventory/bridge.rs`、`icon_bridge.rs`、`profile_bridge.rs` 等生产路径不得出现 `crate::fixture::record_*` 或直接依赖 fixture 模块；夹具观测只经 `#[cfg(feature = "fixture")]` 的 `BridgeObservers` 注入（profile 领域不再保留桥接内计数钩子），或留在 fixture host 内。
    - 生产 interface 只接受合法的 URL/本地路径覆盖；禁止重新加入故障注入开关、进程级夹具步进状态或测试专用资源。
 4. **日期与时钟确定性只在测试/capture 路径注入**
    - native `sign_in_clock` 生产默认读取真实北京日期；仅 `scripts/capture-ui.ps1` 注入 `GENSHIN_GO_FIXED_SIGN_IN_DAY` 与 JS 固定时钟一致，用于黄金截图确定性。

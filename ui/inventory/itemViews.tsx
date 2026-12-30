@@ -11,9 +11,12 @@ import {
 import { MICRO, SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
-import type { LinkRef } from "../encyclopedia/types";
+import type {
+  EncyclopediaLinkRef as LinkRef,
+  InventoryBrowseResponse,
+  InventoryRow,
+} from "genshin-go/native";
 import { ItemIcon, OwnerBadge } from "./parts";
-import type { InventoryBrowseResponse, InventoryRow } from "./types";
 
 export function ItemCard(props: {
   row: InventoryRow;

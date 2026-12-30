@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Rust 发布/监听 | `crates/workbench/src/reactive_bridge.rs` | 每个通道一个 `ReactiveChannel` 标记类型；`install`、`publish`、`subscribe`、`unsubscribe`、`with_bridge`、`mount_notifications` 统管纯快照比较、revision 盖章、token 注册与 panic 隔离派发 |
 | 六个桥接 | `accounts/bridge.rs`、`launcher/home_game_bridge.rs`、`launcher/settings/bridge.rs`、`plugins/bridge.rs`、`profile_bridge.rs`、`wishes/bridge.rs` | 只实现纯 `snapshot()` 投影与动作；`snapshot()` 内不递增 revision；`NativePlugins` 提供 `unsubscribe` 和 `{ token, snapshot }` 订阅回包 |
-| 共享元数据 | `crates/workbench/src/{tone.rs,error_text.rs,page_window.rs}` | 全仓唯一 `Tone`/`tone_key` 定义、共享 `Notice`/`NoticeSnapshot`/`notice_value` 与分页窗口 `PageWindow` |
+| 共享元数据 | `crates/workbench/src/{tone.rs,error_text.rs,page_window.rs}` | 全仓唯一 `Tone`/`tone_key` 定义、共享 `Notice`/`NoticeSnapshot` 与分页窗口 `PageWindow` |
 | TSX 竞态状态机/store | `ui/shell/native-store.ts` | 单一 `delivered`/`token`/`active`/generation 状态机；引用计数共享订阅；动作回包走同一 revision 守卫 |
 | TSX 单例 store | `ui/shell/native-stores.ts` | `accountStore`、`settingsStore`、`homeGameStore`、`pluginsStore`、`wishesStore`、`profileStore` 与 adapter 绑定 |
 | 共享 tone/notice | `ui/design/tone.ts` | 唯一 `Tone`/`NoticeTone`/`Notice`/`BadgeTone` 与 `asTone`/`asBadgeTone`/`isAlertTone` |
@@ -73,7 +73,7 @@ mount_notifications::<C>(compute)         subscribe / with_bridge / current
 - **延迟 stale 守卫**：设置/插件/祈愿等带 revision 的 store 在 `apply` 中拒绝低于当前 revision 的动作回包，避免旧动作覆盖新状态。
 - **隐藏页释放/恢复**：`useNativeStore(store, active)` 在 `active()` 为真时 `retain`，effect cleanup 自动 `release`；页面隐藏退订、重新可见时通过同一状态机重新订阅并应用初始快照。`ProfilePage` 沿用原有挂载期订阅生命周期（壳层常驻挂载），`PluginsPage`/`WishesPage` 使用 `active()` 可见性 retain。
 - **壳层单订阅**：`AppShell` 单次 retain `accountStore`、`settingsStore`、`homeGameStore` 并向侧栏/通知中心/子页提供同一快照；`AccountPage`、`SettingsPage`、`HomePage`/`GamePage` 只读共享 store 与 `apply` 动作回包，不再各自 `subscribe`，消除双倍序列化。`HomeGame` 页面控制器 `ui/home-game/store.ts` 只是共享 store 的薄包装，隐藏页面回退空快照，避免隐藏挂载渲染旧内容。
-- **单一 tone/notice**：`ui/design/tone.ts` 是唯一映射与 Notice 形状；`ui/design/components/NoticeBanner.tsx`、`ui/wishes/types.ts`、`ui/achievements/types.ts`、`ui/profile/types.ts`、`ui/inventory/types.ts` 复用/别名该形状；`ui/shell/notifications.tsx` 只保留会话通知中心的两个转发导出，`ui/shell/uid.ts` 已删除。
+- **单一 tone/notice**：`ui/design/tone.ts` 是唯一映射与 Notice 形状；`ui/design/components/NoticeBanner.tsx`、`ui/wishes/types.ts`、`ui/profile/types.ts`、`ui/inventory/types.ts` 复用/别名该形状；`ui/shell/notifications.tsx` 只保留会话通知中心的两个转发导出，`ui/shell/uid.ts` 已删除。
 
 ## 导航
 

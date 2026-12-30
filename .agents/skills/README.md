@@ -52,8 +52,10 @@
 - `docs/design/` 是仓库内设计归档真源：`README.md` 索引、`sample-home.html` 活样板、`shared/` 公共底座、`tools/bundle-inline.mjs` 打包器、顶层 13 份最新定稿与 `archive/` 历史稿均随仓库维护，直接按仓库内相对路径使用与引用。
 - 验收截图等临时产物放在仓库已忽略的 `.scratch/`（如 `.scratch/ui-verify/<issue>-<slug>/`）或仓库外临时目录，不提交进仓库。
 - 背包页状态与异步请求架构见 [docs/architecture/inventory-workspace.md](../../docs/architecture/inventory-workspace.md)：新筛选器/背包功能必须扩展 `QueryState` 与共用 request guard，禁止新增孤立 `linkedSignal`、手写选中失效清单或恢复 `InventoryBrowser` 转发壳。
+- 原生桥接强类型契约、NSH 生成类型与空白名单见 [docs/architecture/native-bridge-typing.md](../../docs/architecture/native-bridge-typing.md)：Rust `#[derive(JsObject)]` 单一事实源（achievements/encyclopedia/inventory/wishes/profile/planner/growth/icons 全量强类型），`nsh check` 生成 `.nsh/types/genshin-go/native.d.ts` 并同步 `types/genshin-go-native.d.ts`（`./scripts/check-native-types.ps1 -Sync` / `-Check`）；改桥接字段必须同步类型生成并过 `nsh check`/`tsc`，禁止新增返回 `Value` 的模块方法（guard 白名单为空）/浅层 `bridge.ts`/重复 DTO 或用 `as` 强转绕过。
 - 原生桥接响应式发布与 TSX 订阅生命周期见 [docs/architecture/reactive-bridge.md](../../docs/architecture/reactive-bridge.md)：Rust 桥接统一经 `reactive_bridge` 发布纯快照，TSX 统一经 `native-store.ts`/`native-stores.ts` 订阅并共享壳层单订阅，Notice/tone 统一使用 `ui/design/tone.ts` 与 Rust `tone.rs`/`error_text.rs`。
 - 圣遗物快照模型、事务边界与分层 guard 见 [docs/architecture/artifact-model.md](../../docs/architecture/artifact-model.md)：修改圣遗物/属性/快照或数据库读路径前必须复用一个 `inventory::snapshot` 解析 seam 与 `genshin-data::keys` 标签来源，禁止向 `local_db.rs` 写领域 SQL 或新增 `artifacts_json` 重复解析/影子模型；审阅 agent 检查单一解析入口、中文标签唯一来源与 `diff_snapshots` 单事务边界。
+- Profile 领域拆分、修订矩阵与缓存所有权见 [docs/architecture/profile-domain.md](../../docs/architecture/profile-domain.md)：修改 `profile_bridge.rs`、`planner/bridge.rs`、`growth/bridge.rs`、`profile/cache.rs` 或 `inventory/analysis.rs` 前先核对修订表；缓存键必须显式纳入依赖的 `RoleDataRevisions`（含配装目标 `planner` 与资料包 `data`），资料包能力只用 `DataRevision` 不用 `bool`，禁止向 `profile_bridge.rs` 回堆 planner/growth 方法；审阅 agent 检查缓存键是否遗漏目标/数据修订、是否回退手工失效清单与桥接 SQL，并运行 `profile::architecture_tests` 与修订矩阵单测。
 
 ## 维护
 

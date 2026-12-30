@@ -7,6 +7,7 @@ use super::SettingsStore;
 use crate::encyclopedia::{Encyclopedia, RefreshOutcome, Source, Status};
 use crate::error_text::{Notice, danger, local_db};
 use crate::image_cache::{CacheLimit, ImageCache};
+use crate::role_data::{DataRevision, RoleDataRevisions};
 use nsh_core::prelude::*;
 
 #[cfg(not(test))]
@@ -133,6 +134,7 @@ impl LibrarySnapshot {
 pub(super) struct LibraryController {
     store: SettingsStore,
     encyclopedia: Result<Encyclopedia, String>,
+    revisions: RoleDataRevisions,
     image_cache: ImageCache,
     status: Signal<Option<Status>>,
     refreshing: Signal<bool>,
@@ -144,7 +146,11 @@ pub(super) struct LibraryController {
 }
 
 impl LibraryController {
-    pub(super) fn new(services: LibraryServices, store: SettingsStore) -> Self {
+    pub(super) fn new(
+        services: LibraryServices,
+        store: SettingsStore,
+        revisions: RoleDataRevisions,
+    ) -> Self {
         let LibraryServices {
             encyclopedia,
             image_cache,
@@ -153,6 +159,7 @@ impl LibraryController {
         Self {
             store,
             encyclopedia,
+            revisions,
             image_cache,
             status: signal(initial.status),
             refreshing: signal(initial.refreshing),
@@ -246,6 +253,10 @@ impl LibraryController {
             let mut snapshot = controller.snapshot();
             snapshot.finish_refresh(&outcome, next);
             controller.apply_snapshot(snapshot);
+            let revision = encyclopedia.data().map_or(DataRevision::Unavailable, |_| {
+                DataRevision::Pack(encyclopedia.revision())
+            });
+            controller.revisions.sync_data(revision);
         });
     }
 
@@ -279,6 +290,15 @@ impl LibraryController {
             .and_then(|()| self.encyclopedia.as_ref().ok().map(Encyclopedia::status));
         snapshot.finish_reset(result, next_status);
         self.apply_snapshot(snapshot);
+        let revision =
+            self.encyclopedia
+                .as_ref()
+                .map_or(DataRevision::Unavailable, |encyclopedia| {
+                    encyclopedia.data().map_or(DataRevision::Unavailable, |_| {
+                        DataRevision::Pack(encyclopedia.revision())
+                    })
+                });
+        self.revisions.sync_data(revision);
     }
 
     pub(super) fn set_limit(&self, limit: CacheLimit) {

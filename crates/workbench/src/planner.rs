@@ -1,9 +1,14 @@
-//! Artifact build-planning bridge over `artifact-engine`, `genshin-go-core` and
-//! the offline preset store.
+//! Artifact build-planning domain over `artifact-engine`, `genshin-go-core` and
+//! the offline preset store; the narrow `NativePlanner` bridge lives in
+//! `planner/bridge.rs` and cache/revision ownership follows
+//! `docs/architecture/profile-domain.md`.
 //!
 //! Target and scenario edits persist through the per-UID configuration tables,
 //! optimization runs off the UI thread with a cooperative cancel token, and
 //! saving a solved build as a preset only writes local `artifact_presets` rows.
+
+pub(crate) mod bridge;
+pub(crate) mod contracts;
 
 use std::{
     collections::BTreeMap,
@@ -996,11 +1001,6 @@ pub(crate) fn snapshot_json_with_roster(
 ) -> Value {
     let db = db.ok();
     snapshot_success_json(db, uid, data, state, Some(characters))
-}
-
-/// Projects the empty planner snapshot used before the bridge installs.
-pub(crate) fn empty_snapshot_json() -> Value {
-    snapshot_success_json(None, None, None, &PlannerUiState::default(), None)
 }
 
 fn reason_text(reason: &InfeasibilityReason) -> String {

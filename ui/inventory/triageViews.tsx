@@ -24,15 +24,16 @@ import {
 } from "../design/components";
 import { MICRO, RADIUS_INNER, SPACE_1, SPACE_2, SPACE_3, SPACE_4 } from "../design/spacing";
 import { p } from "../design/tokens";
+import { asBadgeTone } from "../design/tone";
 import { BODY, CONTROL, META } from "../design/typography";
-import type { LinkRef } from "../encyclopedia/types";
-import { ItemIcon, OwnerBadge } from "./parts";
 import type {
+  EncyclopediaLinkRef as LinkRef,
   InventoryArtifactAnalysisResponse,
   InventoryIconRequest,
   InventoryTriageRow,
   InventoryTriageSettings,
-} from "./types";
+} from "genshin-go/native";
+import { ItemIcon, OwnerBadge } from "./parts";
 
 function TriageCard(props: {
   row: InventoryTriageRow;
@@ -110,7 +111,7 @@ function TriageCard(props: {
           gap: SPACE_2,
         }}
       >
-        <PillBadge label={row().categoryLabel} tone={row().categoryTone} />
+        <PillBadge label={row().categoryLabel} tone={asBadgeTone(row().categoryTone)} />
         <RarityBadge rarity={row().rarity} />
         <If when={row().equipped}>
           <OwnerBadge

@@ -14,7 +14,6 @@ use super::{
 };
 use crate::local_db::LocalDb;
 use nsh_core::prelude::*;
-use serde_json::{Value, json};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -29,6 +28,811 @@ const MAX_PAGE_SIZE: usize = 48;
 const ELEMENT_ORDER: [&str; 9] = ["火", "水", "风", "雷", "草", "冰", "岩", "物理", "无"];
 const WEAPON_ORDER: [&str; 5] = ["单手剑", "双手剑", "长柄武器", "法器", "弓"];
 
+/// Filter request for one encyclopedia browse query.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaFilters {
+    /// Element filter value.
+    pub element: Option<String>,
+    /// Weapon type filter value.
+    pub weapon: Option<String>,
+    /// Rarity filter value.
+    pub rarity: Option<String>,
+    /// Kind or category filter value.
+    pub kind: Option<String>,
+    /// Artifact set filter value.
+    pub set: Option<String>,
+    /// Material purpose filter value.
+    pub purpose: Option<String>,
+    /// Domain open-day filter value.
+    pub open_day: Option<String>,
+    /// Achievement group filter value.
+    pub group: Option<String>,
+    /// Owned-only filter.
+    pub owned: Option<bool>,
+    /// Completed-only filter.
+    pub completed: Option<bool>,
+}
+
+/// Request for one encyclopedia browse page.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaBrowseRequest {
+    /// Tab key.
+    #[prop(default)]
+    pub tab: String,
+    /// Active filters.
+    #[prop(default)]
+    pub filters: EncyclopediaFilters,
+    /// Zero-based page index.
+    #[prop(default)]
+    pub page: usize,
+    /// Optional page size.
+    pub page_size: Option<usize>,
+    /// Sort key.
+    pub sort: Option<String>,
+    /// UID for ownership projections.
+    pub uid: Option<String>,
+}
+
+/// Request for a global search.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaSearchRequest {
+    /// Search query text.
+    #[prop(default)]
+    pub query: String,
+}
+
+/// Request for expanding one search group.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaSearchGroupRequest {
+    /// Search query text.
+    #[prop(default)]
+    pub query: String,
+    /// Tab key of the group.
+    #[prop(default)]
+    pub key: String,
+}
+
+/// Detail calculation and paging state passed from TSX.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaDetailState {
+    /// Trial level.
+    #[prop(default = 1)]
+    pub level: u32,
+    /// Trial ascension phase.
+    #[prop(default)]
+    pub phase: u32,
+    /// Weapon refinement rank.
+    #[prop(default = 1)]
+    pub rank: u32,
+    /// Talent level.
+    #[prop(default = 1)]
+    pub talent_level: u32,
+    /// Achievement group member page.
+    #[prop(default)]
+    pub member_page: u32,
+    /// Material character-users page.
+    #[prop(default)]
+    pub character_page: u32,
+    /// Material weapon-users page.
+    #[prop(default)]
+    pub weapon_page: u32,
+    /// Selected traveler element key.
+    pub element: Option<String>,
+}
+
+/// Request for one encyclopedia detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaDetailRequest {
+    /// Category key.
+    #[prop(default)]
+    pub category: String,
+    /// Stable entry slug.
+    #[prop(default)]
+    pub slug: String,
+    /// Detail calculation state.
+    #[prop(default)]
+    pub state: EncyclopediaDetailState,
+    /// UID for ownership projections.
+    pub uid: Option<String>,
+}
+
+/// One catalog tab metadata row.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaTabMeta {
+    /// Tab key.
+    pub key: String,
+    /// Display label.
+    pub label: String,
+    /// Unit suffix.
+    pub unit: String,
+    /// Encyclopedia category key.
+    pub category: String,
+}
+
+/// Encyclopedia pack and update status.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaStatusResponse {
+    /// Whether the pack is available.
+    pub available: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Game data version.
+    pub game_version: String,
+    /// Pack generation timestamp.
+    pub generated_at: Option<String>,
+    /// Catalog tabs.
+    pub tabs: Vec<EncyclopediaTabMeta>,
+    /// Source key.
+    pub source: Option<String>,
+    /// Source display label.
+    pub source_label: Option<String>,
+    /// Last update check time.
+    pub checked_at: Option<String>,
+    /// Last fetch time.
+    pub fetched_at: Option<String>,
+    /// Warning text.
+    pub warning: Option<String>,
+    /// Whether an update is running.
+    pub updating: bool,
+}
+
+/// Result of refreshing or resetting the encyclopedia pack.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaUpdateReceipt {
+    /// Whether the action succeeded.
+    pub ok: bool,
+    /// Result message.
+    pub message: String,
+    /// Resulting status.
+    pub status: EncyclopediaStatusResponse,
+}
+
+/// One filter choice.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaFilterOption {
+    /// Option value.
+    pub value: String,
+    /// Option label.
+    pub label: String,
+}
+
+/// One filter group.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaFilterGroup {
+    /// Filter field key.
+    pub field: String,
+    /// Group label.
+    pub label: String,
+    /// Group test id.
+    pub test_id: String,
+    /// Choices.
+    pub options: Vec<EncyclopediaFilterOption>,
+}
+
+/// One encyclopedia browse card.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaCard {
+    /// Category key.
+    pub category: String,
+    /// Category label.
+    pub category_label: String,
+    /// Stable slug.
+    pub slug: String,
+    /// Display name.
+    pub name: String,
+    /// Plain name.
+    pub plain_name: String,
+    /// Facts line.
+    pub facts: String,
+    /// Max rarity.
+    pub rarity: Option<u32>,
+    /// Excerpt blurb.
+    pub blurb: String,
+    /// Full blurb.
+    pub blurb_full: String,
+    /// Whether owned.
+    pub owned: bool,
+    /// Whether completed.
+    pub completed: bool,
+    /// Ownership label.
+    pub owned_label: Option<String>,
+}
+
+/// One search hit.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaSearchEntry {
+    /// Category key.
+    pub category: String,
+    /// Category label.
+    pub category_label: String,
+    /// Stable slug.
+    pub slug: String,
+    /// Display name.
+    pub name: String,
+    /// Plain name.
+    pub plain_name: String,
+    /// Facts line.
+    pub facts: String,
+    /// Max rarity.
+    pub rarity: Option<u32>,
+}
+
+/// One browse page response.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaBrowseResponse {
+    /// Whether the pack is available.
+    pub available: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Tab key.
+    pub tab: Option<String>,
+    /// Tab label.
+    pub label: Option<String>,
+    /// Tab unit.
+    pub unit: Option<String>,
+    /// Total matches.
+    pub total: Option<usize>,
+    /// Current page.
+    pub page: Option<usize>,
+    /// Page count.
+    pub page_count: Option<usize>,
+    /// Page size.
+    pub page_size: Option<usize>,
+    /// Sort key.
+    pub sort: Option<String>,
+    /// Cards.
+    pub cards: Option<Vec<EncyclopediaCard>>,
+    /// Filter groups.
+    pub filter_groups: Option<Vec<EncyclopediaFilterGroup>>,
+    /// Whether filters exist.
+    pub has_filters: Option<bool>,
+    /// Active summary lines.
+    pub summary: Option<Vec<String>>,
+    /// Whether ownership scope applies.
+    pub owned_scope: Option<bool>,
+}
+
+/// One search hit group.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaSearchGroup {
+    /// Tab key.
+    pub key: String,
+    /// Tab label.
+    pub label: String,
+    /// Hit count.
+    pub total: usize,
+    /// Hit entries.
+    pub entries: Vec<EncyclopediaSearchEntry>,
+}
+
+/// Global search response.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaSearchResponse {
+    /// Whether the pack is available.
+    pub available: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Query text.
+    pub query: String,
+    /// Total hit count.
+    pub total: usize,
+    /// Summary text.
+    pub summary: String,
+    /// Search groups.
+    pub groups: Vec<EncyclopediaSearchGroup>,
+}
+
+/// Expanded search group response.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaSearchGroupResponse {
+    /// Whether the pack is available.
+    pub available: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Tab key.
+    pub key: Option<String>,
+    /// Tab label.
+    pub label: Option<String>,
+    /// Hit count.
+    pub total: Option<usize>,
+    /// Hit entries.
+    pub entries: Vec<EncyclopediaSearchEntry>,
+}
+
+/// Encyclopedia entity link target.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaLinkRef {
+    /// Category key.
+    pub category: String,
+    /// Stable slug.
+    pub slug: String,
+    /// Display name.
+    pub name: String,
+    /// Trail label.
+    pub trail_name: Option<String>,
+    /// Link test id.
+    pub test_id: Option<String>,
+}
+
+/// One material or reward chip.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaChipRef {
+    /// Chip label.
+    pub label: String,
+    /// Chip test id.
+    pub test_id: Option<String>,
+    /// Link target.
+    pub target: Option<EncyclopediaLinkRef>,
+    /// Explicit rarity.
+    pub rarity: Option<u32>,
+}
+
+/// Ownership projection for one entry.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaOwnershipProjection {
+    /// Whether owned.
+    pub owned: bool,
+    /// Ownership label.
+    pub owned_label: Option<String>,
+    /// Whether completed.
+    pub completed: bool,
+    /// Character level.
+    pub level: Option<u32>,
+    /// Character constellation.
+    pub constellation: Option<u32>,
+    /// Owned count.
+    pub count: Option<u32>,
+    /// Owned quantity.
+    pub quantity: Option<u32>,
+    /// Completed member count.
+    pub completed_count: Option<usize>,
+    /// Total member count.
+    pub member_count: Option<usize>,
+}
+
+/// Archive header projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaArchiveProjection {
+    /// Display name.
+    pub name: String,
+    /// Max rarity.
+    pub rarity: Option<u32>,
+    /// Facts line.
+    pub facts: String,
+    /// Blurb text.
+    pub blurb: String,
+    /// Category key.
+    pub category: String,
+    /// Stable slug.
+    pub slug: String,
+    /// Ownership label.
+    pub owned_label: Option<String>,
+    /// Whether completed.
+    pub completed: bool,
+}
+
+/// Trial stat projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaStatProjection {
+    /// Whether calculation succeeded.
+    pub ok: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// HP value.
+    pub hp: Option<String>,
+    /// Attack value.
+    pub attack: Option<String>,
+    /// Defense value.
+    pub defense: Option<String>,
+    /// Critical rate value.
+    pub crit_rate: Option<String>,
+    /// Critical damage value.
+    pub crit_damage: Option<String>,
+    /// Specialized stat value.
+    pub specialized: Option<String>,
+    /// Secondary weapon stat value.
+    pub secondary: Option<String>,
+}
+
+/// One ascension cost group.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaAscensionGroup {
+    /// Ascension phase.
+    pub phase: u32,
+    /// Group label.
+    pub label: String,
+    /// Material chips.
+    pub chips: Vec<EncyclopediaChipRef>,
+}
+
+/// One staged talent cost group.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaTalentCostGroup {
+    /// Talent level.
+    pub phase: u32,
+    /// Group label.
+    pub label: String,
+    /// Material chips.
+    pub chips: Vec<EncyclopediaChipRef>,
+}
+
+/// One talent row.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaTalentRow {
+    /// Row label.
+    pub label: String,
+    /// Row value.
+    pub value: String,
+}
+
+/// One combat talent group.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaTalentGroup {
+    /// Talent name.
+    pub name: String,
+    /// Icon name.
+    pub icon_name: String,
+    /// Description text.
+    pub description: String,
+    /// Talent rows.
+    pub rows: Vec<EncyclopediaTalentRow>,
+    /// Row error.
+    pub error: Option<String>,
+}
+
+/// One passive talent.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaPassiveProjection {
+    /// Passive name.
+    pub name: String,
+    /// Icon name.
+    pub icon_name: String,
+    /// Description text.
+    pub description: String,
+}
+
+/// One constellation.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaConstellationProjection {
+    /// Constellation level.
+    pub level: u32,
+    /// Constellation title.
+    pub title: String,
+    /// Description text.
+    pub description: String,
+    /// Icon name.
+    pub icon_name: String,
+}
+
+/// One traveler element option.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaTravelerElementOption {
+    /// Element key.
+    pub key: String,
+    /// Element label.
+    pub label: String,
+    /// Whether selected.
+    pub selected: bool,
+}
+
+/// Talents projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaTalentsProjection {
+    /// Talent level.
+    pub level: u32,
+    /// Whether the depot is missing.
+    pub empty: bool,
+    /// Combat talent groups.
+    pub groups: Vec<EncyclopediaTalentGroup>,
+    /// Passive talents.
+    pub passives: Vec<EncyclopediaPassiveProjection>,
+}
+
+/// Character detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaCharacterProjection {
+    /// Level caps.
+    pub level_caps: Vec<u32>,
+    /// Current level.
+    pub level: u32,
+    /// Current phase.
+    pub phase: u32,
+    /// Trial stats.
+    pub stats: EncyclopediaStatProjection,
+    /// Traveler element options.
+    pub elements: Vec<EncyclopediaTravelerElementOption>,
+    /// Selected traveler element.
+    pub selected_element: Option<String>,
+    /// Talents.
+    pub talents: EncyclopediaTalentsProjection,
+    /// Ascension cost groups.
+    pub ascension: Option<Vec<EncyclopediaAscensionGroup>>,
+    /// Staged talent costs.
+    pub talent_costs: Vec<EncyclopediaTalentCostGroup>,
+    /// Aggregated talent cost summary.
+    pub talent_cost_summary: Vec<EncyclopediaChipRef>,
+    /// Constellations.
+    pub constellations: Vec<EncyclopediaConstellationProjection>,
+}
+
+/// Weapon refinement projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaRefinementProjection {
+    /// Whether lookup succeeded.
+    pub ok: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Refinement description.
+    pub description: Option<String>,
+    /// Refinement values.
+    pub values: Option<Vec<String>>,
+}
+
+/// Weapon detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaWeaponProjection {
+    /// Level caps.
+    pub level_caps: Vec<u32>,
+    /// Current level.
+    pub level: u32,
+    /// Current phase.
+    pub phase: u32,
+    /// Refinement rank.
+    pub rank: u32,
+    /// Trial stats.
+    pub stats: EncyclopediaStatProjection,
+    /// Refinement projection.
+    pub refinement: EncyclopediaRefinementProjection,
+    /// Ascension cost groups.
+    pub ascension: Option<Vec<EncyclopediaAscensionGroup>>,
+}
+
+/// One artifact set piece.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaArtifactPieceProjection {
+    /// Slot key.
+    pub slot: String,
+    /// Piece title.
+    pub title: String,
+    /// Piece description.
+    pub description: String,
+}
+
+/// One artifact effect row.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaArtifactEffect {
+    /// Effect label.
+    pub label: String,
+    /// Effect text.
+    pub value: String,
+}
+
+/// Artifact set detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaArtifactProjection {
+    /// Set effects.
+    pub effects: Vec<EncyclopediaArtifactEffect>,
+    /// Set pieces.
+    pub pieces: Vec<EncyclopediaArtifactPieceProjection>,
+    /// Domain links.
+    pub domains: Vec<EncyclopediaLinkRef>,
+}
+
+/// One paged link list.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaPagedLinks {
+    /// Total links.
+    pub total: usize,
+    /// Current page.
+    pub page: u32,
+    /// Page size.
+    pub page_size: usize,
+    /// Page count.
+    pub page_count: usize,
+    /// Page entries.
+    pub entries: Vec<EncyclopediaLinkRef>,
+}
+
+/// Material domain projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaMaterialDomain {
+    /// Whether a domain exists.
+    pub has: bool,
+    /// Domain link.
+    pub link: Option<EncyclopediaLinkRef>,
+    /// Domain name.
+    pub name: Option<String>,
+    /// Open days text.
+    pub days: Option<String>,
+}
+
+/// Material recipe projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaMaterialRecipe {
+    /// Whether a recipe exists.
+    pub has: bool,
+    /// Mora line.
+    pub mora_line: Option<String>,
+    /// Mora chip.
+    pub mora_chip: Option<EncyclopediaChipRef>,
+    /// Recipe chips.
+    pub chips: Option<Vec<EncyclopediaChipRef>>,
+}
+
+/// Material users projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaMaterialUsers {
+    /// Whether no user exists.
+    pub empty: bool,
+    /// Character links.
+    pub characters: EncyclopediaPagedLinks,
+    /// Weapon links.
+    pub weapons: EncyclopediaPagedLinks,
+}
+
+/// Material detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaMaterialProjection {
+    /// Source lines.
+    pub sources: Vec<String>,
+    /// Domain section.
+    pub domain: EncyclopediaMaterialDomain,
+    /// Recipe section.
+    pub recipe: EncyclopediaMaterialRecipe,
+    /// Users section.
+    pub users: EncyclopediaMaterialUsers,
+}
+
+/// Domain detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaDomainProjection {
+    /// Open days line.
+    pub open_days: Option<String>,
+    /// Recommended elements line.
+    pub recommended: Option<String>,
+    /// Meta line.
+    pub meta_line: String,
+    /// Reward chips.
+    pub rewards: Vec<EncyclopediaChipRef>,
+    /// Monster chips.
+    pub monsters: Vec<EncyclopediaChipRef>,
+    /// Disorder lines.
+    pub disorder: Vec<String>,
+}
+
+/// Enemy detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaEnemyProjection {
+    /// Type label.
+    pub type_label: String,
+    /// Category line.
+    pub category_line: String,
+    /// Special names.
+    pub special_names: Vec<String>,
+    /// Investigation lines.
+    pub investigation: Vec<String>,
+    /// Reward chips.
+    pub rewards: Vec<EncyclopediaChipRef>,
+}
+
+/// One food variant.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaFoodVariant {
+    /// Variant label.
+    pub label: String,
+    /// Effect text.
+    pub effect: String,
+    /// Description text.
+    pub description: String,
+}
+
+/// Food detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaFoodProjection {
+    /// Effect text.
+    pub effect: String,
+    /// Quality variants.
+    pub variants: Option<Vec<EncyclopediaFoodVariant>>,
+    /// Base dish line.
+    pub base_dish: Option<String>,
+    /// Special character line.
+    pub special_character: Option<String>,
+    /// Ingredient chips.
+    pub ingredients: Vec<EncyclopediaChipRef>,
+}
+
+/// One alternative craft recipe.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaCraftAlternative {
+    /// Alternative title.
+    pub title: String,
+    /// Material chips.
+    pub chips: Vec<EncyclopediaChipRef>,
+}
+
+/// Craft detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaCraftProjection {
+    /// Result count line.
+    pub result_count_line: String,
+    /// Mora cost line.
+    pub mora_line: String,
+    /// Mora chip.
+    pub mora_chip: Option<EncyclopediaChipRef>,
+    /// Recipe chips.
+    pub chips: Vec<EncyclopediaChipRef>,
+    /// Alternative recipes.
+    pub alternatives: Vec<EncyclopediaCraftAlternative>,
+    /// Product link.
+    pub product: Option<EncyclopediaLinkRef>,
+}
+
+/// Achievement detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaAchievementProjection {
+    /// Achievement group link.
+    pub group: Option<EncyclopediaLinkRef>,
+    /// Reward line.
+    pub reward_line: String,
+    /// Whether hidden.
+    pub hidden: bool,
+    /// Stage line.
+    pub stage_line: String,
+}
+
+/// Achievement group detail projection.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaAchievementGroupProjection {
+    /// Member links.
+    pub members: EncyclopediaPagedLinks,
+    /// Reward line.
+    pub reward_line: Option<String>,
+}
+
+/// Complete detail response.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct EncyclopediaDetailResponse {
+    /// Whether the pack is available.
+    pub available: bool,
+    /// Whether the lookup succeeded.
+    pub ok: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Category key.
+    pub category: String,
+    /// Category label.
+    pub category_label: String,
+    /// Stable slug.
+    pub slug: String,
+    /// Plain name.
+    pub plain_name: String,
+    /// Trail text.
+    pub trail_text: Option<String>,
+    /// Archive header.
+    pub archive: Option<EncyclopediaArchiveProjection>,
+    /// Ownership projection.
+    pub ownership: Option<EncyclopediaOwnershipProjection>,
+    /// Character detail.
+    pub character: Option<EncyclopediaCharacterProjection>,
+    /// Weapon detail.
+    pub weapon: Option<EncyclopediaWeaponProjection>,
+    /// Artifact detail.
+    pub artifact: Option<EncyclopediaArtifactProjection>,
+    /// Material detail.
+    pub material: Option<EncyclopediaMaterialProjection>,
+    /// Domain detail.
+    pub domain: Option<EncyclopediaDomainProjection>,
+    /// Enemy detail.
+    pub enemy: Option<EncyclopediaEnemyProjection>,
+    /// Food detail.
+    pub food: Option<EncyclopediaFoodProjection>,
+    /// Craft detail.
+    pub craft: Option<EncyclopediaCraftProjection>,
+    /// Achievement detail.
+    pub achievement: Option<EncyclopediaAchievementProjection>,
+    /// Achievement group detail.
+    pub achievement_group: Option<EncyclopediaAchievementGroupProjection>,
+}
 #[derive(Clone)]
 struct BridgeState {
     encyclopedia: Option<Encyclopedia>,
@@ -80,32 +884,34 @@ fn active_data() -> Result<Arc<Data>, String> {
 pub struct EncyclopediaBridge;
 
 #[module]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "native module contract methods receive typed request structures by value from TSX"
+)]
 impl EncyclopediaBridge {
     /// Returns whether the encyclopedia pack is available, its game version
     /// and the nine player-facing catalog tabs.
     #[must_use]
-    pub fn status() -> Value {
+    pub(crate) fn status() -> EncyclopediaStatusResponse {
         let state = bridge();
         match state.encyclopedia.as_ref().map(Encyclopedia::data) {
-            Some(Ok(data)) => status_json(&data, state.encyclopedia.as_ref()),
-            Some(Err(error)) => json!({
-                "available": false,
-                "error": error,
-                "gameVersion": "",
-                "tabs": tabs_json(),
-            }),
-            None => json!({
-                "available": false,
-                "error": "游戏资料暂时不可用",
-                "gameVersion": "",
-                "tabs": tabs_json(),
-            }),
+            Some(Ok(data)) => status_projection(&data, state.encyclopedia.as_ref()),
+            Some(Err(error)) => EncyclopediaStatusResponse {
+                error: Some(error),
+                tabs: tabs_projection(),
+                ..EncyclopediaStatusResponse::default()
+            },
+            None => EncyclopediaStatusResponse {
+                error: Some("游戏资料暂时不可用".to_owned()),
+                tabs: tabs_projection(),
+                ..EncyclopediaStatusResponse::default()
+            },
         }
     }
 
     /// Re-opens the local encyclopedia pack and returns the refreshed status.
     #[must_use]
-    pub fn retry() -> Value {
+    pub(crate) fn retry() -> EncyclopediaStatusResponse {
         let opened = match crate::local_db::AppDataDir::resolve_default() {
             Ok(directory) => (
                 Encyclopedia::open(&directory).ok(),
@@ -129,13 +935,13 @@ impl EncyclopediaBridge {
     }
 
     /// Downloads and validates the latest game resource pack.
-    pub async fn refresh() -> Value {
+    pub(crate) async fn refresh() -> EncyclopediaUpdateReceipt {
         let Some(encyclopedia) = bridge().encyclopedia else {
-            return json!({
-                "ok": false,
-                "message": "游戏资料暂时不可用",
-                "status": Self::status(),
-            });
+            return EncyclopediaUpdateReceipt {
+                ok: false,
+                message: "游戏资料暂时不可用".to_owned(),
+                status: Self::status(),
+            };
         };
         let outcome = encyclopedia.refresh().await;
         let status = encyclopedia.status();
@@ -150,76 +956,64 @@ impl EncyclopediaBridge {
             RefreshOutcome::LocalOverride => (true, "当前使用自定义资料包".to_owned()),
             RefreshOutcome::Busy => (false, "正在检查更新".to_owned()),
         };
-        json!({
-            "ok": ok,
-            "message": message,
-            "status": Self::status(),
-        })
+        EncyclopediaUpdateReceipt {
+            ok,
+            message,
+            status: Self::status(),
+        }
     }
 
     /// Resets the downloaded encyclopedia cache back to the bundled baseline.
     #[must_use]
-    pub fn reset_cache() -> Value {
+    pub(crate) fn reset_cache() -> EncyclopediaUpdateReceipt {
         let Some(encyclopedia) = bridge().encyclopedia else {
-            return json!({
-                "ok": false,
-                "message": "游戏资料暂时不可用",
-                "status": Self::status(),
-            });
+            return EncyclopediaUpdateReceipt {
+                ok: false,
+                message: "游戏资料暂时不可用".to_owned(),
+                status: Self::status(),
+            };
         };
         match encyclopedia.reset_cache() {
-            Ok(()) => json!({
-                "ok": true,
-                "message": "资料包缓存已重置",
-                "status": Self::status(),
-            }),
-            Err(message) => json!({
-                "ok": false,
-                "message": message,
-                "status": Self::status(),
-            }),
+            Ok(()) => EncyclopediaUpdateReceipt {
+                ok: true,
+                message: "资料包缓存已重置".to_owned(),
+                status: Self::status(),
+            },
+            Err(message) => EncyclopediaUpdateReceipt {
+                ok: false,
+                message,
+                status: Self::status(),
+            },
         }
     }
 
     /// Returns one browse page with its active filter groups, summary and cards.
     #[must_use]
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "native module functions take JsValue arguments by value"
-    )]
-    pub fn browse(request: Value) -> Value {
+    pub(crate) fn browse(request: EncyclopediaBrowseRequest) -> EncyclopediaBrowseResponse {
         let state = bridge();
         let Ok(data) = active_data() else {
-            return json!({ "available": false });
+            return EncyclopediaBrowseResponse::default();
         };
-        let Some(tab) = request
-            .get("tab")
-            .and_then(Value::as_str)
-            .and_then(tab_from_key)
-        else {
-            return json!({ "available": true, "error": "未知资料分类" });
+        let Some(tab) = tab_from_key(&request.tab) else {
+            return EncyclopediaBrowseResponse {
+                available: true,
+                error: Some("未知资料分类".to_owned()),
+                ..EncyclopediaBrowseResponse::default()
+            };
         };
-        let filters = parse_filters(request.get("filters"));
-        let sort = SortOrder::parse(request.get("sort").and_then(Value::as_str));
+        let filters = parse_filters(&request.filters);
+        let sort = SortOrder::parse(request.sort.as_deref());
         let uid = request
-            .get("uid")
-            .and_then(Value::as_str)
+            .uid
+            .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(ToOwned::to_owned);
+            .map(str::to_owned);
         let ownership = load_ownership(state.db.as_ref(), uid.as_deref());
-        let requested_page = request
-            .get("page")
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-            .try_into()
-            .unwrap_or(0_usize);
+        let requested_page = request.page;
         let page_size = request
-            .get("pageSize")
-            .and_then(Value::as_u64)
-            .map_or(PAGE_SIZE_DEFAULT, |value| {
-                usize::try_from(value).unwrap_or(PAGE_SIZE_DEFAULT)
-            })
+            .page_size
+            .unwrap_or(PAGE_SIZE_DEFAULT)
             .clamp(1, MAX_PAGE_SIZE);
         let entries = filtered_entries(&data, tab, &filters, &ownership, sort);
         let total = entries.len();
@@ -235,66 +1029,58 @@ impl EncyclopediaBridge {
             .get(start..end)
             .unwrap_or(&[])
             .iter()
-            .map(|&entry| card_json(&data, entry, &ownership))
+            .map(|&entry| card_projection(&data, entry, &ownership))
             .collect::<Vec<_>>();
         let groups = filter_groups(&data, tab)
             .into_iter()
-            .map(|group| {
-                json!({
-                    "field": group.field.key(),
-                    "label": group.label,
-                    "testId": group.test_id,
-                    "options": group.options.into_iter().map(|option| json!({
-                        "value": option.value,
-                        "label": option.label,
-                    })).collect::<Vec<_>>(),
-                })
+            .map(|group| EncyclopediaFilterGroup {
+                field: group.field.key().to_owned(),
+                label: group.label.to_owned(),
+                test_id: group.test_id.to_owned(),
+                options: group
+                    .options
+                    .into_iter()
+                    .map(|option| EncyclopediaFilterOption {
+                        value: option.value,
+                        label: option.label,
+                    })
+                    .collect(),
             })
             .collect::<Vec<_>>();
         let summary = selected_filter_summary(&data, tab, &filters);
-        json!({
-            "available": true,
-            "tab": tab.key(),
-            "label": tab.label(),
-            "unit": tab.unit(),
-            "total": total,
-            "page": page,
-            "pageCount": page_count,
-            "pageSize": page_size,
-            "sort": sort.key(),
-            "cards": cards,
-            "filterGroups": groups,
-            "hasFilters": !groups.is_empty(),
-            "summary": summary,
-            "ownedScope": ownership.has_uid(),
-        })
+        let has_filters = !groups.is_empty();
+        EncyclopediaBrowseResponse {
+            available: true,
+            error: None,
+            tab: Some(tab.key().to_owned()),
+            label: Some(tab.label().to_owned()),
+            unit: Some(tab.unit().to_owned()),
+            total: Some(total),
+            page: Some(page),
+            page_count: Some(page_count),
+            page_size: Some(page_size),
+            sort: Some(sort.key().to_owned()),
+            cards: Some(cards),
+            filter_groups: Some(groups),
+            has_filters: Some(has_filters),
+            summary: Some(summary),
+            owned_scope: Some(ownership.has_uid()),
+        }
     }
 
     /// Searches every category by player-facing Chinese text and returns
     /// grouped first-page hits.
     #[must_use]
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "native module functions take JsValue arguments by value"
-    )]
-    pub fn search(request: Value) -> Value {
+    pub(crate) fn search(request: EncyclopediaSearchRequest) -> EncyclopediaSearchResponse {
         let Ok(data) = active_data() else {
-            return json!({ "available": false });
+            return EncyclopediaSearchResponse::default();
         };
-        let query = request
-            .get("query")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
+        let query = request.query.trim().to_owned();
         if query.is_empty() {
-            return json!({
-                "available": true,
-                "query": "",
-                "total": 0,
-                "summary": "",
-                "groups": [],
-            });
+            return EncyclopediaSearchResponse {
+                available: true,
+                ..EncyclopediaSearchResponse::default()
+            };
         }
         let groups = grouped_search(&data, &query);
         let total = groups.iter().map(Vec::len).sum::<usize>();
@@ -312,169 +1098,146 @@ impl EncyclopediaBridge {
             .filter(|(_, entries)| !entries.is_empty())
             .map(|(index, entries)| {
                 let tab = Tab::ALL[index];
-                json!({
-                    "key": tab.key(),
-                    "label": tab.label(),
-                    "total": entries.len(),
-                    "entries": entries
+                EncyclopediaSearchGroup {
+                    key: tab.key().to_owned(),
+                    label: tab.label().to_owned(),
+                    total: entries.len(),
+                    entries: entries
                         .iter()
                         .take(SEARCH_PAGE_SIZE)
-                        .map(|&entry| search_entry_json(&data, entry))
+                        .map(|&entry| search_entry_projection(&data, entry))
                         .collect::<Vec<_>>(),
-                })
+                }
             })
             .collect::<Vec<_>>();
-        json!({
-            "available": true,
-            "query": query,
-            "total": total,
-            "summary": summary,
-            "groups": groups_json,
-        })
+        EncyclopediaSearchResponse {
+            available: true,
+            error: None,
+            query,
+            total,
+            summary,
+            groups: groups_json,
+        }
     }
 
     /// Returns every hit of one search group after the user expands it.
     #[must_use]
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "native module functions take JsValue arguments by value"
-    )]
-    pub fn search_group(request: Value) -> Value {
+    pub(crate) fn search_group(
+        request: EncyclopediaSearchGroupRequest,
+    ) -> EncyclopediaSearchGroupResponse {
         let Ok(data) = active_data() else {
-            return json!({ "available": false });
+            return EncyclopediaSearchGroupResponse::default();
         };
-        let query = request
-            .get("query")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim();
-        let Some(tab) = request
-            .get("key")
-            .and_then(Value::as_str)
-            .and_then(tab_from_key)
-        else {
-            return json!({ "available": true, "error": "未知搜索分组", "entries": [] });
+        let query = request.query.trim();
+        let Some(tab) = tab_from_key(&request.key) else {
+            return EncyclopediaSearchGroupResponse {
+                available: true,
+                error: Some("未知搜索分组".to_owned()),
+                entries: Vec::new(),
+                ..EncyclopediaSearchGroupResponse::default()
+            };
         };
         let groups = grouped_search(&data, query);
         let entries = &groups[tab.index()];
-        json!({
-            "available": true,
-            "key": tab.key(),
-            "label": tab.label(),
-            "total": entries.len(),
-            "entries": entries
+        EncyclopediaSearchGroupResponse {
+            available: true,
+            error: None,
+            key: Some(tab.key().to_owned()),
+            label: Some(tab.label().to_owned()),
+            total: Some(entries.len()),
+            entries: entries
                 .iter()
-                .map(|&entry| search_entry_json(&data, entry))
+                .map(|&entry| search_entry_projection(&data, entry))
                 .collect::<Vec<_>>(),
-        })
+        }
     }
 
     /// Builds one detail projection for the requested category, stable slug
     /// and calculation/paging state.
     #[must_use]
     #[expect(
-        clippy::needless_pass_by_value,
-        reason = "native module functions take JsValue arguments by value"
-    )]
-    #[expect(
         clippy::too_many_lines,
         reason = "one dispatch keeps every category's detail projection visible together"
     )]
-    pub fn detail(request: Value) -> Value {
+    pub(crate) fn detail(request: EncyclopediaDetailRequest) -> EncyclopediaDetailResponse {
         let Ok(data) = active_data() else {
-            return json!({ "available": false });
+            return EncyclopediaDetailResponse::default();
         };
-        let category_key = request
-            .get("category")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let slug = request
-            .get("slug")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let category_key = request.category.as_str();
+        let slug = request.slug.as_str();
         let Some(category) = category_from_key(category_key) else {
             return detail_error(None, category_key, "未知资料分类");
         };
         let Some(entry) = data.by_slug(category, slug) else {
             return detail_error(Some(category), slug, "未找到对应资料");
         };
-        let state = request.get("state");
-        let level = state_u8(state, "level").unwrap_or(1);
-        let phase = state_u8(state, "phase").unwrap_or(0);
-        let rank = state_u8(state, "rank").unwrap_or(1);
-        let talent_level = state_u8(state, "talentLevel").unwrap_or(1);
-        let member_page = state_u32(state, "memberPage").unwrap_or(0);
-        let character_page = state_u32(state, "characterPage").unwrap_or(0);
-        let weapon_page = state_u32(state, "weaponPage").unwrap_or(0);
-        let traveler_element = state
-            .and_then(|value| value.get("element"))
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
+        let request_state = &request.state;
+        let level = u8::try_from(request_state.level).unwrap_or(1);
+        let phase = u8::try_from(request_state.phase).unwrap_or(0);
+        let rank = u8::try_from(request_state.rank).unwrap_or(1);
+        let talent_level = u8::try_from(request_state.talent_level).unwrap_or(1);
+        let member_page = request_state.member_page;
+        let character_page = request_state.character_page;
+        let weapon_page = request_state.weapon_page;
+        let traveler_element = request_state.element.clone();
         let uid = request
-            .get("uid")
-            .and_then(Value::as_str)
+            .uid
+            .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(ToOwned::to_owned);
+            .map(str::to_owned);
         let ownership = load_ownership(bridge().db.as_ref(), uid.as_deref());
-        let archive = archive_json(&data, entry, &ownership);
-        let mut response = json!({
-            "available": true,
-            "ok": true,
-            "category": entry.category().key(),
-            "categoryLabel": entry.category().label(),
-            "slug": data.slug(entry),
-            "plainName": data.name(entry),
-            "trailText": format!("{} {}", entry.category().label(), data.name(entry)),
-            "archive": archive,
-            "ownership": ownership_json(&data, entry, &ownership),
-        });
-        let Some(object) = response.as_object_mut() else {
-            return response;
+        let archive = archive_projection(&data, entry, &ownership);
+        let mut response = EncyclopediaDetailResponse {
+            available: true,
+            ok: true,
+            error: None,
+            category: entry.category().key().to_owned(),
+            category_label: entry.category().label().to_owned(),
+            slug: data.slug(entry).clone(),
+            plain_name: data.name(entry).to_owned(),
+            trail_text: Some(format!("{} {}", entry.category().label(), data.name(entry))),
+            archive: Some(archive),
+            ownership: Some(ownership_projection(&data, entry, &ownership)),
+            ..EncyclopediaDetailResponse::default()
         };
         match entry.category() {
             Category::Characters => {
                 let Some(character) = data.character(entry) else {
                     return detail_error(Some(entry.category()), slug, "游戏资料包未收录该角色");
                 };
-                object.insert(
-                    "character".into(),
-                    character_detail(
-                        &data,
-                        character,
-                        DetailState {
-                            level,
-                            phase,
-                            rank,
-                            talent_level,
-                            member_page,
-                            character_page,
-                            weapon_page,
-                        },
-                        traveler_element.as_deref(),
-                    ),
-                );
+                response.character = Some(character_detail(
+                    &data,
+                    character,
+                    DetailState {
+                        level,
+                        phase,
+                        rank,
+                        talent_level,
+                        member_page,
+                        character_page,
+                        weapon_page,
+                    },
+                    traveler_element.as_deref(),
+                ));
             }
             Category::Weapons => {
                 let Some(weapon) = data.weapon(entry) else {
                     return detail_error(Some(entry.category()), slug, "游戏资料包未收录该武器");
                 };
-                object.insert(
-                    "weapon".into(),
-                    weapon_detail(
-                        &data,
-                        weapon,
-                        DetailState {
-                            level,
-                            phase,
-                            rank,
-                            talent_level,
-                            member_page,
-                            character_page,
-                            weapon_page,
-                        },
-                    ),
-                );
+                response.weapon = Some(weapon_detail(
+                    &data,
+                    weapon,
+                    DetailState {
+                        level,
+                        phase,
+                        rank,
+                        talent_level,
+                        member_page,
+                        character_page,
+                        weapon_page,
+                    },
+                ));
             }
             Category::ArtifactSets => {
                 let Some(item) = data.artifact_set(entry) else {
@@ -484,34 +1247,37 @@ impl EncyclopediaBridge {
                         "游戏资料包未收录该圣遗物套装",
                     );
                 };
-                object.insert("artifact".into(), artifact_detail(&data, entry, item));
+                response.artifact = Some(artifact_detail(&data, entry, item));
             }
             Category::Materials => {
                 let Some(item) = data.material(entry) else {
                     return detail_error(Some(entry.category()), slug, "游戏资料包未收录该材料");
                 };
-                object.insert(
-                    "material".into(),
-                    material_detail(&data, entry, item, character_page, weapon_page),
-                );
+                response.material = Some(material_detail(
+                    &data,
+                    entry,
+                    item,
+                    character_page,
+                    weapon_page,
+                ));
             }
             Category::Domains => {
                 let Some(item) = data.domain(entry) else {
                     return detail_error(Some(entry.category()), slug, "游戏资料包未收录该秘境");
                 };
-                object.insert("domain".into(), domain_detail(&data, item));
+                response.domain = Some(domain_detail(&data, item));
             }
             Category::Enemies => {
                 let Some(item) = data.enemy(entry) else {
                     return detail_error(Some(entry.category()), slug, "游戏资料包未收录该敌人");
                 };
-                object.insert("enemy".into(), enemy_detail(&data, item));
+                response.enemy = Some(enemy_detail(&data, item));
             }
             Category::Achievements => {
                 let Some(item) = data.achievement(entry) else {
                     return detail_error(Some(entry.category()), slug, "游戏资料包未收录该成就");
                 };
-                object.insert("achievement".into(), achievement_detail(&data, item));
+                response.achievement = Some(achievement_detail(&data, item));
             }
             Category::AchievementGroups => {
                 let Some(item) = data.achievement_group(entry) else {
@@ -521,16 +1287,14 @@ impl EncyclopediaBridge {
                         "游戏资料包未收录该成就合辑",
                     );
                 };
-                object.insert(
-                    "achievementGroup".into(),
-                    achievement_group_detail(&data, entry, item, member_page),
-                );
+                response.achievement_group =
+                    Some(achievement_group_detail(&data, entry, item, member_page));
             }
             Category::Foods => {
                 let Some(item) = data.food(entry) else {
                     return detail_error(Some(entry.category()), slug, "游戏资料包未收录该食物");
                 };
-                object.insert("food".into(), food_detail(&data, item));
+                response.food = Some(food_detail(&data, item));
             }
             Category::Crafts => {
                 let Some(item) = data.craft(entry) else {
@@ -540,13 +1304,12 @@ impl EncyclopediaBridge {
                         "游戏资料包未收录该合成配方",
                     );
                 };
-                object.insert("craft".into(), craft_detail(&data, item));
+                response.craft = Some(craft_detail(&data, item));
             }
         }
         response
     }
 }
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct DetailState {
     level: u8,
@@ -689,39 +1452,44 @@ fn format_unix(seconds: Option<u64>) -> Option<String> {
     Some(time.format("%Y-%m-%d %H:%M").to_string())
 }
 
-fn status_json(data: &Data, encyclopedia: Option<&Encyclopedia>) -> Value {
+fn status_projection(
+    data: &Data,
+    encyclopedia: Option<&Encyclopedia>,
+) -> EncyclopediaStatusResponse {
     let status = encyclopedia.map(Encyclopedia::status);
     let source = status
         .as_ref()
         .map_or(Source::Bundled, |status| status.source);
-    json!({
-        "available": true,
-        "gameVersion": data.game_version(),
-        "generatedAt": data.generated_at(),
-        "tabs": tabs_json(),
-        "source": source_key(source),
-        "sourceLabel": source.label(),
-        "checkedAt": status.as_ref().and_then(|status| format_unix(status.checked_at)),
-        "fetchedAt": status.as_ref().and_then(|status| format_unix(status.fetched_at)),
-        "warning": status.as_ref().and_then(|status| status.warning.clone()),
-        "updating": status.as_ref().is_some_and(|status| status.updating),
-    })
+    EncyclopediaStatusResponse {
+        available: true,
+        error: None,
+        game_version: data.game_version().to_owned(),
+        generated_at: Some(data.generated_at().to_owned()),
+        tabs: tabs_projection(),
+        source: Some(source_key(source).to_owned()),
+        source_label: Some(source.label().to_owned()),
+        checked_at: status
+            .as_ref()
+            .and_then(|status| format_unix(status.checked_at)),
+        fetched_at: status
+            .as_ref()
+            .and_then(|status| format_unix(status.fetched_at)),
+        warning: status.as_ref().and_then(|status| status.warning.clone()),
+        updating: status.as_ref().is_some_and(|status| status.updating),
+    }
 }
 
-fn tabs_json() -> Vec<Value> {
+fn tabs_projection() -> Vec<EncyclopediaTabMeta> {
     Tab::ALL
         .into_iter()
-        .map(|tab| {
-            json!({
-                "key": tab.key(),
-                "label": tab.label(),
-                "unit": tab.unit(),
-                "category": tab.category().key(),
-            })
+        .map(|tab| EncyclopediaTabMeta {
+            key: tab.key().to_owned(),
+            label: tab.label().to_owned(),
+            unit: tab.unit().to_owned(),
+            category: tab.category().key().to_owned(),
         })
         .collect()
 }
-
 fn tab_from_key(key: &str) -> Option<Tab> {
     match key {
         "characters" => Some(Tab::Characters),
@@ -922,46 +1690,48 @@ fn load_ownership(db: Option<&LocalDb>, uid: Option<&str>) -> Ownership {
     ownership
 }
 
-fn ownership_json(data: &Data, entry: EntryRef, ownership: &Ownership) -> Value {
+fn ownership_projection(
+    data: &Data,
+    entry: EntryRef,
+    ownership: &Ownership,
+) -> EncyclopediaOwnershipProjection {
     let owned = ownership.is_owned(data, entry);
     let completed = ownership.is_completed(data, entry);
     let label = ownership.owned_label(data, entry);
-    let mut value = json!({
-        "owned": owned,
-        "ownedLabel": label,
-        "completed": completed,
-    });
-    let Some(object) = value.as_object_mut() else {
-        return value;
+    let mut projection = EncyclopediaOwnershipProjection {
+        owned,
+        owned_label: label,
+        completed,
+        ..EncyclopediaOwnershipProjection::default()
     };
     match entry.category() {
         Category::Characters => {
             if let Some(character) = data.character(entry)
                 && let Some(record) = ownership.characters.get(character.key.as_str())
             {
-                object.insert("level".into(), record.level.into());
-                object.insert("constellation".into(), record.constellation.into());
+                projection.level = Some(u32::from(record.level));
+                projection.constellation = Some(u32::from(record.constellation));
             }
         }
         Category::Weapons => {
             if let Some(weapon) = data.weapon(entry)
                 && let Some(count) = ownership.weapons.get(weapon.key.as_str())
             {
-                object.insert("count".into(), (*count).into());
+                projection.count = Some(*count);
             }
         }
         Category::ArtifactSets => {
             if let Some(set) = data.artifact_set(entry)
                 && let Some(count) = ownership.artifact_sets.get(set.key.as_str())
             {
-                object.insert("count".into(), (*count).into());
+                projection.count = Some(*count);
             }
         }
         Category::Materials => {
             if let Some(material) = data.material(entry)
                 && let Some(quantity) = ownership.materials.get(material.key.as_str())
             {
-                object.insert("quantity".into(), (*quantity).into());
+                projection.quantity = Some(*quantity);
             }
         }
         Category::AchievementGroups => {
@@ -974,14 +1744,13 @@ fn ownership_json(data: &Data, entry: EntryRef, ownership: &Ownership) -> Value 
                     })
                 })
                 .count();
-            object.insert("completedCount".into(), done.into());
-            object.insert("memberCount".into(), members.len().into());
+            projection.completed_count = Some(done);
+            projection.member_count = Some(members.len());
         }
         _ => {}
     }
-    value
+    projection
 }
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SortOrder {
     Rarity,
@@ -1079,100 +1848,90 @@ struct FilterGroup {
     options: Vec<FilterOption>,
 }
 
-fn parse_filters(value: Option<&Value>) -> Filters {
+fn parse_filters(input: &EncyclopediaFilters) -> Filters {
     let mut filters = Filters::default();
-    let Some(object) = value.and_then(Value::as_object) else {
-        return filters;
-    };
     for field in Field::ALL {
-        let value = match object.get(field.key()) {
-            Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
-            Some(Value::Number(number)) => Some(number.to_string()),
-            _ => None,
-        };
+        let value = match field {
+            Field::Element => input.element.as_ref(),
+            Field::Weapon => input.weapon.as_ref(),
+            Field::Rarity => input.rarity.as_ref(),
+            Field::Kind => input.kind.as_ref(),
+            Field::Set => input.set.as_ref(),
+            Field::Purpose => input.purpose.as_ref(),
+            Field::OpenDay => input.open_day.as_ref(),
+            Field::Group => input.group.as_ref(),
+        }
+        .filter(|value| !value.is_empty())
+        .cloned();
         filters.set(field, value);
     }
-    filters.owned_only = object
-        .get("owned")
-        .is_some_and(|value| value.as_bool() == Some(true) || value.as_str() == Some("1"));
-    filters.completed_only = object
-        .get("completed")
-        .is_some_and(|value| value.as_bool() == Some(true) || value.as_str() == Some("1"));
+    filters.owned_only = input.owned == Some(true);
+    filters.completed_only = input.completed == Some(true);
     filters
 }
 
-fn state_u8(state: Option<&Value>, key: &str) -> Option<u8> {
-    state
-        .and_then(|value| value.get(key))
-        .and_then(Value::as_u64)
-        .and_then(|value| u8::try_from(value).ok())
+fn detail_error(category: Option<Category>, slug: &str, error: &str) -> EncyclopediaDetailResponse {
+    EncyclopediaDetailResponse {
+        available: true,
+        ok: false,
+        category: category.map_or("", Category::key).to_owned(),
+        category_label: category.map_or("资料", Category::label).to_owned(),
+        slug: slug.to_owned(),
+        plain_name: String::new(),
+        error: Some(error.to_owned()),
+        ..EncyclopediaDetailResponse::default()
+    }
 }
 
-fn state_u32(state: Option<&Value>, key: &str) -> Option<u32> {
-    state
-        .and_then(|value| value.get(key))
-        .and_then(Value::as_u64)
-        .and_then(|value| u32::try_from(value).ok())
-}
-
-fn detail_error(category: Option<Category>, slug: &str, error: &str) -> Value {
-    json!({
-        "available": true,
-        "ok": false,
-        "category": category.map_or("", Category::key),
-        "categoryLabel": category.map_or("资料", Category::label),
-        "slug": slug,
-        "plainName": "",
-        "error": error,
-    })
-}
-
-fn card_json(data: &Data, entry: EntryRef, ownership: &Ownership) -> Value {
+fn card_projection(data: &Data, entry: EntryRef, ownership: &Ownership) -> EncyclopediaCard {
     let full = player_blurb(&blurb(data, entry));
     let excerpt = excerpt(&full, 52);
     let owned = ownership.is_owned(data, entry);
     let completed = ownership.is_completed(data, entry);
-    json!({
-        "category": entry.category().key(),
-        "categoryLabel": entry.category().label(),
-        "slug": data.slug(entry),
-        "name": display_name(data, entry),
-        "plainName": data.name(entry),
-        "facts": entry_facts(data, entry),
-        "rarity": max_rarity(data, entry),
-        "blurb": excerpt,
-        "blurbFull": full,
-        "owned": owned,
-        "completed": completed,
-        "ownedLabel": ownership.owned_label(data, entry),
-    })
+    EncyclopediaCard {
+        category: entry.category().key().to_owned(),
+        category_label: entry.category().label().to_owned(),
+        slug: data.slug(entry).clone(),
+        name: display_name(data, entry),
+        plain_name: data.name(entry).to_owned(),
+        facts: entry_facts(data, entry),
+        rarity: max_rarity(data, entry).map(u32::from),
+        blurb: excerpt,
+        blurb_full: full,
+        owned,
+        completed,
+        owned_label: ownership.owned_label(data, entry),
+    }
 }
 
-fn search_entry_json(data: &Data, entry: EntryRef) -> Value {
-    json!({
-        "category": entry.category().key(),
-        "categoryLabel": entry.category().label(),
-        "slug": data.slug(entry),
-        "name": display_name(data, entry),
-        "plainName": data.name(entry),
-        "facts": entry_facts(data, entry),
-        "rarity": max_rarity(data, entry),
-    })
+fn search_entry_projection(data: &Data, entry: EntryRef) -> EncyclopediaSearchEntry {
+    EncyclopediaSearchEntry {
+        category: entry.category().key().to_owned(),
+        category_label: entry.category().label().to_owned(),
+        slug: data.slug(entry).clone(),
+        name: display_name(data, entry),
+        plain_name: data.name(entry).to_owned(),
+        facts: entry_facts(data, entry),
+        rarity: max_rarity(data, entry).map(u32::from),
+    }
 }
 
-fn archive_json(data: &Data, entry: EntryRef, ownership: &Ownership) -> Value {
-    json!({
-        "name": display_name(data, entry),
-        "rarity": max_rarity(data, entry),
-        "facts": entry_facts(data, entry),
-        "blurb": player_blurb(&blurb(data, entry)),
-        "category": entry.category().key(),
-        "slug": data.slug(entry),
-        "ownedLabel": ownership.owned_label(data, entry),
-        "completed": ownership.is_completed(data, entry),
-    })
+fn archive_projection(
+    data: &Data,
+    entry: EntryRef,
+    ownership: &Ownership,
+) -> EncyclopediaArchiveProjection {
+    EncyclopediaArchiveProjection {
+        name: display_name(data, entry),
+        rarity: max_rarity(data, entry).map(u32::from),
+        facts: entry_facts(data, entry),
+        blurb: player_blurb(&blurb(data, entry)),
+        category: entry.category().key().to_owned(),
+        slug: data.slug(entry).clone(),
+        owned_label: ownership.owned_label(data, entry),
+        completed: ownership.is_completed(data, entry),
+    }
 }
-
 fn max_rarity(data: &Data, entry: EntryRef) -> Option<u8> {
     if entry.category() == Category::Crafts {
         return data
@@ -1932,23 +2691,23 @@ fn link_json(
     entry: EntryRef,
     label: Option<String>,
     test_id: impl Into<String>,
-) -> Value {
-    json!({
-        "category": entry.category().key(),
-        "slug": data.slug(entry),
-        "name": label.unwrap_or_else(|| data.name(entry).to_owned()),
-        "trailName": data.name(entry),
-        "testId": test_id.into(),
-    })
+) -> EncyclopediaLinkRef {
+    EncyclopediaLinkRef {
+        category: entry.category().key().to_owned(),
+        slug: data.slug(entry).clone(),
+        name: label.unwrap_or_else(|| data.name(entry).to_owned()),
+        trail_name: Some(data.name(entry).to_owned()),
+        test_id: Some(test_id.into()),
+    }
 }
 
-fn plain_chip_json(label: impl Into<String>) -> Value {
-    json!({
-        "label": label.into(),
-        "testId": Value::Null,
-        "target": Value::Null,
-        "rarity": Value::Null,
-    })
+fn plain_chip_json(label: impl Into<String>) -> EncyclopediaChipRef {
+    EncyclopediaChipRef {
+        label: label.into(),
+        test_id: None,
+        target: None,
+        rarity: None,
+    }
 }
 
 fn link_chip_json(
@@ -1956,17 +2715,19 @@ fn link_chip_json(
     entry: EntryRef,
     label: impl Into<String>,
     test_id: impl Into<String>,
-) -> Value {
-    json!({
-        "label": label.into(),
-        "testId": test_id.into(),
-        "rarity": max_rarity(data, entry),
-        "target": {
-            "category": entry.category().key(),
-            "slug": data.slug(entry),
-            "name": data.name(entry),
-        },
-    })
+) -> EncyclopediaChipRef {
+    EncyclopediaChipRef {
+        label: label.into(),
+        test_id: Some(test_id.into()),
+        target: Some(EncyclopediaLinkRef {
+            category: entry.category().key().to_owned(),
+            slug: data.slug(entry).clone(),
+            name: data.name(entry).to_owned(),
+            trail_name: None,
+            test_id: None,
+        }),
+        rarity: max_rarity(data, entry).map(u32::from),
+    }
 }
 
 fn item_chip_json(
@@ -1975,35 +2736,28 @@ fn item_chip_json(
     quantity: Option<u32>,
     explicit_rarity: Option<u8>,
     prefix: &str,
-) -> Value {
+) -> EncyclopediaChipRef {
     let name = if item.name.trim().is_empty() {
         "未知物品".to_owned()
     } else {
         item.name.clone()
     };
     let label = quantity.map_or_else(|| name.clone(), |quantity| format!("{name} ×{quantity}"));
-    if let Some(target) = data.find_linked(Some(i64::from(item.id.get())), &item.name) {
-        let mut chip = link_chip_json(
-            data,
-            target,
-            label,
-            format!("{prefix}-{}", data.slug(target)),
-        );
-        if let Some(rarity) = explicit_rarity
-            && let Some(object) = chip.as_object_mut()
-        {
-            object.insert("rarity".into(), rarity.into());
-        }
-        chip
-    } else {
-        let mut chip = plain_chip_json(label);
-        if let Some(rarity) = explicit_rarity
-            && let Some(object) = chip.as_object_mut()
-        {
-            object.insert("rarity".into(), rarity.into());
-        }
-        chip
+    let mut chip =
+        if let Some(target) = data.find_linked(Some(i64::from(item.id.get())), &item.name) {
+            link_chip_json(
+                data,
+                target,
+                label,
+                format!("{prefix}-{}", data.slug(target)),
+            )
+        } else {
+            plain_chip_json(label)
+        };
+    if let Some(rarity) = explicit_rarity {
+        chip.rarity = Some(u32::from(rarity));
     }
+    chip
 }
 
 fn named_item_chip_json(
@@ -2012,7 +2766,7 @@ fn named_item_chip_json(
     name: &str,
     quantity: Option<u32>,
     prefix: &str,
-) -> Value {
+) -> EncyclopediaChipRef {
     let item = super::entities::ItemRef::new(super::keys::InternalId::new(id), name.to_owned());
     item_chip_json(data, &item, quantity, None, prefix)
 }
@@ -2021,7 +2775,7 @@ fn stack_chips_json(
     data: &Data,
     stacks: &[super::entities::ItemStack],
     prefix: &str,
-) -> Vec<Value> {
+) -> Vec<EncyclopediaChipRef> {
     stacks
         .iter()
         .map(|stack| item_chip_json(data, &stack.item, Some(stack.quantity), None, prefix))
@@ -2032,7 +2786,7 @@ fn cost_groups_json(
     data: &Data,
     groups: &[super::entities::AscensionCost],
     prefix: &str,
-) -> Option<Vec<Value>> {
+) -> Option<Vec<EncyclopediaAscensionGroup>> {
     if groups.is_empty() {
         return None;
     }
@@ -2063,16 +2817,16 @@ fn cost_groups_json(
                 }
             })
             .collect::<Vec<_>>();
-        out.push(json!({
-            "phase": step.phase,
-            "label": format!("{} 阶突破", step.phase),
-            "chips": chips,
-        }));
+        out.push(EncyclopediaAscensionGroup {
+            phase: u32::from(step.phase),
+            label: format!("{} 阶突破", step.phase),
+            chips,
+        });
     }
     Some(out)
 }
 
-fn talent_cost_groups_json(data: &Data, costs: &[TalentCost]) -> Vec<Value> {
+fn talent_cost_groups_json(data: &Data, costs: &[TalentCost]) -> Vec<EncyclopediaTalentCostGroup> {
     costs
         .iter()
         .filter(|cost| !cost.materials.is_empty())
@@ -2103,16 +2857,16 @@ fn talent_cost_groups_json(data: &Data, costs: &[TalentCost]) -> Vec<Value> {
                     }
                 })
                 .collect::<Vec<_>>();
-            json!({
-                "level": cost.level,
-                "label": format!("{} 级", cost.level),
-                "chips": chips,
-            })
+            EncyclopediaTalentCostGroup {
+                phase: u32::from(cost.level),
+                label: format!("{} 级", cost.level),
+                chips,
+            }
         })
         .collect()
 }
 
-fn talent_cost_summary_json(data: &Data, costs: &[TalentCost]) -> Vec<Value> {
+fn talent_cost_summary_json(data: &Data, costs: &[TalentCost]) -> Vec<EncyclopediaChipRef> {
     struct Totals {
         name: String,
         target: Option<EntryRef>,
@@ -2178,8 +2932,12 @@ fn character_detail(
     character: &Character,
     state: DetailState,
     traveler_element: Option<&str>,
-) -> Value {
-    let caps = data.character_level_caps(character);
+) -> EncyclopediaCharacterProjection {
+    let caps = data
+        .character_level_caps(character)
+        .into_iter()
+        .map(u32::from)
+        .collect::<Vec<_>>();
     let stats = if let Some(growth) = data.growth() {
         match calc::character_stats(
             character,
@@ -2197,23 +2955,32 @@ fn character_detail(
                         )
                     },
                 );
-                json!({
-                    "ok": true,
-                    "hp": format!("{:.1}", stats.hp),
-                    "attack": format!("{:.1}", stats.attack),
-                    "defense": format!("{:.1}", stats.defense),
-                    "critRate": value_text(stats.crit_rate, true),
-                    "critDamage": value_text(stats.crit_damage, true),
-                    "specialized": specialized,
-                })
+                EncyclopediaStatProjection {
+                    ok: true,
+                    hp: Some(format!("{:.1}", stats.hp)),
+                    attack: Some(format!("{:.1}", stats.attack)),
+                    defense: Some(format!("{:.1}", stats.defense)),
+                    crit_rate: Some(value_text(stats.crit_rate, true)),
+                    crit_damage: Some(value_text(stats.crit_damage, true)),
+                    specialized: Some(specialized),
+                    ..EncyclopediaStatProjection::default()
+                }
             }
-            Err(error) => json!({ "ok": false, "error": error.to_string() }),
+            Err(error) => EncyclopediaStatProjection {
+                ok: false,
+                error: Some(error.to_string()),
+                ..EncyclopediaStatProjection::default()
+            },
         }
     } else {
-        json!({ "ok": false, "error": "游戏资料包缺少成长表" })
+        EncyclopediaStatProjection {
+            ok: false,
+            error: Some("游戏资料包缺少成长表".to_owned()),
+            ..EncyclopediaStatProjection::default()
+        }
     };
-    let mut elements = Value::Array(Vec::new());
-    let mut selected_element = Value::Null;
+    let mut elements = Vec::new();
+    let mut selected_element = None;
     let depot = match &character.skill_depots {
         CharacterDepots::Single(single) => Some(single.as_ref()),
         CharacterDepots::Traveler(traveler) => {
@@ -2223,40 +2990,42 @@ fn character_detail(
                 .iter()
                 .find(|depot| depot.element.as_key() == requested)
                 .unwrap_or(&traveler.skill_depots[0]);
-            selected_element = Value::String(chosen.element.as_key().to_owned());
-            elements = json!(
-                traveler
-                    .skill_depots
-                    .iter()
-                    .map(|depot| json!({
-                        "key": depot.element.as_key(),
-                        "label": element_label(depot.element),
-                        "selected": depot.element == chosen.element,
-                    }))
-                    .collect::<Vec<_>>()
-            );
+            selected_element = Some(chosen.element.as_key().to_owned());
+            elements = traveler
+                .skill_depots
+                .iter()
+                .map(|depot| EncyclopediaTravelerElementOption {
+                    key: depot.element.as_key().to_owned(),
+                    label: element_label(depot.element).to_owned(),
+                    selected: depot.element == chosen.element,
+                })
+                .collect::<Vec<_>>();
             Some(&chosen.skills)
         }
     };
     let Some(depot) = depot else {
-        return json!({
-            "levelCaps": caps,
-            "level": state.level,
-            "phase": state.phase,
-            "stats": stats,
-            "elements": elements,
-            "selectedElement": selected_element,
-            "talents": {
-                "level": state.talent_level,
-                "empty": true,
-                "groups": [],
-                "passives": [],
+        return EncyclopediaCharacterProjection {
+            level_caps: caps,
+            level: u32::from(state.level),
+            phase: u32::from(state.phase),
+            stats,
+            elements,
+            selected_element,
+            talents: EncyclopediaTalentsProjection {
+                level: u32::from(state.talent_level),
+                empty: true,
+                groups: Vec::new(),
+                passives: Vec::new(),
             },
-            "ascension": cost_groups_json(data, &character.ascension_costs, "encyclopedia-material-link-ascend"),
-            "talentCosts": [],
-            "talentCostSummary": [],
-            "constellations": [],
-        });
+            ascension: cost_groups_json(
+                data,
+                &character.ascension_costs,
+                "encyclopedia-material-link-ascend",
+            ),
+            talent_costs: Vec::new(),
+            talent_cost_summary: Vec::new(),
+            constellations: Vec::new(),
+        };
     };
     let groups = calc::CombatTalent::ALL
         .iter()
@@ -2265,70 +3034,81 @@ fn character_detail(
             let (rows, error) = match data.talent_rows(depot, *talent, state.talent_level) {
                 Ok(rows) => (
                     rows.iter()
-                        .map(|row| json!({"label": row.label, "value": row.value}))
+                        .map(|row| EncyclopediaTalentRow {
+                            label: row.label.clone(),
+                            value: row.value.clone(),
+                        })
                         .collect::<Vec<_>>(),
-                    Value::Null,
+                    None,
                 ),
-                Err(error) => (Vec::new(), Value::String(error)),
+                Err(error) => (Vec::new(), Some(error)),
             };
-            json!({
-                "name": skill.name,
-                "iconName": skill.icon_name,
-                "description": player_blurb(&skill.description),
-                "rows": rows,
-                "error": error,
-            })
+            EncyclopediaTalentGroup {
+                name: skill.name.clone(),
+                icon_name: skill.icon_name.clone(),
+                description: player_blurb(&skill.description),
+                rows,
+                error,
+            }
         })
         .collect::<Vec<_>>();
     let passives = depot
         .passives
         .iter()
-        .map(|passive| {
-            json!({
-                "name": passive.name,
-                "iconName": passive.icon_name,
-                "description": player_blurb(&passive.description),
-            })
+        .map(|passive| EncyclopediaPassiveProjection {
+            name: passive.name.clone(),
+            icon_name: passive.icon_name.clone(),
+            description: player_blurb(&passive.description),
         })
         .collect::<Vec<_>>();
     let constellations = depot
         .constellations
         .iter()
-        .map(|constellation| {
-            json!({
-                "level": constellation.level,
-                "title": format!("{} 命 · {}", constellation.level, constellation.name),
-                "description": player_blurb(&constellation.description),
-                "iconName": constellation.icon_name,
-            })
+        .map(|constellation| EncyclopediaConstellationProjection {
+            level: u32::from(constellation.level),
+            title: format!("{} 命 · {}", constellation.level, constellation.name),
+            description: player_blurb(&constellation.description),
+            icon_name: constellation.icon_name.clone(),
         })
         .collect::<Vec<_>>();
-    json!({
-        "levelCaps": caps,
-        "level": state.level,
-        "phase": state.phase,
-        "stats": stats,
-        "elements": elements,
-        "selectedElement": selected_element,
-        "talents": {
-            "level": state.talent_level,
-            "empty": false,
-            "groups": groups,
-            "passives": passives,
+    EncyclopediaCharacterProjection {
+        level_caps: caps,
+        level: u32::from(state.level),
+        phase: u32::from(state.phase),
+        stats,
+        elements,
+        selected_element,
+        talents: EncyclopediaTalentsProjection {
+            level: u32::from(state.talent_level),
+            empty: false,
+            groups,
+            passives,
         },
-        "ascension": cost_groups_json(data, &character.ascension_costs, "encyclopedia-material-link-ascend"),
-        "talentCosts": talent_cost_groups_json(data, &depot.talent_costs),
-        "talentCostSummary": talent_cost_summary_json(data, &depot.talent_costs),
-        "constellations": constellations,
-    })
+        ascension: cost_groups_json(
+            data,
+            &character.ascension_costs,
+            "encyclopedia-material-link-ascend",
+        ),
+        talent_costs: talent_cost_groups_json(data, &depot.talent_costs),
+        talent_cost_summary: talent_cost_summary_json(data, &depot.talent_costs),
+        constellations,
+    }
 }
 
 #[expect(
     clippy::similar_names,
     reason = "detail state and computed trial stats intentionally use concise names"
 )]
-fn weapon_detail(data: &Data, weapon: &super::entities::Weapon, state: DetailState) -> Value {
-    let caps = data.weapon_level_caps(weapon);
+fn weapon_detail(
+    data: &Data,
+    weapon: &super::entities::Weapon,
+    state: DetailState,
+) -> EncyclopediaWeaponProjection {
+    let caps = data
+        .weapon_level_caps(weapon)
+        .into_iter()
+        .map(u32::from)
+        .collect::<Vec<_>>();
     let stats = if let Some(growth) = data.growth() {
         match calc::weapon_stats(
             weapon,
@@ -2346,37 +3126,60 @@ fn weapon_detail(data: &Data, weapon: &super::entities::Weapon, state: DetailSta
                         )
                     },
                 );
-                json!({
-                    "ok": true,
-                    "attack": format!("{:.1}", stats.attack),
-                    "secondary": secondary,
-                })
+                EncyclopediaStatProjection {
+                    ok: true,
+                    attack: Some(format!("{:.1}", stats.attack)),
+                    secondary: Some(secondary),
+                    ..EncyclopediaStatProjection::default()
+                }
             }
-            Err(error) => json!({ "ok": false, "error": error.to_string() }),
+            Err(error) => EncyclopediaStatProjection {
+                ok: false,
+                error: Some(error.to_string()),
+                ..EncyclopediaStatProjection::default()
+            },
         }
     } else {
-        json!({ "ok": false, "error": "游戏资料包缺少成长表" })
+        EncyclopediaStatProjection {
+            ok: false,
+            error: Some("游戏资料包缺少成长表".to_owned()),
+            ..EncyclopediaStatProjection::default()
+        }
     };
     let refinement = match data.weapon_refinement(weapon, state.rank) {
-        Ok(passive) => json!({
-            "ok": true,
-            "description": player_blurb(&passive.description),
-            "values": passive.values,
-        }),
-        Err(error) => json!({ "ok": false, "error": error }),
+        Ok(passive) => EncyclopediaRefinementProjection {
+            ok: true,
+            error: None,
+            description: Some(player_blurb(&passive.description)),
+            values: Some(passive.values.clone()),
+        },
+        Err(error) => EncyclopediaRefinementProjection {
+            ok: false,
+            error: Some(error),
+            description: None,
+            values: None,
+        },
     };
-    json!({
-        "levelCaps": caps,
-        "level": state.level,
-        "phase": state.phase,
-        "rank": state.rank,
-        "stats": stats,
-        "refinement": refinement,
-        "ascension": cost_groups_json(data, &weapon.ascension_costs, "encyclopedia-material-link-ascend"),
-    })
+    EncyclopediaWeaponProjection {
+        level_caps: caps,
+        level: u32::from(state.level),
+        phase: u32::from(state.phase),
+        rank: u32::from(state.rank),
+        stats,
+        refinement,
+        ascension: cost_groups_json(
+            data,
+            &weapon.ascension_costs,
+            "encyclopedia-material-link-ascend",
+        ),
+    }
 }
 
-fn artifact_detail(data: &Data, entry: EntryRef, item: &super::entities::ArtifactSet) -> Value {
+fn artifact_detail(
+    data: &Data,
+    entry: EntryRef,
+    item: &super::entities::ArtifactSet,
+) -> EncyclopediaArtifactProjection {
     let mut effects = Vec::new();
     for (label, value) in [
         ("1 件套", item.one_piece_effect.as_deref()),
@@ -2384,7 +3187,10 @@ fn artifact_detail(data: &Data, entry: EntryRef, item: &super::entities::Artifac
         ("4 件套", item.four_piece_effect.as_deref()),
     ] {
         if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
-            effects.push(json!({ "label": label, "value": value }));
+            effects.push(EncyclopediaArtifactEffect {
+                label: label.to_owned(),
+                value: value.to_owned(),
+            });
         }
     }
     let pieces = [
@@ -2396,12 +3202,10 @@ fn artifact_detail(data: &Data, entry: EntryRef, item: &super::entities::Artifac
     ]
     .into_iter()
     .filter(|(_, _, piece)| !piece.name.trim().is_empty())
-    .map(|(slot, label, piece)| {
-        json!({
-            "slot": slot,
-            "title": format!("{label} · {}", piece.name),
-            "description": player_blurb(&piece.description),
-        })
+    .map(|(slot, label, piece)| EncyclopediaArtifactPieceProjection {
+        slot: slot.to_owned(),
+        title: format!("{label} · {}", piece.name),
+        description: player_blurb(&piece.description),
     })
     .collect::<Vec<_>>();
     let mut domains = data.artifact_domains(entry);
@@ -2417,14 +3221,19 @@ fn artifact_detail(data: &Data, entry: EntryRef, item: &super::entities::Artifac
             )
         })
         .collect::<Vec<_>>();
-    json!({
-        "effects": effects,
-        "pieces": pieces,
-        "domains": domains,
-    })
+    EncyclopediaArtifactProjection {
+        effects,
+        pieces,
+        domains,
+    }
 }
 
-fn paged_links_json(data: &Data, entries: &[EntryRef], prefix: &str, page: u32) -> Value {
+fn paged_links_json(
+    data: &Data,
+    entries: &[EntryRef],
+    prefix: &str,
+    page: u32,
+) -> EncyclopediaPagedLinks {
     let total = entries.len();
     let page_count = total.div_ceil(LINK_PAGE_SIZE);
     let current = if page_count == 0 {
@@ -2447,13 +3256,13 @@ fn paged_links_json(data: &Data, entries: &[EntryRef], prefix: &str, page: u32) 
             )
         })
         .collect::<Vec<_>>();
-    json!({
-        "total": total,
-        "page": current,
-        "pageSize": LINK_PAGE_SIZE,
-        "pageCount": page_count,
-        "entries": links,
-    })
+    EncyclopediaPagedLinks {
+        total,
+        page: u32::try_from(current).unwrap_or(0),
+        page_size: LINK_PAGE_SIZE,
+        page_count,
+        entries: links,
+    }
 }
 
 fn material_detail(
@@ -2462,7 +3271,7 @@ fn material_detail(
     item: &super::entities::Material,
     character_page: u32,
     weapon_page: u32,
-) -> Value {
+) -> EncyclopediaMaterialProjection {
     let sources = text_section_values(&item.sources);
     let domain = match &item.drop_domain {
         Some(domain) => {
@@ -2475,26 +3284,26 @@ fn material_detail(
                 Some(format!("开放日：{}", item.days_of_week.join(" · ")))
             };
             match target {
-                Some(target) => json!({
-                    "has": true,
-                    "link": link_json(
+                Some(target) => EncyclopediaMaterialDomain {
+                    has: true,
+                    link: Some(link_json(
                         data,
                         target,
                         None,
                         format!("encyclopedia-link-domains-{}", data.slug(target)),
-                    ),
-                    "name": target_name(data, target),
-                    "days": days,
-                }),
-                None => json!({
-                    "has": true,
-                    "link": Value::Null,
-                    "name": domain.name,
-                    "days": days,
-                }),
+                    )),
+                    name: Some(target_name(data, target)),
+                    days,
+                },
+                None => EncyclopediaMaterialDomain {
+                    has: true,
+                    link: None,
+                    name: Some(domain.name.clone()),
+                    days,
+                },
             }
         }
-        None => json!({ "has": false }),
+        None => EncyclopediaMaterialDomain::default(),
     };
     let recipe = data
         .catalog()
@@ -2507,48 +3316,49 @@ fn material_detail(
                 index,
             })
         })
-        .map_or_else(
-            || json!({ "has": false }),
-            |craft| {
-                json!({
-                    "has": true,
-                    "moraLine": format!("消耗 {} 摩拉", craft.mora_cost),
-                    "moraChip": named_item_chip_json(
-                        data,
-                        202,
-                        "摩拉",
-                        Some(craft.mora_cost),
-                        "encyclopedia-craft-mora",
-                    ),
-                    "chips": stack_chips_json(data, &craft.recipe, "encyclopedia-craft-recipe"),
-                })
-            },
-        );
+        .map_or_else(EncyclopediaMaterialRecipe::default, |craft| {
+            EncyclopediaMaterialRecipe {
+                has: true,
+                mora_line: Some(format!("消耗 {} 摩拉", craft.mora_cost)),
+                mora_chip: Some(named_item_chip_json(
+                    data,
+                    202,
+                    "摩拉",
+                    Some(craft.mora_cost),
+                    "encyclopedia-craft-mora",
+                )),
+                chips: Some(stack_chips_json(
+                    data,
+                    &craft.recipe,
+                    "encyclopedia-craft-recipe",
+                )),
+            }
+        });
     let users = data.material_users(entry);
-    json!({
-        "sources": sources,
-        "domain": domain,
-        "recipe": recipe,
-        "users": {
-            "empty": users.characters.is_empty() && users.weapons.is_empty(),
-            "characters": paged_links_json(data, &users.characters, "characters", character_page),
-            "weapons": paged_links_json(data, &users.weapons, "weapons", weapon_page),
+    EncyclopediaMaterialProjection {
+        sources,
+        domain,
+        recipe,
+        users: EncyclopediaMaterialUsers {
+            empty: users.characters.is_empty() && users.weapons.is_empty(),
+            characters: paged_links_json(data, &users.characters, "characters", character_page),
+            weapons: paged_links_json(data, &users.weapons, "weapons", weapon_page),
         },
-    })
+    }
 }
 
 fn target_name(data: &Data, entry: EntryRef) -> String {
     data.name(entry).to_owned()
 }
 
-fn domain_detail(data: &Data, item: &super::entities::Domain) -> Value {
+fn domain_detail(data: &Data, item: &super::entities::Domain) -> EncyclopediaDomainProjection {
     let open_days = if item.days_of_week.is_empty() {
-        Value::Null
+        None
     } else {
-        Value::String(format!("开放日：{}", item.days_of_week.join(" · ")))
+        Some(format!("开放日：{}", item.days_of_week.join(" · ")))
     };
     let recommended = if item.recommended_elements.is_empty() {
-        Value::Null
+        None
     } else {
         let elements = item
             .recommended_elements
@@ -2556,7 +3366,7 @@ fn domain_detail(data: &Data, item: &super::entities::Domain) -> Value {
             .map(|element| element_label(*element))
             .collect::<Vec<_>>()
             .join(" · ");
-        Value::String(format!("推荐元素：{elements}"))
+        Some(format!("推荐元素：{elements}"))
     };
     let meta_line = format!(
         "{} · 推荐等级 {} · 解锁等级 {} · 入口 {}",
@@ -2594,17 +3404,17 @@ fn domain_detail(data: &Data, item: &super::entities::Domain) -> Value {
             }
         })
         .collect::<Vec<_>>();
-    json!({
-        "openDays": open_days,
-        "recommended": recommended,
-        "metaLine": meta_line,
-        "rewards": rewards,
-        "monsters": monsters,
-        "disorder": text_section_values(&item.disorder),
-    })
+    EncyclopediaDomainProjection {
+        open_days,
+        recommended,
+        meta_line,
+        rewards,
+        monsters,
+        disorder: text_section_values(&item.disorder),
+    }
 }
 
-fn enemy_detail(data: &Data, item: &super::entities::Enemy) -> Value {
+fn enemy_detail(data: &Data, item: &super::entities::Enemy) -> EncyclopediaEnemyProjection {
     let special_names = text_section_values(&item.special_names);
     let investigation = text_section_values(std::slice::from_ref(&item.investigation));
     let rewards = item
@@ -2620,16 +3430,16 @@ fn enemy_detail(data: &Data, item: &super::entities::Enemy) -> Value {
             )
         })
         .collect::<Vec<_>>();
-    json!({
-        "typeLabel": enemy_type_label(item.enemy_type),
-        "categoryLine": format!("分类：{}", item.category),
-        "specialNames": special_names,
-        "investigation": investigation,
-        "rewards": rewards,
-    })
+    EncyclopediaEnemyProjection {
+        type_label: enemy_type_label(item.enemy_type).to_owned(),
+        category_line: format!("分类：{}", item.category),
+        special_names,
+        investigation,
+        rewards,
+    }
 }
 
-fn food_detail(data: &Data, item: &super::entities::Food) -> Value {
+fn food_detail(data: &Data, item: &super::entities::Food) -> EncyclopediaFoodProjection {
     let variants = item.variants.as_ref().map(|variants| {
         [
             ("奇怪的品质", &variants.suspicious),
@@ -2637,12 +3447,10 @@ fn food_detail(data: &Data, item: &super::entities::Food) -> Value {
             ("美味的品质", &variants.delicious),
         ]
         .into_iter()
-        .map(|(label, variant)| {
-            json!({
-                "label": label,
-                "effect": variant.effect,
-                "description": player_blurb(&variant.description),
-            })
+        .map(|(label, variant)| EncyclopediaFoodVariant {
+            label: label.to_owned(),
+            effect: variant.effect.clone(),
+            description: player_blurb(&variant.description),
         })
         .collect::<Vec<_>>()
     });
@@ -2654,29 +3462,27 @@ fn food_detail(data: &Data, item: &super::entities::Food) -> Value {
         .character
         .as_ref()
         .map(|character| format!("特色料理：{}", character.name));
-    json!({
-        "effect": item.effect,
-        "variants": variants,
-        "baseDish": base_dish,
-        "specialCharacter": special_character,
-        "ingredients": stack_chips_json(data, &item.ingredients, "encyclopedia-food-ingredient"),
-    })
+    EncyclopediaFoodProjection {
+        effect: item.effect.clone(),
+        variants,
+        base_dish,
+        special_character,
+        ingredients: stack_chips_json(data, &item.ingredients, "encyclopedia-food-ingredient"),
+    }
 }
 
-fn craft_detail(data: &Data, item: &Craft) -> Value {
+fn craft_detail(data: &Data, item: &Craft) -> EncyclopediaCraftProjection {
     let alternatives = item
         .alternative_recipes
         .iter()
         .enumerate()
-        .map(|(index, alternative)| {
-            json!({
-                "title": format!("替代配方 {}", index + 1),
-                "chips": stack_chips_json(
-                    data,
-                    alternative,
-                    &format!("encyclopedia-craft-alternative-{index}"),
-                ),
-            })
+        .map(|(index, alternative)| EncyclopediaCraftAlternative {
+            title: format!("替代配方 {}", index + 1),
+            chips: stack_chips_json(
+                data,
+                alternative,
+                &format!("encyclopedia-craft-alternative-{index}"),
+            ),
         })
         .collect::<Vec<_>>();
     let product = data.craft_product(item).map(|target| {
@@ -2691,23 +3497,26 @@ fn craft_detail(data: &Data, item: &Craft) -> Value {
             ),
         )
     });
-    json!({
-        "resultCountLine": format!("产出数量：{}", item.result_count),
-        "moraLine": format!("消耗 {} 摩拉", item.mora_cost),
-        "moraChip": named_item_chip_json(
+    EncyclopediaCraftProjection {
+        result_count_line: format!("产出数量：{}", item.result_count),
+        mora_line: format!("消耗 {} 摩拉", item.mora_cost),
+        mora_chip: Some(named_item_chip_json(
             data,
             202,
             "摩拉",
             Some(item.mora_cost),
             "encyclopedia-craft-mora",
-        ),
-        "chips": stack_chips_json(data, &item.recipe, "encyclopedia-craft-recipe"),
-        "alternatives": alternatives,
-        "product": product,
-    })
+        )),
+        chips: stack_chips_json(data, &item.recipe, "encyclopedia-craft-recipe"),
+        alternatives,
+        product,
+    }
 }
 
-fn achievement_detail(data: &Data, item: &super::entities::Achievement) -> Value {
+fn achievement_detail(
+    data: &Data,
+    item: &super::entities::Achievement,
+) -> EncyclopediaAchievementProjection {
     let group = data
         .by_internal_id(Category::AchievementGroups, i64::from(item.group.get()))
         .map(|group| {
@@ -2718,15 +3527,15 @@ fn achievement_detail(data: &Data, item: &super::entities::Achievement) -> Value
                 format!("encyclopedia-link-achievement-groups-{}", data.slug(group)),
             )
         });
-    json!({
-        "group": group,
-        "rewardLine": format!("完成奖励：{} 原石", item.reward),
-        "hidden": item.hidden,
-        "stageLine": format!(
+    EncyclopediaAchievementProjection {
+        group,
+        reward_line: format!("完成奖励：{} 原石", item.reward),
+        hidden: item.hidden,
+        stage_line: format!(
             "阶段 {} · 目标 {} · {} 版本",
             item.stage.number, item.stage.target, item.version
         ),
-    })
+    }
 }
 
 fn achievement_group_detail(
@@ -2734,17 +3543,17 @@ fn achievement_group_detail(
     entry: EntryRef,
     item: &super::entities::AchievementGroup,
     member_page: u32,
-) -> Value {
+) -> EncyclopediaAchievementGroupProjection {
     let members = data.achievement_group_members(entry);
     let members = paged_links_json(data, &members, "achievements", member_page);
     let reward = item
         .reward
         .as_ref()
         .map(|reward| format!("合辑奖励：{}", reward.name));
-    json!({
-        "members": members,
-        "rewardLine": reward,
-    })
+    EncyclopediaAchievementGroupProjection {
+        members,
+        reward_line: reward,
+    }
 }
 
 fn value_text(value: f64, percent: bool) -> String {
@@ -2820,6 +3629,11 @@ fn filters_are_active(filters: &Filters) -> bool {
 mod tests {
     use super::*;
     use crate::encyclopedia::{bundled_bytes, entities::MaterialCost};
+    use serde_json::Value;
+
+    fn to_value<T: nsh_core::element::JsValue>(value: &T) -> Value {
+        nsh_core::element::to_json(value).expect("typed json")
+    }
 
     fn data() -> Arc<Data> {
         let bytes = bundled_bytes().expect("bundled encyclopedia pack");
@@ -2890,7 +3704,7 @@ mod tests {
         );
         let hutao = entry(&data, Category::Characters, "hutao");
         assert_eq!(by_owned[0], hutao, "owned character must lead");
-        let card = card_json(&data, hutao, &ownership);
+        let card = to_value(&card_projection(&data, hutao, &ownership));
         assert_eq!(card["owned"], true);
         assert_eq!(card["ownedLabel"], "Lv.90 · 2命");
     }
@@ -3039,7 +3853,10 @@ mod tests {
             achievement
         );
         let entry = completed[0];
-        assert_eq!(ownership_json(&data, entry, &ownership)["completed"], true);
+        assert_eq!(
+            to_value(&ownership_projection(&data, entry, &ownership))["completed"],
+            true
+        );
     }
 
     #[test]
@@ -3057,7 +3874,7 @@ mod tests {
             character_page: 0,
             weapon_page: 0,
         };
-        let pyro = character_detail(&data, character, state, Some("Pyro"));
+        let pyro = to_value(&character_detail(&data, character, state, Some("Pyro")));
         assert_eq!(pyro["selectedElement"], "Pyro");
         assert_eq!(pyro["elements"].as_array().expect("elements").len(), 7);
         assert_eq!(
@@ -3091,13 +3908,13 @@ mod tests {
                 <= 40
         );
 
-        let anemo = character_detail(&data, character, state, Some("Anemo"));
+        let anemo = to_value(&character_detail(&data, character, state, Some("Anemo")));
         assert_eq!(anemo["selectedElement"], "Anemo");
         assert_ne!(
             pyro["talents"]["groups"][0]["name"],
             anemo["talents"]["groups"][0]["name"]
         );
-        let fallback = character_detail(&data, character, state, None);
+        let fallback = to_value(&character_detail(&data, character, state, None));
         assert_eq!(fallback["selectedElement"], "Anemo");
         assert_eq!(
             fallback["constellations"]
@@ -3121,15 +3938,15 @@ mod tests {
             TalentCost::new(2, vec![MaterialCost::new(material.key.clone(), 3)]),
             TalentCost::new(3, vec![MaterialCost::new(material.key.clone(), 5)]),
         ];
-        let staged = talent_cost_groups_json(&data, &costs);
-        assert_eq!(staged.len(), 2);
+        let staged = to_value(&talent_cost_groups_json(&data, &costs));
+        assert_eq!(staged.as_array().expect("staged").len(), 2);
         assert_eq!(staged[0]["label"], "2 级");
         assert_eq!(
             staged[0]["chips"][0]["label"],
             format!("{} ×3", material.name)
         );
-        let summary = talent_cost_summary_json(&data, &costs);
-        assert_eq!(summary.len(), 1);
+        let summary = to_value(&talent_cost_summary_json(&data, &costs));
+        assert_eq!(summary.as_array().expect("summary").len(), 1);
         assert_eq!(summary[0]["label"], format!("{} ×8", material.name));
     }
 
@@ -3138,7 +3955,7 @@ mod tests {
         let data = data();
         let entry = entry(&data, Category::ArtifactSets, "blizzardstrayer");
         let set = data.artifact_set(entry).expect("set");
-        let detail = artifact_detail(&data, entry, set);
+        let detail = to_value(&artifact_detail(&data, entry, set));
         let effects = detail["effects"].as_array().expect("effects");
         assert!(
             effects.iter().all(|effect| effect["label"] != "1 件套"),
@@ -3173,7 +3990,7 @@ mod tests {
         };
         let nahida_entry = data.by_good_key("Nahida").expect("Nahida entry");
         let character = data.character(nahida_entry).expect("Nahida character");
-        let detail = character_detail(&data, character, state, Some("Dendro"));
+        let detail = to_value(&character_detail(&data, character, state, Some("Dendro")));
         let mut checked = 0_usize;
         for (section, key, element) in [
             ("talents", "groups", Some("Dendro")),
@@ -3221,7 +4038,12 @@ mod tests {
 
         let traveler = entry(&data, Category::Characters, "aether");
         let traveler_character = data.character(traveler).expect("Traveler character");
-        let pyro = character_detail(&data, traveler_character, state, Some("Pyro"));
+        let pyro = to_value(&character_detail(
+            &data,
+            traveler_character,
+            state,
+            Some("Pyro"),
+        ));
         let icon_name = pyro["talents"]["groups"][0]["iconName"]
             .as_str()
             .expect("Traveler skill iconName");

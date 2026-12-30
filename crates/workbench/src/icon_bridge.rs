@@ -14,7 +14,7 @@ use crate::item_icon::{
     resolve_item_entry, trusted_https_url,
 };
 use nsh_core::prelude::*;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::cell::RefCell;
 
 /// One profile roster/detail icon reference.
@@ -428,31 +428,86 @@ fn current_service() -> IconService {
     SERVICE.with(|slot| slot.borrow().clone().unwrap_or_default())
 }
 
-pub(crate) fn icon_outcome_json(outcome: ImageOutcome) -> Value {
+/// Legacy-compatible icon request payload normalized by the icon deep module.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct IconRequest {
+    /// Encyclopedia category key, when the request targets an encyclopedia entry.
+    #[prop(skip_none)]
+    pub category: Option<String>,
+    /// Catalog key for profile or inventory icons.
+    #[prop(skip_none)]
+    pub key: Option<String>,
+    /// Encyclopedia entry slug.
+    #[prop(skip_none)]
+    pub slug: Option<String>,
+    /// Icon variant key.
+    #[prop(skip_none)]
+    pub kind: Option<String>,
+    /// Slot or ability slot key.
+    #[prop(skip_none)]
+    pub slot: Option<String>,
+    /// Encyclopedia ability icon name.
+    #[prop(skip_none)]
+    pub icon_name: Option<String>,
+    /// Character element key.
+    #[prop(skip_none)]
+    pub element: Option<String>,
+    /// Character config id.
+    #[prop(skip_none)]
+    pub config_id: Option<String>,
+    /// Artifact set key.
+    #[prop(skip_none)]
+    pub set_key: Option<String>,
+    /// Achievement group or reward id.
+    #[prop(skip_none)]
+    pub id: Option<i64>,
+    /// Expedition avatar URL.
+    #[prop(skip_none)]
+    pub url: Option<String>,
+    /// Optional rarity hint carried by page icon references.
+    #[prop(skip_none)]
+    pub rarity: Option<u32>,
+    /// Optional constellation index or level.
+    #[prop(skip_none)]
+    pub index: Option<String>,
+}
+
+/// Structured result of loading one official icon.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub(crate) struct IconResponse {
+    /// `ready`, `missing` or `failed`.
+    pub status: String,
+    /// Cached local file path when ready.
+    pub path: Option<String>,
+    /// Classified failure or missing reason.
+    pub reason: Option<String>,
+}
+
+pub(crate) fn icon_outcome_json(outcome: ImageOutcome) -> IconResponse {
     match outcome {
-        ImageOutcome::Cached(path) => json!({
-            "status": "ready",
-            "path": path.to_string_lossy().into_owned(),
-            "reason": Value::Null,
-        }),
-        ImageOutcome::Unavailable(failure) => json!({
-            "status": "failed",
-            "path": Value::Null,
-            "reason": failure.code(),
-        }),
+        ImageOutcome::Cached(path) => IconResponse {
+            status: "ready".to_owned(),
+            path: Some(path.to_string_lossy().into_owned()),
+            reason: None,
+        },
+        ImageOutcome::Unavailable(failure) => IconResponse {
+            status: "failed".to_owned(),
+            path: None,
+            reason: Some(failure.code().to_owned()),
+        },
     }
 }
 
-pub(crate) fn icon_missing_json(reason: &'static str) -> Value {
-    json!({
-        "status": "missing",
-        "path": Value::Null,
-        "reason": reason,
-    })
+pub(crate) fn icon_missing_json(reason: &'static str) -> IconResponse {
+    IconResponse {
+        status: "missing".to_owned(),
+        path: None,
+        reason: Some(reason.to_owned()),
+    }
 }
 
 /// Loads one official icon from the shared disk cache.
-pub(crate) async fn icon_json(data: &Data, cache: &ImageCache, request: &Value) -> Value {
+pub(crate) async fn icon_json(data: &Data, cache: &ImageCache, request: &Value) -> IconResponse {
     match resolve_icon_request(data, request) {
         Ok(url) => icon_outcome_json(cache.load(&url).await),
         Err(reason) => icon_missing_json(reason),
@@ -467,7 +522,7 @@ pub struct NativeIcons;
 #[module]
 impl NativeIcons {
     /// Loads one official icon and returns its structured status.
-    pub(crate) async fn icon(request: Value) -> Value {
+    pub(crate) async fn icon(request: IconRequest) -> IconResponse {
         let service = current_service();
         let Some(cache) = service.image_cache else {
             return icon_missing_json("unavailable");
@@ -478,7 +533,8 @@ impl NativeIcons {
         let Ok(data) = encyclopedia.data() else {
             return icon_missing_json("unavailable");
         };
-        icon_json(&data, &cache, &request).await
+        let payload = nsh_core::element::to_json(&request).unwrap_or(Value::Null);
+        icon_json(&data, &cache, &payload).await
     }
 }
 

@@ -65,16 +65,18 @@ import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { pushNotification } from "../shell/notifications";
-import {
-  browseEncyclopedia,
-  detailEncyclopedia,
-  encyclopediaStatus,
-  refreshEncyclopedia,
-  resetEncyclopediaCache,
-  retryEncyclopedia,
-  searchEncyclopedia,
-  searchEncyclopediaGroup,
-} from "./bridge";
+import { EncyclopediaBridge } from "genshin-go/native";
+import type {
+  EncyclopediaBrowseResponse as BrowseResponse,
+  EncyclopediaCard,
+  EncyclopediaDetailResponse as DetailResponse,
+  EncyclopediaFilterGroup as FilterGroup,
+  EncyclopediaFilters,
+  EncyclopediaLinkRef as LinkRef,
+  EncyclopediaSearchEntry as SearchEntry,
+  EncyclopediaSearchResponse,
+  EncyclopediaStatusResponse as StatusResponse,
+} from "genshin-go/native";
 import { DetailView } from "./DetailView";
 import {
   EntryImage,
@@ -85,21 +87,12 @@ import {
 import type { EncyclopediaBrowseState } from "./state";
 import {
   createDetailState,
-  type BrowseResponse,
-  type DetailResponse,
   type DetailState,
-  type EncyclopediaCard,
-  type EncyclopediaFilters,
   type EncyclopediaRouteEntry,
   type EncyclopediaSort,
   type EncyclopediaTabKey,
   type EncyclopediaView,
-  type FilterGroup,
-  type LinkRef,
-  type SearchEntry,
-  type StatusResponse,
 } from "./types";
-
 export interface EncyclopediaPageProps {
   active: () => boolean;
   browse: EncyclopediaBrowseState;
@@ -150,8 +143,8 @@ function cardKey(category: string, slug: string): string {
 function previewTarget(
   stack: EncyclopediaRouteEntry[],
   browse: BrowseResponse | null,
-  search: ReturnType<typeof searchEncyclopedia> | null,
-  searchCategory: EncyclopediaTabKey | null,
+  search: EncyclopediaSearchResponse | null,
+  searchCategory: string | null,
   searchGroupEntries: SearchEntry[] | null,
 ): LinkRef | null {
   const top = stack[stack.length - 1];
@@ -725,7 +718,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
   const sourceAnchor = signal<ViewRef | null>(null);
   const resetDialogOpen = signal(false);
   const searchRef = signal<InputRef | null>(null);
-  const searchCategory = signal<EncyclopediaTabKey | null>(null);
+  const searchCategory = signal<string | null>(null);
 
   const narrow = computed(() => width() < NARROW_CONTENT_WIDTH);
   const stacked = computed(() => width() < 980);
@@ -743,7 +736,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
     props.active();
     retryRevision();
     statusRevision();
-    return encyclopediaStatus();
+    return EncyclopediaBridge.status();
   });
   const queryText = computed(() => props.browse.query().trim());
   const stackLength = computed(() => props.stack().length);
@@ -756,7 +749,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
     if (!status().available) return null;
     if (queryText().length > 0) return null;
     props.active();
-    return browseEncyclopedia({
+    return EncyclopediaBridge.browse({
       tab: props.browse.tab(),
       filters: props.browse.filters(),
       page: props.browse.page(),
@@ -771,7 +764,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
     if (query.length === 0) return null;
     props.active();
     searchCategory();
-    return searchEncyclopedia(query);
+    return EncyclopediaBridge.search({ query });
   });
   const searchGroupData = computed(() => {
     if (!status().available) return null;
@@ -779,7 +772,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
     const key = searchCategory();
     if (query.length === 0 || key == null) return null;
     props.active();
-    return searchEncyclopediaGroup(query, key);
+    return EncyclopediaBridge.searchGroup({ query, key });
   });
   const previewKey = computed(() => {
     const target = previewTarget(
@@ -808,7 +801,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
     if (!target) return null;
     props.active();
     const state = stack.length > 0 ? stack[stack.length - 1].state : previewState();
-    return detailEncyclopedia(target, state, props.uid());
+    return EncyclopediaBridge.detail({ ...target, state, uid: props.uid() });
   });
   const activeTab = computed(() => {
     const key = props.browse.tab();
@@ -914,7 +907,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
   const runRefresh = () => {
     if (refreshBusy()) return;
     refreshBusy.set(true);
-    refreshEncyclopedia()
+    EncyclopediaBridge.refresh()
       .then((receipt) => {
         refreshBusy.set(false);
         statusRevision.update((value) => value + 1);
@@ -940,7 +933,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
   };
   const confirmReset = () => {
     resetDialogOpen.set(false);
-    const receipt = resetEncyclopediaCache();
+    const receipt = EncyclopediaBridge.resetCache();
     statusRevision.update((value) => value + 1);
     retryRevision.update((value) => value + 1);
     pushNotification({
@@ -1715,7 +1708,7 @@ export function EncyclopediaPage(props: EncyclopediaPageProps) {
                     label="重试"
                     variant="primary"
                     onPress={() => {
-                      retryEncyclopedia();
+                      EncyclopediaBridge.retry();
                       retryRevision.update((value) => value + 1);
                     }}
                   />

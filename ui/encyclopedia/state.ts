@@ -1,13 +1,12 @@
 //! Persistent browse/search state for the game library page.
 
 import { signal, type Signal } from "nsh";
+import type { EncyclopediaFilters, EncyclopediaSearchEntry as SearchEntry } from "genshin-go/native";
 import {
   emptyFilters,
-  type EncyclopediaFilters,
   type EncyclopediaSort,
   type EncyclopediaTabKey,
   type EncyclopediaView,
-  type SearchEntry,
 } from "./types";
 
 export interface EncyclopediaBrowseState {

@@ -2,16 +2,12 @@
 import { Text, View, mount, Scroll, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { FixtureMetrics, ProfileHost } from "genshin-go/native";
+import type { ProfileSnapshot, RosterCard } from "genshin-go/native";
 import { ProfileIcon } from "../../ui/profile/parts";
 import { PresetsTab } from "../../ui/profile/PresetsTab";
 import { RosterPanel } from "../../ui/profile/RosterPanel";
 import { nativeIconFetcher, setIconFetcher } from "../../ui/iconLoader";
-import {
-  emptyProfileSnapshot,
-  type IconRef,
-  type ProfileSnapshot,
-  type RosterCard,
-} from "../../ui/profile/types";
+import { emptyProfileSnapshot, type IconRef } from "../../ui/profile/types";
 
 let iconRequests = 0;
 setIconFetcher((ref) => {

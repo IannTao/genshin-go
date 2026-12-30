@@ -651,10 +651,7 @@ mod tests {
                     "{relative} hand-writes the subscription race guard; use native-store.ts"
                 );
             }
-            if relative != "ui/shell/native-stores.ts"
-                && relative != "ui/wishes/bridge.ts"
-                && relative != "ui/profile/bridge.ts"
-            {
+            if relative != "ui/shell/native-stores.ts" {
                 for forbidden in [
                     "NativeAccount.subscribe",
                     "NativeSettings.subscribe",

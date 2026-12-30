@@ -3,6 +3,7 @@ use super::*;
 use crate::encyclopedia::bundled_bytes;
 use crate::image_cache::ImageCache;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde_json::json;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -232,19 +233,19 @@ async fn six_page_requests_hit_one_offline_cached_instance() -> Result<(), Strin
     }
     for (request, path) in &expected {
         let result = icon_json(&data, &cache, request).await;
-        assert_eq!(result["status"], "ready", "{request} => {result}");
+        assert_eq!(result.status, "ready", "{request}");
         assert_eq!(
-            result["path"].as_str().map(PathBuf::from),
+            result.path.as_deref().map(PathBuf::from),
             Some(path.clone()),
             "{request}"
         );
-        assert!(result["reason"].is_null(), "{request}");
+        assert!(result.reason.is_none(), "{request}");
     }
 
     // Missing/unresolved requests remain structured and never fetch offline.
     let missing = icon_json(&data, &cache, &json!({ "kind": "unknown" })).await;
-    assert_eq!(missing["status"], "missing");
-    assert_eq!(missing["reason"], "unresolved");
+    assert_eq!(missing.status, "missing");
+    assert_eq!(missing.reason.as_deref(), Some("unresolved"));
     Ok(())
 }
 

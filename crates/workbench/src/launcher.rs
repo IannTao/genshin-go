@@ -985,7 +985,9 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
     let library = open_library(&app_data, image_cache_origin.as_deref());
     #[cfg(not(feature = "fixture"))]
     let library = open_library(&app_data, None);
-    let mut settings = SettingsRuntime::new(&settings_module, &app_data, library.clone());
+    let revisions = RoleDataRevisions::new();
+    let mut settings =
+        SettingsRuntime::new(&settings_module, &app_data, library.clone(), revisions);
     #[cfg(target_os = "windows")]
     {
         let app_update = start_app_update(&app_data, &settings);
@@ -1014,7 +1016,6 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         });
     }
     let (profile, profile_error) = load_profile(local_db.as_ref());
-    let revisions = RoleDataRevisions::new();
     #[cfg(target_os = "windows")]
     {
         crate::inventory::bridge::install(crate::inventory::bridge::BridgeServices {
@@ -1030,7 +1031,7 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
             revision: revisions.achievements,
             encyclopedia: encyclopedia.clone(),
             #[cfg(feature = "fixture")]
-            observers: bridge_observers,
+            observers: bridge_observers.clone(),
         });
     }
     #[cfg(target_os = "windows")]
@@ -1110,6 +1111,7 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         local_db.as_ref().ok().cloned(),
         game_proxy.clone(),
         encyclopedia.clone(),
+        revisions,
     );
     let (community_sign_in, game_sign_in) = sign_in_sessions(&local_db, &miyoushe, profile);
     let daily_note =
@@ -1166,6 +1168,8 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         game_proxy.clone(),
         auto_wear,
     );
+    #[cfg(feature = "fixture")]
+    let profile_bridge = profile_bridge.with_observers(bridge_observers);
     settings_bridge.install();
     settings::mount_notifications();
     account_bridge.install();

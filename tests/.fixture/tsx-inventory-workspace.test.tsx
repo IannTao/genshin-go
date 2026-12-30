@@ -24,7 +24,7 @@ import type {
   InventoryImportReadResponse,
   InventoryPickResponse,
   InventoryTriageSettingsResponse,
-} from "../../ui/inventory/types";
+} from "genshin-go/native";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

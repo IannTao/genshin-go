@@ -278,6 +278,13 @@ impl Encyclopedia {
         self.inner.revision.load(Ordering::SeqCst)
     }
 
+    /// Replaces the active snapshot and advances the revision for isolated tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_pack_for_test(&self, data: Arc<Data>) {
+        self.swap(data);
+        self.inner.revision.fetch_add(1, Ordering::SeqCst);
+    }
+
     /// Reports whether the cache is absent, stale or from the future.
     pub fn needs_refresh(&self) -> bool {
         self.needs_refresh_at(unix_now())

@@ -8,20 +8,23 @@ import {
   NativeAccount,
   NativeHomeGame,
   NativePlugins,
+  NativeProfile,
   NativeSettings,
+  NativeWishes,
   type AccountSnapshot,
   type AccountSubscription,
   type HomeGameSnapshot,
   type HomeGameSubscription,
   type PluginsSnapshot,
   type PluginsSubscription,
+  type ProfileSnapshot,
+  type ProfileSubscription,
   type SettingsSnapshot,
   type SettingsSubscription,
+  type WishesSnapshot,
+  type WishesSubscription,
 } from "genshin-go/native";
-import { emptyProfileSnapshot, type ProfileSnapshot } from "../profile/types";
-import { subscribeProfile, unsubscribeProfile } from "../profile/bridge";
-import { subscribeWishes, unsubscribeWishes } from "../wishes/bridge";
-import type { WishesSnapshot } from "../wishes/types";
+import { emptyProfileSnapshot } from "../profile/types";
 import {
   createNativeStore,
   type NativeStore,
@@ -58,17 +61,17 @@ const pluginsAdapter: NativeSubscriptionAdapter<PluginsSnapshot, PluginsSubscrip
   },
 };
 
-const wishesAdapter: NativeSubscriptionAdapter<WishesSnapshot> = {
-  subscribe: (listener) => subscribeWishes(listener),
+const wishesAdapter: NativeSubscriptionAdapter<WishesSnapshot, WishesSubscription> = {
+  subscribe: (listener) => NativeWishes.subscribe(listener),
   unsubscribe: (token) => {
-    unsubscribeWishes(token);
+    NativeWishes.unsubscribe(token);
   },
 };
 
-const profileAdapter: NativeSubscriptionAdapter<ProfileSnapshot> = {
-  subscribe: (listener) => subscribeProfile(listener),
+const profileAdapter: NativeSubscriptionAdapter<ProfileSnapshot, ProfileSubscription> = {
+  subscribe: (listener) => NativeProfile.subscribe(listener),
   unsubscribe: (token) => {
-    unsubscribeProfile(token);
+    NativeProfile.unsubscribe(token);
   },
 };
 

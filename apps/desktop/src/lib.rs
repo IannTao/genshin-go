@@ -93,6 +93,8 @@ fn native(registry: &mut Registry) {
         registry.module::<genshin_go_workbench::NativeIcons>();
         registry.module::<genshin_go_workbench::NativeWishes>();
         registry.module::<genshin_go_workbench::NativeProfile>();
+        registry.module::<genshin_go_workbench::NativePlanner>();
+        registry.module::<genshin_go_workbench::NativeGrowth>();
     }
     registry
         .register::<BridgeHost>()

@@ -3,7 +3,30 @@
 use crate::local_db::{DbError, LocalDb, ReadTx, UidSpaceSummary};
 use crate::model::{AccountProfileCache, DailyNoteSnapshot, UidOverviewMetrics};
 
+/// Saved growth-plan and artifact-preset counts shown on the owned-character page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProfileCounts {
+    /// Character plus weapon growth plans for one UID.
+    pub growth: usize,
+    /// Artifact presets for one UID.
+    pub presets: usize,
+}
+
 impl LocalDb {
+    /// Reads the growth-plan and artifact-preset badge counts for `uid`.
+    pub fn load_profile_counts(&self, uid: &str) -> Result<ProfileCounts, String> {
+        #[cfg(target_os = "windows")]
+        {
+            crate::model::validate_uid(uid)?;
+            self.read(|tx| read_profile_counts(tx, uid))
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = uid;
+            Ok(ProfileCounts::default())
+        }
+    }
+
     pub fn load_account_profile_cache(
         &self,
         uid: &str,
@@ -161,6 +184,23 @@ impl LocalDb {
             Ok(UidOverviewMetrics::default())
         }
     }
+}
+
+/// Reads growth-plan and artifact-preset counts for one UID over a read transaction.
+#[cfg(target_os = "windows")]
+pub(crate) fn read_profile_counts(tx: &ReadTx<'_>, uid: &str) -> Result<ProfileCounts, DbError> {
+    let (growth, presets) = tx.query_row(
+        "SELECT
+            (SELECT COUNT(*) FROM character_growth_plans WHERE uid = ?1) +
+            (SELECT COUNT(*) FROM weapon_growth_plans WHERE uid = ?1),
+            (SELECT COUNT(*) FROM artifact_presets WHERE uid = ?1)",
+        [uid],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+    )?;
+    Ok(ProfileCounts {
+        growth: usize::try_from(growth.max(0)).unwrap_or(0),
+        presets: usize::try_from(presets.max(0)).unwrap_or(0),
+    })
 }
 
 #[cfg(target_os = "windows")]

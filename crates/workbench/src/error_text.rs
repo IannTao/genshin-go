@@ -69,15 +69,6 @@ pub(crate) struct NoticeSnapshot {
     pub message: String,
 }
 
-/// Projects a notice to the untyped JSON shape used by dynamic bridge pages.
-pub(crate) fn notice_value(notice: &Notice) -> serde_json::Value {
-    let snapshot = notice.snapshot();
-    serde_json::json!({
-        "tone": snapshot.tone,
-        "message": snapshot.message,
-    })
-}
-
 /// Wraps a message with the danger tone and redacts local-storage internals.
 pub(crate) fn danger(message: impl AsRef<str>) -> Notice {
     Notice::danger(sanitize(message.as_ref()))

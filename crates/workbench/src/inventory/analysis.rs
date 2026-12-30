@@ -1,4 +1,14 @@
-//! Bounded in-memory artifact triage/filter cache and background input types.
+//! `ArtifactAnalysis` deep module: bounded revision-keyed artifact triage and
+//! enhancement analysis owned by the inventory bridge. Cache ownership and
+//! revision semantics follow `docs/architecture/profile-domain.md`.
+//!
+//! Cache keys include the build-target (`planner`) revision and the
+//! encyclopedia pack revision through [`ArtifactRevisionKey`], so changing a
+//! saved build target or hot-swapping the data pack automatically misses stale
+//! entries. The owning bridges still hold `TriageCache` / `EnhanceCache`
+//! handles; the revision key is read from the shared [`crate::role_data`]
+//! stamp installed by the runtime, keeping `inventory/bridge.rs` free of
+//! revision plumbing.
 
 use std::{collections::VecDeque, mem::size_of};
 
@@ -10,12 +20,64 @@ use artifact_engine::{
 };
 
 use crate::local_db::LocalDb;
+use crate::role_data::{DataRevision, current_stamp};
 
 /// Maximum number of cached `(uid, snapshot_id)` analysis entries.
 pub(crate) const MAX_CACHE_ENTRIES: usize = 2;
 
 /// Maximum estimated cache bytes kept resident for artifact analysis.
 pub(crate) const MAX_CACHE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Cache key revisions consumed by artifact triage and enhancement analyses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ArtifactRevisionKey {
+    /// Saved build-target revision (`RoleDataRevisions::planner`).
+    pub(crate) build_target_revision: u64,
+    /// Encyclopedia pack revision; also distinguishes absent vs parsed packs.
+    pub(crate) data_revision: DataRevision,
+}
+
+/// Deep analysis seam for artifact triage and enhancement recommendations.
+pub(crate) struct ArtifactAnalysis;
+
+impl ArtifactAnalysis {
+    /// Captures the current build-target and data revisions for cache keys.
+    pub(crate) fn revision_key() -> ArtifactRevisionKey {
+        let stamp = current_stamp();
+        ArtifactRevisionKey {
+            build_target_revision: stamp.planner,
+            data_revision: stamp.data,
+        }
+    }
+
+    /// Loads one snapshot's artifacts and computes triage plus filter rules.
+    pub(crate) fn triage(
+        db: &LocalDb,
+        uid: &str,
+        snapshot_id: i64,
+        targets: &[BuildTarget],
+        settings: TriageSettings,
+        labels: &TriageLabels,
+    ) -> Result<AnalysisResult, String> {
+        let artifacts = genshin_go_core::artifact::artifacts_from_snapshot(db, uid, snapshot_id)?;
+        analyze_artifacts(artifacts, targets, settings, labels)
+    }
+
+    /// Loads one snapshot's artifacts and computes enhancement recommendations.
+    pub(crate) fn enhance(
+        db: &LocalDb,
+        uid: &str,
+        snapshot_id: i64,
+        targets: &[BuildTarget],
+    ) -> Result<EnhancementSnapshot, String> {
+        let artifacts = genshin_go_core::artifact::artifacts_from_snapshot(db, uid, snapshot_id)?;
+        let analysis = analyze_enhance_artifacts(&artifacts, targets)?;
+        Ok(EnhancementSnapshot {
+            artifacts,
+            analysis,
+        })
+    }
+}
 
 /// Fully computed triage and filter data for one snapshot.
 pub(crate) struct AnalysisResult {
@@ -24,7 +86,7 @@ pub(crate) struct AnalysisResult {
     pub(crate) filters: FilterPlan,
 }
 
-/// One cached snapshot analysis keyed by `(uid, snapshot_id)`.
+/// One cached snapshot analysis keyed by `(uid, snapshot_id, settings, revisions)`.
 pub(crate) struct CachedAnalysis {
     pub(crate) uid: String,
     pub(crate) snapshot_id: i64,
@@ -35,40 +97,58 @@ pub(crate) struct CachedAnalysis {
     pub(crate) estimated_bytes: usize,
 }
 
+struct TriageCacheEntry {
+    analysis: CachedAnalysis,
+    revisions: ArtifactRevisionKey,
+}
+
 /// Bounded cache holding at most two snapshot analyses and under 8 MiB
 /// estimated resident data, keeping memory well below the 12 MiB baseline.
 #[derive(Default)]
 pub(crate) struct TriageCache {
-    entries: VecDeque<CachedAnalysis>,
+    entries: VecDeque<TriageCacheEntry>,
     total_bytes: usize,
 }
 
 impl TriageCache {
-    /// Returns one cached analysis when key, settings, and snapshot all match.
+    /// Returns one cached analysis when key, settings, revisions and snapshot all match.
     pub(crate) fn get(
         &self,
         uid: &str,
         snapshot_id: i64,
         settings: TriageSettings,
     ) -> Option<&CachedAnalysis> {
-        self.entries.iter().find(|entry| {
-            entry.uid == uid && entry.snapshot_id == snapshot_id && entry.settings == settings
-        })
+        let revisions = ArtifactAnalysis::revision_key();
+        self.entries
+            .iter()
+            .find(|entry| {
+                entry.analysis.uid == uid
+                    && entry.analysis.snapshot_id == snapshot_id
+                    && entry.analysis.settings == settings
+                    && entry.revisions == revisions
+            })
+            .map(|entry| &entry.analysis)
     }
 
     /// Inserts or replaces one `(uid, snapshot_id)` entry and evicts LRU
     /// entries until both the entry and byte bounds hold.
-    pub(crate) fn insert(&mut self, entry: CachedAnalysis) {
-        self.remove(&entry.uid, entry.snapshot_id);
-        self.total_bytes = self.total_bytes.saturating_add(entry.estimated_bytes);
-        self.entries.push_front(entry);
+    pub(crate) fn insert(&mut self, analysis: CachedAnalysis) {
+        let revisions = ArtifactAnalysis::revision_key();
+        self.remove(&analysis.uid, analysis.snapshot_id);
+        self.total_bytes = self.total_bytes.saturating_add(analysis.estimated_bytes);
+        self.entries.push_front(TriageCacheEntry {
+            analysis,
+            revisions,
+        });
         while self.entries.len() > MAX_CACHE_ENTRIES
             || (self.entries.len() > 1 && self.total_bytes > MAX_CACHE_BYTES)
         {
             let Some(evicted) = self.entries.pop_back() else {
                 break;
             };
-            self.total_bytes = self.total_bytes.saturating_sub(evicted.estimated_bytes);
+            self.total_bytes = self
+                .total_bytes
+                .saturating_sub(evicted.analysis.estimated_bytes);
         }
     }
 
@@ -76,13 +156,19 @@ impl TriageCache {
     pub(crate) fn remove(&mut self, uid: &str, snapshot_id: i64) {
         let mut removed_bytes = 0_usize;
         self.entries.retain(|entry| {
-            let matches = entry.uid == uid && entry.snapshot_id == snapshot_id;
+            let matches = entry.analysis.uid == uid && entry.analysis.snapshot_id == snapshot_id;
             if matches {
-                removed_bytes = removed_bytes.saturating_add(entry.estimated_bytes);
+                removed_bytes = removed_bytes.saturating_add(entry.analysis.estimated_bytes);
             }
             !matches
         });
         self.total_bytes = self.total_bytes.saturating_sub(removed_bytes);
+    }
+
+    /// Returns the number of retained entries (bounded cache introspection).
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
     }
 }
 
@@ -95,8 +181,7 @@ pub(crate) fn analyze_snapshot(
     settings: TriageSettings,
     labels: &TriageLabels,
 ) -> Result<AnalysisResult, String> {
-    let artifacts = genshin_go_core::artifact::artifacts_from_snapshot(db, uid, snapshot_id)?;
-    analyze_artifacts(artifacts, targets, settings, labels)
+    ArtifactAnalysis::triage(db, uid, snapshot_id, targets, settings, labels)
 }
 
 /// Fully computed enhancement recommendation data for one snapshot.
@@ -114,35 +199,52 @@ pub(crate) struct EnhancementSnapshot {
     pub(crate) analysis: EnhanceAnalysis,
 }
 
+struct EnhanceCacheEntry {
+    analysis: CachedEnhancement,
+    revisions: ArtifactRevisionKey,
+}
+
 /// Bounded cache holding at most two enhancement analyses and under 8 MiB
-/// estimated resident data, keyed by `(uid, snapshot_id)`.
+/// estimated resident data, keyed by `(uid, snapshot_id, revisions)`.
 #[derive(Default)]
 pub(crate) struct EnhanceCache {
-    entries: VecDeque<CachedEnhancement>,
+    entries: VecDeque<EnhanceCacheEntry>,
     total_bytes: usize,
 }
 
 impl EnhanceCache {
-    /// Returns one cached analysis when UID and snapshot both match.
+    /// Returns one cached analysis when UID, snapshot and revisions match.
     pub(crate) fn get(&self, uid: &str, snapshot_id: i64) -> Option<&CachedEnhancement> {
+        let revisions = ArtifactAnalysis::revision_key();
         self.entries
             .iter()
-            .find(|entry| entry.uid == uid && entry.snapshot_id == snapshot_id)
+            .find(|entry| {
+                entry.analysis.uid == uid
+                    && entry.analysis.snapshot_id == snapshot_id
+                    && entry.revisions == revisions
+            })
+            .map(|entry| &entry.analysis)
     }
 
     /// Inserts or replaces one `(uid, snapshot_id)` entry and evicts LRU
     /// entries until both the entry and byte bounds hold.
-    pub(crate) fn insert(&mut self, entry: CachedEnhancement) {
-        self.remove(&entry.uid, entry.snapshot_id);
-        self.total_bytes = self.total_bytes.saturating_add(entry.estimated_bytes);
-        self.entries.push_front(entry);
+    pub(crate) fn insert(&mut self, analysis: CachedEnhancement) {
+        let revisions = ArtifactAnalysis::revision_key();
+        self.remove(&analysis.uid, analysis.snapshot_id);
+        self.total_bytes = self.total_bytes.saturating_add(analysis.estimated_bytes);
+        self.entries.push_front(EnhanceCacheEntry {
+            analysis,
+            revisions,
+        });
         while self.entries.len() > MAX_CACHE_ENTRIES
             || (self.entries.len() > 1 && self.total_bytes > MAX_CACHE_BYTES)
         {
             let Some(evicted) = self.entries.pop_back() else {
                 break;
             };
-            self.total_bytes = self.total_bytes.saturating_sub(evicted.estimated_bytes);
+            self.total_bytes = self
+                .total_bytes
+                .saturating_sub(evicted.analysis.estimated_bytes);
         }
     }
 
@@ -150,13 +252,19 @@ impl EnhanceCache {
     pub(crate) fn remove(&mut self, uid: &str, snapshot_id: i64) {
         let mut removed_bytes = 0_usize;
         self.entries.retain(|entry| {
-            let matches = entry.uid == uid && entry.snapshot_id == snapshot_id;
+            let matches = entry.analysis.uid == uid && entry.analysis.snapshot_id == snapshot_id;
             if matches {
-                removed_bytes = removed_bytes.saturating_add(entry.estimated_bytes);
+                removed_bytes = removed_bytes.saturating_add(entry.analysis.estimated_bytes);
             }
             !matches
         });
         self.total_bytes = self.total_bytes.saturating_sub(removed_bytes);
+    }
+
+    /// Returns the number of retained entries (bounded cache introspection).
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
     }
 }
 
@@ -167,12 +275,7 @@ pub(crate) fn analyze_enhance_snapshot(
     snapshot_id: i64,
     targets: &[BuildTarget],
 ) -> Result<EnhancementSnapshot, String> {
-    let artifacts = genshin_go_core::artifact::artifacts_from_snapshot(db, uid, snapshot_id)?;
-    let analysis = analyze_enhance_artifacts(&artifacts, targets)?;
-    Ok(EnhancementSnapshot {
-        artifacts,
-        analysis,
-    })
+    ArtifactAnalysis::enhance(db, uid, snapshot_id, targets)
 }
 
 /// Computes enhancement recommendations for already loaded artifacts.
@@ -300,6 +403,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::role_data::{RoleDataChanges, RoleDataRevisions};
 
     fn report(count: usize) -> TriageReport {
         let mut results = Vec::with_capacity(count);
@@ -350,10 +454,13 @@ mod tests {
 
     #[test]
     fn cache_keeps_recent_entries_and_evicts_by_count_and_bytes() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let _revisions = RoleDataRevisions::new();
         let mut cache = TriageCache::default();
         cache.insert(entry("123456789", 1, 10));
         cache.insert(entry("123456789", 2, 10));
-        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.len(), 2);
         assert!(
             cache
                 .get("123456789", 1, TriageSettings::default())
@@ -366,7 +473,7 @@ mod tests {
         );
 
         cache.insert(entry("123456789", 3, 10));
-        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.len(), 2);
         assert!(
             cache
                 .get("123456789", 1, TriageSettings::default())
@@ -389,7 +496,7 @@ mod tests {
         };
         assert!(cache.get("123456789", 3, other_settings).is_none());
         cache.remove("123456789", 3);
-        assert_eq!(cache.entries.len(), 1);
+        assert_eq!(cache.len(), 1);
         assert!(cache.total_bytes > 0);
     }
 
@@ -410,28 +517,97 @@ mod tests {
                 estimated_bytes: bytes,
             }
         }
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let _revisions = RoleDataRevisions::new();
         let mut cache = EnhanceCache::default();
         cache.insert(entry("123456789", 1, 1024));
         cache.insert(entry("123456789", 2, 1024));
-        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.len(), 2);
         assert!(cache.get("123456789", 1).is_some());
         assert!(cache.get("123456789", 9).is_none());
         cache.insert(entry("123456789", 3, 1024));
-        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.len(), 2);
         assert!(cache.get("123456789", 1).is_none());
         assert!(cache.get("123456789", 2).is_some());
         assert!(cache.get("123456789", 3).is_some());
         cache.remove("123456789", 3);
-        assert_eq!(cache.entries.len(), 1);
+        assert_eq!(cache.len(), 1);
         assert!(cache.get("123456789", 3).is_none());
 
         let mut bounded = EnhanceCache::default();
         bounded.insert(entry("123456789", 10, MAX_CACHE_BYTES / 2 + 1));
         bounded.insert(entry("123456789", 11, MAX_CACHE_BYTES / 2 + 1));
-        assert_eq!(bounded.entries.len(), 1);
+        assert_eq!(bounded.len(), 1);
         assert!(bounded.get("123456789", 10).is_none());
         assert!(bounded.get("123456789", 11).is_some());
         assert!(bounded.total_bytes <= MAX_CACHE_BYTES);
+    }
+
+    #[test]
+    fn triage_and_enhance_caches_invalidate_on_build_target_and_data_revisions() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let revisions = RoleDataRevisions::new();
+        let mut triage = TriageCache::default();
+        let mut enhance = EnhanceCache::default();
+        triage.insert(entry("123456789", 7, 4));
+        enhance.insert(CachedEnhancement {
+            uid: "123456789".into(),
+            snapshot_id: 7,
+            artifacts: Vec::new(),
+            analysis: artifact_engine::EnhanceAnalysis {
+                cancelled: false,
+                targets: Vec::new(),
+                candidates: Vec::new(),
+                excluded_count: 0,
+                total_candidates: 0,
+            },
+            estimated_bytes: 128,
+        });
+        assert!(
+            triage
+                .get("123456789", 7, TriageSettings::default())
+                .is_some()
+        );
+        assert!(enhance.get("123456789", 7).is_some());
+
+        revisions.notify(RoleDataChanges::planner_only());
+        assert!(
+            triage
+                .get("123456789", 7, TriageSettings::default())
+                .is_none()
+        );
+        assert!(enhance.get("123456789", 7).is_none());
+
+        triage.insert(entry("123456789", 7, 4));
+        enhance.insert(CachedEnhancement {
+            uid: "123456789".into(),
+            snapshot_id: 7,
+            artifacts: Vec::new(),
+            analysis: artifact_engine::EnhanceAnalysis {
+                cancelled: false,
+                targets: Vec::new(),
+                candidates: Vec::new(),
+                excluded_count: 0,
+                total_candidates: 0,
+            },
+            estimated_bytes: 128,
+        });
+        assert!(
+            triage
+                .get("123456789", 7, TriageSettings::default())
+                .is_some()
+        );
+        assert!(enhance.get("123456789", 7).is_some());
+
+        revisions.sync_data(DataRevision::Pack(1));
+        assert!(
+            triage
+                .get("123456789", 7, TriageSettings::default())
+                .is_none()
+        );
+        assert!(enhance.get("123456789", 7).is_none());
     }
 
     #[test]

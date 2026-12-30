@@ -67,12 +67,12 @@ import {
   type EncyclopediaNavigation,
 } from "../encyclopedia/navigation";
 import { createEncyclopediaBrowseState } from "../encyclopedia/state";
+import type { EncyclopediaLinkRef as LinkRef } from "genshin-go/native";
 import {
   createDetailState,
   tabKeyForCategory,
   type DetailState,
   type EncyclopediaRouteEntry,
-  type LinkRef,
   type LinkTarget,
 } from "../encyclopedia/types";
 import { HomePage } from "../home/HomePage";

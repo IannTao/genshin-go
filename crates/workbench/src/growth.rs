@@ -1,4 +1,9 @@
+//! Growth-plan domain (catalog, requirement math, projection and the narrow
+//! `NativeGrowth` bridge in `growth/bridge.rs`; see
+//! `docs/architecture/profile-domain.md` for cache/revision ownership).
 pub(crate) mod bridge;
+pub(crate) mod contracts;
+pub(crate) mod projection;
 mod store;
 mod weapon;
 
@@ -35,7 +40,7 @@ type Cost = Vec<(i32, u32)>;
 type ExperienceMaterial = (i32, &'static str, u32);
 
 #[derive(PartialEq, Eq)]
-struct CapturedStock {
+pub(crate) struct CapturedStock {
     captured_at: String,
     counts: MaterialCounts,
 }
@@ -66,7 +71,7 @@ impl CapturedStock {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Character,
     Weapon,
 }
@@ -87,7 +92,7 @@ impl Kind {
     }
 }
 
-struct Catalog {
+pub(crate) struct Catalog {
     #[expect(
         dead_code,
         reason = "kept for fallback material naming in growth projections"
