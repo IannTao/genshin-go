@@ -14,7 +14,7 @@
 use super::{
     UpdateError, UpdateFailureKind, UpdatePhase, UpdateState, available_bytes, load_state, unix_now,
 };
-use crate::local_db::AppDataDir;
+use genshin_go_core::local_db::AppDataDir;
 use genshin_go_core::local_db::atomic_write;
 use nsh_updater::install::Installation;
 use semver::Version;
@@ -843,7 +843,11 @@ pub(crate) fn run_helper(parent_pid: u32, archive: &Path) -> i32 {
 }
 
 fn helper_inner(parent_pid: u32, archive: &Path) -> Result<(), UpdateError> {
-    helper_inner_with_isolation(parent_pid, archive, crate::local_db::data_dir_is_isolated())
+    helper_inner_with_isolation(
+        parent_pid,
+        archive,
+        genshin_go_core::local_db::data_dir_is_isolated(),
+    )
 }
 
 fn helper_inner_with_isolation(

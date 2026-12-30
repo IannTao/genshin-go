@@ -5,8 +5,8 @@ use crate::launcher::home_game_bridge::{
     PlaytimeDaySnapshot, PlaytimeSessionSnapshot, PlaytimeSnapshot,
 };
 use crate::launcher::{DesktopHost, PlaytimeSample};
-use crate::local_db::LocalDb;
 use chrono::Datelike;
+use genshin_go_core::local_db::LocalDb;
 use nsh_core::element::desktop::on_app_quit;
 use nsh_core::element::timer;
 use nsh_core::prelude::*;
@@ -726,7 +726,7 @@ impl PlaytimeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local_db::TempDb;
+    use genshin_go_core::local_db::TempDb;
     use std::collections::VecDeque;
 
     struct FakeDesktop {

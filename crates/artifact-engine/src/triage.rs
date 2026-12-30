@@ -831,44 +831,18 @@ fn push_lock_rule(locked: bool, keep: bool, rules: &mut Vec<TriageRule>) {
     reason = "fixture setup and multi-case triage assertions fail fast with their context"
 )]
 mod tests {
-    use std::collections::BTreeMap;
     use std::time::Instant;
 
-    use genshin_data::{
-        entities::Element,
-        keys::{ArtifactSetKey, CharacterKey, SlotKey, StatKey},
-    };
+    use genshin_data::keys::{ArtifactSetKey, CharacterKey, SlotKey, StatKey};
 
     use super::*;
     use crate::{
         builds::SetEffects,
-        test_support::{artifact, crit_target, substat},
+        test_support::{FakeCatalog, artifact, crit_target, substat},
     };
 
-    struct FakeCatalog {
-        characters: Vec<CharacterKey>,
-        sets: BTreeMap<ArtifactSetKey, SetEffects>,
-    }
-
-    impl ArtifactCatalog for FakeCatalog {
-        fn has_character(&self, key: &CharacterKey) -> bool {
-            self.characters.contains(key)
-        }
-
-        fn character_element(&self, _key: &CharacterKey) -> Option<Element> {
-            None
-        }
-
-        fn set_effects(&self, key: &ArtifactSetKey) -> Option<SetEffects> {
-            self.sets.get(key).copied()
-        }
-    }
-
     fn builtin_catalog() -> FakeCatalog {
-        let mut catalog = FakeCatalog {
-            characters: Vec::new(),
-            sets: BTreeMap::new(),
-        };
+        let mut catalog = FakeCatalog::default();
         for name in [
             "HuTao",
             "RaidenShogun",
@@ -884,9 +858,10 @@ mod tests {
             "Nilou",
             "Zhongli",
         ] {
-            catalog
-                .characters
-                .push(CharacterKey::from_key(name).expect("character fixture"));
+            catalog.characters.insert(
+                CharacterKey::from_key(name).expect("character fixture"),
+                None,
+            );
         }
         for name in [
             "CrimsonWitchOfFlames",

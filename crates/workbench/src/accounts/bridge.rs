@@ -16,10 +16,10 @@ use crate::community_sign_in::CommunitySignIn;
 use crate::error_text::{Notice, NoticeSnapshot, danger};
 use crate::game_sign_in::GameSignIn;
 use crate::launcher::MiyoushePort;
-use crate::local_db::LocalDb;
 use crate::profile::{Profile, validate_uid};
 use crate::reactive_bridge::{self, ReactiveChannel};
 use crate::role_data::{RoleDataChanges, RoleDataRevisions};
+use genshin_go_core::local_db::LocalDb;
 use nsh_core::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -625,19 +625,19 @@ impl AccountBridge {
     fn spaces_snapshot(&self, state: &Profile) -> SpacesSnapshot {
         let bound_uid = state.account.as_ref().map(|account| account.uid.clone());
         let active_uid = state.active_uid.clone();
-        let summaries: HashMap<String, crate::local_db::UidSpaceSummary> = if state.uids.is_empty()
-        {
-            HashMap::new()
-        } else {
-            self.db
-                .as_ref()
-                .ok()
-                .and_then(|db| db.load_uid_space_summaries().ok())
-                .unwrap_or_default()
-                .into_iter()
-                .map(|summary| (summary.uid.clone(), summary))
-                .collect()
-        };
+        let summaries: HashMap<String, genshin_go_core::local_db::UidSpaceSummary> =
+            if state.uids.is_empty() {
+                HashMap::new()
+            } else {
+                self.db
+                    .as_ref()
+                    .ok()
+                    .and_then(|db| db.load_uid_space_summaries().ok())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|summary| (summary.uid.clone(), summary))
+                    .collect()
+            };
         SpacesSnapshot {
             open: self.overview.uid_panel_open_signal().get(),
             active_uid_label: active_uid.as_ref().map_or_else(
@@ -1112,8 +1112,8 @@ mod issue_311_tests {
     use crate::community_sign_in::CommunitySignIn;
     use crate::game_sign_in::GameSignIn;
     use crate::launcher::NoopMiyoushePort;
-    use crate::local_db::TempDb;
     use crate::role_data::RoleDataRevisions;
+    use genshin_go_core::local_db::TempDb;
     use nsh_core::{ApproxTextEngine, Core, element::Root};
     use std::{cell::RefCell, time::Instant};
 

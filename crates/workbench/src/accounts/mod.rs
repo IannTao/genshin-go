@@ -9,8 +9,8 @@ pub(crate) use overview::AccountOverviewSession;
 
 use crate::error_text::{Notice, danger, local_db};
 use crate::launcher::MiyoushePort;
-use crate::local_db::{GrantScope, LocalDb};
 use crate::profile::{Profile, VerifiedAccount};
+use genshin_go_core::local_db::{GrantScope, LocalDb};
 use nsh_core::prelude::*;
 use std::{future::Future, pin::Pin, rc::Rc};
 
@@ -432,7 +432,7 @@ mod tests {
 #[cfg(all(test, target_os = "windows"))]
 mod windows_tests {
     use super::*;
-    use crate::local_db::{AppDataDir, ToggleFailingCipher};
+    use genshin_go_core::local_db::{AppDataDir, ToggleFailingCipher};
     use nsh_core::{ApproxTextEngine, Core, element::Root};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};

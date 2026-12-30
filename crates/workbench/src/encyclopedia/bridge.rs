@@ -12,7 +12,7 @@ use super::{
     entities::{Character, CharacterDepots, Craft, TalentCost},
     keys::{SlotKey, StatKey},
 };
-use crate::local_db::LocalDb;
+use genshin_go_core::local_db::LocalDb;
 use nsh_core::prelude::*;
 use std::{
     cell::RefCell,
@@ -855,7 +855,8 @@ fn bridge() -> BridgeState {
     BRIDGE.with(|slot| {
         let mut slot = slot.borrow_mut();
         if slot.is_none() {
-            let (encyclopedia, db) = match crate::local_db::AppDataDir::resolve_default() {
+            let (encyclopedia, db) = match genshin_go_core::local_db::AppDataDir::resolve_default()
+            {
                 Ok(directory) => (
                     Encyclopedia::open(&directory).ok(),
                     LocalDb::open(directory).ok(),
@@ -912,7 +913,7 @@ impl EncyclopediaBridge {
     /// Re-opens the local encyclopedia pack and returns the refreshed status.
     #[must_use]
     pub(crate) fn retry() -> EncyclopediaStatusResponse {
-        let opened = match crate::local_db::AppDataDir::resolve_default() {
+        let opened = match genshin_go_core::local_db::AppDataDir::resolve_default() {
             Ok(directory) => (
                 Encyclopedia::open(&directory).ok(),
                 LocalDb::open(directory).ok(),

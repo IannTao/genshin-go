@@ -12,11 +12,11 @@
 
 use super::{CatalogState, PluginMeta, PluginSettings, PluginsSession, SettingKind, SettingsPanel};
 use crate::error_text::{Notice, NoticeSnapshot};
-use crate::game_proxy::{
+use crate::reactive_bridge::{self, ReactiveChannel};
+use genshin_go_core::game_proxy::{
     AGENT_PROTOCOL_VERSION, AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_NAME, DisabledReason,
     GameProxyAccess, GameProxyStatus,
 };
-use crate::reactive_bridge::{self, ReactiveChannel};
 use nsh_core::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -647,12 +647,12 @@ fn settings_panel_snapshot(dir_name: &str, panel: &SettingsPanel) -> PluginSetti
 
 fn builtin_agent_status_text(status: &GameProxyStatus) -> &'static str {
     match status {
-        GameProxyStatus::InjectionDisabled(crate::game_proxy::DisabledReason::MasterOff) => {
-            "注入总开关已关闭，代理未加载"
-        }
-        GameProxyStatus::InjectionDisabled(crate::game_proxy::DisabledReason::AgentStopped) => {
-            "代理已停用，未随游戏加载"
-        }
+        GameProxyStatus::InjectionDisabled(
+            genshin_go_core::game_proxy::DisabledReason::MasterOff,
+        ) => "注入总开关已关闭，代理未加载",
+        GameProxyStatus::InjectionDisabled(
+            genshin_go_core::game_proxy::DisabledReason::AgentStopped,
+        ) => "代理已停用，未随游戏加载",
         GameProxyStatus::GameNotRunning => "已启用，启动游戏后自动连接",
         GameProxyStatus::Disconnected => "已启用，等待游戏内代理连接",
         GameProxyStatus::Connected(_) => "已启用，游戏内代理已连接",
@@ -663,7 +663,7 @@ fn builtin_agent_status_text(status: &GameProxyStatus) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_proxy::{ProxyConnection, ProxyMismatch};
+    use genshin_go_core::game_proxy::{ProxyConnection, ProxyMismatch};
 
     fn connected() -> GameProxyStatus {
         GameProxyStatus::Connected(ProxyConnection {

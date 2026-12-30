@@ -18,10 +18,8 @@ use super::{
         optional, regular_file, require_absent, sophon,
     },
 };
-use crate::{
-    local_db::{AppDataDir, atomic_write},
-    native_environment::validate_installation,
-};
+use crate::native_environment::validate_installation;
+use genshin_go_core::local_db::{AppDataDir, atomic_write};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsStr,

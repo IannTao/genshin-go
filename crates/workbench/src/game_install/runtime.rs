@@ -11,10 +11,8 @@ use super::{
     update::{ApplyRecord, RollbackAction},
     windows::{io_error, optional},
 };
-use crate::{
-    local_db::{AppDataDir, atomic_write},
-    native_environment::is_process_elevated,
-};
+use crate::native_environment::is_process_elevated;
+use genshin_go_core::local_db::{AppDataDir, atomic_write};
 use serde::Serialize;
 use std::{
     fs::{self, File, OpenOptions},

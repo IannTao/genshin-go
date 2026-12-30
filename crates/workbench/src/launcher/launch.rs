@@ -1,6 +1,6 @@
 use super::{DesktopHost, GameLaunch, GameProcess, InstallationState, SavedDirectory};
 use crate::error_text::{Notice, danger};
-use crate::plugins::PluginInjection;
+use crate::plugins::PluginsSession;
 use nsh_core::prelude::*;
 use std::{
     cell::Cell,
@@ -16,7 +16,7 @@ pub(crate) struct GameLauncher {
     state: Signal<InstallationState>,
     launching: Rc<Cell<bool>>,
     launching_view: Signal<bool>,
-    plugins: Rc<dyn PluginInjection>,
+    plugins: PluginsSession,
     #[cfg(target_os = "windows")]
     capture: Rc<crate::capture::sync::Sync>,
 }
@@ -25,7 +25,7 @@ impl GameLauncher {
     pub(super) fn new(
         desktop: Rc<dyn DesktopHost>,
         state: Signal<InstallationState>,
-        plugins: Rc<dyn PluginInjection>,
+        plugins: PluginsSession,
         #[cfg(target_os = "windows")] capture: Rc<crate::capture::sync::Sync>,
     ) -> Self {
         Self {

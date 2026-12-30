@@ -19,7 +19,6 @@ use crate::error_text::{Notice, NoticeSnapshot, danger, tone_key};
 use crate::game_install::GameInstallSnapshot;
 #[cfg(target_os = "windows")]
 use crate::game_install::{DirectoryTaskKind, GameInstallSnapshot};
-use crate::game_proxy::GameProxyAccess;
 #[cfg(target_os = "windows")]
 use crate::playtime::PlaytimeSession;
 #[cfg(target_os = "windows")]
@@ -28,6 +27,7 @@ use crate::profile::Profile;
 use crate::reactive_bridge::{self, ReactiveChannel};
 #[cfg(target_os = "windows")]
 use crate::{community_sign_in::CommunitySignIn, game_sign_in::GameSignIn};
+use genshin_go_core::game_proxy::GameProxyAccess;
 use genshin_go_core::model::UidOverviewMetrics;
 use nsh_core::prelude::*;
 

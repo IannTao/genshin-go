@@ -25,7 +25,8 @@ use super::{
         io_error, load_manifest, optional, regular_file, sophon,
     },
 };
-use crate::{local_db::AppDataDir, native_environment::validate_installation};
+use crate::native_environment::validate_installation;
+use genshin_go_core::local_db::AppDataDir;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,

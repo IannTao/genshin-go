@@ -11,11 +11,10 @@ use crate::{
         self,
         archive::{Artifact, Inventory, Substat, Weapon},
     },
-    local_db::LocalDb,
     profile::Profile,
     role_data::RoleDataChanges,
-    roster,
 };
+use genshin_go_core::{local_db::LocalDb, roster};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Category {

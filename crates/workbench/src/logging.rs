@@ -6,7 +6,7 @@
 //! [`LOG_FILE_LIMIT_BYTES`], and only the newest [`LOG_RETENTION`] files stay
 //! on disk. Logs never leave this machine: there is no upload and no telemetry.
 
-use crate::local_db::AppDataDir;
+use genshin_go_core::local_db::AppDataDir;
 use genshin_go_core::settings::{LauncherSettings, LogLevel};
 use log::{LevelFilter, Log, Metadata, Record};
 use regex::Regex;

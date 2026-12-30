@@ -1,11 +1,13 @@
 //! Shared view-state and projection view types for the profile domains.
 
 use crate::encyclopedia::{Data, EntryRef};
-use crate::game_proxy::{GameProxyAccess, GameProxyStatus, protocol::Artifact as AgentArtifact};
 use crate::inventory::{ArtifactSnapshotEntry, EquipmentProjection};
-use crate::local_db::LocalDb;
 use crate::presets::{PresetSlotBinding, Slot, auto_wear::AutoWearSession};
-use crate::roster::Character;
+use genshin_go_core::game_proxy::{
+    GameProxyAccess, GameProxyStatus, protocol::Artifact as AgentArtifact,
+};
+use genshin_go_core::local_db::LocalDb;
+use genshin_go_core::roster::Character;
 use std::collections::BTreeMap;
 
 #[derive(Clone, PartialEq)]
@@ -47,7 +49,7 @@ pub(crate) struct WearState {
 #[derive(Clone, PartialEq)]
 pub(crate) struct RefreshedEquipment {
     pub(crate) character_guid: String,
-    pub(crate) slots: Vec<crate::game_proxy::EquippedSlot>,
+    pub(crate) slots: Vec<genshin_go_core::game_proxy::EquippedSlot>,
 }
 
 pub(crate) struct Target {

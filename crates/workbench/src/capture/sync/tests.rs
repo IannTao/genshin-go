@@ -12,8 +12,8 @@ use crate::capture::{
     pipeline::{AchievementCapture, Export, Pipeline, Received},
 };
 use crate::inventory;
-use crate::local_db::TempDb;
-use crate::roster;
+use genshin_go_core::local_db::TempDb;
+use genshin_go_core::roster;
 
 const FIXTURE: &str = include_str!("../../../../core/src/capture/testdata/recorded_inventory.json");
 const GAME_DATA: &[u8] = include_bytes!("../../../../../assets/game-data-v2.json");

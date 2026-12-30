@@ -14,8 +14,8 @@ use crate::{
         growth::{GrowthRule, PARITY_FEMALE_ID, PARITY_MALE_ID},
     },
     inventory,
-    local_db::LocalDb,
 };
+use genshin_go_core::local_db::LocalDb;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::RangeInclusive};
 

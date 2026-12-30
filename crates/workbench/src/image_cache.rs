@@ -11,8 +11,8 @@
 
 #![expect(dead_code, reason = "游戏资料库与系统设置任务将依次接入该图片缓存服务")]
 
-use crate::local_db::{AppDataDir, atomic_write};
 use genshin_go_core::http::{Client, Config as HttpConfig, Error as HttpError, Transport};
+use genshin_go_core::local_db::{AppDataDir, atomic_write};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
