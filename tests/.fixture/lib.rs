@@ -152,6 +152,55 @@ impl FixtureMetrics {
     }
 }
 
+#[cfg(test)]
+mod production_isolation_tests {
+    //! Guard tests for ADR-0005: production builds and bridges must not carry
+    //! fixture assets, callbacks, or hand-written cache index seeding.
+
+    #[test]
+    fn fixture_assets_and_callbacks_stay_out_of_production_paths() {
+        let lib = include_str!("../../crates/workbench/src/lib.rs");
+        assert!(
+            lib.contains("#[cfg(any(test, feature = \"fixture\"))]\npub mod daily_note_fixture_images;"),
+            "daily_note_fixture_images must stay behind the fixture feature"
+        );
+        let manifest = include_str!("../../crates/workbench/Cargo.toml");
+        assert!(
+            manifest.contains("name = \"seed_ui_fixture\"\nrequired-features = [\"fixture\"]"),
+            "seed_ui_fixture must require the fixture feature"
+        );
+        for (name, source) in [
+            (
+                "achievements",
+                include_str!("../../crates/workbench/src/achievements/bridge.rs"),
+            ),
+            (
+                "inventory",
+                include_str!("../../crates/workbench/src/inventory/bridge.rs"),
+            ),
+            (
+                "icon_bridge",
+                include_str!("../../crates/workbench/src/icon_bridge.rs"),
+            ),
+        ] {
+            assert!(
+                !source.contains("crate::fixture::record_"),
+                "{name} production bridge must not call fixture record callbacks"
+            );
+        }
+        let fixture = include_str!("../../crates/workbench/src/fixture/mod.rs");
+        assert!(
+            !fixture.contains("cache_dir.join(\"index.json\")"),
+            "fixture cache seeding must go through ImageCache's internal API"
+        );
+        let example = include_str!("../../crates/workbench/examples/seed_ui_fixture.rs");
+        assert!(
+            !example.contains("index.json"),
+            "seeded screenshot cache preload must go through ImageCache's internal API"
+        );
+    }
+}
+
 #[native_module("genshin-go/native")]
 fn native(registry: &mut Registry) {
     let registry = registry

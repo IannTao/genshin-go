@@ -54,7 +54,7 @@ async function verifyDialogKeyboardContract(
 }
 
 test("TSX account history deletion keeps the keyboard contract in a real Windows window", async () => {
-  const app = await open("../AccountApp.tsx", { width: 1080, height: 1000 });
+  const app = await open("../App.tsx", { width: 1080, height: 1000 });
   const openHistoryDialog = async () => {
     if (!app.shows("id:account-spaces-panel")) {
       await app.press("id:account-uid-switcher-toggle");
@@ -95,7 +95,7 @@ test("TSX account history deletion keeps the keyboard contract in a real Windows
 });
 
 test("TSX account removal keeps the keyboard contract in a real Windows window", async () => {
-  const app = await open("../AccountApp.tsx", { width: 1080, height: 1000 });
+  const app = await open("../App.tsx", { width: 1080, height: 1000 });
   const openRemovalDialog = async () => {
     await app.press("id:account-remove-account");
     await app.waitFor("id:account-removal-dialog");
@@ -130,7 +130,9 @@ test("TSX account removal keeps the keyboard contract in a real Windows window",
   expect(app.shows("id:account-removal-dialog")).toBe(true);
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  await app.waitUntil(() => app.shows("id:account-overview-empty"));
-  expect(app.texts()).toContain("尚未保存米哈游账号");
+  // Removing an account keeps its UID data spaces and cached role data, so
+  // the authorization card returns to the unbound state instead of the empty overview.
+  await app.waitFor("尚未保存米哈游账号");
+  expect(app.shows("id:account-removal-dialog")).toBe(false);
   await waitReceipt(app, "已移除米游社授权，游戏记录已保留。");
 });

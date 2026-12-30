@@ -205,6 +205,23 @@ fn shared_transport() -> Result<&'static genshin_go_core::miyoushe::Client, Stri
     genshin_go_core::miyoushe::Client::shared().map_err(|_| "无法初始化米游社客户端".to_owned())
 }
 
+/// Test/capture-only Beijing day override used by deterministic UI captures.
+///
+/// Production runs leave this unset and always read the real system clock.
+pub(crate) const FIXED_SIGN_IN_DAY_ENV: &str = "GENSHIN_GO_FIXED_SIGN_IN_DAY";
+
+fn resolved_sign_in_day(now_seconds: Option<u64>, fixed_day: Option<u64>) -> Option<u64> {
+    fixed_day.or_else(|| now_seconds.map(genshin_go_core::miyoushe::beijing_day))
+}
+
+fn fixed_sign_in_day_from_env() -> Option<u64> {
+    std::env::var(FIXED_SIGN_IN_DAY_ENV)
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()
+}
+
 /// Samples the Beijing service date and cumulative system suspend time.
 #[cfg(target_os = "windows")]
 #[expect(
@@ -215,7 +232,10 @@ fn sign_in_clock() -> Option<crate::sign_in::Clock> {
     use windows::Win32::System::WindowsProgramming::{
         QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise,
     };
-    let day = genshin_go_core::miyoushe::beijing_day(genshin_go_core::miyoushe::unix_seconds()?);
+    let day = resolved_sign_in_day(
+        genshin_go_core::miyoushe::unix_seconds(),
+        fixed_sign_in_day_from_env(),
+    )?;
     // These clocks share the same epoch and tick size. Only the first includes sleep.
     let ticks =
         unsafe { QueryInterruptTimePrecise().saturating_sub(QueryUnbiasedInterruptTimePrecise()) };
@@ -1156,6 +1176,19 @@ mod tests {
         fs::remove_file(game.join("YuanShen.exe"))?;
         assert!(desktop.validate(&game).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn sign_in_day_uses_real_beijing_date_unless_capture_override_is_set() {
+        // 2026-12-29 12:34:56 at UTC+8 = 2026-12-29 04:34:56 UTC.
+        let now = 1_798_518_896_u64;
+        assert_eq!(
+            resolved_sign_in_day(Some(now), None),
+            Some(genshin_go_core::miyoushe::beijing_day(now))
+        );
+        assert_eq!(resolved_sign_in_day(Some(now), Some(20_816)), Some(20_816));
+        assert_eq!(resolved_sign_in_day(None, Some(20_816)), Some(20_816));
+        assert_eq!(resolved_sign_in_day(None, None), None);
     }
 
     #[test]

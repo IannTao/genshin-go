@@ -107,7 +107,7 @@ async function openGameHistory(app: TestApp) {
 test(
   "drives the modal QR scan steps, expiration recovery, cancellation and renewal receipts",
   async () => {
-    const app = await open("./AccountApp.tsx", { clock: {}, width: 1080, height: 1000 });
+    const app = await open("./App.tsx", { clock: {}, width: 1080, height: 1000 });
     await openAccount(app);
     expect(app.shows("id:account-overview-empty")).toBe(true);
     expect(app.texts()).toContain("尚未保存米哈游账号");
@@ -257,7 +257,7 @@ test(
 test(
   "renders mirrored sign-in cards, seven-day grids and four-column tables with reversible switches",
   async () => {
-    const app = await open("./AccountApp.tsx", { clock: {}, width: 1440, height: 1700 });
+    const app = await open("./App.tsx", { clock: {}, width: 1440, height: 1700 });
     await openAccount(app);
     await app.press("模拟签到已完成但奖励未确认");
     await authorize(app);
@@ -341,7 +341,7 @@ test(
 test(
   "keeps explicit failed days, retries manually and leaves one renewal path when authorization expires",
   async () => {
-    const app = await open("./AccountApp.tsx", { clock: {}, width: 1080, height: 1000 });
+    const app = await open("./App.tsx", { clock: {}, width: 1080, height: 1000 });
     await authorize(app);
     await app.waitUntil(() => app.texts().includes("社区签到：已签到"), { timeout: 8000 });
 
@@ -401,7 +401,7 @@ test(
 test(
   "creates, switches, clears history and removes local UID spaces from the header dropdown",
   async () => {
-    const app = await open("./AccountApp.tsx", { clock: {}, width: 1080, height: 1000 });
+    const app = await open("./App.tsx", { clock: {}, width: 1080, height: 1000 });
     await openAccount(app);
     await app.press("id:account-empty-create");
     await app.type("game-uid", "12345678");
@@ -478,7 +478,7 @@ test(
 test(
   "removes UID spaces after destructive confirmation while preserving other spaces and authorization",
   async () => {
-    const app = await open("./AccountApp.tsx", { clock: {}, width: 1080, height: 1000 });
+    const app = await open("./App.tsx", { clock: {}, width: 1080, height: 1000 });
     await createUid(app, "123456789");
     await createUid(app, "9876543210");
     await authorize(app);
@@ -536,7 +536,7 @@ test(
 test(
   "masks and copies the true UID, shows dropdown metadata and preserves auto community switch across restarts",
   async () => {
-    const app = await open("./AccountApp.tsx", {
+    const app = await open("./App.tsx", {
       clock: {},
       width: 1080,
       height: 1000,
@@ -606,7 +606,7 @@ test(
       "account-metric-artifacts-card",
     ];
     for (const variant of variants) {
-      const app = await open("./AccountApp.tsx", {
+      const app = await open("./App.tsx", {
         clock: {},
         width: variant.width,
         height: 1280,
@@ -691,7 +691,7 @@ function expectGridRows(app: TestApp, gridId: string, itemIds: string[], columns
 test(
   "uses restrained completed and dashed unchecked day cells and marks selection with the outer ring only",
   async () => {
-    const app = await open("./AccountApp.tsx", {
+    const app = await open("./App.tsx", {
       clock: {},
       width: 1080,
       height: 1000,
@@ -728,7 +728,7 @@ test(
 test(
   "keeps the local UID create form inline with the design label, input and button alignment",
   async () => {
-    const app = await open("./AccountApp.tsx", {
+    const app = await open("./App.tsx", {
       clock: {},
       width: 1080,
       height: 1000,
@@ -801,7 +801,7 @@ test(
 test(
   "routes authorization, refresh, sign-in and UID space receipts into the notification center",
   async () => {
-    const app = await open("./AccountApp.tsx", { clock: {}, width: 1080, height: 1000 });
+    const app = await open("./App.tsx", { clock: {}, width: 1080, height: 1000 });
     await openAccount(app);
     await authorize(app);
     await openReceipts(app);

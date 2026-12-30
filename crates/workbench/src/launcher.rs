@@ -590,6 +590,9 @@ pub struct WorkbenchRuntime {
     /// Optional image-cache origin override installed by the isolated fixture host.
     #[cfg(feature = "fixture")]
     pub(crate) image_cache_origin: Option<String>,
+    /// Optional bridge observation callbacks installed only by the fixture host.
+    #[cfg(feature = "fixture")]
+    pub(crate) bridge_observers: crate::bridge_observers::BridgeObservers,
 }
 
 impl WorkbenchRuntime {
@@ -624,6 +627,8 @@ impl WorkbenchRuntime {
             wish_sync: None,
             #[cfg(feature = "fixture")]
             image_cache_origin: None,
+            #[cfg(feature = "fixture")]
+            bridge_observers: crate::bridge_observers::BridgeObservers::default(),
         }
     }
 
@@ -642,6 +647,8 @@ impl WorkbenchRuntime {
             wish_sync: None,
             #[cfg(feature = "fixture")]
             image_cache_origin: None,
+            #[cfg(feature = "fixture")]
+            bridge_observers: crate::bridge_observers::BridgeObservers::default(),
         }
     }
 
@@ -667,6 +674,8 @@ impl WorkbenchRuntime {
             wish_sync: None,
             #[cfg(feature = "fixture")]
             image_cache_origin: None,
+            #[cfg(feature = "fixture")]
+            bridge_observers: crate::bridge_observers::BridgeObservers::default(),
         }
     }
 
@@ -969,6 +978,8 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
             wish_sync: fixture_wish_sync,
         #[cfg(feature = "fixture")]
         image_cache_origin,
+        #[cfg(feature = "fixture")]
+        bridge_observers,
     } = runtime;
     #[cfg(feature = "fixture")]
     let library = open_library(&app_data, image_cache_origin.as_deref());
@@ -1011,11 +1022,15 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
             revision: revisions.inventory,
             encyclopedia: encyclopedia.clone(),
             miyoushe: miyoushe.clone(),
+            #[cfg(feature = "fixture")]
+            observers: bridge_observers.clone(),
         });
         crate::achievements::bridge::install(crate::achievements::bridge::BridgeServices {
             db: local_db.clone(),
             revision: revisions.achievements,
             encyclopedia: encyclopedia.clone(),
+            #[cfg(feature = "fixture")]
+            observers: bridge_observers,
         });
     }
     #[cfg(target_os = "windows")]

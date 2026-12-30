@@ -14,6 +14,9 @@ mod app_version;
 #[cfg(target_os = "windows")]
 mod archive_json;
 pub mod bridge_host;
+/// Fixture-only bridge observation callbacks injected through the runtime.
+#[cfg(feature = "fixture")]
+mod bridge_observers;
 /// Built-in packet capture support.
 #[cfg_attr(
     not(target_os = "windows"),
@@ -25,6 +28,11 @@ pub mod bridge_host;
 mod capture;
 pub mod community_sign_in;
 mod daily_note;
+/// Opaque PNG assets for the isolated daily-note and profile fixtures.
+///
+/// Kept behind the `fixture` feature (or unit tests) so release binaries never
+/// embed the fixture Base64 resources (ADR-0005).
+#[cfg(any(test, feature = "fixture"))]
 pub mod daily_note_fixture_images;
 mod diagnostics;
 #[cfg(target_os = "windows")]
@@ -138,4 +146,44 @@ pub fn prepare_desktop_instance() -> Option<i32> {
 #[must_use]
 pub fn prepare_desktop_startup() -> Option<i32> {
     native_environment::prepare_desktop_startup()
+}
+
+#[cfg(test)]
+mod production_isolation_tests {
+    //! Guard tests for ADR-0005 production/test isolation boundaries.
+
+    #[test]
+    fn production_bridges_do_not_reference_fixture_callbacks() {
+        assert!(
+            !include_str!("achievements/bridge.rs").contains("crate::fixture::record_"),
+            "achievements production bridge must not call fixture record callbacks"
+        );
+        assert!(
+            !include_str!("inventory/bridge.rs").contains("crate::fixture::record_"),
+            "inventory production bridge must not call fixture record callbacks"
+        );
+        assert!(
+            !include_str!("icon_bridge.rs").contains("crate::fixture::"),
+            "icon bridge production path must not reference fixture modules"
+        );
+    }
+
+    #[test]
+    fn fixture_assets_and_cache_seeding_stay_fixture_only() {
+        let manifest = include_str!("../Cargo.toml");
+        assert!(
+            manifest.contains("name = \"seed_ui_fixture\"\nrequired-features = [\"fixture\"]"),
+            "seed_ui_fixture example must require the fixture feature"
+        );
+        let fixture = include_str!("fixture/mod.rs");
+        assert!(
+            !fixture.contains("cache_dir.join(\"index.json\")"),
+            "fixture cache seeding must use ImageCache's internal API"
+        );
+        let example = include_str!("../examples/seed_ui_fixture.rs");
+        assert!(
+            !example.contains("index.json"),
+            "seeded screenshots must use ImageCache's internal API"
+        );
+    }
 }

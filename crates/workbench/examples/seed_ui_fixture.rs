@@ -5,7 +5,6 @@ use artifact_engine::{
     AllocationPolicy, ArtifactScenario, ArtifactSetKey, BuildTarget, EquipmentPolicy,
     MainStatWeight, ScenarioPolicy, SetConstraint, StatKey,
 };
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use genshin_go_core::{
     achievements, artifact as artifact_store,
     inventory::{
@@ -22,8 +21,6 @@ use genshin_go_core::{
     settings::Settings,
     wishes,
 };
-use genshin_go_workbench::daily_note_fixture_images::{AVATARS, SLOT_ICONS};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
@@ -117,7 +114,7 @@ fn main() -> Result<(), String> {
     seed_growth_plans(&db)?;
     seed_playtime(&db)?;
     seed_plugins(&db)?;
-    seed_daily_note_image_cache(&app_data)?;
+    genshin_go_workbench::fixture::seed_daily_note_fixture_images(&app_data)?;
 
     Ok(())
 }
@@ -176,65 +173,6 @@ fn seeded_expedition(index: usize, name: &str, remained_seconds: u64) -> DailyNo
         finished: false,
         remained_seconds: Some(remained_seconds),
     }
-}
-
-fn seed_daily_note_image_cache(app_data: &AppDataDir) -> Result<(), String> {
-    let cache_dir = app_data.image_cache_dir();
-    let objects = cache_dir.join("objects");
-    fs::create_dir_all(&objects).map_err(|error| error.to_string())?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs());
-    let mut entries = serde_json::Map::new();
-    let mut write_entry = |url: &str, encoded: &str| -> Result<(), String> {
-        let bytes = STANDARD
-            .decode(encoded)
-            .map_err(|error| error.to_string())?;
-        let digest = Sha256::digest(url.as_bytes());
-        let key = sha256_hex(&digest);
-        fs::write(objects.join(format!("{key}.png")), &bytes).map_err(|error| error.to_string())?;
-        entries.insert(
-            url.to_owned(),
-            serde_json::json!({
-                "key": key,
-                "extension": "png",
-                "bytes": bytes.len(),
-                "lastAccessed": now,
-            }),
-        );
-        Ok(())
-    };
-    for (url, encoded) in SLOT_ICONS {
-        write_entry(url, encoded)?;
-    }
-    for (index, encoded) in AVATARS.iter().enumerate() {
-        write_entry(
-            &format!(
-                "https://act-webstatic.mihoyo.com/hk4e/e20200928calculate/item_avatar_side_icon_u1536f/avatar-{}.png",
-                index + 1
-            ),
-            encoded,
-        )?;
-    }
-    let index = serde_json::json!({
-        "limitBytes": 256_u64 * 1024 * 1024,
-        "entries": entries,
-    });
-    fs::write(
-        cache_dir.join("index.json"),
-        serde_json::to_vec(&index).map_err(|error| error.to_string())?,
-    )
-    .map_err(|error| error.to_string())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for &byte in bytes {
-        output.push(char::from(HEX[usize::from(byte >> 4)]));
-        output.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    output
 }
 
 fn seed_growth_plans(db: &LocalDb) -> Result<(), String> {

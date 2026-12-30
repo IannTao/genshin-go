@@ -37,6 +37,8 @@ pub(crate) struct BridgeServices {
     pub(crate) db: Result<LocalDb, String>,
     pub(crate) revision: Signal<u64>,
     pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
+    #[cfg(feature = "fixture")]
+    pub(crate) observers: crate::bridge_observers::BridgeObservers,
 }
 
 struct PendingUiaf {
@@ -51,6 +53,8 @@ struct AchievementsState {
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
     next_token: Rc<Cell<u64>>,
     pending: Rc<RefCell<Option<PendingUiaf>>>,
+    #[cfg(feature = "fixture")]
+    observers: crate::bridge_observers::BridgeObservers,
 }
 
 thread_local! {
@@ -65,6 +69,8 @@ pub(crate) fn install(services: BridgeServices) {
         encyclopedia: services.encyclopedia,
         next_token: Rc::new(Cell::new(1)),
         pending: Rc::new(RefCell::new(None)),
+        #[cfg(feature = "fixture")]
+        observers: services.observers,
     };
     BRIDGE.with(|slot| {
         *slot.borrow_mut() = Some(bridge);
@@ -80,6 +86,8 @@ fn bridge() -> AchievementsState {
             encyclopedia: None,
             next_token: Rc::new(Cell::new(1)),
             pending: Rc::new(RefCell::new(None)),
+            #[cfg(feature = "fixture")]
+            observers: crate::bridge_observers::BridgeObservers::default(),
         })
 }
 
@@ -987,9 +995,9 @@ impl AchievementsBridge {
         reason = "one projection keeps catalog loading, filters, grouping, paging and UIAF metadata together"
     )]
     pub fn browse(request: Value) -> Value {
-        #[cfg(feature = "fixture")]
-        crate::fixture::record_achievements_browse();
         let state = bridge();
+        #[cfg(feature = "fixture")]
+        state.observers.achievements_browse();
         let Ok(db) = state.db.clone() else {
             return json!({ "available": false, "error": "成就数据服务尚未就绪" });
         };
@@ -1525,6 +1533,8 @@ mod tests {
                 db: Ok(database),
                 revision: signal(0),
                 encyclopedia: Some(encyclopedia),
+                #[cfg(feature = "fixture")]
+                observers: crate::bridge_observers::BridgeObservers::default(),
             });
             let result = test();
             BRIDGE.with(|slot| *slot.borrow_mut() = None);

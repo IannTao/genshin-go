@@ -989,6 +989,123 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one model fixture covers weapon phase bounds, quest levels and experience-book rounding together"
+    )]
+    fn growth_plan_model_covers_weapon_phases_quest_levels_and_exp_rounding() -> Result<(), String>
+    {
+        let data = data()?;
+        let weapons = catalog(Kind::Weapon, &data);
+        let dull = weapons
+            .items
+            .iter()
+            .find(|item| item.key == "11101")
+            .ok_or("missing Dull Blade fixture")?;
+        let plan = Plan {
+            current: Progress {
+                level: 60,
+                phase: 3,
+                talents: None,
+            },
+            target: Progress {
+                level: 60,
+                phase: 4,
+                talents: None,
+            },
+        };
+        let weapon_requirements = requirements(&weapons, dull, plan)?;
+        assert_eq!(weapon_requirements.experience.rounded, 0);
+        let counts = weapon_requirements
+            .materials
+            .values()
+            .copied()
+            .collect::<Vec<_>>();
+        assert!(counts.contains(&10_000), "{counts:?}");
+        assert!(counts.contains(&1), "{counts:?}");
+        let bad_level = Plan {
+            target: Progress {
+                level: 71,
+                phase: 4,
+                talents: None,
+            },
+            ..plan
+        };
+        let error = requirements(&weapons, dull, bad_level)
+            .err()
+            .ok_or("expected phase level error")?;
+        assert!(error.contains("60 至 70"), "{error}");
+        let bad_phase = Plan {
+            target: Progress {
+                level: 60,
+                phase: 5,
+                talents: None,
+            },
+            ..plan
+        };
+        let error = requirements(&weapons, dull, bad_phase)
+            .err()
+            .ok_or("expected phase error")?;
+        assert!(error.contains("0 至 4"), "{error}");
+
+        let exaiphanes = weapons
+            .items
+            .iter()
+            .find(|item| item.key == "11521")
+            .ok_or("missing Exaiphanes Blade fixture")?;
+        let initial = Plan::new(exaiphanes);
+        let wrong_level = Plan {
+            target: Progress {
+                level: initial.current.level,
+                phase: 2,
+                talents: None,
+            },
+            ..initial
+        };
+        let error = requirements(&weapons, exaiphanes, wrong_level)
+            .err()
+            .ok_or("expected quest level error")?;
+        assert!(error.contains("40"), "{error}");
+        let quest_plan = Plan {
+            target: Progress {
+                level: 40,
+                phase: 2,
+                talents: None,
+            },
+            ..initial
+        };
+        let quest = requirements(&weapons, exaiphanes, quest_plan)?;
+        assert_eq!(quest.experience.rounded, 0);
+        assert!(quest.materials.is_empty(), "{:?}", quest.materials);
+
+        let characters = catalog(Kind::Character, &data);
+        let amber = characters
+            .items
+            .iter()
+            .find(|item| item.key == "10000021")
+            .ok_or("missing Amber fixture")?;
+        let amber_plan = Plan {
+            current: Plan::new(amber).current,
+            target: Progress {
+                level: 22,
+                phase: 1,
+                talents: Some([1, 1, 1]),
+            },
+        };
+        let growth = requirements(&characters, amber, amber_plan)?;
+        assert_eq!(growth.experience.needed, 151_850);
+        assert_eq!(growth.experience.rounded, 153_000);
+        assert!(
+            growth
+                .materials
+                .get(&crate::growth::MORA)
+                .copied()
+                .is_some_and(|mora| mora >= 30_370)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn craft_conversion_reports_three_to_one_ratio_and_sufficient_stock() -> Result<(), String> {
         let data = data()?;
         let mut counts = BTreeMap::new();

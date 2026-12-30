@@ -20,6 +20,7 @@
 - 实现侧方向卡 / 真实截图审计工作流：[ui-design-workflow](./ui-design-workflow/SKILL.md)
 - TSX 与 NSH 原生开发：[nsh](./nsh/SKILL.md)、[rust-skills](./rust-skills/SKILL.md)
 - 抓包更新维护：[capture-game-update](./capture-game-update/SKILL.md)
+- 测试分层与生产隔离（何时 Rust 单测 / fixture / `WorkbenchDriver` / 真实窗口）：[docs/agents/testing-seams.md](../../docs/agents/testing-seams.md) 与 [ADR-0005](../../docs/adr/ADR-0005-production-test-isolation.md)
 
 若本套方法与既有流程 skill 出现直接冲突（例如预览稿/方向对比的载体选择），按下方权威顺序执行并列出冲突交 owner 裁决，不擅自覆盖既有 skill。
 
