@@ -8,7 +8,7 @@
 use super::{
     Category, Data, Encyclopedia, EntryRef, RefreshOutcome, Source, calc,
     entities::{Character, CharacterDepots, Craft, TalentCost},
-    keys::StatKey,
+    keys::{SlotKey, StatKey},
 };
 use crate::local_db::LocalDb;
 use nsh_core::prelude::*;
@@ -2386,11 +2386,11 @@ fn artifact_detail(data: &Data, entry: EntryRef, item: &super::entities::Artifac
         }
     }
     let pieces = [
-        ("flower", "生之花", &item.pieces.flower),
-        ("plume", "死之羽", &item.pieces.plume),
-        ("sands", "时之沙", &item.pieces.sands),
-        ("goblet", "空之杯", &item.pieces.goblet),
-        ("circlet", "理之冠", &item.pieces.circlet),
+        ("flower", SlotKey::Flower.label(), &item.pieces.flower),
+        ("plume", SlotKey::Plume.label(), &item.pieces.plume),
+        ("sands", SlotKey::Sands.label(), &item.pieces.sands),
+        ("goblet", SlotKey::Goblet.label(), &item.pieces.goblet),
+        ("circlet", SlotKey::Circlet.label(), &item.pieces.circlet),
     ]
     .into_iter()
     .filter(|(_, _, piece)| !piece.name.trim().is_empty())
@@ -2799,24 +2799,7 @@ const fn enemy_type_label(enemy_type: super::entities::EnemyType) -> &'static st
 }
 
 const fn stat_label(stat: StatKey) -> &'static str {
-    match stat {
-        StatKey::Hp | StatKey::HpPercent => "生命值",
-        StatKey::Atk | StatKey::AtkPercent => "攻击力",
-        StatKey::Def | StatKey::DefPercent => "防御力",
-        StatKey::ElementalMastery => "元素精通",
-        StatKey::EnergyRecharge => "元素充能效率",
-        StatKey::CritRate => "暴击率",
-        StatKey::CritDamage => "暴击伤害",
-        StatKey::HealingBonus => "治疗加成",
-        StatKey::PhysicalDamageBonus => "物理伤害加成",
-        StatKey::AnemoDamageBonus => "风元素伤害加成",
-        StatKey::GeoDamageBonus => "岩元素伤害加成",
-        StatKey::ElectroDamageBonus => "雷元素伤害加成",
-        StatKey::HydroDamageBonus => "水元素伤害加成",
-        StatKey::PyroDamageBonus => "火元素伤害加成",
-        StatKey::CryoDamageBonus => "冰元素伤害加成",
-        StatKey::DendroDamageBonus => "草元素伤害加成",
-    }
+    stat.summary_label()
 }
 
 #[expect(

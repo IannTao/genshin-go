@@ -16,8 +16,8 @@ use genshin_data::keys::{ArtifactSetKey, CharacterKey, SlotKey, StatKey};
 use rusqlite::params;
 
 use crate::{
-    inventory::archive::Artifact as CapturedArtifact,
-    local_db::{DbError, LocalDb, ReadTx, WriteTx},
+    inventory::{ArtifactSnapshotEntry, archive::Substat as CapturedSubstat, snapshot},
+    local_db::{DbError, LocalDb, WriteTx},
     model::validate_uid,
 };
 
@@ -449,75 +449,40 @@ pub fn artifacts_from_snapshot(
     snapshot_id: i64,
 ) -> Result<Vec<Artifact>, String> {
     validate_uid(uid)?;
-    db.read(|tx| snapshot_artifacts(tx, uid, snapshot_id))
+    db.read(|tx| {
+        let snapshot = snapshot::require_snapshot(tx, uid, snapshot_id)?;
+        convert_entries(&snapshot.artifacts).map_err(DbError::from)
+    })
 }
 
 /// Converts the latest artifact-covering snapshot for `uid`, if any.
 pub fn latest_artifacts(db: &LocalDb, uid: &str) -> Result<Option<CapturedArtifacts>, String> {
     validate_uid(uid)?;
     db.read(|tx| {
-        let Some((snapshot_id, captured_at, json)) = tx.query_optional(
-            "SELECT id, captured_at, artifacts_json FROM inventory_snapshots
-             WHERE uid = ?1 AND (coverage & ?2) <> 0
-             ORDER BY captured_nanos DESC LIMIT 1",
-            params![uid, crate::inventory::ARTIFACTS],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
-        )?
-        else {
+        let Some(snapshot) = snapshot::latest(tx, uid)? else {
             return Ok(None);
         };
-        let artifacts = decode_snapshot_artifacts(&json).map_err(DbError::from)?;
+        let artifacts = convert_entries(&snapshot.artifacts).map_err(DbError::from)?;
         Ok(Some(CapturedArtifacts {
-            snapshot_id,
-            captured_at,
+            snapshot_id: snapshot.snapshot_id,
+            captured_at: snapshot.captured_at,
             artifacts,
         }))
     })
 }
 
-fn snapshot_artifacts(
-    tx: &ReadTx<'_>,
-    uid: &str,
-    snapshot_id: i64,
-) -> Result<Vec<Artifact>, DbError> {
-    let Some(json) = tx.query_optional(
-        "SELECT artifacts_json FROM inventory_snapshots
-         WHERE id = ?1 AND uid = ?2",
-        params![snapshot_id, uid],
-        |row| row.get::<_, String>(0),
-    )?
-    else {
-        return Err(DbError::from("未找到指定背包快照"));
-    };
-    decode_snapshot_artifacts(&json).map_err(DbError::from)
-}
-
-fn decode_snapshot_artifacts(json: &str) -> Result<Vec<Artifact>, String> {
-    crate::test_metrics::record_json_decode();
-    let raw: Vec<CapturedArtifact> = serde_json::from_str(json).map_err(|error| {
-        format!(
-            "无法读取已保存的圣遗物快照：{}",
-            crate::player_error::json(&error)
-        )
-    })?;
-    convert_artifacts(&raw).map_err(|error| format!("圣遗物快照转换失败：{error}"))
-}
-
-fn convert_artifacts(raw: &[CapturedArtifact]) -> Result<Vec<Artifact>, EngineError> {
-    let identities = crate::inventory::store::artifact_identities(raw);
-    raw.iter()
-        .zip(identities)
-        .map(|(artifact, identity)| convert_artifact(artifact, identity))
+fn convert_entries(entries: &[ArtifactSnapshotEntry]) -> Result<Vec<Artifact>, String> {
+    entries
+        .iter()
+        .map(|entry| {
+            convert_artifact(entry).map_err(|error| format!("圣遗物快照转换失败：{error}"))
+        })
         .collect()
 }
 
-fn convert_artifact(raw: &CapturedArtifact, identity: String) -> Result<Artifact, EngineError> {
+fn convert_artifact(entry: &ArtifactSnapshotEntry) -> Result<Artifact, EngineError> {
+    let raw = &entry.artifact;
+    let identity = entry.instance_guid.clone();
     let set_key = ArtifactSetKey::from_key(&raw.set_key).map_err(|error| {
         EngineError::InvalidArtifact(format!("invalid set key `{}`: {error}", raw.set_key))
     })?;
@@ -554,9 +519,7 @@ fn convert_artifact(raw: &CapturedArtifact, identity: String) -> Result<Artifact
     Ok(artifact)
 }
 
-fn convert_substats(
-    raw: &[crate::inventory::archive::Substat],
-) -> Result<Vec<ArtifactSubstat>, EngineError> {
+fn convert_substats(raw: &[CapturedSubstat]) -> Result<Vec<ArtifactSubstat>, EngineError> {
     raw.iter()
         .map(|stat| {
             let key = StatKey::from_key(&stat.key).map_err(|error| {

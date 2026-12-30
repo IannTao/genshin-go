@@ -68,14 +68,14 @@ impl Slot {
         }
     }
 
-    /// Returns the Chinese slot name.
+    /// Returns the authoritative Chinese slot name.
     pub(crate) const fn label(self) -> &'static str {
         match self {
-            Self::Flower => "生之花",
-            Self::Plume => "死之羽",
-            Self::Sands => "时之沙",
-            Self::Goblet => "空之杯",
-            Self::Circlet => "理之冠",
+            Self::Flower => artifact_engine::SlotKey::Flower.label(),
+            Self::Plume => artifact_engine::SlotKey::Plume.label(),
+            Self::Sands => artifact_engine::SlotKey::Sands.label(),
+            Self::Goblet => artifact_engine::SlotKey::Goblet.label(),
+            Self::Circlet => artifact_engine::SlotKey::Circlet.label(),
         }
     }
 

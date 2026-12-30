@@ -105,7 +105,7 @@ pub use evaluation::{
     WaterfallEvaluation,
 };
 pub use genshin_data::keys::{ArtifactSetKey, CharacterKey, SlotKey, StatKey};
-pub use model::{Artifact, ArtifactId, ArtifactSubstat, UpgradeState};
+pub use model::{Artifact, ArtifactId, ArtifactSubstat, UpgradeState, upgrade_state_for};
 pub use optimizer::{
     AllocationConflict, ArtifactOptimizer, CancellationToken, DemandOutcome, DemandSolution,
     InfeasibilityReason, OptimizationObjective, OptimizationProgress, OptimizationRequest,

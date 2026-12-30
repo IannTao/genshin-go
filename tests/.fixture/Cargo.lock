@@ -985,6 +985,7 @@ dependencies = [
 name = "genshin-go-proxy-protocol"
 version = "0.1.0"
 dependencies = [
+ "genshin-data",
  "serde",
  "serde_json",
 ]

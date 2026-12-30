@@ -11,7 +11,7 @@ use crate::game_proxy::{
     EquippedSlot, GameProxyAccess, GameProxyStatus,
     protocol::{Artifact as AgentArtifact, ArtifactSlot},
 };
-use crate::inventory::{ArtifactEntry, EquipmentProjection, EquippedArtifact, stat_label};
+use crate::inventory::{ArtifactSnapshotEntry, EquipmentProjection, stat_label};
 use crate::local_db::LocalDb;
 use crate::presets::{
     self, Automation, Preset, PresetDraft, PresetSlotBinding, Slot, WearOutcome,
@@ -325,7 +325,7 @@ struct DetailView<'a> {
 
 struct PresetCtx<'a> {
     view: &'a DetailView<'a>,
-    warehouse: &'a [ArtifactEntry],
+    warehouse: &'a [ArtifactSnapshotEntry],
     status: &'a GameProxyStatus,
     current_scene_id: Option<u32>,
     agent_artifacts: Option<&'a [AgentArtifact]>,
@@ -809,9 +809,19 @@ impl ProfileBridge {
                     "testId": "profile-character-detail-library-link",
                 })
             });
-        let artifacts = {
+        let (artifacts, artifact_entries) = {
             let refreshed = self.0.refreshed.borrow();
-            artifacts_json(view, refreshed.as_ref())
+            let (captured_at, entries, artifact_error) = equipped_snapshot(view);
+            (
+                artifacts_json(
+                    view,
+                    refreshed.as_ref(),
+                    captured_at,
+                    entries,
+                    artifact_error,
+                ),
+                entries,
+            )
         };
         let gacha_icon = json!({
             "kind": "gacha",
@@ -945,7 +955,7 @@ impl ProfileBridge {
                 "planLabel": "规划天赋养成",
             },
             "constellations": constellations,
-            "stats": static_stats_json(view, &artifacts),
+            "stats": static_stats_json(view, artifact_entries),
             "artifacts": artifacts,
             "presets": self.presets_json(view, status),
         })
@@ -959,7 +969,7 @@ impl ProfileBridge {
         } else {
             None
         };
-        let (warehouse, warehouse_error): (&[ArtifactEntry], Option<Notice>) =
+        let (warehouse, warehouse_error): (&[ArtifactSnapshotEntry], Option<Notice>) =
             match &view.equipment.artifacts {
                 Ok(Some(projection)) => (projection.warehouse.as_slice(), None),
                 Ok(None) => (&[], None),
@@ -1587,7 +1597,11 @@ fn format_fraction_stat(key: &str, value: f64) -> String {
 
 fn equipped_snapshot<'a>(
     view: &'a DetailView<'_>,
-) -> (Option<&'a str>, &'a [EquippedArtifact], Option<&'a str>) {
+) -> (
+    Option<&'a str>,
+    &'a [ArtifactSnapshotEntry],
+    Option<&'a str>,
+) {
     match &view.equipment.artifacts {
         Ok(Some(projection)) => (
             Some(projection.captured_at.as_str()),
@@ -1603,9 +1617,14 @@ fn equipped_snapshot<'a>(
     clippy::too_many_lines,
     reason = "one artifact projection keeps the snapshot status, five slot rows, set effects and refreshed equipment together"
 )]
-fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>) -> Value {
-    let (captured_at, artifacts, artifact_error) = equipped_snapshot(view);
-    let by_slot: BTreeMap<&str, &crate::inventory::EquippedArtifact> = artifacts
+fn artifacts_json(
+    view: &DetailView<'_>,
+    refreshed: Option<&RefreshedEquipment>,
+    captured_at: Option<&str>,
+    artifacts: &[ArtifactSnapshotEntry],
+    artifact_error: Option<&str>,
+) -> Value {
+    let by_slot: BTreeMap<&str, &ArtifactSnapshotEntry> = artifacts
         .iter()
         .map(|artifact| (artifact.slot_key.as_str(), artifact))
         .collect();
@@ -1710,7 +1729,7 @@ fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>)
         }
     }
     let mut set_counts: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut set_first: BTreeMap<&str, &crate::inventory::EquippedArtifact> = BTreeMap::new();
+    let mut set_first: BTreeMap<&str, &ArtifactSnapshotEntry> = BTreeMap::new();
     for artifact in artifacts {
         *set_counts.entry(artifact.set_key.as_str()).or_default() += 1;
         set_first
@@ -1846,7 +1865,7 @@ fn artifacts_json(view: &DetailView<'_>, refreshed: Option<&RefreshedEquipment>)
     clippy::collapsible_if,
     reason = "one static panel projection keeps base, weapon and artifact stat aggregation together"
 )]
-fn static_stats_json(view: &DetailView<'_>, artifacts: &Value) -> Value {
+fn static_stats_json(view: &DetailView<'_>, artifacts: &[ArtifactSnapshotEntry]) -> Value {
     use crate::encyclopedia::calc;
     let character_entry = view.data.and_then(|data| {
         crate::item_icon::resolve_item_entry(
@@ -1945,78 +1964,53 @@ fn static_stats_json(view: &DetailView<'_>, artifacts: &Value) -> Value {
         }
     }
     let growth = view.data.and_then(|data| data.growth());
-    if let Some(slots) = artifacts.get("slots").and_then(Value::as_array) {
-        for slot in slots {
-            if !slot
-                .get("hasArtifact")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                continue;
-            }
-            let key = slot
-                .get("mainStatKey")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let rarity = slot
-                .get("rarity")
-                .and_then(Value::as_u64)
-                .and_then(|value| u8::try_from(value).ok())
-                .unwrap_or(5);
-            let level = slot
-                .get("level")
-                .and_then(Value::as_u64)
-                .and_then(|value| u8::try_from(value).ok())
-                .unwrap_or(0);
-            if let (Some(growth), Ok(stat), Ok(rarity)) = (
-                growth,
-                crate::encyclopedia::keys::StatKey::from_key(key),
-                crate::encyclopedia::entities::Rarity::from_value(rarity),
-            ) && let Ok(value) = growth.artifact_main_stats.value(rarity, level, stat)
-            {
-                apply_stat_fraction(
-                    key,
-                    value,
-                    &mut hp,
-                    &mut attack,
-                    &mut defense,
-                    &mut hp_pct,
-                    &mut attack_pct,
-                    &mut defense_pct,
-                    &mut crit_rate,
-                    &mut crit_damage,
-                    &mut elemental_mastery,
-                    &mut energy_recharge,
-                );
-            }
-            if let Some(substats) = slot.get("substats").and_then(Value::as_array) {
-                for substat in substats {
-                    let key = substat
-                        .get("key")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let raw = substat.get("raw").and_then(Value::as_f64).unwrap_or(0.0);
-                    let value = if is_percent_stat(key) {
-                        raw / 100.0
-                    } else {
-                        raw
-                    };
-                    apply_stat_fraction(
-                        key,
-                        value,
-                        &mut hp,
-                        &mut attack,
-                        &mut defense,
-                        &mut hp_pct,
-                        &mut attack_pct,
-                        &mut defense_pct,
-                        &mut crit_rate,
-                        &mut crit_damage,
-                        &mut elemental_mastery,
-                        &mut energy_recharge,
-                    );
-                }
-            }
+    for artifact in artifacts {
+        let key = artifact.main_stat_key.as_str();
+        if let (Some(growth), Ok(stat), Ok(rarity)) = (
+            growth,
+            crate::encyclopedia::keys::StatKey::from_key(key),
+            crate::encyclopedia::entities::Rarity::from_value(artifact.rarity),
+        ) && let Ok(value) = growth
+            .artifact_main_stats
+            .value(rarity, artifact.level, stat)
+        {
+            apply_stat_fraction(
+                key,
+                value,
+                &mut hp,
+                &mut attack,
+                &mut defense,
+                &mut hp_pct,
+                &mut attack_pct,
+                &mut defense_pct,
+                &mut crit_rate,
+                &mut crit_damage,
+                &mut elemental_mastery,
+                &mut energy_recharge,
+            );
+        }
+        for substat in &artifact.substats {
+            let key = substat.key.as_str();
+            let raw = substat.value;
+            let value = if is_percent_stat(key) {
+                raw / 100.0
+            } else {
+                raw
+            };
+            apply_stat_fraction(
+                key,
+                value,
+                &mut hp,
+                &mut attack,
+                &mut defense,
+                &mut hp_pct,
+                &mut attack_pct,
+                &mut defense_pct,
+                &mut crit_rate,
+                &mut crit_damage,
+                &mut elemental_mastery,
+                &mut energy_recharge,
+            );
         }
     }
     let final_hp = hp * (1.0 + hp_pct);
@@ -2112,7 +2106,7 @@ fn wear_gate(status: &GameProxyStatus, proxy: &GameProxyAccess, uid: &str) -> (b
 fn binding_text(
     data: Option<&Data>,
     binding: &PresetSlotBinding,
-    warehouse: &[ArtifactEntry],
+    warehouse: &[ArtifactSnapshotEntry],
 ) -> String {
     let mut text = format!(
         "{} +{} {}",
@@ -2126,14 +2120,18 @@ fn binding_text(
     text
 }
 
-fn is_missing(binding: &PresetSlotBinding, warehouse: &[ArtifactEntry]) -> bool {
+fn is_missing(binding: &PresetSlotBinding, warehouse: &[ArtifactSnapshotEntry]) -> bool {
     !warehouse.is_empty()
         && !warehouse
             .iter()
             .any(|artifact| artifact.instance_guid == binding.instance_guid)
 }
 
-fn slot_summary(preset: &Preset, data: Option<&Data>, warehouse: &[ArtifactEntry]) -> String {
+fn slot_summary(
+    preset: &Preset,
+    data: Option<&Data>,
+    warehouse: &[ArtifactSnapshotEntry],
+) -> String {
     Slot::ALL
         .into_iter()
         .map(|slot| match preset.slot(slot) {
@@ -2513,7 +2511,7 @@ fn slot_editor_owner(
     owner: &Character,
     ctx_roster: &[Character],
     data: Option<&Data>,
-    warehouse: &[ArtifactEntry],
+    warehouse: &[ArtifactSnapshotEntry],
     agent_artifacts: Option<&[AgentArtifact]>,
 ) -> String {
     if let Some(artifacts) = agent_artifacts
@@ -2879,7 +2877,7 @@ fn delete_dialog_json(view: &DetailView<'_>, preset: &Preset) -> Value {
     })
 }
 
-fn substat_summary(artifact: &ArtifactEntry) -> String {
+fn substat_summary(artifact: &ArtifactSnapshotEntry) -> String {
     if artifact.substats.is_empty() {
         return "无".to_owned();
     }
@@ -2892,10 +2890,10 @@ fn substat_summary(artifact: &ArtifactEntry) -> String {
 }
 
 fn filtered_artifacts<'a>(
-    warehouse: &'a [ArtifactEntry],
+    warehouse: &'a [ArtifactSnapshotEntry],
     picker: &PickerState,
-) -> Vec<&'a ArtifactEntry> {
-    let mut artifacts: Vec<&ArtifactEntry> = warehouse
+) -> Vec<&'a ArtifactSnapshotEntry> {
+    let mut artifacts: Vec<&ArtifactSnapshotEntry> = warehouse
         .iter()
         .filter(|artifact| artifact.slot_key == picker.slot.key())
         .filter(|artifact| {
@@ -2921,7 +2919,7 @@ fn filtered_artifacts<'a>(
 
 fn picker_json(
     view: &DetailView<'_>,
-    warehouse: &[ArtifactEntry],
+    warehouse: &[ArtifactSnapshotEntry],
     state: &EditorState,
     picker: &PickerState,
 ) -> Value {
@@ -3008,7 +3006,7 @@ fn picker_json(
 
 fn editor_json(
     view: &DetailView<'_>,
-    warehouse: &[ArtifactEntry],
+    warehouse: &[ArtifactSnapshotEntry],
     state: &EditorState,
     name: &str,
     agent_artifacts: Option<&[AgentArtifact]>,
@@ -4672,7 +4670,7 @@ impl NativeProfile {
             scenarios,
             policy,
             objective,
-            artifact_levels,
+            five_star_artifact_count,
         } = run_request;
         let result = crate::planner::run_blocking(move || {
             crate::planner::evaluate_blocking(
@@ -4689,7 +4687,12 @@ impl NativeProfile {
         }
         match result {
             Ok(Ok(evaluation)) => {
-                crate::planner::store_run(&mut planner, &run_uid, artifact_levels, evaluation);
+                crate::planner::store_run(
+                    &mut planner,
+                    &run_uid,
+                    five_star_artifact_count,
+                    evaluation,
+                );
             }
             Ok(Err(error)) | Err(error) => {
                 crate::planner::store_run_error(&mut planner, &run_uid, error);
@@ -4992,14 +4995,15 @@ mod tests {
         assert_eq!(weapon["equipped"], true);
         assert_eq!(weapon["icon"]["kind"], "weapon");
         assert!(weapon["baseAttack"].is_string());
-        let artifacts = artifacts_json(&view, None);
+        let (captured_at, artifact_entries, artifact_error) = equipped_snapshot(&view);
+        let artifacts = artifacts_json(&view, None, captured_at, artifact_entries, artifact_error);
         assert_eq!(artifacts["count"], 2);
         assert_eq!(artifacts["slots"][0]["hasArtifact"], true);
         assert_eq!(artifacts["slots"][0]["mainStatValue"], "4780");
         assert_eq!(artifacts["slots"][0]["substats"][0]["label"], "暴击率");
         assert_eq!(artifacts["slots"][0]["substats"][0]["rolls"], 2);
         assert_eq!(artifacts["setEffects"][0]["setKey"], "BlizzardStrayer");
-        let stats = static_stats_json(&view, &artifacts);
+        let stats = static_stats_json(&view, artifact_entries);
         assert_eq!(stats["rows"].as_array().map(Vec::len), Some(6));
         assert_eq!(stats["summary"], "基础 + 武器 + 圣遗物词条汇总");
         assert_eq!(stats["rows"][4]["label"], "暴击率 / 暴击伤害");

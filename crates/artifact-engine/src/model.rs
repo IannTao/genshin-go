@@ -238,67 +238,87 @@ impl Artifact {
 
     /// Derives initial substat count, upgrade checkpoints, and remaining rolls.
     pub fn upgrade_state(&self) -> UpgradeState {
-        let max_upgrade_rolls = self.rarity.min(MAX_ARTIFACT_RARITY);
-        let raw_used = self.level / 4;
-        let upgrade_rolls_used = raw_used.min(max_upgrade_rolls);
-        let remaining_upgrade_rolls = max_upgrade_rolls.saturating_sub(upgrade_rolls_used);
-        let all_rolls_present =
-            !self.substats.is_empty() && self.substats.iter().all(ArtifactSubstat::has_rolls);
-        let total_active_rolls = if all_rolls_present {
-            Some(
-                self.substats
-                    .iter()
-                    .map(ArtifactSubstat::roll_count)
-                    .fold(0_u32, u32::saturating_add),
-            )
-        } else {
-            None
-        };
+        let roll_counts =
+            if !self.substats.is_empty() && self.substats.iter().all(ArtifactSubstat::has_rolls) {
+                Some(
+                    self.substats
+                        .iter()
+                        .map(ArtifactSubstat::roll_count)
+                        .collect::<Vec<_>>(),
+                )
+            } else {
+                None
+            };
+        upgrade_state_for(
+            self.rarity,
+            self.level,
+            self.substats.len(),
+            roll_counts.as_deref(),
+        )
+    }
+}
 
-        if let Some(total) = total_active_rolls {
-            let candidate = total.saturating_sub(u32::from(upgrade_rolls_used));
-            if (3..=4).contains(&candidate) {
-                let count = u8::try_from(candidate).unwrap_or(3);
-                return UpgradeState {
-                    initial_substat_count: count,
-                    initial_substat_range: SubstatCountRange {
-                        min: count,
-                        max: count,
-                    },
-                    upgrade_rolls_used,
-                    remaining_upgrade_rolls,
-                    total_active_rolls,
-                    exact_rolls: true,
-                };
-            }
-        }
+/// Derives artifact upgrade and initial-substat metadata from roll counts.
+///
+/// This is the single authoritative implementation shared by the engine model
+/// and persisted snapshot adapters. `roll_counts` is `None` when at least one
+/// active substat lacks individual roll detail.
+#[must_use]
+pub fn upgrade_state_for(
+    rarity: u8,
+    level: u8,
+    active_substat_count: usize,
+    roll_counts: Option<&[u32]>,
+) -> UpgradeState {
+    let max_upgrade_rolls = rarity.min(MAX_ARTIFACT_RARITY);
+    let raw_used = level / 4;
+    let upgrade_rolls_used = raw_used.min(max_upgrade_rolls);
+    let remaining_upgrade_rolls = max_upgrade_rolls.saturating_sub(upgrade_rolls_used);
+    let total_active_rolls =
+        roll_counts.map(|counts| counts.iter().copied().fold(0_u32, u32::saturating_add));
 
-        let (estimate, range) = self.conservative_initial_state(upgrade_rolls_used);
-        UpgradeState {
-            initial_substat_count: estimate,
-            initial_substat_range: range,
-            upgrade_rolls_used,
-            remaining_upgrade_rolls,
-            total_active_rolls,
-            exact_rolls: false,
+    if let Some(total) = total_active_rolls {
+        let candidate = total.saturating_sub(u32::from(upgrade_rolls_used));
+        if (3..=4).contains(&candidate) {
+            let count = u8::try_from(candidate).unwrap_or(3);
+            return UpgradeState {
+                initial_substat_count: count,
+                initial_substat_range: SubstatCountRange {
+                    min: count,
+                    max: count,
+                },
+                upgrade_rolls_used,
+                remaining_upgrade_rolls,
+                total_active_rolls,
+                exact_rolls: true,
+            };
         }
     }
 
-    fn conservative_initial_state(&self, upgrade_rolls_used: u8) -> (u8, SubstatCountRange) {
-        let active = self.substats.len();
-        if upgrade_rolls_used == 0 {
-            if active >= 4 {
-                (4, SubstatCountRange { min: 4, max: 4 })
-            } else if active == 3 {
-                (3, SubstatCountRange { min: 3, max: 3 })
-            } else {
-                (3, SubstatCountRange { min: 3, max: 4 })
-            }
-        } else if active >= 4 {
-            (4, SubstatCountRange { min: 3, max: 4 })
+    let (estimate, range) = conservative_initial_state(active_substat_count, upgrade_rolls_used);
+    UpgradeState {
+        initial_substat_count: estimate,
+        initial_substat_range: range,
+        upgrade_rolls_used,
+        remaining_upgrade_rolls,
+        total_active_rolls,
+        exact_rolls: false,
+    }
+}
+
+fn conservative_initial_state(active: usize, upgrade_rolls_used: u8) -> (u8, SubstatCountRange) {
+    if upgrade_rolls_used == 0 {
+        if active >= 4 {
+            (4, SubstatCountRange { min: 4, max: 4 })
+        } else if active == 3 {
+            (3, SubstatCountRange { min: 3, max: 3 })
         } else {
             (3, SubstatCountRange { min: 3, max: 4 })
         }
+    } else if active >= 4 {
+        (4, SubstatCountRange { min: 3, max: 4 })
+    } else {
+        (3, SubstatCountRange { min: 3, max: 4 })
     }
 }
 

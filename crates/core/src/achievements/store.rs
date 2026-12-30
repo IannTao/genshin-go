@@ -306,6 +306,14 @@ pub fn records(db: &LocalDb, uid: &str) -> Result<Vec<Record>, String> {
     db.read(|tx| load_records(tx, uid))
 }
 
+/// Counts completed achievement records for one UID within the caller transaction.
+pub fn completed_count(tx: &ReadTx<'_>, uid: &str) -> Result<usize, DbError> {
+    Ok(load_records(tx, uid)?
+        .into_iter()
+        .filter(|record| record.completed())
+        .count())
+}
+
 pub fn export(db: &LocalDb, uid: &str, folder: &Path) -> Result<PathBuf, String> {
     let list = records(db, uid)?;
     let bytes = encode(uid, &list, ArchiveKind::Export)?;
@@ -593,6 +601,18 @@ mod tests {
             .ok_or("stale preview must fail")?;
         assert!(error.contains("请重新预览"));
         assert!(!preview(&db, UID, &archive)?.has_changes());
+        Ok(())
+    }
+
+    #[test]
+    fn completed_count_read_tx_counts_only_completed_records()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let db = TempDb::with_uids("genshin-go-achievements-count", &[UID])?;
+        assert_eq!(db.read(|tx| completed_count(tx, UID))?, 0);
+        set_completion(&db, UID, 80_001, true)?;
+        set_completion(&db, UID, 80_002, true)?;
+        set_completion(&db, UID, 80_002, false)?;
+        assert_eq!(db.read(|tx| completed_count(tx, UID))?, 1);
         Ok(())
     }
 }

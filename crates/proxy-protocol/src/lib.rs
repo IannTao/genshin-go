@@ -76,15 +76,15 @@ impl ArtifactSlot {
         }
     }
 
-    /// Returns the Chinese slot name.
+    /// Returns the authoritative Chinese slot name from the shared key labels.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Flower => "生之花",
-            Self::Plume => "死之羽",
-            Self::Sands => "时之沙",
-            Self::Goblet => "空之杯",
-            Self::Circlet => "理之冠",
+            Self::Flower => genshin_data::keys::SlotKey::Flower.label(),
+            Self::Plume => genshin_data::keys::SlotKey::Plume.label(),
+            Self::Sands => genshin_data::keys::SlotKey::Sands.label(),
+            Self::Goblet => genshin_data::keys::SlotKey::Goblet.label(),
+            Self::Circlet => genshin_data::keys::SlotKey::Circlet.label(),
         }
     }
 }

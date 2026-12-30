@@ -251,6 +251,20 @@ closed_good_enum!(
     }
 );
 
+impl SlotKey {
+    /// Returns the official Simplified Chinese artifact slot label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Flower => "生之花",
+            Self::Plume => "死之羽",
+            Self::Sands => "时之沙",
+            Self::Goblet => "空之杯",
+            Self::Circlet => "理之冠",
+        }
+    }
+}
+
 closed_good_enum!(
     /// GOOD v3 character and artifact stat key.
     StatKey,
@@ -296,6 +310,45 @@ closed_good_enum!(
         DendroDamageBonus => "dendro_dmg_",
     }
 );
+
+impl StatKey {
+    /// Returns the authoritative Simplified Chinese artifact stat label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Hp => "生命值",
+            Self::HpPercent => "生命值百分比",
+            Self::Atk => "攻击力",
+            Self::AtkPercent => "攻击力百分比",
+            Self::Def => "防御力",
+            Self::DefPercent => "防御力百分比",
+            Self::ElementalMastery => "元素精通",
+            Self::EnergyRecharge => "元素充能效率",
+            Self::CritRate => "暴击率",
+            Self::CritDamage => "暴击伤害",
+            Self::HealingBonus => "治疗加成",
+            Self::PhysicalDamageBonus => "物理伤害加成",
+            Self::AnemoDamageBonus => "风元素伤害加成",
+            Self::GeoDamageBonus => "岩元素伤害加成",
+            Self::ElectroDamageBonus => "雷元素伤害加成",
+            Self::HydroDamageBonus => "水元素伤害加成",
+            Self::PyroDamageBonus => "火元素伤害加成",
+            Self::CryoDamageBonus => "冰元素伤害加成",
+            Self::DendroDamageBonus => "草元素伤害加成",
+        }
+    }
+
+    /// Returns the compact stat label used by character overview rows.
+    #[must_use]
+    pub const fn summary_label(self) -> &'static str {
+        match self {
+            Self::HpPercent => Self::Hp.label(),
+            Self::AtkPercent => Self::Atk.label(),
+            Self::DefPercent => Self::Def.label(),
+            _ => self.label(),
+        }
+    }
+}
 
 #[cfg(test)]
 #[expect(
@@ -376,6 +429,28 @@ mod tests {
             assert_eq!(&parsed, stat);
             assert_eq!(StatKey::from_key(stat.as_key()).expect("parses"), *stat);
         }
+    }
+
+    #[test]
+    fn labels_have_one_authoritative_mapping() {
+        assert_eq!(SlotKey::Flower.label(), "生之花");
+        assert_eq!(SlotKey::Plume.label(), "死之羽");
+        assert_eq!(SlotKey::Sands.label(), "时之沙");
+        assert_eq!(SlotKey::Goblet.label(), "空之杯");
+        assert_eq!(SlotKey::Circlet.label(), "理之冠");
+        for slot in SlotKey::ALL {
+            assert_ne!(slot.label(), "");
+        }
+        for stat in StatKey::ALL {
+            assert_ne!(stat.label(), "");
+        }
+        assert_eq!(StatKey::CritRate.label(), "暴击率");
+        assert_eq!(StatKey::CritDamage.label(), "暴击伤害");
+        assert_eq!(StatKey::HpPercent.label(), "生命值百分比");
+        assert_eq!(StatKey::HpPercent.summary_label(), "生命值");
+        assert_eq!(StatKey::AtkPercent.summary_label(), "攻击力");
+        assert_eq!(StatKey::DefPercent.summary_label(), "防御力");
+        assert_eq!(StatKey::CritRate.summary_label(), "暴击率");
     }
 
     #[test]

@@ -5,7 +5,28 @@
 )]
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
+
+use crate::inventory::{ArtifactSnapshotEntry, archive::Artifact as GoodArtifact};
+
+fn good_artifact_entry(instance_guid: &str) -> ArtifactSnapshotEntry {
+    ArtifactSnapshotEntry::new(
+        instance_guid,
+        GoodArtifact {
+            set_key: "GladiatorsFinale".into(),
+            slot_key: "flower".into(),
+            rarity: 5,
+            main_stat_key: "hp".into(),
+            level: 20,
+            substats: Vec::new(),
+            unactivated_substats: Vec::new(),
+            location: None,
+            lock: None,
+            extra: BTreeMap::new(),
+        },
+    )
+}
 
 use super::{
     AutoWear, Automation, PresetDraft, PresetSlotBinding, Slot, SlotResult, SlotStatus,
@@ -960,8 +981,6 @@ fn optimizer_build_converts_to_preset_draft_and_round_trips()
         PresetDraftHint, PresetDraftMetadata, bindings_from_assignments, convert_optimizer_build,
         preset_draft_from_conversion, validate_preset_draft,
     };
-    use crate::inventory::ArtifactEntry;
-
     let slot_main = |slot: super::Slot| match slot {
         super::Slot::Flower => "hp",
         super::Slot::Plume => "atk",
@@ -1013,7 +1032,7 @@ fn optimizer_build_converts_to_preset_draft_and_round_trips()
         delta_normalized_score: 61.0,
         borrowed_owners: Vec::new(),
     };
-    let warehouse: Vec<ArtifactEntry> = [
+    let warehouse: Vec<ArtifactSnapshotEntry> = [
         "artifact-flower",
         "artifact-plume",
         "artifact-sands",
@@ -1021,16 +1040,7 @@ fn optimizer_build_converts_to_preset_draft_and_round_trips()
         "artifact-circlet",
     ]
     .into_iter()
-    .map(|guid| ArtifactEntry {
-        instance_guid: guid.into(),
-        slot_key: "flower".into(),
-        set_key: "GladiatorsFinale".into(),
-        rarity: 5,
-        level: 20,
-        main_stat_key: "hp".into(),
-        substats: Vec::new(),
-        location: None,
-    })
+    .map(good_artifact_entry)
     .collect();
 
     let conversion = convert_optimizer_build(&build, "1001", &warehouse, &[])?;
@@ -1125,7 +1135,6 @@ fn preset_conversion_reports_missing_borrow_and_shared_conflicts()
     };
 
     use super::draft::{PresetDraftHint, convert_assignments};
-    use crate::inventory::ArtifactEntry;
 
     let assignment = |slot: SlotKey, id: &str, borrowed: Option<&str>| SlotAssignment {
         slot,
@@ -1145,18 +1154,9 @@ fn preset_conversion_reports_missing_borrow_and_shared_conflicts()
         assignment(SlotKey::Sands, "shared-same", None),
         assignment(SlotKey::Goblet, "shared-other", None),
     ];
-    let warehouse: Vec<ArtifactEntry> = ["present", "shared-same", "shared-other"]
+    let warehouse: Vec<ArtifactSnapshotEntry> = ["present", "shared-same", "shared-other"]
         .into_iter()
-        .map(|guid| ArtifactEntry {
-            instance_guid: guid.into(),
-            slot_key: "flower".into(),
-            set_key: "GladiatorsFinale".into(),
-            rarity: 5,
-            level: 20,
-            main_stat_key: "hp".into(),
-            substats: Vec::new(),
-            location: None,
-        })
+        .map(good_artifact_entry)
         .collect();
     let existing_presets = vec![
         super::Preset {

@@ -353,38 +353,12 @@ fn slot_index(slot: SlotKey) -> usize {
 
 /// Returns the Simplified Chinese label for one artifact slot.
 pub const fn slot_label(slot: SlotKey) -> &'static str {
-    match slot {
-        SlotKey::Flower => "生之花",
-        SlotKey::Plume => "死之羽",
-        SlotKey::Sands => "时之沙",
-        SlotKey::Goblet => "空之杯",
-        SlotKey::Circlet => "理之冠",
-    }
+    slot.label()
 }
 
 /// Returns the Simplified Chinese label for one stat key.
 pub const fn stat_label(stat: StatKey) -> &'static str {
-    match stat {
-        StatKey::Hp => "生命值",
-        StatKey::HpPercent => "生命值百分比",
-        StatKey::Atk => "攻击力",
-        StatKey::AtkPercent => "攻击力百分比",
-        StatKey::Def => "防御力",
-        StatKey::DefPercent => "防御力百分比",
-        StatKey::ElementalMastery => "元素精通",
-        StatKey::EnergyRecharge => "元素充能效率",
-        StatKey::CritRate => "暴击率",
-        StatKey::CritDamage => "暴击伤害",
-        StatKey::HealingBonus => "治疗加成",
-        StatKey::PhysicalDamageBonus => "物理伤害加成",
-        StatKey::AnemoDamageBonus => "风元素伤害加成",
-        StatKey::GeoDamageBonus => "岩元素伤害加成",
-        StatKey::ElectroDamageBonus => "雷元素伤害加成",
-        StatKey::HydroDamageBonus => "水元素伤害加成",
-        StatKey::PyroDamageBonus => "火元素伤害加成",
-        StatKey::CryoDamageBonus => "冰元素伤害加成",
-        StatKey::DendroDamageBonus => "草元素伤害加成",
-    }
+    stat.label()
 }
 
 /// Returns a Chinese label for a built-in purpose slug, or the original text.
