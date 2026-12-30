@@ -8,6 +8,7 @@ import {
   NativeAccount,
   NativeHomeGame,
   NativePlugins,
+  NativeProfile,
   NativeSettings,
   NativeWishes,
   type AccountSnapshot,
@@ -16,13 +17,14 @@ import {
   type HomeGameSubscription,
   type PluginsSnapshot,
   type PluginsSubscription,
+  type ProfileSnapshot,
+  type ProfileSubscription,
   type SettingsSnapshot,
   type SettingsSubscription,
   type WishesSnapshot,
   type WishesSubscription,
 } from "genshin-go/native";
-import { emptyProfileSnapshot, type ProfileSnapshot } from "../profile/types";
-import { subscribeProfile, unsubscribeProfile } from "../profile/bridge";
+import { emptyProfileSnapshot } from "../profile/types";
 import {
   createNativeStore,
   type NativeStore,
@@ -66,10 +68,10 @@ const wishesAdapter: NativeSubscriptionAdapter<WishesSnapshot, WishesSubscriptio
   },
 };
 
-const profileAdapter: NativeSubscriptionAdapter<ProfileSnapshot> = {
-  subscribe: (listener) => subscribeProfile(listener),
+const profileAdapter: NativeSubscriptionAdapter<ProfileSnapshot, ProfileSubscription> = {
+  subscribe: (listener) => NativeProfile.subscribe(listener),
   unsubscribe: (token) => {
-    unsubscribeProfile(token);
+    NativeProfile.unsubscribe(token);
   },
 };
 

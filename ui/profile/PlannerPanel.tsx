@@ -38,36 +38,15 @@ import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import {
-  plannerAddScenario,
-  plannerAddTarget,
-  plannerCancel,
-  plannerDeleteScenario,
-  plannerDeleteTarget,
-  plannerMoveTarget,
-  plannerRun,
-  plannerSavePreset,
-  plannerSavePresetCancel,
-  plannerSavePresetConfirm,
-  plannerSetTargetEnabled,
-  plannerUpdateScenario,
-  plannerUpdateTarget,
-} from "./bridge";
-import {
   ProfileIcon,
   ProfileNestedCard,
   ProfileSectionCard,
   iconLabel,
 } from "./parts";
 import { ResourcePanel } from "./ResourcePanel";
-import type {
-  PlannerCharacterResult,
-  PlannerMainStatSlotOption,
-  PlannerScenario,
-  PlannerSetKind,
-  PlannerSnapshot,
-  PlannerTarget,
-  ProfileSnapshot,
-} from "./types";
+import { NativePlanner } from "genshin-go/native";
+import type { PlannerSetKind } from "./types";
+import type { PlannerCharacterResult, PlannerMainStatSlotOption, PlannerResult, PlannerScenario, PlannerSnapshot, PlannerTarget, PlannerUpdateTargetRequest, ProfileSnapshot } from "genshin-go/native";
 
 interface PlannerPanelProps {
   snapshot: () => ProfileSnapshot;
@@ -137,8 +116,8 @@ function draftFromTarget(target: PlannerTarget): TargetDraft {
     setSecondary: target.setSecondary ?? "",
     mainWeights,
     substats,
-    critRateCap: numberField(target.critRateCap),
-    energyRechargeMin: numberField(target.energyRechargeMin),
+    critRateCap: numberField(target.critRateCap ?? null),
+    energyRechargeMin: numberField(target.energyRechargeMin ?? null),
   };
 }
 
@@ -231,7 +210,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
     computing.set(true);
     cancelling.set(false);
     const token = ++runToken;
-    plannerRun({
+    NativePlanner.run({
       selectedScenarioId: selectedScenario() || null,
       equipment: equipment(),
       allocation: allocation(),
@@ -253,7 +232,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
   const cancelRun = () => {
     if (!computing() || cancelling()) return;
     cancelling.set(true);
-    plannerCancel();
+    void NativePlanner.cancel().catch(() => {});
   };
 
   const chooseScenario = (value: string) => {
@@ -285,15 +264,15 @@ export function PlannerPanel(props: PlannerPanelProps) {
   };
 
   const addTarget = (identity: string) => {
-    runAction(plannerAddTarget(identity));
+    runAction(NativePlanner.addTarget({ identity: identity }));
   };
 
   const toggleTarget = (target: PlannerTarget, enabled: boolean) => {
-    runAction(plannerSetTargetEnabled(target.targetId, enabled));
+    runAction(NativePlanner.setTargetEnabled({ targetId: target.targetId, enabled: enabled }));
   };
 
   const moveTarget = (target: PlannerTarget, direction: "up" | "down") => {
-    runAction(plannerMoveTarget(target.targetId, direction));
+    runAction(NativePlanner.moveTarget({ targetId: target.targetId, direction: direction }));
   };
 
   const confirmDeleteTarget = () => {
@@ -301,7 +280,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
     if (!target) return;
     deletingTarget.set(null);
     if (editingId() === target.targetId) closeEditor();
-    runAction(plannerDeleteTarget(target.targetId));
+    runAction(NativePlanner.deleteTarget({ targetId: target.targetId }));
   };
 
   const changeSetKind = (kind: PlannerSetKind) => {
@@ -416,8 +395,8 @@ export function PlannerPanel(props: PlannerPanelProps) {
     });
   };
 
-  const editTarget = (request: Record<string, unknown>) => {
-    plannerUpdateTarget(request)
+  const editTarget = (request: PlannerUpdateTargetRequest) => {
+    NativePlanner.updateTarget(request)
       .then((snap) => {
         const notice = snap.planner.notice;
         props.apply(snap);
@@ -457,12 +436,12 @@ export function PlannerPanel(props: PlannerPanelProps) {
     if (!editing) return;
     const action =
       editing === "new"
-        ? plannerAddScenario({
+        ? NativePlanner.addScenario({
             name,
             equipment: scenarioEquipment(),
             allocation: scenarioAllocation(),
           })
-        : plannerUpdateScenario({
+        : NativePlanner.updateScenario({
             scenarioId: editing,
             name,
             equipment: scenarioEquipment(),
@@ -484,7 +463,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
 
   const savePreset = (targetId: string) => {
     lastSaveTarget.set(targetId);
-    runAction(plannerSavePreset(targetId));
+    runAction(NativePlanner.savePreset({ targetId: targetId }));
   };
 
   const restoreSaveFocus = () => {
@@ -1182,7 +1161,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
                                   label="删除"
                                   variant="dangerQuiet"
                                   testID={`${scenario().testId}-delete`}
-                                  onPress={() => runAction(plannerDeleteScenario(scenario().scenarioId))}
+                                  onPress={() => runAction(NativePlanner.deleteScenario({ scenarioId: scenario().scenarioId }))}
                                 />
                               </View>
                             </View>
@@ -1388,8 +1367,8 @@ export function PlannerPanel(props: PlannerPanelProps) {
         cancelTestID={saveConfirm()?.cancelTestId ?? "planner-save-cancel"}
         confirmTestID={saveConfirm()?.confirmTestId ?? "planner-save-confirm"}
         restoreFocus={restoreSaveFocus}
-        onCancel={() => runAction(plannerSavePresetCancel())}
-        onConfirm={() => runAction(plannerSavePresetConfirm())}
+        onCancel={() => runAction(NativePlanner.savePresetCancel())}
+        onConfirm={() => runAction(NativePlanner.savePresetConfirm())}
       >
         <View
           testID={`${saveConfirm()?.testId ?? "planner-save-dialog"}-lines`}
@@ -1413,7 +1392,7 @@ export function PlannerPanel(props: PlannerPanelProps) {
 }
 
 function ResultSections(props: {
-  value: () => import("./types").PlannerResult;
+  value: () => PlannerResult;
   savePreset: (targetId: string) => void;
   registerSaveTrigger: (targetId: string, node: ViewRef | null) => void;
 }) {

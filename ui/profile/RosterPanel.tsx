@@ -43,7 +43,6 @@ import { p } from "../design/tokens";
 import { BODY, CONTROL, DETAIL_TITLE, EYEBROW, META } from "../design/typography";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { PageKey } from "../shell/navigation";
-import { backToRoster, selectProfileCharacter } from "./bridge";
 import {
   ELEMENT_OPTIONS,
   ElementGlyph,
@@ -54,13 +53,9 @@ import {
   ProfileSectionCard,
   iconLabel,
 } from "./parts";
-import type {
-  ArtifactSlotRow,
-  CharacterDetail,
-  IconRef,
-  ProfileSnapshot,
-  RosterCard,
-} from "./types";
+import { NativeProfile } from "genshin-go/native";
+import type { IconRef } from "./types";
+import type { ArtifactSlotRow, CharacterDetail, ProfileSnapshot, RosterCard } from "genshin-go/native";
 
 interface PanelProps {
   snapshot: () => ProfileSnapshot;
@@ -87,7 +82,7 @@ export function RosterPanel(props: PanelProps) {
   };
   const open = (identity: string) => {
     if (props.selectCharacter) props.selectCharacter(identity);
-    else props.run(selectProfileCharacter(identity));
+    else props.run(NativeProfile.selectCharacter(identity));
   };
   return (
     <View
@@ -97,7 +92,7 @@ export function RosterPanel(props: PanelProps) {
       <If when={active() && loading()}>
         <CharacterDetailLoading
           rosterCount={rosterCards().length}
-          onBack={() => props.run(backToRoster())}
+          onBack={() => props.run(NativeProfile.backToRoster())}
         />
       </If>
       <If when={active() && !loading()}>
@@ -231,7 +226,7 @@ function RosterList(props: {
 
   const open = (identity: string) => {
     if (props.onSelect) props.onSelect(identity);
-    else props.run(selectProfileCharacter(identity));
+    else props.run(NativeProfile.selectCharacter(identity));
   };
 
   return (
@@ -910,7 +905,7 @@ function CharacterDetailView(props: {
             label={`全部角色 · ${rosterCards().length}`}
             icon={ICON_GRID}
             variant="secondary"
-            onPress={() => props.run(backToRoster())}
+            onPress={() => props.run(NativeProfile.backToRoster())}
           />
           <Button
             testID="profile-character-detail-add-plan"

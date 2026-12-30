@@ -8,6 +8,7 @@
 //! saving a solved build as a preset only writes local `artifact_presets` rows.
 
 pub(crate) mod bridge;
+pub(crate) mod contracts;
 
 use std::{
     collections::BTreeMap,
@@ -1000,11 +1001,6 @@ pub(crate) fn snapshot_json_with_roster(
 ) -> Value {
     let db = db.ok();
     snapshot_success_json(db, uid, data, state, Some(characters))
-}
-
-/// Projects the empty planner snapshot used before the bridge installs.
-pub(crate) fn empty_snapshot_json() -> Value {
-    snapshot_success_json(None, None, None, &PlannerUiState::default(), None)
 }
 
 fn reason_text(reason: &InfeasibilityReason) -> String {

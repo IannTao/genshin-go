@@ -30,24 +30,13 @@ import {
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import {
-  plannerResourceCancel,
-  plannerResourceLong,
-  plannerResourceProgress,
-  plannerResourceRefresh,
-  plannerResourceSave,
-} from "./bridge";
-import {
   ProfileIcon,
   ProfileItemImage,
   ProfileNestedCard,
   ProfileSectionCard,
 } from "./parts";
-import type {
-  PlannerResourceDustRow,
-  PlannerResourceElixirRow,
-  PlannerResourceSnapshot,
-  ProfileSnapshot,
-} from "./types";
+import { NativePlanner } from "genshin-go/native";
+import type { PlannerResourceDustRow, PlannerResourceElixirRow, PlannerResourceSnapshot, ProfileSnapshot } from "genshin-go/native";
 
 interface ResourcePanelProps {
   snapshot: () => ProfileSnapshot;
@@ -187,7 +176,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
     lastRefreshKey = key;
     const token = ++refreshToken;
     untracked(() => {
-      plannerResourceRefresh({ targetId, onlyInitialFour: only })
+      NativePlanner.resourceRefresh({ targetId, onlyInitialFour: only })
         .then((snap) => {
           if (token !== refreshToken) return;
           props.apply(snap);
@@ -246,7 +235,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
       return;
     }
     draftError.set(null);
-    plannerResourceSave({
+    NativePlanner.resourceSave({
       targetId,
       elixirBudget,
       dustBudget,
@@ -294,7 +283,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
     pollActive = true;
     const poll = () => {
       if (!pollActive) return;
-      plannerResourceProgress()
+      NativePlanner.resourceProgress()
         .then((next) => {
           if (!pollActive) return;
           progress.set(next.progress);
@@ -303,7 +292,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
       if (pollActive) pollTimer = setTimeout(poll, 120);
     };
     pollTimer = setTimeout(poll, 120);
-    plannerResourceLong({
+    NativePlanner.resourceLong({
       targetId,
       onlyInitialFour: onlyInitialFour(),
       progress: progressValue(),
@@ -331,7 +320,7 @@ export function ResourcePanel(props: ResourcePanelProps) {
   const cancelLongRun = () => {
     if (!running() || cancelling()) return;
     cancelling.set(true);
-    plannerResourceCancel();
+    void NativePlanner.resourceCancel().catch(() => {});
   };
 
   const farmResult = () => longRun().result;

@@ -42,15 +42,16 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `crates/workbench/src/profile_bridge.rs` | `NativeProfile` 窄门面（31 个方法）：订阅、角色列表/选中、预设编辑/穿戴/自动穿戴动作与 `ProfileChannel` 安装；持有共享 `ProfileBridge` 状态并暴露 planner/growth 所需访问器 |
+| `crates/workbench/src/profile_bridge.rs` | `NativeProfile` 窄门面（31 个方法）：订阅、角色列表/选中、预设编辑/穿戴/自动穿戴动作与 `ProfileChannel` 安装；持有共享 `ProfileBridge` 状态并暴露 planner/growth 所需访问器；模块契约均为 `#[derive(JsObject)]` 类型化响应（见 `profile/contracts.rs`） |
+| `crates/workbench/src/profile/contracts.rs` | Profile 快照/详情/预设与请求的类型化 `#[derive(JsObject)]` 契约和边界转换；快照是 `ProfileChannel::Snapshot` 的强类型载荷 |
 | `crates/workbench/src/profile/cache.rs` | `RoleSnapshotCache`、各缓存键结构与 `DataRevision` 驱动的命中/miss 逻辑；唯一缓存所有者 |
 | `crates/workbench/src/profile/projection.rs` | 纯 JSON 投影（roster card、detail、weapon/artifacts/stats、preset card、editor、picker、wear）；无缓存/无数据库写 |
 | `crates/workbench/src/profile/view.rs` | 跨投影/动作共享的纯视图状态结构（`EditorState`、`PickerState`、`WearState`、`DetailView`、`PresetCtx` 等） |
-| `crates/workbench/src/planner/bridge.rs` | 独立 `NativePlanner` 模块（18 个动作）；把规划器/资源动作委托给 `planner.rs` 领域函数，经 `ProfileChannel` 发布共享快照并推进 `planner` 修订；保存预设时同时推进 `presets` 修订 |
-| `crates/workbench/src/growth/bridge.rs` | 既有养成投影/计算 + 独立 `NativeGrowth` 模块（7 个方法）；dashboard 通过 `RoleSnapshotCache` 缓存，保存/删除成功时推进 `growth` 修订 |
+| `crates/workbench/src/planner/bridge.rs` + `planner/contracts.rs` | 独立 `NativePlanner` 模块（18 个动作）；把规划器/资源动作委托给 `planner.rs` 领域函数，经 `ProfileChannel` 发布共享快照并推进 `planner` 修订；保存预设时同时推进 `presets` 修订；请求与快照子结构为 `#[derive(JsObject)]` |
+| `crates/workbench/src/growth/bridge.rs` + `growth/projection.rs` + `growth/contracts.rs` | 既有养成投影/计算 + 独立 `NativeGrowth` 模块（7 个方法）；dashboard 通过 `RoleSnapshotCache` 缓存，保存/删除成功时推进 `growth` 修订；桥接方法返回/接收强类型契约 |
 | `crates/workbench/src/inventory/analysis.rs` | `ArtifactAnalysis` deep module：triage/enhance 计算与带目标/数据修订键的有界缓存；保持 `inventory/bridge.rs` 现有调用形态不变 |
 | `crates/workbench/src/role_data.rs` | `RoleDataChanges` / `RoleDataRevisions` / `RoleDataStamp` / `DataRevision` 唯一修订 seam |
-| `ui/profile/bridge.ts` | TSX 薄映射：`NativeProfile`（订阅/角色/预设）、`NativePlanner`（规划器/资源）、`NativeGrowth`（养成） |
+| `ui/profile/*` + `ui/shell/native-stores.ts` | TSX 直接消费生成声明并调用 `NativeProfile`（订阅/角色/预设）、`NativePlanner`（规划器/资源）、`NativeGrowth`（养成）；`ui/profile/types.ts` 只保留局部 UI 状态别名与空态 fallback |
 | `crates/workbench/src/reactive_bridge.rs`、`ui/shell/native-stores.ts` | 唯一响应式发布与共享 store 订阅 seam；planner/growth 不新建第二套 `subscribe` |
 
 ### seam 与调用路径
@@ -70,7 +71,7 @@
 
 - 修改 profile/planner/growth 缓存逻辑前先读本文件修订表与依赖矩阵；新增缓存键必须显式纳入所依赖修订（目标/数据修订不得省略），并补「同键命中 + 修订 miss」测试。
 - 禁止 `data_present` / `data_available` 等 `bool` 数据能力标记；资料包可用性与版本只经 `DataRevision`。
-- 禁止向 `profile_bridge.rs` 回堆 planner/growth 方法或 SQL；新领域动作先落独立 bridge 模块再在 `ui/profile/bridge.ts` 映射。
+- 禁止向 `profile_bridge.rs` 回堆 planner/growth 方法或 SQL；新领域动作先落独立 bridge 模块的 `#[derive(JsObject)]` 契约，再由 TSX 直接从 `genshin-go/native` 消费（不得恢复 `ui/profile/bridge.ts` 浅层包装）。
 - 禁止在测试中依赖已移除的桥接内计数钩子；缓存命中用 `genshin_go_core::test_metrics` 的 SQLite 连接/读取计数或显式缓存键断言，夹具观测只经 `BridgeObservers`（`fixture` feature）注入。
 - 架构 guard：`crates/workbench/src/profile/architecture_tests.rs` 守卫单桥接行数/方法数（`profile_bridge.rs` ≤ 1900 行且 `NativeProfile` ≤ 32 方法、`planner/bridge.rs` ≤ 600 行且 `NativePlanner` ≤ 20 方法、`growth/bridge.rs` ≤ 1500 行且 `NativeGrowth` ≤ 8 方法）、禁止回堆 `planner_`/`growth_` 方法、禁止 `bool` 数据标记与桥接 SQL、禁止恢复计数钩子、强制 `ArtifactAnalysis` 修订键。
 - 修订矩阵单测：`profile_bridge_tests.rs` 覆盖 growth/planner/presets/data 与 roster/inventory 的键/命中矩阵及 TempDb 跨 interface 测试（预设增改、养成编辑、资料包热更新）；`inventory/analysis.rs` 单测覆盖 Triage/Enhance 对目标与数据修订的失效。

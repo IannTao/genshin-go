@@ -43,34 +43,7 @@ import { p } from "../design/tokens";
 import { BODY, CONTROL, DETAIL_TITLE, EYEBROW, META } from "../design/typography";
 import type { PageKey } from "../shell/navigation";
 import { pushNotification } from "../shell/notifications";
-import {
-  presetAutoConfig,
-  presetAutoToggle,
-  presetCloseEditor,
-  presetDeleteCancel,
-  presetDeleteConfirm,
-  presetDeleteRequest,
-  presetEdit,
-  presetPickerClose,
-  presetPickerFilter,
-  presetPickerSelect,
-  presetPickerSort,
-  presetSave,
-  presetSceneAdd,
-  presetSceneAddCurrent,
-  presetSceneRemove,
-  presetSetName,
-  presetSlotClear,
-  presetSlotCurrent,
-  presetSlotWarehouse,
-  presetTeamClear,
-  presetTeamToggle,
-  presetWearCancel,
-  presetWearConfirm,
-  presetWearOpen,
-  presetWearPreview,
-  presetWearTarget,
-} from "./bridge";
+import { asBadgeTone } from "../design/tone";
 import {
   Labeled,
   ProfileAvatar,
@@ -79,21 +52,9 @@ import {
   ProfileSectionCard,
   iconLabel,
 } from "./parts";
-import type {
-  AutomationPanel,
-  CharacterDetail,
-  EditorSlot,
-  IconRef,
-  PickerArtifact,
-  PresetCard,
-  PresetEditor,
-  PresetPicker,
-  PresetSlotRow,
-  PresetWearPreview,
-  PresetsSnapshot,
-  ProfileSnapshot,
-  RosterSnapshot,
-} from "./types";
+import { NativeProfile } from "genshin-go/native";
+import type { IconRef } from "./types";
+import type { AutomationPanel, CharacterDetail, EditorSlot, PickerArtifact, PresetCard, PresetEditor, PresetPicker, PresetSlotRow, PresetWearPreview, PresetsSnapshot, ProfileSnapshot, RosterSnapshot } from "genshin-go/native";
 
 export interface PresetWearHeaderProps {
   snapshot: () => ProfileSnapshot;
@@ -231,7 +192,7 @@ function slotBadge(card: PresetCard): { label: string; tone: "warning" | "info" 
 }
 
 function SlotArtIcon(props: {
-  icon: IconRef | null;
+  icon: IconRef | null | undefined;
   slotKey: string;
   testId: string;
   size: number;
@@ -489,7 +450,7 @@ function PresetSlotTable(props: { card: () => PresetCard }) {
         <PillBadge
           testID={row.statusTestId}
           label={row.statusLabel}
-          tone={row.statusTone}
+          tone={asBadgeTone(row.statusTone)}
         />
       ),
     },
@@ -553,7 +514,7 @@ function AutomationTeamBody(props: {
                   selected={candidate().selected}
                   onPress={() =>
                     props.run(
-                      presetTeamToggle(props.presetId(), candidate().identity),
+                      NativeProfile.presetTeamToggle({ presetId: props.presetId(), memberGuid: candidate().identity }),
                     )
                   }
                 />
@@ -576,7 +537,7 @@ function AutomationTeamBody(props: {
             testID={team().clearTestId}
             label={team().clearLabel}
             variant="outline"
-            onPress={() => props.run(presetTeamClear(props.presetId()))}
+            onPress={() => props.run(NativeProfile.presetTeamClear({ presetId: props.presetId() }))}
           />
         </View>
       </If>
@@ -622,7 +583,7 @@ function AutomationPanelBody(props: {
               testID={scene().addCurrentTestId}
               label={scene().addCurrentLabel}
               variant="outline"
-              onPress={() => props.run(presetSceneAddCurrent(props.presetId()))}
+              onPress={() => props.run(NativeProfile.presetSceneAddCurrent({ presetId: props.presetId() }))}
             />
           </View>
         </If>
@@ -654,7 +615,7 @@ function AutomationPanelBody(props: {
               label={scene().addLabel}
               variant="secondary"
               onPress={() => {
-                presetSceneAdd(props.presetId(), props.sceneInput())
+                NativeProfile.presetSceneAdd({ presetId: props.presetId(), raw: props.sceneInput() })
                   .then((next) => {
                     props.run(Promise.resolve(next));
                     if (!next.detail?.presets.error) {
@@ -684,7 +645,7 @@ function AutomationPanelBody(props: {
                   variant="outline"
                   onPress={() =>
                     props.run(
-                      presetSceneRemove(props.presetId(), chip().sceneId),
+                      NativeProfile.presetSceneRemove({ presetId: props.presetId(), sceneId: chip().sceneId }),
                     )
                   }
                 />
@@ -725,7 +686,7 @@ function PresetAutomationSection(props: {
           if (!card().canEdit) return;
           const wasOpen = automation().configOpen;
           if (!wasOpen) sceneInput.set("");
-          props.run(presetAutoConfig(card().id));
+          props.run(NativeProfile.presetAutoConfig({ presetId: card().id }));
         }}
         style={{
           width: "100%",
@@ -879,7 +840,7 @@ function PresetAutomationSection(props: {
               compact
               checked={automation().enabled}
               disabled={automation().toggleDisabled}
-              onChange={() => props.run(presetAutoToggle(card().id))}
+              onChange={() => props.run(NativeProfile.presetAutoToggle({ presetId: card().id }))}
             />
           </View>
           <Hairline />
@@ -943,7 +904,7 @@ function PresetWearPickerView(props: {
                     selected={target().selected}
                     onPress={() =>
                       props.run(
-                        presetWearTarget(card().id, target().identity),
+                        NativeProfile.presetWearTarget({ presetId: card().id, targetGuid: target().identity }),
                       )
                     }
                   />
@@ -988,7 +949,7 @@ function PresetWearPickerView(props: {
               testID={picker().cancelTestId}
               label={picker().cancelLabel}
               variant="secondary"
-              onPress={() => props.run(presetWearCancel())}
+              onPress={() => props.run(NativeProfile.presetWearCancel())}
             />
           </View>
         </ProfileNestedCard>
@@ -1023,7 +984,7 @@ function PresetDetailCard(props: {
     if (!target) return;
     checkingWear.set(true);
     wearError.set(null);
-    presetWearPreview(card().id, target.identity)
+    NativeProfile.presetWearPreview({ presetId: card().id, targetGuid: target.identity })
       .then((preview) => {
         checkingWear.set(false);
         if (preview.ok) {
@@ -1041,7 +1002,7 @@ function PresetDetailCard(props: {
     const preview = wearPreview();
     if (!preview) return;
     wearPreview.set(null);
-    presetWearConfirm()
+    NativeProfile.presetWearConfirm()
       .then((next) => {
         props.run(Promise.resolve(next));
         const result = next.detail?.presets.cards.find(
@@ -1184,7 +1145,7 @@ function PresetDetailCard(props: {
                 testID={card().editTestId}
                 label={card().editLabel}
                 variant="outline"
-                onPress={() => props.run(presetEdit(card().id))}
+                onPress={() => props.run(NativeProfile.presetEdit({ presetId: card().id }))}
               />
             </If>
             <If when={card().canEdit}>
@@ -1193,7 +1154,7 @@ function PresetDetailCard(props: {
                 label={card().deleteLabel}
                 icon={ICON_TRASH}
                 variant="dangerQuiet"
-                onPress={() => props.run(presetDeleteRequest(card().id))}
+                onPress={() => props.run(NativeProfile.presetDeleteRequest({ presetId: card().id }))}
               />
             </If>
             <If when={card().gateEnabled}>
@@ -1203,7 +1164,7 @@ function PresetDetailCard(props: {
                 icon={ICON_PLAY}
                 variant="primary"
                 controlRef={(node) => wearTrigger.set(node)}
-                onPress={() => props.run(presetWearOpen(card().id))}
+                onPress={() => props.run(NativeProfile.presetWearOpen({ presetId: card().id }))}
               />
             </If>
           </View>
@@ -1334,7 +1295,7 @@ function PickerView(props: {
               testID={filter().testId}
               label={filter().label}
               selected={filter().active}
-              onPress={() => props.run(presetPickerFilter(filter().setKey))}
+              onPress={() => props.run(NativeProfile.presetPickerFilter({ setKey: filter().setKey }))}
             />
           )}
         </Each>
@@ -1352,13 +1313,13 @@ function PickerView(props: {
           testID={picker().sortTestId}
           label={picker().sortLabel}
           variant="outline"
-          onPress={() => props.run(presetPickerSort())}
+          onPress={() => props.run(NativeProfile.presetPickerSort())}
         />
         <Button
           testID={picker().closeTestId}
           label={picker().closeLabel}
           variant="outline"
-          onPress={() => props.run(presetPickerClose())}
+          onPress={() => props.run(NativeProfile.presetPickerClose())}
         />
       </View>
       <Hairline />
@@ -1439,7 +1400,7 @@ function PickerView(props: {
                   label={artifact().selectLabel}
                   variant={artifact().selected ? "outline" : "secondary"}
                   onPress={() =>
-                    props.run(presetPickerSelect(artifact().index))
+                    props.run(NativeProfile.presetPickerSelect({ index: artifact().index }))
                   }
                 />
               </View>
@@ -1517,7 +1478,7 @@ function EditorSlotRow(props: {
         <QuietLink
           testID={slot().warehouseTestId}
           label={slot().warehouseLabel}
-          onPress={() => props.run(presetSlotWarehouse(slot().slotKey))}
+          onPress={() => props.run(NativeProfile.presetSlotWarehouse({ slot: slot().slotKey }))}
         />
       </View>
     </SubtleCell>
@@ -1625,7 +1586,7 @@ function PresetEditorCard(props: {
           value={nameDraft()}
           onChange={({ value }) => {
             nameDraft.set(value);
-            presetSetName(value);
+            NativeProfile.presetSetName({ name: value });
           }}
           style={{ width: 360, maxWidth: "100%" }}
         />
@@ -1702,14 +1663,14 @@ function PresetEditorCard(props: {
                 label={activeSlot().currentLabel}
                 variant="secondary"
                 onPress={() =>
-                  props.run(presetSlotCurrent(activeSlot().slotKey))
+                  props.run(NativeProfile.presetSlotCurrent({ slot: activeSlot().slotKey }))
                 }
               />
               <Button
                 testID={activeSlot().clearTestId}
                 label={activeSlot().clearLabel}
                 variant="secondary"
-                onPress={() => props.run(presetSlotClear(activeSlot().slotKey))}
+                onPress={() => props.run(NativeProfile.presetSlotClear({ slot: activeSlot().slotKey }))}
               />
             </View>
           </View>
@@ -1897,11 +1858,11 @@ function PresetWearBoardContent(props: {
               run={props.run}
               onSave={() => {
                 props.selectNew.set(true);
-                props.run(presetSave());
+                props.run(NativeProfile.presetSave());
               }}
               onCancel={() => {
                 props.selectNew.set(false);
-                props.run(presetCloseEditor());
+                props.run(NativeProfile.presetCloseEditor());
               }}
             />
           )}
@@ -1922,8 +1883,8 @@ function PresetWearBoardContent(props: {
         cancelLabel={deleteConfirm()?.cancelLabel ?? "取消"}
         confirmLabel={deleteConfirm()?.confirmLabel ?? "确认删除"}
         destructive
-        onCancel={() => props.run(presetDeleteCancel())}
-        onConfirm={() => props.run(presetDeleteConfirm())}
+        onCancel={() => props.run(NativeProfile.presetDeleteCancel())}
+        onConfirm={() => props.run(NativeProfile.presetDeleteConfirm())}
       />
     </View>
   );

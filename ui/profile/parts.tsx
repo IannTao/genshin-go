@@ -62,7 +62,7 @@ function placeholderFor(kind: IconRef["kind"] | "missing", artifact: boolean): s
 
 /** Official cached icon with a rarity-tinted shared placeholder fallback. */
 export function ProfileIcon(props: {
-  icon: () => IconRef | null;
+  icon: () => IconRef | null | undefined;
   testId: string;
   size?: number;
   width?: number;
@@ -99,7 +99,7 @@ export function ProfileIcon(props: {
  * explicit placeholder state when no verified splash illustration exists.
  */
 export function ProfilePortrait(props: {
-  icon: () => IconRef | null;
+  icon: () => IconRef | null | undefined;
   testId: string;
   minHeight?: number;
   accessibilityLabel?: string;
@@ -167,7 +167,7 @@ export function ProfilePortrait(props: {
 
 /** Circular cached character avatar built on the shared Avatar primitive. */
 export function ProfileAvatar(props: {
-  icon: () => IconRef | null;
+  icon: () => IconRef | null | undefined;
   size?: number;
   testID?: string;
   accessibilityLabel?: string;
@@ -189,7 +189,7 @@ export function ProfileAvatar(props: {
 
 /** Small inline item image with rarity tint used in dense material and weapon rows. */
 export function ProfileItemImage(props: {
-  icon: () => IconRef | null;
+  icon: () => IconRef | null | undefined;
   testId: string;
   size?: number;
   rarity?: number;

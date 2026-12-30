@@ -5,7 +5,9 @@
 //! no page may keep its own icon map or call a per-page icon bridge endpoint.
 
 import { effect, signal } from "nsh";
-import { NativeIcons } from "genshin-go/native";
+import { NativeIcons, type ProfileIconRef } from "genshin-go/native";
+
+export type { ProfileIconRef };
 
 export type IconStatus = "ready" | "missing" | "failed";
 
@@ -14,32 +16,6 @@ export interface IconResult {
   path: string | null;
   reason: string | null;
 }
-
-export type ProfileIconRef =
-  | {
-      kind: "character";
-      key: string;
-      configId?: string | null;
-      rarity?: number | null;
-    }
-  | {
-      kind: "gacha";
-      key: string;
-      configId?: string | null;
-      rarity?: number | null;
-    }
-  | { kind: "weapon"; key: string; rarity?: number | null }
-  | { kind: "artifact"; setKey: string; slot: string; rarity?: number | null }
-  | { kind: "item"; key: string; rarity?: number | null }
-  | {
-      kind: "skill" | "passive" | "constellation";
-      key: string;
-      configId?: string | null;
-      element?: string | null;
-      slot?: string | null;
-      index?: string | null;
-      rarity?: number | null;
-    };
 
 export interface InventoryIconRef {
   category: string;
@@ -219,8 +195,7 @@ export function createIconLoader(options: IconLoaderOptions): IconLoader {
 }
 
 /** Default native fetcher adapter used by the application singleton. */
-export const nativeIconFetcher: IconFetcher = (ref) =>
-  NativeIcons.icon(ref as unknown) as Promise<unknown>;
+export const nativeIconFetcher: IconFetcher = (ref) => NativeIcons.icon(ref);
 
 let activeFetcher: IconFetcher = nativeIconFetcher;
 const defaultLoader = createIconLoader({
@@ -249,7 +224,7 @@ export function loadIcon(ref: IconRef): Promise<IconResult> {
 }
 
 /** Reactive path helper shared by every icon slot component. */
-export function useIconPath(ref: () => IconRef | null): () => string | null {
+export function useIconPath(ref: () => IconRef | null | undefined): () => string | null {
   const cached = signal<string | null>(null);
   let currentPath: string | null = null;
   const apply = (next: string | null): void => {

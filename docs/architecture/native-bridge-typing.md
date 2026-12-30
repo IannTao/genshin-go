@@ -30,35 +30,32 @@ nsh check
 
 Rust 字段改名、增删或类型变化后，`nsh check` 会重新生成 `.nsh/types` 并立即用 `tsc` 检查 TSX；使用旧字段的页面或测试会编译失败。提交前 `-Sync` 更新跟踪快照并使用 `-Check` 防止生成物与 Rust 脱节。`tests/.fixture/nsh.json` 的隔离夹具在 `nsh check` 时同样刷新自身 `.nsh/types`。
 
-## 迁移结果（阶段 1）
+## 迁移结果（阶段 1 + 阶段 2）
 
-以下 4 个曾返回 `serde_json::Value` 的桥接已全部迁为 `#[derive(JsObject)]`：
+阶段 1（4 个页面桥接）与阶段 2（C3 后的 profile/planner/growth/icons 桥接）已全部迁为 `#[derive(JsObject)]`，`serde_json::Value` 模块契约白名单为空：
 
 - `crates/workbench/src/achievements/bridge.rs`：`AchievementBrowseRequest/Response`、导入/导出响应与嵌套投影；删除 `ui/achievements/bridge.ts` 与 `ui/achievements/types.ts`（纯契约 DTO 已无残留）。
 - `crates/workbench/src/encyclopedia/bridge.rs`：`EncyclopediaBrowseRequest/Response`、状态/更新回执、详情与全部类别投影；删除 `ui/encyclopedia/bridge.ts`，`ui/encyclopedia/types.ts` 只保留路由/视图/图标等局部 UI 状态与 helper。
 - `crates/workbench/src/inventory/bridge.rs`：浏览/整理/强化/对比/导入/导出/同步请求与响应、行项目与 diff 投影；删除 `ui/inventory/bridge.ts`，`ui/inventory/types.ts` 只保留视图联合类型与 inspector 局部模型。
 - `crates/workbench/src/wishes/bridge.rs`：`WishesSnapshot` 成为 `WishesChannel::Snapshot`，订阅、明细、导入/导出、同步与卡池顺序均为 typed 结构；删除 `ui/wishes/bridge.ts`，`ui/wishes/types.ts` 只保留局部 UI 类型别名。
+- `crates/workbench/src/profile_bridge.rs` + `profile/contracts.rs`：`NativeProfile` 订阅回执、全部预设动作请求与 `ProfileSnapshot`/详情/预设/图标投影均强类型；`ProfileChannel::Snapshot = ProfileSnapshot`，`ProfileIconRef` 成为生成的判别联合；删除 `ui/profile/bridge.ts`，`ui/profile/types.ts` 只保留局部 UI 别名与空态 fallback。
+- `crates/workbench/src/planner/bridge.rs` + `planner/contracts.rs`：C3 独立 `NativePlanner` 的 18 个动作改为 typed request/response，保留 `RoleDataRevisions.planner`、预设修订与 `ProfileChannel` 共享快照语义；审批目标/资源/长期对照请求全部有类型。
+- `crates/workbench/src/growth/bridge.rs` + `growth/contracts.rs` + `growth/projection.rs`：C3 独立 `NativeGrowth` 的 7 个方法改为 `#[derive(JsObject)]` 契约，保留 `GrowthDashboardKey` 修订缓存与 save/delete 成功后 `growth` 修订通知；`GrowthKind` 与嵌套 material/craft/experience 投影均为生成类型。
+- `crates/workbench/src/icon_bridge.rs`：`NativeIcons.icon(IconRequest) -> IconResponse`，legacy 请求兼容解析仍在 Rust 内部；`IconRequest` 汇总全部页面 `IconRef` 字段。
 
-`ui/shell/native-stores.ts` 的 wishes adapter 直接调用 `NativeWishes.subscribe/unsubscribe`，继续通过共享 `native-store` 单订阅生命周期（C2）。圣遗物与配装仍经 `inventory::snapshot` 与 `genshin-data::keys` 分层读取（C6/C7）。C3 正在并行重构 `profile_bridge.rs`/`planner.rs`/`growth/*` 与 `ui/profile/*`，因此 `crates/workbench/src/{profile_bridge.rs,planner.rs,growth/*}` 与 `ui/profile/*` 不在阶段 1 改动范围内；阶段 2 在 C3 合入 `main` 后迁移 `growth` 桥接与 `ui/profile/bridge.ts` 并清空 `profile_bridge.rs` 的 Value 白名单。
+`ui/shell/native-stores.ts` 的 wishes 与 profile adapter 直接调用 `NativeWishes` / `NativeProfile` 的 `subscribe/unsubscribe`，继续通过共享 `native-store` 单订阅生命周期（C2）。圣遗物与配装仍经 `inventory::snapshot` 与 `genshin-data::keys` 分层读取（C6/C7）；C3 的 profile 领域拆分、修订矩阵与缓存所有权仍以 [profile-domain.md](profile-domain.md) 与 [ADR-0008](../adr/0008-role-data-notifications.md) 为准，本次类型迁移未改变修订表与缓存键。
 
 ## 动态 JSON 字段白名单
 
-原则上原生模块请求/响应契约不得使用 `serde_json::Value`。确实必须透传动态 JSON 的字段集中在 `crates/workbench/src/` 的白名单模块，并在架构 guard 中登记；目前白名单仅含：
-
-| 文件 | 状态 | 原因 |
-| --- | --- | --- |
-| `crates/workbench/src/profile_bridge.rs` | 阶段 1 保留（C3 / 阶段 2 迁移） | 并行工作区仍在重构 profile/growth 桥接 |
-| `crates/workbench/src/icon_bridge.rs` | 既有 C1 模块边界 | `IconRef` 已在 Rust 内部收敛，模块入口 legacy payload 兼容解析保留 |
-
-新增白名单条目必须在 `docs/architecture/native-bridge-typing.md` 与 guard 中同时说明原因；不得以“动态 payload”为由整模块返回无类型 JSON。阶段 2 完成 C3 后，删除 `profile_bridge.rs` 白名单，只保留必要的、字段级有类型的边界。
+原生模块请求/响应契约不得使用 `serde_json::Value`；架构 guard 的白名单为空。桥接内部纯投影函数仍可在桥接边界之后使用 JSON 中间值，但必须在 `profile/contracts.rs`、`planner/contracts.rs`、`growth/contracts.rs` 等边界转换为生成的 `#[derive(JsObject)]` 类型，不得把 `Value` 暴露到 `#[module]` 方法签名。
 
 ## 验证与防复发
 
 - **Rust 契约测试**：`crates/workbench/src/lib.rs` 的 `bridge_typing_guard_tests` 扫描 `#[module]` 实现：
-  - `native_module_contracts_do_not_return_untyped_value` 禁止迁移模块及任何白名单外模块的新方法使用 `Value`；
-  - `shallow_bridge_wrappers_and_duplicate_dtos_stay_deleted` 禁止重新引入 `ui/**/bridge.ts` 浅层包装或在 `ui/**/types.ts` 重复定义生成契约类型；
-  - `generated_native_declaration_snapshot_is_current` 检查受控快照包含 4 个迁移模块的声明，并在 `.nsh/types` 存在时逐字节比对防止过期。
+  - `native_module_contracts_do_not_return_untyped_value` 禁止任何模块契约方法使用 `Value`（白名单为空），并核对 profile/planner/growth 桥接生产代码不直接使用 `serde_json::Value` 契约；
+  - `shallow_bridge_wrappers_and_duplicate_dtos_stay_deleted` 禁止重新引入 `ui/**/bridge.ts` 浅层包装或在 `ui/**/types.ts` 重复定义 Profile/Planner/Growth 等生成契约类型；
+  - `generated_native_declaration_snapshot_is_current` 检查受控快照包含全部迁移模块与 `ProfileSnapshot`/`PlannerSnapshot`/`GrowthDashboardResponse`/`ProfileIconRef` 等声明，并在 `.nsh/types` 存在时逐字节比对防止过期。
 - **生成物校验脚本**：`./scripts/check-native-types.ps1 -Check`（可加 `-RunNsh`）在快照过期时失败；`#346` 将把它与 Rust guard 接入 `check-static` / CI 零豁免门禁。
 - **类型漂移测试**：任一 `#[derive(JsObject)]` 字段改名或类型变化后运行 `nsh check`，TypeScript 编译器立即报告 TSX/夹具引用错误；不需要等到真实窗口 GUI 测试。Rust 端单测使用 `nsh_core::element::to_json(&typed)` 校验 JSON 投影，避免在测试里绕回手写 `Value`。
-- **行为与视觉回归**：受影响页面/夹具（`tsx-inventory*`、`tsx-encyclopedia*`、`tsx-achievements*`、`tsx-wishes*` 与根 `*.test.tsx` / `.windows`）继续覆盖交互；`./scripts/capture-ui.ps1 -Seeded -Page all` + `check-ui-golden.ps1 -Exact` 保持 0 像素差异。
-- **AI agent 约束**：修改桥接字段必须同步类型生成并过 `nsh check` / `tsc`；禁止在 `bridge.ts` 中用 `as` 强转绕过类型检查；审阅清单禁止新增 `Value` 桥接与手写重复 DTO。`.agents/skills/nsh/SKILL.md` 与本文件、`AGENTS.md` 保持同一规则指针。
+- **行为与视觉回归**：受影响页面/夹具（profile/planner/growth、`tsx-inventory*`、`tsx-encyclopedia*`、`tsx-achievements*`、`tsx-wishes*` 与根 `*.test.tsx` / `.windows`）继续覆盖交互；`./scripts/capture-ui.ps1 -Seeded -Page all` + `check-ui-golden.ps1 -Exact` 保持 0 像素差异。
+- **AI agent 约束**：修改桥接字段必须同步类型生成并过 `nsh check` / `tsc`；禁止在 `bridge.ts` 中用 `as` 强转绕过类型检查；审阅清单禁止新增 `Value` 桥接与手写重复 DTO。`.agents/skills/nsh/SKILL.md` 与本文件、`AGENTS.md` 保持同一规则指针；profile/planner/growth 领域仍须先读 `docs/architecture/profile-domain.md`。

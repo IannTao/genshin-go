@@ -305,30 +305,35 @@ mod bridge_typing_guard_tests {
     #[test]
     fn native_module_contracts_do_not_return_untyped_value() {
         let root = root();
-        let allowlist = [
-            "crates/workbench/src/profile_bridge.rs",
-            "crates/workbench/src/icon_bridge.rs",
-        ];
-        let violations = native_contract_methods_using_value(&root)
-            .into_iter()
-            .filter(|(file, _)| !allowlist.contains(&file.as_str()))
-            .collect::<Vec<_>>();
+        let violations = native_contract_methods_using_value(&root);
         assert!(
             violations.is_empty(),
-            "native module request/response contracts must use #[derive(JsObject)] types instead of serde_json::Value (allowlist: profile_bridge/icon_bridge until C3/phase 2): {violations:?}"
+            "native module request/response contracts must use #[derive(JsObject)] types; the Value allowlist is empty (C4 phase 2 cleared profile/planner/growth/icon): {violations:?}"
         );
-        let migrated = [
+        let typed_contracts = [
             "crates/workbench/src/achievements/bridge.rs",
             "crates/workbench/src/encyclopedia/bridge.rs",
             "crates/workbench/src/inventory/bridge.rs",
             "crates/workbench/src/wishes/bridge.rs",
         ];
-        for file in migrated {
+        for file in typed_contracts {
             let source = fs::read_to_string(root.join(file)).expect("read migrated bridge");
             let production = source.split("\n#[cfg(test)]").next().unwrap_or(&source);
             assert!(
                 !production.contains("serde_json::Value"),
                 "{file} must not leak serde_json::Value into its contract"
+            );
+        }
+        for file in [
+            "crates/workbench/src/profile_bridge.rs",
+            "crates/workbench/src/planner/bridge.rs",
+            "crates/workbench/src/growth/bridge.rs",
+        ] {
+            let source = fs::read_to_string(root.join(file)).expect("read profile domain bridge");
+            let production = source.split("\n#[cfg(test)]").next().unwrap_or(&source);
+            assert!(
+                !production.contains("serde_json::Value"),
+                "{file} must consume typed JsObject contracts instead of serde_json::Value"
             );
         }
     }
@@ -340,7 +345,6 @@ mod bridge_typing_guard_tests {
         let mut files = Vec::new();
         collect_files(&ui_root, "ts", &mut files);
         collect_files(&ui_root, "tsx", &mut files);
-        let allowed_bridges = ["ui/profile/bridge.ts"];
         let contract_types = [
             "AchievementBrowseResponse",
             "AchievementGroupProjection",
@@ -356,6 +360,17 @@ mod bridge_typing_guard_tests {
             "WishesOverview",
             "PoolCard",
             "DetailResponse",
+            "ProfileSnapshot",
+            "CharacterDetail",
+            "RosterCard",
+            "PresetsSnapshot",
+            "PlannerSnapshot",
+            "PlannerTarget",
+            "GrowthDashboardResponse",
+            "GrowthPlansResponse",
+            "GrowthPreviewResponse",
+            "MaterialRow",
+            "ProfileIconRef",
         ];
         let mut violations = Vec::new();
         for path in files {
@@ -365,7 +380,6 @@ mod bridge_typing_guard_tests {
                 .file_name()
                 .and_then(|name| name.to_str())
                 == Some("bridge.ts")
-                && !allowed_bridges.contains(&relative.as_str())
             {
                 violations.push(format!(
                     "{relative} reintroduces a shallow bridge.ts wrapper; call genshin-go/native directly"
@@ -408,6 +422,14 @@ mod bridge_typing_guard_tests {
             "export interface InventoryBrowseResponse",
             "export interface EncyclopediaDetailResponse",
             "export interface AchievementBrowseResponse",
+            "export interface NativeProfileModule",
+            "export interface NativePlannerModule",
+            "export interface NativeGrowthModule",
+            "export interface NativeIconsModule",
+            "export interface ProfileSnapshot",
+            "export interface PlannerSnapshot",
+            "export interface GrowthDashboardResponse",
+            "export type ProfileIconRef",
         ] {
             assert!(
                 snapshot.contains(interface),

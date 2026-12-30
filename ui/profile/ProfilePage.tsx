@@ -25,11 +25,12 @@ import { ICON_REFRESH } from "../design/icons";
 import type { PageKey } from "../shell/navigation";
 import { useNativeStore } from "../shell/native-store";
 import { profileStore } from "../shell/native-stores";
-import { selectProfileCharacter } from "./bridge";
 import { GrowthPanel } from "./GrowthPanel";
 import { PresetsTab } from "./PresetsTab";
 import { RosterPanel } from "./RosterPanel";
-import { emptyProfileSnapshot, type ProfileSnapshot } from "./types";
+import { NativeProfile } from "genshin-go/native";
+import { emptyProfileSnapshot } from "./types";
+import type { ProfileSnapshot } from "genshin-go/native";
 
 type ProfileTab = "roster" | "growth" | "planner";
 
@@ -76,7 +77,7 @@ export function ProfilePage(props: ProfilePageProps) {
     pendingIdentity.set(identity);
     let action: Promise<ProfileSnapshot>;
     try {
-      action = (props.selectCharacter ?? selectProfileCharacter)(identity);
+      action = (props.selectCharacter ?? ((value: string) => NativeProfile.selectCharacter(value)))(identity);
     } catch {
       if (token === selectionToken) pendingIdentity.set(null);
       return Promise.resolve(false);

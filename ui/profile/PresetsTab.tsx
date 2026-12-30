@@ -4,13 +4,13 @@ import { View, effect, signal, untracked } from "nsh";
 import { SegmentedControl } from "../design/components";
 import { SPACE_2, SPACE_3 } from "../design/spacing";
 import type { PageKey } from "../shell/navigation";
-import { presetCreate, selectProfileCharacter } from "./bridge";
 import { PlannerPanel } from "./PlannerPanel";
 import {
   PresetWearBoard,
   PresetWearHeader,
 } from "./PresetBoard";
-import type { ProfileSnapshot } from "./types";
+import { NativeProfile } from "genshin-go/native";
+import type { ProfileSnapshot } from "genshin-go/native";
 
 type PresetSection = "wear" | "optimize" | "resource";
 
@@ -47,7 +47,7 @@ export function PresetsTab(props: PresetsTabProps) {
       section.set("wear");
       filter.set("all");
       if (current?.identity !== identity) {
-        props.run(selectProfileCharacter(identity));
+        props.run(NativeProfile.selectCharacter(identity));
       }
       props.onFocusConsumed();
     });
@@ -62,7 +62,7 @@ export function PresetsTab(props: PresetsTabProps) {
     const first = roster().cards[0];
     if (first) {
       untracked(() => {
-        props.run(selectProfileCharacter(first.identity));
+        props.run(NativeProfile.selectCharacter(first.identity));
       });
     }
   });
@@ -100,7 +100,7 @@ export function PresetsTab(props: PresetsTabProps) {
         current.identity;
     }
     selectNew.set(true);
-    props.run(presetCreate(identity));
+    props.run(NativeProfile.presetCreate(identity ? { identity: identity } : {}));
   };
 
   return (

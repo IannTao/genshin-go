@@ -20,6 +20,13 @@ use crate::presets::{
 };
 use crate::profile::Profile;
 use crate::profile::cache::{CountsKey, DetailKey, PlannerKey, RoleSnapshotCache, RosterCardsKey};
+use crate::profile::contracts::{
+    PresetCreateRequest, PresetIdRequest, PresetNameRequest, PresetPickerFilterRequest,
+    PresetPickerSelectRequest, PresetSceneAddRequest, PresetSceneRemoveRequest, PresetSlotRequest,
+    PresetTeamToggleRequest, PresetWearPreview, PresetWearPreviewRequest, PresetWearTargetRequest,
+    ProfileSnapshot, ProfileSubscription, empty_profile_snapshot, preset_wear_preview_from_value,
+    profile_snapshot_from_value,
+};
 use crate::profile::projection::{
     ability_icon_ref, artifact_name, artifacts_json, character_rarity, data_skill_depot,
     delete_dialog_json, describe, display_name, editor_json, equipped_snapshot, filtered_artifacts,
@@ -75,7 +82,7 @@ pub(crate) struct ProfileChannel;
 
 impl ReactiveChannel for ProfileChannel {
     type Bridge = ProfileBridge;
-    type Snapshot = Value;
+    type Snapshot = ProfileSnapshot;
 }
 
 impl ProfileBridge {
@@ -270,11 +277,11 @@ impl ProfileBridge {
         }
     }
 
-    fn snapshot(&self) -> Value {
+    pub(crate) fn snapshot(&self) -> ProfileSnapshot {
         self.sync_data_revision();
         let snapshot = self.compute_snapshot();
         *self.0.cached_snapshot.borrow_mut() = Some(snapshot.clone());
-        snapshot
+        profile_snapshot_from_value(&snapshot)
     }
 
     fn compute_snapshot(&self) -> Value {
@@ -716,6 +723,7 @@ impl ProfileBridge {
             "disabledLabel": "新建圣遗物预设（代理未连接，只读）",
             "error": self.0.error.borrow().as_ref().map(notice_json),
             "notice": self.0.notice.borrow().as_ref().map(notice_json),
+            "empty": false,
             "emptyTitle": "暂无圣遗物预设",
             "emptyDescription": "",
             "cards": [],
@@ -846,10 +854,6 @@ impl ProfileBridge {
 
     pub(crate) fn invalidate_planner_revision(&self) {
         self.invalidate_planner();
-    }
-
-    pub(crate) fn snapshot_value(&self) -> Value {
-        self.snapshot()
     }
 }
 
@@ -1012,17 +1016,10 @@ impl ProfileBridge {
         }
         Ok(())
     }
-
-    fn preset_preset_id(request: &Value) -> Option<i64> {
-        request.get("presetId").and_then(Value::as_i64)
-    }
 }
 
-fn preset_action_slot(request: &Value) -> Option<Slot> {
-    request
-        .get("slot")
-        .and_then(Value::as_str)
-        .and_then(Slot::from_key)
+fn preset_action_slot(request: &PresetSlotRequest) -> Option<Slot> {
+    Slot::from_key(&request.slot)
 }
 
 fn read_current_preset(target: &Target, preset_id: i64) -> Option<Preset> {
@@ -1035,23 +1032,15 @@ fn current_bridge() -> Option<ProfileBridge> {
     ProfileBridge::current()
 }
 
-pub(crate) fn current_snapshot() -> Value {
+pub(crate) fn current_snapshot() -> ProfileSnapshot {
     reactive_bridge::current::<ProfileChannel>(empty_snapshot(), ProfileBridge::snapshot)
 }
 
-fn empty_snapshot() -> Value {
-    json!({
-        "loadError": null,
-        "activeUid": null,
-        "roleData": { "roster": 0, "growth": 0, "inventory": 0 },
-        "counts": { "growth": 0, "presets": 0 },
-        "roster": { "state": "noUid", "cards": [] },
-        "detail": null,
-        "planner": crate::planner::empty_snapshot_json(),
-    })
+pub(crate) fn empty_snapshot() -> ProfileSnapshot {
+    empty_profile_snapshot()
 }
 
-pub(crate) fn with_bridge(change: impl FnOnce(&ProfileBridge)) -> Value {
+pub(crate) fn with_bridge(change: impl FnOnce(&ProfileBridge)) -> ProfileSnapshot {
     reactive_bridge::with_bridge::<ProfileChannel>(
         empty_snapshot(),
         |bridge| {
@@ -1079,16 +1068,19 @@ pub struct NativeProfile;
 )]
 impl NativeProfile {
     /// Subscribes to profile changes and returns the subscription token with the current snapshot.
-    pub(crate) fn subscribe(listener: Callback<Value>, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn subscribe(
+        listener: Callback<ProfileSnapshot>,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSubscription {
         let (token, snapshot) = reactive_bridge::subscribe::<ProfileChannel>(
             listener,
             empty_snapshot(),
             ProfileBridge::snapshot,
         );
-        json!({
-            "token": token,
-            "snapshot": snapshot,
-        })
+        ProfileSubscription {
+            token: f64::from(token),
+            snapshot,
+        }
     }
 
     /// Releases the listener registered under `token`.
@@ -1097,7 +1089,7 @@ impl NativeProfile {
     }
 
     /// Selects one roster character and opens its detail view.
-    pub(crate) fn select_character(identity: String, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn select_character(identity: String, _cx: &mut ModuleCx) -> ProfileSnapshot {
         #[cfg(feature = "fixture")]
         let (started, bridge) = (std::time::Instant::now(), ProfileBridge::current());
         #[cfg(feature = "fixture")]
@@ -1116,16 +1108,19 @@ impl NativeProfile {
     }
 
     /// Returns from character detail to the roster list.
-    pub(crate) fn back_to_roster(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn back_to_roster(_cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(|bridge| {
             *bridge.0.selected.borrow_mut() = None;
         })
     }
 
     /// Opens a blank preset editor for the selected character.
-    pub(crate) fn preset_create(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_create(
+        request: PresetCreateRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let explicit = request.get("identity").and_then(Value::as_str);
+            let explicit = request.identity.as_deref();
             let target = explicit
                 .and_then(|identity| bridge.target_for_identity(identity))
                 .or_else(|| bridge.current_target());
@@ -1136,11 +1131,9 @@ impl NativeProfile {
     }
 
     /// Opens the preset editor for one saved preset id.
-    pub(crate) fn preset_edit(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_edit(request: PresetIdRequest, _cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
+            let id = request.preset_id;
             let Some(target) = bridge.current_target() else {
                 return;
             };
@@ -1159,22 +1152,23 @@ impl NativeProfile {
     }
 
     /// Closes the preset editor and clears transient preset messages.
-    pub(crate) fn preset_close_editor(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_close_editor(_cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(ProfileBridge::close_editor)
     }
 
     /// Updates the preset editor name draft.
-    pub(crate) fn preset_set_name(request: Value) {
-        if let Some(bridge) = current_bridge()
-            && let Some(name) = request.get("name").and_then(Value::as_str)
-        {
-            name.clone_into(&mut bridge.0.name.borrow_mut());
+    pub(crate) fn preset_set_name(request: PresetNameRequest) {
+        if let Some(bridge) = current_bridge() {
+            request.name.clone_into(&mut bridge.0.name.borrow_mut());
             bridge.touch_ui();
         }
     }
 
     /// Opens a warehouse picker for one editor slot.
-    pub(crate) fn preset_slot_warehouse(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_slot_warehouse(
+        request: PresetSlotRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
             let Some(slot) = preset_action_slot(&request) else {
                 return;
@@ -1192,7 +1186,10 @@ impl NativeProfile {
     }
 
     /// Fills one editor slot from the latest equipped artifact snapshot.
-    pub(crate) fn preset_slot_current(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_slot_current(
+        request: PresetSlotRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
             let Some(slot) = preset_action_slot(&request) else {
                 return;
@@ -1249,7 +1246,10 @@ impl NativeProfile {
     }
 
     /// Clears one editor slot to an empty binding.
-    pub(crate) fn preset_slot_clear(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_slot_clear(
+        request: PresetSlotRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
             let Some(slot) = preset_action_slot(&request) else {
                 return;
@@ -1261,12 +1261,12 @@ impl NativeProfile {
     }
 
     /// Changes the active set filter of the open warehouse picker.
-    pub(crate) fn preset_picker_filter(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_picker_filter(
+        request: PresetPickerFilterRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let set_key = request
-                .get("setKey")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let set_key = request.set_key;
             bridge.update_editor(|state| {
                 if let Some(picker) = state.picker.as_mut() {
                     picker.set_key = set_key;
@@ -1276,7 +1276,7 @@ impl NativeProfile {
     }
 
     /// Toggles warehouse picker level ordering.
-    pub(crate) fn preset_picker_sort(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_picker_sort(_cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(|bridge| {
             bridge.update_editor(|state| {
                 if let Some(picker) = state.picker.as_mut() {
@@ -1287,15 +1287,12 @@ impl NativeProfile {
     }
 
     /// Selects one warehouse artifact row for the picker's slot.
-    pub(crate) fn preset_picker_select(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_picker_select(
+        request: PresetPickerSelectRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(index) = request
-                .get("index")
-                .and_then(Value::as_u64)
-                .and_then(|value| usize::try_from(value).ok())
-            else {
-                return;
-            };
+            let index = request.index;
             let Some(target) = bridge.current_target() else {
                 return;
             };
@@ -1332,7 +1329,7 @@ impl NativeProfile {
     }
 
     /// Closes the warehouse picker.
-    pub(crate) fn preset_picker_close(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_picker_close(_cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(|bridge| {
             bridge.update_editor(|state| {
                 state.picker = None;
@@ -1341,7 +1338,7 @@ impl NativeProfile {
     }
 
     /// Validates and saves the open preset editor draft.
-    pub(crate) fn preset_save(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_save(_cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(|bridge| {
             let Some(target) = bridge.current_target() else {
                 return;
@@ -1393,23 +1390,24 @@ impl NativeProfile {
     }
 
     /// Requests deletion confirmation for one preset.
-    pub(crate) fn preset_delete_request(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_delete_request(
+        request: PresetIdRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            if let Some(id) = ProfileBridge::preset_preset_id(&request) {
-                *bridge.0.confirm_delete.borrow_mut() = Some(id);
-            }
+            *bridge.0.confirm_delete.borrow_mut() = Some(request.preset_id);
         })
     }
 
     /// Cancels preset deletion confirmation.
-    pub(crate) fn preset_delete_cancel(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_delete_cancel(_cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(|bridge| {
             *bridge.0.confirm_delete.borrow_mut() = None;
         })
     }
 
     /// Confirms deletion of the preset awaiting confirmation.
-    pub(crate) fn preset_delete_confirm(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_delete_confirm(_cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(|bridge| {
             let Some(id) = bridge.0.confirm_delete.borrow_mut().take() else {
                 return;
@@ -1445,11 +1443,12 @@ impl NativeProfile {
     }
 
     /// Opens the wear target picker for one preset and the selected character.
-    pub(crate) fn preset_wear_open(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_wear_open(
+        request: PresetIdRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
+            let preset_id = request.preset_id;
             let Some(target) = bridge.current_target() else {
                 return;
             };
@@ -1465,23 +1464,20 @@ impl NativeProfile {
     }
 
     /// Changes the wear target character.
-    pub(crate) fn preset_wear_target(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_wear_target(
+        request: PresetWearTargetRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
-            let Some(target_guid) = request.get("targetGuid").and_then(Value::as_str) else {
-                return;
-            };
             *bridge.0.wear.borrow_mut() = Some(WearState {
-                preset_id,
-                target_guid: target_guid.to_owned(),
+                preset_id: request.preset_id,
+                target_guid: request.target_guid,
             });
         })
     }
 
     /// Closes the wear target picker without executing.
-    pub(crate) fn preset_wear_cancel(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_wear_cancel(_cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(|bridge| {
             *bridge.0.wear.borrow_mut() = None;
         })
@@ -1492,135 +1488,137 @@ impl NativeProfile {
         clippy::too_many_lines,
         reason = "one read-only pre-wear projection keeps slot lines, target and cross-character impact together"
     )]
-    pub(crate) fn preset_wear_preview(request: Value, _cx: &mut ModuleCx) -> Value {
-        let Some(bridge) = current_bridge() else {
-            return json!({ "ok": false, "error": "unavailable" });
-        };
-        let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-            return json!({ "ok": false, "error": "未找到对应的圣遗物预设" });
-        };
-        let Some(target_guid) = request.get("targetGuid").and_then(Value::as_str) else {
-            return json!({ "ok": false, "error": "未选择穿戴目标角色" });
-        };
-        let Some(target) = bridge.current_target() else {
-            return json!({ "ok": false, "error": "未找到对应的角色详情" });
-        };
-        let Some(preset) = read_current_preset(&target, preset_id) else {
-            return json!({ "ok": false, "error": "圣遗物预设不存在" });
-        };
-        let target_character = target
-            .roster
-            .iter()
-            .find(|character| identity(character) == target_guid);
-        let Some(target_character) = target_character else {
-            return json!({ "ok": false, "error": "游戏角色不在当前 UID" });
-        };
-        let Some(target_numeric) = wear_guid(target_character) else {
-            return json!({ "ok": false, "error": "游戏角色缺少游戏内实例编号" });
-        };
-        let data_arc = bridge
-            .0
-            .encyclopedia
-            .as_ref()
-            .and_then(|encyclopedia| encyclopedia.data().ok());
-        let data = data_arc.as_deref();
-        let target_name = display_name(target_character, data);
-        let status = bridge.0.game_proxy.status();
-        let mut blocking = None;
-        if !status.writable() {
-            blocking = Some(
-                status
-                    .read_only_hint()
-                    .unwrap_or("游戏内代理离线或版本不匹配，当前只读")
-                    .to_owned(),
-            );
-        }
-        if let Some(active_uid) = bridge.0.game_proxy.active_uid()
-            && active_uid != target.uid
-        {
-            blocking = Some(format!(
-                "实际登录 UID {active_uid} 与当前游戏 UID {} 不一致",
-                target.uid
-            ));
-        }
-        let artifacts = match bridge.0.game_proxy.artifacts() {
-            Ok(artifacts) => artifacts,
-            Err(error) => {
-                log::warn!("读取游戏圣遗物仓库失败：{error}");
-                return json!({
-                    "ok": false,
-                    "error": "无法读取游戏圣遗物仓库，请稍后重试",
-                });
+    pub(crate) fn preset_wear_preview(
+        request: PresetWearPreviewRequest,
+        _cx: &mut ModuleCx,
+    ) -> PresetWearPreview {
+        let response = (|| {
+            let Some(bridge) = current_bridge() else {
+                return json!({ "ok": false, "error": "unavailable" });
+            };
+            let preset_id = request.preset_id;
+            let target_guid = request.target_guid.as_str();
+            let Some(target) = bridge.current_target() else {
+                return json!({ "ok": false, "error": "未找到对应的角色详情" });
+            };
+            let Some(preset) = read_current_preset(&target, preset_id) else {
+                return json!({ "ok": false, "error": "圣遗物预设不存在" });
+            };
+            let target_character = target
+                .roster
+                .iter()
+                .find(|character| identity(character) == target_guid);
+            let Some(target_character) = target_character else {
+                return json!({ "ok": false, "error": "游戏角色不在当前 UID" });
+            };
+            let Some(target_numeric) = wear_guid(target_character) else {
+                return json!({ "ok": false, "error": "游戏角色缺少游戏内实例编号" });
+            };
+            let data_arc = bridge
+                .0
+                .encyclopedia
+                .as_ref()
+                .and_then(|encyclopedia| encyclopedia.data().ok());
+            let data = data_arc.as_deref();
+            let target_name = display_name(target_character, data);
+            let status = bridge.0.game_proxy.status();
+            let mut blocking = None;
+            if !status.writable() {
+                blocking = Some(
+                    status
+                        .read_only_hint()
+                        .unwrap_or("游戏内代理离线或版本不匹配，当前只读")
+                        .to_owned(),
+                );
             }
-        };
-        let resolution = presets::resolve_wear(target_numeric, &preset.slots, &artifacts);
-        let slots: Vec<Value> = resolution
-            .preview_slots()
-            .into_iter()
-            .map(|slot| {
-                let bound = preset.slot(slot.slot).map(|binding| {
-                    format!(
-                        "{} +{} · {}",
-                        artifact_name(data, &binding.set_key),
-                        binding.level,
-                        stat_label(&binding.main_stat_key)
-                    )
-                });
-                json!({
-                    "slotKey": slot.slot.key(),
-                    "label": slot.slot.label(),
-                    "ready": slot.ready,
-                    "detail": slot.detail,
-                    "binding": bound,
+            if let Some(active_uid) = bridge.0.game_proxy.active_uid()
+                && active_uid != target.uid
+            {
+                blocking = Some(format!(
+                    "实际登录 UID {active_uid} 与当前游戏 UID {} 不一致",
+                    target.uid
+                ));
+            }
+            let artifacts = match bridge.0.game_proxy.artifacts() {
+                Ok(artifacts) => artifacts,
+                Err(error) => {
+                    log::warn!("读取游戏圣遗物仓库失败：{error}");
+                    return json!({
+                        "ok": false,
+                        "error": "无法读取游戏圣遗物仓库，请稍后重试",
+                    });
+                }
+            };
+            let resolution = presets::resolve_wear(target_numeric, &preset.slots, &artifacts);
+            let slots: Vec<Value> = resolution
+                .preview_slots()
+                .into_iter()
+                .map(|slot| {
+                    let bound = preset.slot(slot.slot).map(|binding| {
+                        format!(
+                            "{} +{} · {}",
+                            artifact_name(data, &binding.set_key),
+                            binding.level,
+                            stat_label(&binding.main_stat_key)
+                        )
+                    });
+                    json!({
+                        "slotKey": slot.slot.key(),
+                        "label": slot.slot.label(),
+                        "ready": slot.ready,
+                        "detail": slot.detail,
+                        "binding": bound,
+                    })
                 })
-            })
-            .collect();
-        let affected: Vec<String> = resolution
-            .affected_guids
-            .iter()
-            .map(|guid| {
-                target
-                    .roster
-                    .iter()
-                    .find(|character| wear_guid(character) == Some(*guid))
-                    .map_or_else(
-                        || format!("角色 {guid}"),
-                        |character| display_name(character, data),
-                    )
-            })
-            .collect();
-        let lines: Vec<String> = slots
-            .iter()
-            .filter_map(|slot| {
-                let label = slot.get("label").and_then(Value::as_str)?;
-                let detail = slot.get("detail").and_then(Value::as_str)?;
-                let binding = slot.get("binding").and_then(Value::as_str);
-                Some(match binding {
-                    Some(binding) => format!("{label}：{binding} · {detail}"),
-                    None => format!("{label}：{detail}"),
+                .collect();
+            let affected: Vec<String> = resolution
+                .affected_guids
+                .iter()
+                .map(|guid| {
+                    target
+                        .roster
+                        .iter()
+                        .find(|character| wear_guid(character) == Some(*guid))
+                        .map_or_else(
+                            || format!("角色 {guid}"),
+                            |character| display_name(character, data),
+                        )
                 })
+                .collect();
+            let lines: Vec<String> = slots
+                .iter()
+                .filter_map(|slot| {
+                    let label = slot.get("label").and_then(Value::as_str)?;
+                    let detail = slot.get("detail").and_then(Value::as_str)?;
+                    let binding = slot.get("binding").and_then(Value::as_str);
+                    Some(match binding {
+                        Some(binding) => format!("{label}：{binding} · {detail}"),
+                        None => format!("{label}：{detail}"),
+                    })
+                })
+                .collect();
+            json!({
+                "ok": blocking.is_none(),
+                "error": blocking,
+                "presetId": preset_id,
+                "presetName": preset.name,
+                "targetGuid": target_guid,
+                "targetName": target_name,
+                "lines": lines,
+                "slots": slots,
+                "affected": affected,
+                "affectedLine": if affected.is_empty() {
+                    "不会从其他角色拆下圣遗物".to_owned()
+                } else {
+                    format!("将从其他角色拆下：{}", affected.join("、"))
+                },
             })
-            .collect();
-        json!({
-            "ok": blocking.is_none(),
-            "error": blocking,
-            "presetId": preset_id,
-            "presetName": preset.name,
-            "targetGuid": target_guid,
-            "targetName": target_name,
-            "lines": lines,
-            "slots": slots,
-            "affected": affected,
-            "affectedLine": if affected.is_empty() {
-                "不会从其他角色拆下圣遗物".to_owned()
-            } else {
-                format!("将从其他角色拆下：{}", affected.join("、"))
-            },
-        })
+        })();
+        preset_wear_preview_from_value(&response)
     }
 
     /// Executes wear for the open target picker.
-    pub(crate) fn preset_wear_confirm(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_wear_confirm(_cx: &mut ModuleCx) -> ProfileSnapshot {
         with_bridge(|bridge| {
             let Some(target) = bridge.current_target() else {
                 return;
@@ -1642,11 +1640,12 @@ impl NativeProfile {
     }
 
     /// Toggles one preset's automatic wear switch.
-    pub(crate) fn preset_auto_toggle(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_auto_toggle(
+        request: PresetIdRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
+            let preset_id = request.preset_id;
             let Some(target) = bridge.current_target() else {
                 return;
             };
@@ -1668,11 +1667,12 @@ impl NativeProfile {
     }
 
     /// Opens or closes the scene/team auto-wear condition editor.
-    pub(crate) fn preset_auto_config(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_auto_config(
+        request: PresetIdRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
+            let preset_id = request.preset_id;
             let mut current = bridge.0.auto_config.borrow_mut();
             if *current == Some(preset_id) {
                 *current = None;
@@ -1684,11 +1684,12 @@ impl NativeProfile {
     }
 
     /// Adds the current proxy scene ID to one preset's automation conditions.
-    pub(crate) fn preset_scene_add_current(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_scene_add_current(
+        request: PresetIdRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
+            let preset_id = request.preset_id;
             let Some(target) = bridge.current_target() else {
                 return;
             };
@@ -1712,21 +1713,19 @@ impl NativeProfile {
     }
 
     /// Adds a manually entered scene ID to one preset's automation conditions.
-    pub(crate) fn preset_scene_add(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_scene_add(
+        request: PresetSceneAddRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
+            let preset_id = request.preset_id;
             let Some(target) = bridge.current_target() else {
                 return;
             };
             let Some(preset) = read_current_preset(&target, preset_id) else {
                 return;
             };
-            let raw = request
-                .get("raw")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let raw = request.raw.as_str();
             match auto_wear::add_scene_id(&preset.automation.scene_ids, raw) {
                 Ok(scene_ids) => {
                     let mut next = preset.automation;
@@ -1741,21 +1740,19 @@ impl NativeProfile {
     }
 
     /// Removes one scene ID from one preset's automation conditions.
-    pub(crate) fn preset_scene_remove(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_scene_remove(
+        request: PresetSceneRemoveRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
+            let preset_id = request.preset_id;
             let Some(target) = bridge.current_target() else {
                 return;
             };
             let Some(preset) = read_current_preset(&target, preset_id) else {
                 return;
             };
-            let scene_id = request
-                .get("sceneId")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let scene_id = request.scene_id.as_str();
             let mut next = preset.automation;
             next.scene_ids = auto_wear::remove_scene_id(&next.scene_ids, scene_id);
             let _ = bridge.save_automation(&target.db, &target.uid, preset_id, &next);
@@ -1763,21 +1760,19 @@ impl NativeProfile {
     }
 
     /// Toggles one teammate in a preset's team condition.
-    pub(crate) fn preset_team_toggle(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_team_toggle(
+        request: PresetTeamToggleRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
+            let preset_id = request.preset_id;
             let Some(target) = bridge.current_target() else {
                 return;
             };
             let Some(preset) = read_current_preset(&target, preset_id) else {
                 return;
             };
-            let member_guid = request
-                .get("memberGuid")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let member_guid = request.member_guid.as_str();
             match auto_wear::toggle_team_member(
                 &preset.character_guid,
                 &preset.automation.team_members,
@@ -1796,11 +1791,12 @@ impl NativeProfile {
     }
 
     /// Clears all teammate conditions for one preset.
-    pub(crate) fn preset_team_clear(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn preset_team_clear(
+        request: PresetIdRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         with_bridge(|bridge| {
-            let Some(preset_id) = ProfileBridge::preset_preset_id(&request) else {
-                return;
-            };
+            let preset_id = request.preset_id;
             let Some(target) = bridge.current_target() else {
                 return;
             };

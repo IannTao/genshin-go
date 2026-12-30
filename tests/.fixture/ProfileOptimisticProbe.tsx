@@ -1,10 +1,9 @@
 //! Optimistic roster selection probe with controllable delayed/failing bridge.
 import { Text, View, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
-import { ProfileHost } from "genshin-go/native";
+import { NativeProfile, ProfileHost } from "genshin-go/native";
+import type { ProfileSnapshot } from "genshin-go/native";
 import { ProfilePage } from "../../ui/profile/ProfilePage";
-import { selectProfileCharacter } from "../../ui/profile/bridge";
-import type { ProfileSnapshot } from "../../ui/profile/types";
 
 function Probe() {
   const ready = signal(false);
@@ -20,7 +19,7 @@ function Probe() {
           reject(new Error("simulated select failure"));
           return;
         }
-        selectProfileCharacter(identity).then(resolve, reject);
+        NativeProfile.selectCharacter(identity).then(resolve, reject);
       }, delayMs);
     });
   };

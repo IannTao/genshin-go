@@ -562,6 +562,67 @@ export interface AdminLaunchSnapshot {
   canRestart: boolean;
 }
 
+export interface ArtifactSetEffect {
+  setKey: string;
+  setName: string;
+  count: number;
+  rarity: number;
+  icon?: ProfileIconRef | null;
+  effects: (ArtifactSetEffectEffects)[];
+  twoPiece: string;
+  fourPiece: string;
+}
+
+export interface ArtifactSetEffectEffects {
+  pieces: number;
+  text: string;
+}
+
+export interface ArtifactSlotRow {
+  slotKey: string;
+  slotLabel: string;
+  testId: string;
+  content: string;
+  hasArtifact: boolean;
+  setKey?: string | null;
+  setName?: string | null;
+  rarity?: number | null;
+  level?: number | null;
+  mainStatKey?: string | null;
+  mainStatLabel?: string | null;
+  mainStatValue?: string | null;
+  substats?: (ArtifactSubstatRow)[] | null;
+  substatsText?: string | null;
+  icon?: ProfileIconRef | null;
+  iconTestId?: string | null;
+}
+
+export interface ArtifactSubstatRow {
+  key: string;
+  label: string;
+  value: string;
+  raw: number;
+  rolls: number;
+}
+
+export interface ArtifactsSnapshot {
+  error?: string | null;
+  hasSnapshot: boolean;
+  capturedText?: string | null;
+  stale: boolean;
+  staleLabel?: string | null;
+  emptyText: string;
+  count: number;
+  slots: (ArtifactSlotRow)[];
+  setEffects: (ArtifactSetEffect)[];
+  refreshed?: ArtifactsSnapshotRefreshed | null;
+}
+
+export interface ArtifactsSnapshotRefreshed {
+  title: string;
+  slots: (RefreshedArtifact)[];
+}
+
 /** Authorization card state for the saved `MiYouShe` account. */
 export interface AuthorizationSnapshot {
   /** Saved `MiYouShe` account id, when authorized. */
@@ -580,6 +641,37 @@ export interface AuthorizationSnapshot {
   managing: boolean;
   /** Whether an authorization check is in flight. */
   checking: boolean;
+}
+
+export interface AutomationPanel {
+  testId: string;
+  scene: AutomationPanelScene;
+  team: AutomationPanelTeam;
+}
+
+export interface AutomationPanelScene {
+  title: string;
+  currentSceneId?: number | null;
+  addCurrentLabel: string;
+  addCurrentTestId: string;
+  currentEmptyText: string;
+  currentEmptyTestId: string;
+  inputTestId: string;
+  inputLabel: string;
+  inputPlaceholder: string;
+  addLabel: string;
+  addTestId: string;
+  chips: (SceneChip)[];
+}
+
+export interface AutomationPanelTeam {
+  title: string;
+  description: string;
+  candidates: (TeamCandidate)[];
+  emptyText: string;
+  hasMembers: boolean;
+  clearLabel: string;
+  clearTestId: string;
 }
 
 /** First-party built-in in-game agent projection. */
@@ -636,6 +728,44 @@ export interface CaptureSnapshot {
   phase: string;
   /** Received category progress for the four live sync chips. */
   progress: CaptureProgressSnapshot;
+}
+
+export interface CharacterDetail {
+  identity: string;
+  uid: string;
+  name: string;
+  title: string;
+  muted: string;
+  elementKey: string;
+  elementLabel: string;
+  rarity: number;
+  level: number;
+  ascension: number;
+  constellationLevel: number;
+  weaponTypeKey?: string | null;
+  weaponTypeLabel: string;
+  growthKey: string;
+  elementLine: string;
+  levelLine: string;
+  constellationLine: string;
+  talentsLine: string;
+  status: ProfileStatus;
+  icon?: ProfileIconRef | null;
+  gachaIcon?: ProfileIconRef | null;
+  libraryLink?: LibraryLink | null;
+  proxy: CharacterDetailProxy;
+  weapon: DetailWeapon;
+  talents: DetailTalents;
+  constellations: (DetailConstellation)[];
+  stats: DetailStats;
+  artifacts: ArtifactsSnapshot;
+  presets: PresetsSnapshot;
+}
+
+export interface CharacterDetailProxy {
+  statusLine: string;
+  detailLine: string;
+  readOnlyHint?: string | null;
 }
 
 /** Outcome of clearing the active UID's wishes. */
@@ -698,6 +828,17 @@ export interface CommunitySnapshot {
   autoLabel: string;
   /** Seven Beijing dates, newest first. */
   days: (CommunityDaySnapshot)[];
+}
+
+export interface ConfirmDelete {
+  presetId: number;
+  title: string;
+  description: string;
+  cancelLabel: string;
+  confirmLabel: string;
+  dialogTestId: string;
+  cancelTestId: string;
+  confirmTestId: string;
 }
 
 /** Home current data space card projection. */
@@ -864,6 +1005,31 @@ export interface DataOverviewSnapshot {
   metrics: (DataMetricSnapshot)[];
 }
 
+export interface DetailCombatTalent {
+  slot: string;
+  label: string;
+  name: string;
+  level: number;
+  testId: string;
+  icon?: ProfileIconRef | null;
+}
+
+export interface DetailConstellation {
+  level: number;
+  name: string;
+  description: string;
+  unlocked: boolean;
+  testId: string;
+  icon?: ProfileIconRef | null;
+}
+
+export interface DetailPassiveTalent {
+  index: number;
+  name: string;
+  testId: string;
+  icon?: ProfileIconRef | null;
+}
+
 /** Request for one filtered wish detail page. */
 export interface DetailRequest {
   /** Pool key filter. */
@@ -924,6 +1090,60 @@ export interface DetailRow {
   timeUtc8: string;
   /** Encyclopedia link target, when resolved. */
   target?: LinkProjection | null;
+}
+
+export interface DetailStatRow {
+  label: string;
+  value: string;
+  testId: string;
+}
+
+export interface DetailStats {
+  summary: string;
+  rows: (DetailStatRow)[];
+}
+
+export interface DetailTalents {
+  combat: (DetailCombatTalent)[];
+  passives: (DetailPassiveTalent)[];
+  planLabel: string;
+}
+
+export interface DetailWeapon {
+  equipped: boolean;
+  key?: string | null;
+  name: string;
+  weaponTypeKey: string;
+  weaponTypeLabel: string;
+  level: number;
+  refinement: number;
+  ascension: number;
+  baseAttack?: string | null;
+  secondaryLabel?: string | null;
+  secondaryValue?: string | null;
+  rarity?: number | null;
+  icon?: ProfileIconRef | null;
+  testId: string;
+  iconTestId: string;
+}
+
+export interface EditorSlot {
+  slotKey: string;
+  label: string;
+  testId: string;
+  active: boolean;
+  summaryTestId: string;
+  summary: string;
+  selectedTestId: string;
+  selected: string;
+  icon?: ProfileIconRef | null;
+  level?: number | null;
+  warehouseTestId: string;
+  warehouseLabel: string;
+  currentTestId: string;
+  currentLabel: string;
+  clearTestId: string;
+  clearLabel: string;
 }
 
 /** Achievement group detail projection. */
@@ -1818,6 +2038,248 @@ export interface GeneralSnapshot {
   admin: AdminLaunchSnapshot;
 }
 
+export interface GrowthDashboardCraft {
+  sourceId: number;
+  sourceKey?: string | null;
+  sourceName: string;
+  sourceHave: number;
+  sourceIcon?: ProfileIconRef | null;
+  sourceRarity: number;
+  consume: number;
+  yield: number;
+  moraCost: number;
+  combinedHave: number;
+  enough: boolean;
+  gapAfterCraft: number;
+  detail: string;
+}
+
+export interface GrowthDashboardPlan {
+  kind: "character" | "weapon";
+  key: string;
+  name: string;
+  icon?: ProfileIconRef | null;
+  current: (string)[];
+  target: (string)[];
+  currentLine: string;
+  ready: boolean;
+  materials: (MaterialRow)[];
+  experience?: GrowthExperience | null;
+  remainingGap?: number | null;
+  experienceShortfall?: number | null;
+  stock?: GrowthStock | null;
+  previewError?: string | null;
+}
+
+/** Per-kind dashboard plan lists. */
+export interface GrowthDashboardPlans {
+  /** Character growth plans. */
+  character: (GrowthDashboardPlan)[];
+  /** Weapon growth plans. */
+  weapon: (GrowthDashboardPlan)[];
+}
+
+export interface GrowthDashboardResponse {
+  ok: boolean;
+  error?: string | null;
+  uid?: string | null;
+  stock?: GrowthStock | null;
+  plans: GrowthDashboardPlans;
+  upgradeable: (GrowthUpgradeableItem)[];
+  summary: GrowthDashboardResponseSummary;
+  today: GrowthDashboardResponseToday;
+}
+
+export interface GrowthDashboardResponseSummary {
+  rows: (GrowthSummaryRow)[];
+}
+
+export interface GrowthDashboardResponseToday {
+  weekday: number;
+  weekdayLabel?: string | null;
+  weekdays: (GrowthWeekday)[];
+  open: (GrowthTodayRow)[];
+}
+
+export interface GrowthEditorResponse {
+  ok: boolean;
+  error?: string | null;
+  kind?: "character" | "weapon" | null;
+  key?: string | null;
+  name?: string | null;
+  description?: string | null;
+  current: (string)[];
+  target: (string)[];
+  fieldKeys: (string)[];
+  fieldLabels: (string)[];
+}
+
+export interface GrowthExperience {
+  properties: (GrowthExperienceProperties)[];
+  instruction: string;
+  rows: (GrowthExperienceRow)[];
+}
+
+export interface GrowthExperienceProperties {
+  label: string;
+  value: string;
+}
+
+export interface GrowthExperienceRow {
+  id: number;
+  name?: string | null;
+  testId: string;
+  line: string;
+  available?: number | null;
+  icon?: ProfileIconRef | null;
+  rarity?: number | null;
+  link?: MaterialLink | null;
+}
+
+export interface GrowthPlanSummary {
+  key: string;
+  name: string;
+  currentLevel: number;
+  targetLevel: number;
+  label: string;
+  testId: string;
+}
+
+export interface GrowthPlansResponse {
+  ok: boolean;
+  error?: string | null;
+  kind?: "character" | "weapon" | null;
+  subject?: string | null;
+  prefix?: string | null;
+  uid?: string | null;
+  pageSize?: number | null;
+  items: (GrowthPlanSummary)[];
+  total: number;
+}
+
+/** Request calculating one growth preview. */
+export interface GrowthPreviewRequest {
+  /** Target UID. */
+  uid: string;
+  /** Plan subject kind. */
+  kind: "character" | "weapon";
+  /** Catalog item key. */
+  itemKey: string;
+  /** Current progress field values. */
+  current: (string)[];
+  /** Target progress field values. */
+  target: (string)[];
+}
+
+export interface GrowthPreviewResponse {
+  ok: boolean;
+  error?: string | null;
+  stock?: GrowthStock | null;
+  materials?: (MaterialRow)[] | null;
+  noMaterials?: boolean | null;
+  remainingGap?: number | null;
+  experienceShortfall?: number | null;
+  upgradeable?: boolean | null;
+  experience?: GrowthExperience | null;
+}
+
+/** Request saving one growth plan. */
+export interface GrowthSaveRequest {
+  /** Target UID. */
+  uid: string;
+  /** Plan subject kind. */
+  kind: "character" | "weapon";
+  /** Catalog item key. */
+  itemKey: string;
+  /** Current progress field values. */
+  current: (string)[];
+  /** Target progress field values. */
+  target: (string)[];
+}
+
+export interface GrowthSaveResponse {
+  ok: boolean;
+  error?: string | null;
+  notice: NoticeSnapshot;
+}
+
+export interface GrowthSearchItem {
+  key: string;
+  name: string;
+  label: string;
+  icon?: ProfileIconRef | null;
+}
+
+export interface GrowthSearchResponse {
+  ok: boolean;
+  error?: string | null;
+  kind?: "character" | "weapon" | null;
+  subject?: string | null;
+  prefix?: string | null;
+  query?: string | null;
+  page?: number | null;
+  pageCount?: number | null;
+  total?: number | null;
+  items: (GrowthSearchItem)[];
+}
+
+export interface GrowthStock {
+  state: string;
+  sourceLabel: string;
+  sourceValue: string;
+  capturedLabel?: string | null;
+  capturedValue?: string | null;
+  stale?: boolean | null;
+  staleLabel?: string | null;
+  emptyTitle?: string | null;
+  emptyHint?: string | null;
+  actionLabel?: string | null;
+  error?: string | null;
+}
+
+export interface GrowthSummaryRow {
+  id: number;
+  name: string;
+  needed: number;
+  available: number;
+  shortfall: number;
+  gapAfterCraft: number;
+  crafted: boolean;
+  craft?: GrowthDashboardCraft | null;
+  icon?: ProfileIconRef | null;
+  rarity: number;
+  isMora: boolean;
+  isExperience: boolean;
+  days: (string)[];
+  domainName?: string | null;
+}
+
+export interface GrowthTodayRow {
+  id: number;
+  name: string;
+  shortfall: number;
+  icon?: ProfileIconRef | null;
+  rarity: number;
+  domainName: string;
+  days?: (string)[] | null;
+  isToday?: boolean | null;
+}
+
+export interface GrowthUpgradeableItem {
+  kind: "character" | "weapon";
+  key: string;
+  name: string;
+  icon?: ProfileIconRef | null;
+  line: string;
+}
+
+export interface GrowthWeekday {
+  index: number;
+  label: string;
+  full: string;
+  today: boolean;
+}
+
 /** Header state for the account page. */
 export interface HeaderSnapshot {
   /** Whether the UID space dropdown trigger is visible. */
@@ -1958,6 +2420,46 @@ export interface HomeSignInSnapshot {
   communityActionLabel?: string | null;
   /** One-click game manual sign-in or retry label when available. */
   gameActionLabel?: string | null;
+}
+
+/** Legacy-compatible icon request payload normalized by the icon deep module. */
+export interface IconRequest {
+  /** Encyclopedia category key, when the request targets an encyclopedia entry. */
+  category?: string | null;
+  /** Catalog key for profile or inventory icons. */
+  key?: string | null;
+  /** Encyclopedia entry slug. */
+  slug?: string | null;
+  /** Icon variant key. */
+  kind?: string | null;
+  /** Slot or ability slot key. */
+  slot?: string | null;
+  /** Encyclopedia ability icon name. */
+  iconName?: string | null;
+  /** Character element key. */
+  element?: string | null;
+  /** Character config id. */
+  configId?: string | null;
+  /** Artifact set key. */
+  setKey?: string | null;
+  /** Achievement group or reward id. */
+  id?: number | null;
+  /** Expedition avatar URL. */
+  url?: string | null;
+  /** Optional rarity hint carried by page icon references. */
+  rarity?: number | null;
+  /** Optional constellation index or level. */
+  index?: string | null;
+}
+
+/** Structured result of loading one official icon. */
+export interface IconResponse {
+  /** `ready`, `missing` or `failed`. */
+  status: string;
+  /** Cached local file path when ready. */
+  path?: string | null;
+  /** Classified failure or missing reason. */
+  reason?: string | null;
 }
 
 /** Outcome of starting, confirming or cancelling an import. */
@@ -3248,6 +3750,14 @@ export interface LaunchSnapshot {
   launching: boolean;
 }
 
+export interface LibraryLink {
+  category: string;
+  slug: string;
+  name: string;
+  label: string;
+  testId: string;
+}
+
 /** Library tab snapshot. */
 export interface LibrarySnapshot {
   /** Whether the local data directory and library services are available. */
@@ -3304,6 +3814,30 @@ export interface LoginItemSnapshot {
   statusText: string;
   /** Optional operation error or progress notice. */
   message?: NoticeSnapshot | null;
+}
+
+export interface MaterialLink {
+  category: string;
+  slug: string;
+  name: string;
+  linkLabel: string;
+  testId: string;
+}
+
+export interface MaterialRow {
+  id: number;
+  name?: string | null;
+  testId: string;
+  line: string;
+  needed?: number | null;
+  available?: number | null;
+  shortfall?: number | null;
+  crafted?: boolean | null;
+  gapAfterCraft?: number | null;
+  craft?: GrowthDashboardCraft | null;
+  icon?: ProfileIconRef | null;
+  rarity?: number | null;
+  link?: MaterialLink | null;
 }
 
 /** Player-facing notice crossing to the TSX workbench pages. */
@@ -3412,6 +3946,30 @@ export interface PickFileResponse {
   error?: string | null;
 }
 
+export interface PickerArtifact {
+  index: number;
+  containerTestId: string;
+  summaryTestId: string;
+  summary: string;
+  setName: string;
+  level: number;
+  levelLabel: string;
+  mainStatLabel: string;
+  substatsLabel: string;
+  rarity: number;
+  icon?: ProfileIconRef | null;
+  selectTestId: string;
+  selectLabel: string;
+  selected: boolean;
+}
+
+export interface PickerFilter {
+  setKey?: string | null;
+  label: string;
+  active: boolean;
+  testId: string;
+}
+
 /** One pity meter projection. */
 export interface PityProjection {
   /** Full pity description. */
@@ -3422,6 +3980,498 @@ export interface PityProjection {
   ratio: number;
   /** Tier key: `good`, `mid` or `high`. */
   tier: string;
+}
+
+/** Request adding one simultaneous-use scenario. */
+export interface PlannerAddScenarioRequest {
+  /** Scenario name. */
+  name: string;
+  /** Equipment policy key. */
+  equipment: string;
+  /** Allocation policy key. */
+  allocation: string;
+}
+
+/** Request adding one roster character as a build target. */
+export interface PlannerAddTargetRequest {
+  /** Roster character identity. */
+  identity: string;
+}
+
+export interface PlannerCharacterResult {
+  targetId: string;
+  testId: string;
+  characterName: string;
+  icon?: ProfileIconRef | null;
+  purpose: string;
+  purposeLabel: string;
+  priority: number;
+  status: string;
+  statusText: string;
+  overallCompletion: number;
+  overallWeightedRolls: number;
+  baselineNormalizedScore: number;
+  baselineWeightedRolls: number;
+  deltaNormalizedScore: number;
+  deltaWeightedRolls: number;
+  overallGapToTarget: number;
+  weakestSlot?: string | null;
+  weakSlots: (string)[];
+  weakSlotLabels: (string)[];
+  borrowedOwners: (string)[];
+  conflictLines: (string)[];
+  slots: (PlannerSlotResult)[];
+  saveName: string;
+  canSave: boolean;
+}
+
+export interface PlannerConflict {
+  firstTargetId: string;
+  secondTargetId: string;
+  text: string;
+}
+
+export interface PlannerFarmComparison {
+  resource: string;
+  resourceLabel: string;
+  cost: number;
+  slot: string;
+  setKey?: string | null;
+  slotLabel: string;
+  lockedSubstatsLabel: string;
+  artifactId?: string | null;
+  immediateExpectedGain: number;
+  immediateProbability: number;
+  afterExpectedGain: number;
+  afterProbability: number;
+  combinedExpectedGain: number;
+}
+
+export interface PlannerFarmNatural {
+  expectedGain: number;
+  improvementProbability: number;
+  meanScore: number;
+}
+
+export interface PlannerFarmResult {
+  cancelled: boolean;
+  days: number;
+  dailyResin: number;
+  resinPerRun: number;
+  runs: number;
+  seed: number;
+  trials: number;
+  expectedDropsPerTrial: number;
+  meanDropsPerTrial: number;
+  initialFourRatio: number;
+  baselineScore: number;
+  natural: PlannerFarmNatural;
+  slotDiagnostics: (PlannerFarmSlotDiagnostic)[];
+  comparisons: (PlannerFarmComparison)[];
+}
+
+export interface PlannerFarmSlotDiagnostic {
+  slot: string;
+  label: string;
+  expectedGain: number;
+  improvementProbability: number;
+}
+
+export interface PlannerMainStatSlotOption {
+  slot: string;
+  slotLabel: string;
+  options: (PlannerOption)[];
+}
+
+/** Weight entry for one target main stat. */
+export interface PlannerMainStatWeightInput {
+  /** Slot key. */
+  slot: string;
+  /** Stat key. */
+  stat: string;
+  /** Weight from 0 to 100. */
+  weight: number;
+}
+
+export interface PlannerMainWeight {
+  slot: string;
+  stat: string;
+  weight: number;
+}
+
+export interface PlannerMeta {
+  setOptions: (PlannerOption)[];
+  mainStatOptions: (PlannerMainStatSlotOption)[];
+  substatOptions: (PlannerOption)[];
+  equipmentOptions: (PlannerOption)[];
+  allocationOptions: (PlannerOption)[];
+  objectiveOptions: (PlannerOption)[];
+}
+
+/** Request moving one target in priority order. */
+export interface PlannerMoveTargetRequest {
+  /** Build target id. */
+  targetId: string;
+  /** `up` or `down`. */
+  direction: string;
+}
+
+export interface PlannerOption {
+  value: string;
+  label: string;
+}
+
+export interface PlannerResourceCost {
+  slot: string;
+  label: string;
+  cost: number;
+}
+
+export interface PlannerResourceDustRow {
+  testId: string;
+  artifactId: string;
+  setKey: string;
+  setLabel: string;
+  slot: string;
+  slotLabel: string;
+  mainStatLabel: string;
+  sourceSubstatsLabel: string;
+  lockedSubstatsLabel: string;
+  initialFour: boolean;
+  initialLabel: string;
+  enhancementRolls: number;
+  dustCost: number;
+  affordable: boolean;
+  enlightenmentPreview: string;
+  expectedGain: number;
+  improvementProbability: number;
+  gainPerCost: number;
+}
+
+export interface PlannerResourceElixirRow {
+  testId: string;
+  slot: string;
+  slotLabel: string;
+  cost: number;
+  affordable: boolean;
+  hasRecommendation: boolean;
+  setKey?: string | null;
+  setLabel?: string | null;
+  mainStatLabel?: string | null;
+  substatsLabel?: string | null;
+  expectedGain: number;
+  improvementProbability: number;
+  gainPerCost: number;
+}
+
+/** Request starting one long-horizon farming comparison. */
+export interface PlannerResourceLongRequest {
+  /** Build target id. */
+  targetId: string;
+  /** Whether dust recommendations only consider initial four-substat artifacts. */
+  onlyInitialFour: boolean;
+  /** Enlightenment progress calibration. */
+  progress: number;
+  /** Enlightenment stage calibration. */
+  stage: number;
+  /** Planning days. */
+  days: number;
+  /** Daily resin. */
+  dailyResin: number;
+  /** Resin per run. */
+  resinPerRun?: number | null;
+}
+
+export interface PlannerResourceLongRun {
+  running: boolean;
+  progress: number;
+  result?: PlannerFarmResult | null;
+  error?: string | null;
+}
+
+/** Lightweight progress projection for a long-horizon comparison. */
+export interface PlannerResourceProgress {
+  /** Whether a long comparison is running. */
+  active: boolean;
+  /** Fraction complete from 0 to 1. */
+  progress: number;
+}
+
+/** Request refreshing immediate resource recommendations. */
+export interface PlannerResourceRefreshRequest {
+  /** Build target id. */
+  targetId: string;
+  /** Whether dust recommendations only consider initial four-substat artifacts. */
+  onlyInitialFour: boolean;
+}
+
+export interface PlannerResourceReport {
+  targetId: string;
+  onlyInitialFour: boolean;
+  baselineScore: number;
+  elixir: PlannerResourceReportElixir;
+  dust: PlannerResourceReportDust;
+}
+
+export interface PlannerResourceReportDust {
+  baselineScore: number;
+  total: number;
+  evaluatedArtifacts: number;
+  rows: (PlannerResourceDustRow)[];
+}
+
+export interface PlannerResourceReportElixir {
+  baselineScore: number;
+  rows: (PlannerResourceElixirRow)[];
+}
+
+/** Request saving resource planning budgets and assumptions. */
+export interface PlannerResourceSaveRequest {
+  /** Optional build target id. */
+  targetId?: string | null;
+  /** Manual elixir budget, or null for automatic inventory budget. */
+  elixirBudget?: number | null;
+  /** Manual dust budget, or null for automatic inventory budget. */
+  dustBudget?: number | null;
+  /** Enlightenment progress calibration. */
+  progress?: number | null;
+  /** Enlightenment stage calibration. */
+  stage?: number | null;
+  /** Planning days. */
+  days?: number | null;
+  /** Daily resin. */
+  dailyResin?: number | null;
+  /** Resin per run. */
+  resinPerRun?: number | null;
+  /** Whether dust recommendations only consider initial four-substat artifacts. */
+  onlyInitialFour?: boolean | null;
+}
+
+export interface PlannerResourceSlotCosts {
+  elixir: (PlannerResourceCost)[];
+  dust: (PlannerResourceCost)[];
+}
+
+export interface PlannerResourceSnapshot {
+  targetId?: string | null;
+  onlyInitialFour: boolean;
+  elixirBudget: number;
+  dustBudget: number;
+  elixirBudgetSource: string;
+  dustBudgetSource: string;
+  elixirInventoryQuantity?: number | null;
+  dustInventoryQuantity?: number | null;
+  progress: number;
+  stage: number;
+  nextGuarantee: number;
+  days: number;
+  dailyResin: number;
+  resinPerRun: number;
+  slotCosts: PlannerResourceSlotCosts;
+  report?: PlannerResourceReport | null;
+  longRun: PlannerResourceLongRun;
+  error?: string | null;
+}
+
+export interface PlannerResult {
+  cancelled: boolean;
+  baselineScore: number;
+  fiveStarArtifactCount: number;
+  totalWeightedRolls: number;
+  nodesExplored: number;
+  combinationsEvaluated: number;
+  policy: PlannerResultPolicy;
+  objective: string;
+  objectiveLabel: string;
+  slotCompletion: (PlannerSlotCompletion)[];
+  infeasibleSummary?: string | null;
+  conflicts: (PlannerConflict)[];
+  characters: (PlannerCharacterResult)[];
+}
+
+export interface PlannerResultPolicy {
+  equipment: string;
+  equipmentLabel: string;
+  allocation: string;
+  allocationLabel: string;
+}
+
+export interface PlannerRosterCandidate {
+  identity: string;
+  testId: string;
+  key: string;
+  name: string;
+  icon?: ProfileIconRef | null;
+}
+
+/** Request starting one optimization run. */
+export interface PlannerRunRequest {
+  /** Selected saved scenario id, or null. */
+  selectedScenarioId?: string | null;
+  /** Equipment policy key. */
+  equipment: string;
+  /** Allocation policy key. */
+  allocation: string;
+  /** Objective key. */
+  objective: string;
+}
+
+export interface PlannerSaveConfirm {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  lines: (string)[];
+  testId: string;
+  cancelTestId: string;
+  confirmTestId: string;
+}
+
+/** Request saving one solved build as a preset. */
+export interface PlannerSavePresetRequest {
+  /** Build target id. */
+  targetId: string;
+}
+
+export interface PlannerScenario {
+  scenarioId: string;
+  testId: string;
+  name: string;
+  equipment: string;
+  equipmentLabel: string;
+  allocation: string;
+  allocationLabel: string;
+}
+
+/** Request carrying one scenario id. */
+export interface PlannerScenarioIdRequest {
+  /** Scenario id. */
+  scenarioId: string;
+}
+
+export interface PlannerSlotCompletion {
+  slot: string;
+  label: string;
+  averageScore: number;
+  progress: number;
+  weakCount: number;
+  weak: boolean;
+}
+
+export interface PlannerSlotResult {
+  slot: string;
+  label: string;
+  hasArtifact: boolean;
+  setName?: string | null;
+  icon?: ProfileIconRef | null;
+  mainStatLabel?: string | null;
+  rarity?: number | null;
+  level?: number | null;
+  normalizedScore: number;
+  weightedRolls: number;
+  gapToTarget: number;
+  weak: boolean;
+  borrowedFrom?: string | null;
+  borrowedFromName?: string | null;
+  borrowedLabel?: string | null;
+}
+
+export interface PlannerSnapshot {
+  state: string;
+  uid?: string | null;
+  hasSnapshot: boolean;
+  hasRoster: boolean;
+  capturedText?: string | null;
+  roster: (PlannerRosterCandidate)[];
+  targets: (PlannerTarget)[];
+  scenarios: (PlannerScenario)[];
+  meta: PlannerMeta;
+  result?: PlannerResult | null;
+  resource: PlannerResourceSnapshot;
+  error?: string | null;
+  notice?: NoticeSnapshot | null;
+  saveConfirm?: PlannerSaveConfirm | null;
+}
+
+export interface PlannerSubstatWeight {
+  key: string;
+  label: string;
+  weight: number;
+}
+
+/** Weight entry for one target substat. */
+export interface PlannerSubstatWeightInput {
+  /** Stat key. */
+  key: string;
+  /** Weight from 0 to 100. */
+  weight: number;
+}
+
+export interface PlannerTarget {
+  targetId: string;
+  testId: string;
+  characterKey: string;
+  characterName: string;
+  icon?: ProfileIconRef | null;
+  purpose: string;
+  purposeLabel: string;
+  priority: number;
+  enabled: boolean;
+  setKind: "any" | "fourPiece" | "twoPlusTwo";
+  setPrimary?: string | null;
+  setSecondary?: string | null;
+  setLabel: string;
+  mainStatWeights: (PlannerMainWeight)[];
+  substatWeights: (PlannerSubstatWeight)[];
+  critRateCap?: number | null;
+  energyRechargeMin?: number | null;
+}
+
+/** Request toggling one target's enabled state. */
+export interface PlannerTargetEnabledRequest {
+  /** Build target id. */
+  targetId: string;
+  /** Whether the target participates in optimization. */
+  enabled: boolean;
+}
+
+/** Request carrying one build target id. */
+export interface PlannerTargetIdRequest {
+  /** Build target id. */
+  targetId: string;
+}
+
+/** Request updating one simultaneous-use scenario. */
+export interface PlannerUpdateScenarioRequest {
+  /** Scenario id. */
+  scenarioId: string;
+  /** Scenario name. */
+  name: string;
+  /** Equipment policy key. */
+  equipment: string;
+  /** Allocation policy key. */
+  allocation: string;
+}
+
+/** Request saving one edited build target. */
+export interface PlannerUpdateTargetRequest {
+  /** Build target id. */
+  targetId: string;
+  /** Enabled state. */
+  enabled?: boolean | null;
+  /** Set constraint kind. */
+  setKind?: "any" | "fourPiece" | "twoPlusTwo" | null;
+  /** Primary set key. */
+  setPrimary?: string | null;
+  /** Secondary set key for two-plus-two. */
+  setSecondary?: string | null;
+  /** Main stat weight rows. */
+  mainStatWeights?: (PlannerMainStatWeightInput)[] | null;
+  /** Substat weight rows. */
+  substatWeights?: (PlannerSubstatWeightInput)[] | null;
+  /** Optional crit rate cap. */
+  critRateCap?: number | null;
+  /** Optional energy recharge minimum. */
+  energyRechargeMin?: number | null;
 }
 
 /** One day row of the playtime history chart. */
@@ -3746,6 +4796,196 @@ export interface PreloadTaskSnapshot {
   stageIndex: number;
 }
 
+export interface PresetAutomation {
+  statusText: string;
+  statusTestId: string;
+  statusLabel: string;
+  enabled: boolean;
+  enabledLabel: string;
+  toggleTestId: string;
+  toggleDisabled: boolean;
+  scenesText: string;
+  scenesTestId: string;
+  teamText: string;
+  teamTestId: string;
+  summaryText: string;
+  summaryTestId: string;
+  globalEnabled: boolean;
+  globalHint?: string | null;
+  globalHintTestId: string;
+  configLabel: string;
+  configTestId: string;
+  configOpen: boolean;
+  panel?: AutomationPanel | null;
+}
+
+export interface PresetCard {
+  index: number;
+  id: number;
+  testId: string;
+  name: string;
+  nameTestId: string;
+  characterIdentity: string;
+  characterKey: string;
+  characterElementKey: string;
+  characterName: string;
+  characterRarity?: number | null;
+  characterIcon?: ProfileIconRef | null;
+  setSummary: string;
+  slotRows: (PresetSlotRow)[];
+  slots: string;
+  slotsTestId: string;
+  slotIcons: (PresetCardSlotIcon)[];
+  automation: PresetAutomation;
+  result?: PresetResult | null;
+  gateEnabled: boolean;
+  wearTestId: string;
+  wearLabel: string;
+  wearDisabledTestId: string;
+  wearDisabledText: string;
+  wearPicker?: PresetWearPicker | null;
+  canEdit: boolean;
+  editTestId: string;
+  editLabel: string;
+  deleteTestId: string;
+  deleteLabel: string;
+}
+
+export interface PresetCardSlotIcon {
+  slotKey: string;
+  label: string;
+  icon?: ProfileIconRef | null;
+}
+
+/** Request for opening a preset editor. */
+export interface PresetCreateRequest {
+  /** Explicit character identity; defaults to the selected character. */
+  identity?: string | null;
+}
+
+export interface PresetEditor {
+  title: string;
+  characterName: string;
+  characterIcon?: ProfileIconRef | null;
+  activeSlotKey: string;
+  activeSlotLabel: string;
+  nameLabel: string;
+  namePlaceholder: string;
+  nameTestId: string;
+  name: string;
+  slots: (EditorSlot)[];
+  saveTestId: string;
+  saveLabel: string;
+  cancelTestId: string;
+  cancelLabel: string;
+  picker?: PresetPicker | null;
+}
+
+/** Request carrying one saved preset id. */
+export interface PresetIdRequest {
+  /** Saved preset id. */
+  presetId: number;
+}
+
+/** Request updating the preset editor name draft. */
+export interface PresetNameRequest {
+  /** Draft preset name. */
+  name: string;
+}
+
+export interface PresetPicker {
+  testId: string;
+  titleTestId: string;
+  title: string;
+  slotKey: string;
+  filters: (PickerFilter)[];
+  sortTestId: string;
+  sortLabel: string;
+  closeTestId: string;
+  closeLabel: string;
+  listTestId: string;
+  listText: string;
+  artifacts: (PickerArtifact)[];
+}
+
+/** Request changing the picker set filter. */
+export interface PresetPickerFilterRequest {
+  /** Set key filter; null shows every set. */
+  setKey?: string | null;
+}
+
+/** Request selecting one warehouse artifact row. */
+export interface PresetPickerSelectRequest {
+  /** Zero-based artifact row index. */
+  index: number;
+}
+
+export interface PresetResult {
+  line: string;
+  outcomeKey: string;
+  testId: string;
+  slots: (PresetResultSlot)[];
+  affected?: PresetResultAffected | null;
+  conflicts?: PresetResultConflicts | null;
+}
+
+export interface PresetResultAffected {
+  testId: string;
+  text: string;
+}
+
+export interface PresetResultConflicts {
+  testId: string;
+  text: string;
+}
+
+export interface PresetResultSlot {
+  slotKey: string;
+  testId: string;
+  text: string;
+}
+
+/** Request adding a manually entered scene id. */
+export interface PresetSceneAddRequest {
+  /** Saved preset id. */
+  presetId: number;
+  /** Manually entered scene id. */
+  raw: string;
+}
+
+/** Request removing one scene condition id. */
+export interface PresetSceneRemoveRequest {
+  /** Saved preset id. */
+  presetId: number;
+  /** Scene id to remove. */
+  sceneId: string;
+}
+
+/** Request carrying one editor slot key. */
+export interface PresetSlotRequest {
+  /** Slot key such as `flower`. */
+  slot: string;
+}
+
+export interface PresetSlotRow {
+  slotKey: string;
+  label: string;
+  testId: string;
+  icon?: ProfileIconRef | null;
+  iconTestId: string;
+  setKey?: string | null;
+  setName: string;
+  level?: number | null;
+  levelLabel?: string | null;
+  mainStatKey?: string | null;
+  mainStatLabel: string;
+  owner: string;
+  statusKey: string;
+  statusLabel: string;
+  statusTone: string;
+  statusTestId: string;
+}
+
 /** Home artifact preset and in-game agent card projection. */
 export interface PresetSnapshot {
   /** Proxy connection status label. */
@@ -3776,6 +5016,90 @@ export interface PresetSnapshot {
   autoWearConfirming: boolean;
 }
 
+export interface PresetTarget {
+  identity: string;
+  testId: string;
+  label: string;
+  selected: boolean;
+  icon?: ProfileIconRef | null;
+}
+
+/** Request toggling one teammate condition. */
+export interface PresetTeamToggleRequest {
+  /** Saved preset id. */
+  presetId: number;
+  /** Roster character identity to toggle. */
+  memberGuid: string;
+}
+
+export interface PresetWearPicker {
+  testId: string;
+  titleTestId: string;
+  title: string;
+  targets: (PresetTarget)[];
+  valid: boolean;
+  invalidTestId: string;
+  invalidText: string;
+  confirmTestId: string;
+  confirmLabel: string;
+  cancelTestId: string;
+  cancelLabel: string;
+}
+
+export interface PresetWearPreview {
+  ok: boolean;
+  error?: string | null;
+  presetId?: number | null;
+  presetName?: string | null;
+  targetGuid?: string | null;
+  targetName?: string | null;
+  lines?: (string)[] | null;
+  slots?: (PresetWearPreviewSlot)[] | null;
+  affected?: (string)[] | null;
+  affectedLine?: string | null;
+}
+
+/** Request performing the read-only wear preview. */
+export interface PresetWearPreviewRequest {
+  /** Saved preset id. */
+  presetId: number;
+  /** Target roster character identity. */
+  targetGuid: string;
+}
+
+export interface PresetWearPreviewSlot {
+  slotKey: string;
+  label: string;
+  ready: boolean;
+  detail: string;
+  binding?: string | null;
+}
+
+/** Request changing the wear target character. */
+export interface PresetWearTargetRequest {
+  /** Saved preset id. */
+  presetId: number;
+  /** Target roster character identity. */
+  targetGuid: string;
+}
+
+export interface PresetsSnapshot {
+  writable: boolean;
+  warehouseError?: NoticeSnapshot | null;
+  readonlyText?: string | null;
+  createLabel: string;
+  disabledLabel: string;
+  error?: NoticeSnapshot | null;
+  notice?: NoticeSnapshot | null;
+  empty: boolean;
+  emptyTitle: string;
+  emptyDescription: string;
+  cards: (PresetCard)[];
+  editor?: PresetEditor | null;
+  confirmDelete?: ConfirmDelete | null;
+  listError?: string | null;
+}
+
 /** One primary action offered in the account page header. */
 export interface PrimaryActionSnapshot {
   /** Action kind: `add`, `renew` or `refresh`. */
@@ -3784,6 +5108,68 @@ export interface PrimaryActionSnapshot {
   label: string;
   /** Whether the action can run now. */
   enabled: boolean;
+}
+
+export interface ProfileCounts {
+  growth: number;
+  presets: number;
+}
+
+/** One profile roster/detail icon reference. */
+export type ProfileIconRef =
+  /** Character portrait icon. */
+  | { kind: "character"; key: string; configId?: string | null; rarity?: number | null }
+  /** Gacha splash art icon. */
+  | { kind: "gacha"; key: string; configId?: string | null; rarity?: number | null }
+  /** Equipped weapon icon. */
+  | { kind: "weapon"; key: string; rarity?: number | null }
+  /** Artifact set slot icon. */
+  | { kind: "artifact"; setKey: string; slot: string; rarity?: number | null }
+  /** Material or item icon. */
+  | { kind: "item"; key: string; rarity?: number | null }
+  /** Combat talent icon. */
+  | { kind: "skill"; key: string; configId?: string | null; element?: string | null; slot?: string | null; rarity?: number | null }
+  /** Passive talent icon. */
+  | { kind: "passive"; key: string; configId?: string | null; element?: string | null; index?: string | null; rarity?: number | null }
+  /** Constellation icon. */
+  | { kind: "constellation"; key: string; configId?: string | null; element?: string | null; index?: string | null; rarity?: number | null };
+
+export interface ProfileProxyState {
+  writable: boolean;
+  label: string;
+  detail: string;
+  readOnlyHint?: string | null;
+}
+
+export interface ProfileRoleData {
+  roster: number;
+  growth: number;
+  inventory: number;
+}
+
+export interface ProfileSnapshot {
+  loadError?: string | null;
+  activeUid?: string | null;
+  proxy: ProfileProxyState;
+  roleData: ProfileRoleData;
+  counts: ProfileCounts;
+  roster: RosterSnapshot;
+  detail?: CharacterDetail | null;
+  planner: PlannerSnapshot;
+}
+
+export interface ProfileStatus {
+  known: boolean;
+  source: string;
+  display?: string | null;
+  relative?: string | null;
+  stale: boolean;
+  staleLabel?: string | null;
+}
+
+export interface ProfileSubscription {
+  token: number;
+  snapshot: ProfileSnapshot;
 }
 
 /** One five- or four-star pity record row. */
@@ -3810,6 +5196,63 @@ export interface ProgressRecord {
   target?: LinkProjection | null;
 }
 
+export interface RefreshedArtifact {
+  slotKey: string;
+  testId: string;
+  content: string;
+}
+
+export interface RosterArtifactSet {
+  setKey: string;
+  name: string;
+  slot: string;
+  rarity: number;
+  icon?: ProfileIconRef | null;
+}
+
+export interface RosterCard {
+  identity: string;
+  key: string;
+  elementKey: string;
+  elementLabel: string;
+  testIdOpen: string;
+  testIdIcon: string;
+  name: string;
+  elementBadge?: string | null;
+  level: number;
+  ascension: number;
+  constellation: number;
+  constellationLabel: string;
+  rarity?: number | null;
+  weaponTypeKey?: string | null;
+  weaponTypeLabel: string;
+  levelLine: string;
+  talentLine: string;
+  talents: (number)[];
+  growthKey?: string | null;
+  weapon?: RosterWeapon | null;
+  artifactSet?: RosterArtifactSet | null;
+  icon?: ProfileIconRef | null;
+  gachaIcon?: ProfileIconRef | null;
+}
+
+export interface RosterSnapshot {
+  state: string;
+  error?: string | null;
+  status?: ProfileStatus | null;
+  cards: (RosterCard)[];
+}
+
+export interface RosterWeapon {
+  key: string;
+  name: string;
+  level: number;
+  refinement: number;
+  ascension: number;
+  rarity: number;
+  icon?: ProfileIconRef | null;
+}
+
 /** QR authorization scan state shown below the overview card. */
 export interface ScanSnapshot {
   /** Scan stage: `idle`, `creating`, `ready`, `verifying` or `retry`. */
@@ -3820,6 +5263,12 @@ export interface ScanSnapshot {
   qrError?: string | null;
   /** Account id being renewed while a scan is active. */
   targetAccountId?: string | null;
+}
+
+export interface SceneChip {
+  sceneId: string;
+  label: string;
+  testId: string;
 }
 
 /** Complete settings page snapshot. */
@@ -3890,6 +5339,14 @@ export interface SwitchUidOutcome {
   notice?: NoticeSnapshot | null;
   /** Refreshed snapshot. */
   snapshot?: WishesSnapshot | null;
+}
+
+export interface TeamCandidate {
+  identity: string;
+  selected: boolean;
+  label: string;
+  testId: string;
+  icon?: ProfileIconRef | null;
 }
 
 /** One UID space switch row. */
@@ -4292,6 +5749,27 @@ export interface NativeAccountModule {
 /** Native account service exposed to the TSX account page. */
 export declare const NativeAccount: NativeAccountModule;
 
+/** Independent growth-plan domain bridge. */
+export interface NativeGrowthModule {
+  /** Projects the full growth dashboard for the active UID and plan kinds. */
+  dashboard(uid: string): GrowthDashboardResponse;
+  /** Deletes one saved growth plan for the active bridge database. */
+  delete(kind: string, key: string, uid: string): Promise<GrowthSaveResponse>;
+  /** Lists saved growth plans for one explicit UID and plan kind. */
+  plans(kind: string, uid: string): GrowthPlansResponse;
+  /** Filters one growth catalog picker page by name or ID. */
+  search(kind: string, query: string, page: number): GrowthSearchResponse;
+  /** Returns metadata and initial input values for one growth editor item. */
+  editor(kind: string, key: string, uid: string): GrowthEditorResponse;
+  /** Calculates requirements, stock gaps and material links for one draft. */
+  preview(request: GrowthPreviewRequest): GrowthPreviewResponse;
+  /** Validates and saves one growth plan draft. */
+  save(request: GrowthSaveRequest): Promise<GrowthSaveResponse>;
+}
+
+/** Independent growth-plan domain bridge. */
+export declare const NativeGrowth: NativeGrowthModule;
+
 /** Native Home and Game Management page service. */
 export interface NativeHomeGameModule {
   /** Returns an empty snapshot for first render before subscription lands. */
@@ -4380,11 +5858,54 @@ export declare const NativeHomeGame: NativeHomeGameModule;
 /** Unified native icon module shared by profile, inventory, daily note, achievements, encyclopedia and wishes pages. */
 export interface NativeIconsModule {
   /** Loads one official icon and returns its structured status. */
-  icon(request: unknown): Promise<unknown>;
+  icon(request: IconRequest): Promise<IconResponse>;
 }
 
 /** Unified native icon module shared by profile, inventory, daily note, achievements, encyclopedia and wishes pages. */
 export declare const NativeIcons: NativeIconsModule;
+
+/** Independent artifact planner service module. */
+export interface NativePlannerModule {
+  /** Adds one roster character's default build template as a saved target. */
+  addTarget(request: PlannerAddTargetRequest): Promise<ProfileSnapshot>;
+  /** Validates and saves one edited build target. */
+  updateTarget(request: PlannerUpdateTargetRequest): Promise<ProfileSnapshot>;
+  /** Enables or disables one build target for optimization runs. */
+  setTargetEnabled(request: PlannerTargetEnabledRequest): Promise<ProfileSnapshot>;
+  /** Moves one target up or down in priority order. */
+  moveTarget(request: PlannerMoveTargetRequest): Promise<ProfileSnapshot>;
+  /** Deletes one test-free build target after UI confirmation. */
+  deleteTarget(request: PlannerTargetIdRequest): Promise<ProfileSnapshot>;
+  /** Adds one simultaneous-use scenario. */
+  addScenario(request: PlannerAddScenarioRequest): Promise<ProfileSnapshot>;
+  /** Updates one simultaneous-use scenario's name and policy. */
+  updateScenario(request: PlannerUpdateScenarioRequest): Promise<ProfileSnapshot>;
+  /** Deletes one simultaneous-use scenario. */
+  deleteScenario(request: PlannerScenarioIdRequest): Promise<ProfileSnapshot>;
+  /** Saves one solved build as an offline preset or opens overwrite confirmation. */
+  savePreset(request: PlannerSavePresetRequest): Promise<ProfileSnapshot>;
+  /** Confirms and writes the pending preset save or overwrite. */
+  savePresetConfirm(): Promise<ProfileSnapshot>;
+  /** Dismisses the pending preset save confirmation. */
+  savePresetCancel(): Promise<ProfileSnapshot>;
+  /** Requests cooperative cancellation of the running background optimization. */
+  cancel(): Promise<ProfileSnapshot>;
+  /** Requests cancellation of the running long-horizon resource comparison. */
+  resourceCancel(): Promise<ProfileSnapshot>;
+  /** Reads lightweight progress for the active long-horizon comparison. */
+  resourceProgress(): Promise<PlannerResourceProgress>;
+  /** Recomputes immediate elixir and dust recommendations for one target. */
+  resourceRefresh(request: PlannerResourceRefreshRequest): Promise<ProfileSnapshot>;
+  /** Saves resource budgets, progress calibration and farming assumptions. */
+  resourceSave(request: PlannerResourceSaveRequest): Promise<ProfileSnapshot>;
+  /** Runs the multi-demand optimizer and waterfall evaluation off the UI thread. */
+  run(request: PlannerRunRequest): Promise<ProfileSnapshot>;
+  /** Runs the H-day natural farming comparison off the UI thread. */
+  resourceLong(request: PlannerResourceLongRequest): Promise<ProfileSnapshot>;
+}
+
+/** Independent artifact planner service module. */
+export declare const NativePlanner: NativePlannerModule;
 
 /** Native plugin management service exposed to the TSX plugins page. */
 export interface NativePluginsModule {
@@ -4434,117 +5955,67 @@ export declare const NativePlugins: NativePluginsModule;
 /** Native owned-character roster and growth-plan service. */
 export interface NativeProfileModule {
   /** Subscribes to profile changes and returns the subscription token with the current snapshot. */
-  subscribe(listener: (value: unknown) => void): Promise<unknown>;
+  subscribe(listener: (value: ProfileSnapshot) => void): Promise<ProfileSubscription>;
   /** Releases the listener registered under `token`. */
   unsubscribe(token: number): void;
   /** Selects one roster character and opens its detail view. */
-  selectCharacter(identity: string): Promise<unknown>;
+  selectCharacter(identity: string): Promise<ProfileSnapshot>;
   /** Returns from character detail to the roster list. */
-  backToRoster(): Promise<unknown>;
+  backToRoster(): Promise<ProfileSnapshot>;
   /** Opens a blank preset editor for the selected character. */
-  presetCreate(request: unknown): Promise<unknown>;
+  presetCreate(request: PresetCreateRequest): Promise<ProfileSnapshot>;
   /** Opens the preset editor for one saved preset id. */
-  presetEdit(request: unknown): Promise<unknown>;
+  presetEdit(request: PresetIdRequest): Promise<ProfileSnapshot>;
   /** Closes the preset editor and clears transient preset messages. */
-  presetCloseEditor(): Promise<unknown>;
+  presetCloseEditor(): Promise<ProfileSnapshot>;
   /** Updates the preset editor name draft. */
-  presetSetName(request: unknown): void;
+  presetSetName(request: PresetNameRequest): void;
   /** Opens a warehouse picker for one editor slot. */
-  presetSlotWarehouse(request: unknown): Promise<unknown>;
+  presetSlotWarehouse(request: PresetSlotRequest): Promise<ProfileSnapshot>;
   /** Fills one editor slot from the latest equipped artifact snapshot. */
-  presetSlotCurrent(request: unknown): Promise<unknown>;
+  presetSlotCurrent(request: PresetSlotRequest): Promise<ProfileSnapshot>;
   /** Clears one editor slot to an empty binding. */
-  presetSlotClear(request: unknown): Promise<unknown>;
+  presetSlotClear(request: PresetSlotRequest): Promise<ProfileSnapshot>;
   /** Changes the active set filter of the open warehouse picker. */
-  presetPickerFilter(request: unknown): Promise<unknown>;
+  presetPickerFilter(request: PresetPickerFilterRequest): Promise<ProfileSnapshot>;
   /** Toggles warehouse picker level ordering. */
-  presetPickerSort(): Promise<unknown>;
+  presetPickerSort(): Promise<ProfileSnapshot>;
   /** Selects one warehouse artifact row for the picker's slot. */
-  presetPickerSelect(request: unknown): Promise<unknown>;
+  presetPickerSelect(request: PresetPickerSelectRequest): Promise<ProfileSnapshot>;
   /** Closes the warehouse picker. */
-  presetPickerClose(): Promise<unknown>;
+  presetPickerClose(): Promise<ProfileSnapshot>;
   /** Validates and saves the open preset editor draft. */
-  presetSave(): Promise<unknown>;
+  presetSave(): Promise<ProfileSnapshot>;
   /** Requests deletion confirmation for one preset. */
-  presetDeleteRequest(request: unknown): Promise<unknown>;
+  presetDeleteRequest(request: PresetIdRequest): Promise<ProfileSnapshot>;
   /** Cancels preset deletion confirmation. */
-  presetDeleteCancel(): Promise<unknown>;
+  presetDeleteCancel(): Promise<ProfileSnapshot>;
   /** Confirms deletion of the preset awaiting confirmation. */
-  presetDeleteConfirm(): Promise<unknown>;
+  presetDeleteConfirm(): Promise<ProfileSnapshot>;
   /** Opens the wear target picker for one preset and the selected character. */
-  presetWearOpen(request: unknown): Promise<unknown>;
+  presetWearOpen(request: PresetIdRequest): Promise<ProfileSnapshot>;
   /** Changes the wear target character. */
-  presetWearTarget(request: unknown): Promise<unknown>;
+  presetWearTarget(request: PresetWearTargetRequest): Promise<ProfileSnapshot>;
   /** Closes the wear target picker without executing. */
-  presetWearCancel(): Promise<unknown>;
+  presetWearCancel(): Promise<ProfileSnapshot>;
   /** Performs a read-only pre-wear check for one preset and target character. */
-  presetWearPreview(request: unknown): Promise<unknown>;
+  presetWearPreview(request: PresetWearPreviewRequest): Promise<PresetWearPreview>;
   /** Executes wear for the open target picker. */
-  presetWearConfirm(): Promise<unknown>;
+  presetWearConfirm(): Promise<ProfileSnapshot>;
   /** Toggles one preset's automatic wear switch. */
-  presetAutoToggle(request: unknown): Promise<unknown>;
+  presetAutoToggle(request: PresetIdRequest): Promise<ProfileSnapshot>;
   /** Opens or closes the scene/team auto-wear condition editor. */
-  presetAutoConfig(request: unknown): Promise<unknown>;
+  presetAutoConfig(request: PresetIdRequest): Promise<ProfileSnapshot>;
   /** Adds the current proxy scene ID to one preset's automation conditions. */
-  presetSceneAddCurrent(request: unknown): Promise<unknown>;
+  presetSceneAddCurrent(request: PresetIdRequest): Promise<ProfileSnapshot>;
   /** Adds a manually entered scene ID to one preset's automation conditions. */
-  presetSceneAdd(request: unknown): Promise<unknown>;
+  presetSceneAdd(request: PresetSceneAddRequest): Promise<ProfileSnapshot>;
   /** Removes one scene ID from one preset's automation conditions. */
-  presetSceneRemove(request: unknown): Promise<unknown>;
+  presetSceneRemove(request: PresetSceneRemoveRequest): Promise<ProfileSnapshot>;
   /** Toggles one teammate in a preset's team condition. */
-  presetTeamToggle(request: unknown): Promise<unknown>;
+  presetTeamToggle(request: PresetTeamToggleRequest): Promise<ProfileSnapshot>;
   /** Clears all teammate conditions for one preset. */
-  presetTeamClear(request: unknown): Promise<unknown>;
-  /** Adds one roster character's default build template as a saved target. */
-  plannerAddTarget(request: unknown): Promise<unknown>;
-  /** Validates and saves one edited build target. */
-  plannerUpdateTarget(request: unknown): Promise<unknown>;
-  /** Enables or disables one build target for optimization runs. */
-  plannerSetTargetEnabled(request: unknown): Promise<unknown>;
-  /** Moves one target up or down in priority order. */
-  plannerMoveTarget(request: unknown): Promise<unknown>;
-  /** Deletes one test-free build target after UI confirmation. */
-  plannerDeleteTarget(request: unknown): Promise<unknown>;
-  /** Adds one simultaneous-use scenario. */
-  plannerAddScenario(request: unknown): Promise<unknown>;
-  /** Updates one simultaneous-use scenario's name and policy. */
-  plannerUpdateScenario(request: unknown): Promise<unknown>;
-  /** Deletes one simultaneous-use scenario. */
-  plannerDeleteScenario(request: unknown): Promise<unknown>;
-  /** Saves one solved build as an offline preset or opens overwrite confirmation. */
-  plannerSavePreset(request: unknown): Promise<unknown>;
-  /** Confirms and writes the pending preset save or overwrite. */
-  plannerSavePresetConfirm(): Promise<unknown>;
-  /** Dismisses the pending preset save confirmation. */
-  plannerSavePresetCancel(): Promise<unknown>;
-  /** Requests cooperative cancellation of the running background optimization. */
-  plannerCancel(): Promise<unknown>;
-  /** Requests cancellation of the running long-horizon resource comparison. */
-  plannerResourceCancel(): Promise<unknown>;
-  /** Reads lightweight progress for the active long-horizon comparison. */
-  plannerResourceProgress(): Promise<unknown>;
-  /** Recomputes immediate elixir and dust recommendations for one target. */
-  plannerResourceRefresh(request: unknown): Promise<unknown>;
-  /** Saves resource budgets, progress calibration and farming assumptions. */
-  plannerResourceSave(request: unknown): Promise<unknown>;
-  /** Runs the H-day natural farming comparison off the UI thread. */
-  plannerResourceLong(request: unknown): Promise<unknown>;
-  /** Runs the multi-demand optimizer and waterfall evaluation off the UI thread. */
-  plannerRun(request: unknown): Promise<unknown>;
-  /** Projects the full growth dashboard for the active UID and plan kinds. */
-  growthDashboard(uid: string): unknown;
-  /** Deletes one saved growth plan for the active bridge database. */
-  growthDelete(kind: string, key: string, uid: string): unknown;
-  /** Lists saved growth plans for one explicit UID and plan kind. */
-  growthPlans(kind: string, uid: string): unknown;
-  /** Filters one growth catalog picker page by name or ID. */
-  growthSearch(kind: string, query: string, page: number): unknown;
-  /** Returns metadata and initial input values for one growth editor item. */
-  growthEditor(kind: string, key: string, uid: string): unknown;
-  /** Calculates requirements, stock gaps and material links for one draft. */
-  growthPreview(request: unknown): unknown;
-  /** Validates and saves one growth plan draft. */
-  growthSave(request: unknown): unknown;
+  presetTeamClear(request: PresetIdRequest): Promise<ProfileSnapshot>;
 }
 
 /** Native owned-character roster and growth-plan service. */

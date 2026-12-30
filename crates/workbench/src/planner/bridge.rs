@@ -7,20 +7,28 @@
 //!
 //! Revision and cache ownership: `docs/architecture/profile-domain.md`.
 
+use super::contracts::{
+    PlannerAddScenarioRequest, PlannerAddTargetRequest, PlannerMoveTargetRequest,
+    PlannerResourceLongRequest, PlannerResourceProgress, PlannerResourceRefreshRequest,
+    PlannerResourceSaveRequest, PlannerRunRequest, PlannerSavePresetRequest,
+    PlannerScenarioIdRequest, PlannerTargetEnabledRequest, PlannerTargetIdRequest,
+    PlannerUpdateScenarioRequest, PlannerUpdateTargetRequest, request_json,
+    resource_progress_for_state,
+};
 use super::{
     PlannerUiState, ResourceLongRequest, RunRequest, add_scenario, add_target, apply_action_result,
     begin_resource_long, begin_run, cancel_save, confirm_save, delete_scenario, delete_target,
-    empty_snapshot_json, evaluate_blocking, move_target, prepare_resource_long, prepare_run,
-    refresh_resource, resource_progress_json, run_blocking, save_preset, save_resource,
-    set_target_enabled, store_resource_error, store_resource_long, store_resource_long_error,
-    store_run, store_run_error, update_scenario, update_target,
+    evaluate_blocking, move_target, prepare_resource_long, prepare_run, refresh_resource,
+    run_blocking, save_preset, save_resource, set_target_enabled, store_resource_error,
+    store_resource_long, store_resource_long_error, store_run, store_run_error, update_scenario,
+    update_target,
 };
 use crate::error_text::Notice;
 use crate::local_db::LocalDb;
-use crate::profile_bridge::{ProfileBridge, current_snapshot, with_bridge};
+use crate::profile::contracts::ProfileSnapshot;
+use crate::profile_bridge::{ProfileBridge, empty_snapshot, with_bridge};
 use artifact_engine::{FarmControl, FarmProgress, ResourceEngine};
 use nsh_core::prelude::*;
-use serde_json::{Value, json};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -62,7 +70,7 @@ fn with_planner_action(
 }
 
 /// Executes one planner action against the shared bridge snapshot seam.
-fn run_planner_action(action: impl FnOnce(&ProfileBridge)) -> Value {
+fn run_planner_action(action: impl FnOnce(&ProfileBridge)) -> ProfileSnapshot {
     with_bridge(action)
 }
 
@@ -77,13 +85,12 @@ pub struct NativePlanner;
 )]
 impl NativePlanner {
     /// Adds one roster character's default build template as a saved target.
-    pub(crate) fn add_target(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn add_target(
+        request: PlannerAddTargetRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
-            let identity = request
-                .get("identity")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+            let identity = request.identity;
             with_planner_action(bridge, true, move |db, uid, data, _| {
                 add_target(db, uid, data, &identity)
             });
@@ -91,26 +98,26 @@ impl NativePlanner {
     }
 
     /// Validates and saves one edited build target.
-    pub(crate) fn update_target(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn update_target(
+        request: PlannerUpdateTargetRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
+            let value = request_json(&request);
             with_planner_action(bridge, true, move |db, uid, _, _| {
-                update_target(db, uid, &request)
+                update_target(db, uid, &value)
             });
         })
     }
 
     /// Enables or disables one build target for optimization runs.
-    pub(crate) fn set_target_enabled(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn set_target_enabled(
+        request: PlannerTargetEnabledRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
-            let target_id = request
-                .get("targetId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let enabled = request
-                .get("enabled")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
+            let target_id = request.target_id;
+            let enabled = request.enabled;
             with_planner_action(bridge, true, move |db, uid, _, _| {
                 set_target_enabled(db, uid, &target_id, enabled)
             });
@@ -118,18 +125,13 @@ impl NativePlanner {
     }
 
     /// Moves one target up or down in priority order.
-    pub(crate) fn move_target(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn move_target(
+        request: PlannerMoveTargetRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
-            let target_id = request
-                .get("targetId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let direction = request
-                .get("direction")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+            let target_id = request.target_id;
+            let direction = request.direction;
             with_planner_action(bridge, true, move |db, uid, _, _| {
                 move_target(db, uid, &target_id, &direction)
             });
@@ -137,13 +139,12 @@ impl NativePlanner {
     }
 
     /// Deletes one test-free build target after UI confirmation.
-    pub(crate) fn delete_target(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn delete_target(
+        request: PlannerTargetIdRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
-            let target_id = request
-                .get("targetId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+            let target_id = request.target_id;
             with_planner_action(bridge, true, move |db, uid, _, _| {
                 delete_target(db, uid, &target_id)
             });
@@ -151,31 +152,38 @@ impl NativePlanner {
     }
 
     /// Adds one simultaneous-use scenario.
-    pub(crate) fn add_scenario(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn add_scenario(
+        request: PlannerAddScenarioRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
+            let value = request_json(&request);
             with_planner_action(bridge, true, move |db, uid, _, _| {
-                add_scenario(db, uid, &request)
+                add_scenario(db, uid, &value)
             });
         })
     }
 
     /// Updates one simultaneous-use scenario's name and policy.
-    pub(crate) fn update_scenario(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn update_scenario(
+        request: PlannerUpdateScenarioRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
+            let value = request_json(&request);
             with_planner_action(bridge, true, move |db, uid, _, _| {
-                update_scenario(db, uid, &request)
+                update_scenario(db, uid, &value)
             });
         })
     }
 
     /// Deletes one simultaneous-use scenario.
-    pub(crate) fn delete_scenario(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn delete_scenario(
+        request: PlannerScenarioIdRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
-            let scenario_id = request
-                .get("scenarioId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+            let scenario_id = request.scenario_id;
             with_planner_action(bridge, true, move |db, uid, _, _| {
                 delete_scenario(db, uid, &scenario_id)
             });
@@ -183,10 +191,14 @@ impl NativePlanner {
     }
 
     /// Saves one solved build as an offline preset or opens overwrite confirmation.
-    pub(crate) fn save_preset(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn save_preset(
+        request: PlannerSavePresetRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
+            let value = request_json(&request);
             with_planner_action(bridge, false, move |db, uid, data, state| {
-                save_preset(db, state, uid, data, &request)
+                save_preset(db, state, uid, data, &value)
             });
             bridge
                 .auto_wear_session()
@@ -195,7 +207,7 @@ impl NativePlanner {
     }
 
     /// Confirms and writes the pending preset save or overwrite.
-    pub(crate) fn save_preset_confirm(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn save_preset_confirm(_cx: &mut ModuleCx) -> ProfileSnapshot {
         run_planner_action(|bridge| {
             with_planner_action(bridge, false, move |db, uid, _, state| {
                 confirm_save(db, state, uid)
@@ -207,7 +219,7 @@ impl NativePlanner {
     }
 
     /// Dismisses the pending preset save confirmation.
-    pub(crate) fn save_preset_cancel(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn save_preset_cancel(_cx: &mut ModuleCx) -> ProfileSnapshot {
         run_planner_action(|bridge| {
             bridge.invalidate_planner_revision();
             bridge.with_planner(cancel_save);
@@ -215,31 +227,37 @@ impl NativePlanner {
     }
 
     /// Requests cooperative cancellation of the running background optimization.
-    pub(crate) fn cancel(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn cancel(_cx: &mut ModuleCx) -> ProfileSnapshot {
         if let Some(bridge) = ProfileBridge::current() {
             bridge.with_planner(|state| state.request_cancel());
         }
-        current_snapshot()
+        crate::profile_bridge::current_snapshot()
     }
 
     /// Requests cancellation of the running long-horizon resource comparison.
-    pub(crate) fn resource_cancel(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn resource_cancel(_cx: &mut ModuleCx) -> ProfileSnapshot {
         if let Some(bridge) = ProfileBridge::current() {
             bridge.with_planner(|state| state.request_resource_cancel());
         }
-        current_snapshot()
+        crate::profile_bridge::current_snapshot()
     }
 
     /// Reads lightweight progress for the active long-horizon comparison.
-    pub(crate) fn resource_progress(_cx: &mut ModuleCx) -> Value {
+    pub(crate) fn resource_progress(_cx: &mut ModuleCx) -> PlannerResourceProgress {
         let Some(bridge) = ProfileBridge::current() else {
-            return json!({ "active": false, "progress": 0.0 });
+            return PlannerResourceProgress {
+                active: false,
+                progress: 0.0,
+            };
         };
-        bridge.with_planner(|state| resource_progress_json(state))
+        bridge.with_planner(|state| resource_progress_for_state(state))
     }
 
     /// Recomputes immediate elixir and dust recommendations for one target.
-    pub(crate) fn resource_refresh(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn resource_refresh(
+        request: PlannerResourceRefreshRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
             bridge.invalidate_planner_revision();
             let context = planner_context(bridge);
@@ -257,8 +275,9 @@ impl NativePlanner {
                     return;
                 }
             };
+            let value = request_json(&request);
             bridge.with_planner(|state| {
-                let result = refresh_resource(&db, state, &uid, &request);
+                let result = refresh_resource(&db, state, &uid, &value);
                 if let Err(error) = result {
                     store_resource_error(state, &uid, error);
                 }
@@ -267,7 +286,10 @@ impl NativePlanner {
     }
 
     /// Saves resource budgets, progress calibration and farming assumptions.
-    pub(crate) fn resource_save(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn resource_save(
+        request: PlannerResourceSaveRequest,
+        _cx: &mut ModuleCx,
+    ) -> ProfileSnapshot {
         run_planner_action(|bridge| {
             bridge.invalidate_planner_revision();
             let context = planner_context(bridge);
@@ -285,8 +307,9 @@ impl NativePlanner {
                     return;
                 }
             };
+            let value = request_json(&request);
             bridge.with_planner(|state| {
-                let result = save_resource(&db, state, &uid, &request);
+                let result = save_resource(&db, state, &uid, &value);
                 if let Err(error) = &result {
                     store_resource_error(state, &uid, error.clone());
                 }
@@ -296,24 +319,25 @@ impl NativePlanner {
     }
 
     /// Runs the multi-demand optimizer and waterfall evaluation off the UI thread.
-    pub(crate) async fn run(request: Value) -> Value {
+    pub(crate) async fn run(request: PlannerRunRequest) -> ProfileSnapshot {
         let Some(bridge) = ProfileBridge::current() else {
-            return empty_snapshot_json();
+            return empty_snapshot();
         };
         bridge.invalidate_planner_revision();
         let Some(uid) = bridge.active_uid() else {
-            return bridge.snapshot_value();
+            return bridge.snapshot();
         };
         let Some(db) = bridge.database().ok() else {
             bridge
                 .with_planner(|state| store_run_error(state, &uid, "本机数据暂不可用".to_owned()));
-            return bridge.snapshot_value();
+            return bridge.snapshot();
         };
-        let run_request = match prepare_run(&db, &uid, &request) {
+        let value = request_json(&request);
+        let run_request = match prepare_run(&db, &uid, &value) {
             Ok(request) => request,
             Err(error) => {
                 bridge.with_planner(|state| store_run_error(state, &uid, error));
-                return bridge.snapshot_value();
+                return bridge.snapshot();
             }
         };
         let cancel = Arc::new(AtomicBool::new(false));
@@ -334,7 +358,7 @@ impl NativePlanner {
         bridge.invalidate_planner_revision();
         let current_uid = bridge.active_uid();
         if current_uid.as_deref() != Some(run_uid.as_str()) {
-            return bridge.snapshot_value();
+            return bridge.snapshot();
         }
         bridge.with_planner(|state| match result {
             Ok(Ok(evaluation)) => {
@@ -344,34 +368,32 @@ impl NativePlanner {
                 store_run_error(state, &run_uid, error);
             }
         });
-        bridge.snapshot_value()
+        bridge.snapshot()
     }
 
     /// Runs the H-day natural farming comparison off the UI thread.
-    pub(crate) async fn resource_long(request: Value) -> Value {
+    pub(crate) async fn resource_long(request: PlannerResourceLongRequest) -> ProfileSnapshot {
         let Some(bridge) = ProfileBridge::current() else {
-            return empty_snapshot_json();
+            return empty_snapshot();
         };
         bridge.invalidate_planner_revision();
         let Some(uid) = bridge.active_uid() else {
-            return bridge.snapshot_value();
+            return bridge.snapshot();
         };
         let Some(db) = bridge.database().ok() else {
             bridge.with_planner(|state| {
                 store_resource_long_error(state, &uid, "本机数据暂不可用".to_owned());
             });
-            return bridge.snapshot_value();
+            return bridge.snapshot();
         };
-        let target_id = request
-            .get("targetId")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        let target_id = Some(request.target_id.clone());
+        let value = request_json(&request);
         let long_request =
-            match bridge.with_planner(|state| prepare_resource_long(&db, state, &uid, &request)) {
+            match bridge.with_planner(|state| prepare_resource_long(&db, state, &uid, &value)) {
                 Ok(long_request) => long_request,
                 Err(error) => {
                     bridge.with_planner(|state| store_resource_long_error(state, &uid, error));
-                    return bridge.snapshot_value();
+                    return bridge.snapshot();
                 }
             };
         let cancel = Arc::new(AtomicBool::new(false));
@@ -410,7 +432,7 @@ impl NativePlanner {
         bridge.invalidate_planner_revision();
         let current_uid = bridge.active_uid();
         if current_uid.as_deref() != Some(run_uid.as_str()) {
-            return bridge.snapshot_value();
+            return bridge.snapshot();
         }
         bridge.with_planner(|state| match result {
             Ok(Ok(plan)) => {
@@ -420,6 +442,6 @@ impl NativePlanner {
                 store_resource_long_error(state, &run_uid, error);
             }
         });
-        bridge.snapshot_value()
+        bridge.snapshot()
     }
 }

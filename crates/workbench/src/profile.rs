@@ -7,6 +7,7 @@ use chrono::{DateTime, FixedOffset, Utc};
 pub use genshin_go_core::model::{Profile, VerifiedAccount, validate_uid};
 
 pub(crate) mod cache;
+pub(crate) mod contracts;
 pub(crate) mod projection;
 pub(crate) mod view;
 

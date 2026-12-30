@@ -49,15 +49,6 @@ import { openEncyclopediaDetail } from "../encyclopedia/navigation";
 import type { PageKey } from "../shell/navigation";
 import { pushNotification } from "../shell/notifications";
 import {
-  growthDashboard,
-  growthDelete,
-  growthEditor,
-  growthPlans,
-  growthPreview,
-  growthSave,
-  growthSearch,
-} from "./bridge";
-import {
   ProfileAvatar,
   ProfileIcon,
   ProfileItemImage,
@@ -65,25 +56,9 @@ import {
   ProfileSectionCard,
   iconLabel,
 } from "./parts";
-import type {
-  GrowthDashboardCraft,
-  GrowthDashboardPlan,
-  GrowthDashboardResponse,
-  GrowthExperience,
-  GrowthKind,
-  GrowthPlansResponse,
-  GrowthPreviewResponse,
-  GrowthSearchItem,
-  GrowthSearchResponse,
-  GrowthStock,
-  GrowthSummaryRow,
-  IconRef,
-  MaterialLink,
-  MaterialRow,
-  ProfileNotice,
-  ProfileSnapshot,
-  RosterCard,
-} from "./types";
+import { NativeGrowth } from "genshin-go/native";
+import type { GrowthKind, IconRef, ProfileNotice } from "./types";
+import type { GrowthDashboardCraft, GrowthDashboardPlan, GrowthDashboardResponse, GrowthExperience, GrowthPlansResponse, GrowthPreviewResponse, GrowthSearchItem, GrowthSearchResponse, GrowthStock, GrowthSummaryRow, MaterialLink, MaterialRow, ProfileSnapshot, RosterCard } from "genshin-go/native";
 
 interface GrowthPanelProps {
   snapshot: () => ProfileSnapshot;
@@ -205,7 +180,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
   effect(() => {
     if (!active()) return;
     const snap = props.snapshot();
-    const uid = snap.activeUid;
+    const uid = snap.activeUid ?? null;
     const key = uid
       ? `${uid}|${snap.roleData.growth}|${snap.roleData.inventory}|${snap.roleData.roster}`
       : "";
@@ -213,14 +188,14 @@ export function GrowthPanel(props: GrowthPanelProps) {
     loadedKey = key;
     const nextPlans = uid
       ? {
-          character: growthPlans("character", uid),
-          weapon: growthPlans("weapon", uid),
+          character: NativeGrowth.plans("character", uid),
+          weapon: NativeGrowth.plans("weapon", uid),
         }
       : {
           character: emptyPlans("character"),
           weapon: emptyPlans("weapon"),
         };
-    const nextDashboard = uid ? growthDashboard(uid) : { ...dashboard(), ok: true };
+    const nextDashboard = uid ? NativeGrowth.dashboard(uid) : { ...dashboard(), ok: true };
     untracked(() => {
       activeUid.set(uid);
       plans.set(nextPlans);
@@ -246,7 +221,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
     untracked(() => {
       kind.set("character");
       filter.set("all");
-      const response = growthEditor("character", focus, uid);
+      const response = NativeGrowth.editor("character", focus, uid);
       if (response.ok) {
         const cards = props.snapshot().roster.cards;
         const card = cards.find(
@@ -320,7 +295,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
       return { ok: true, items: [], total: 0, page: 0, pageCount: 1 };
     }
     props.snapshot().activeUid;
-    return growthSearch(kind(), queryValue(), searchPage());
+    return NativeGrowth.search(kind(), queryValue(), searchPage());
   });
 
   const planTotal = () => {
@@ -378,7 +353,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
     if (!uid) return null;
     snap.roleData.growth;
     snap.roleData.inventory;
-    return growthPreview({
+    return NativeGrowth.preview({
       uid,
       kind: plan.kind,
       itemKey: plan.key,
@@ -394,7 +369,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
   ) => {
     const uid = activeUid() ?? props.snapshot().activeUid ?? "";
     if (!uid) return;
-    const response = growthEditor(targetKind, key, uid);
+    const response = NativeGrowth.editor(targetKind, key, uid);
     if (!response.ok) {
       notice.set({
         tone: "danger",
@@ -432,10 +407,10 @@ export function GrowthPanel(props: GrowthPanelProps) {
 
   const refreshData = (uid: string) => {
     plans.set({
-      character: growthPlans("character", uid),
-      weapon: growthPlans("weapon", uid),
+      character: NativeGrowth.plans("character", uid),
+      weapon: NativeGrowth.plans("weapon", uid),
     });
-    dashboard.set(growthDashboard(uid));
+    dashboard.set(NativeGrowth.dashboard(uid));
   };
 
   const updateField = (
@@ -546,7 +521,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
         String(card.talents[1] ?? 1),
         String(card.talents[2] ?? 1),
       ];
-      const response = await growthSave({
+      const response = await NativeGrowth.save({
         uid,
         kind: "character",
         itemKey: plan.key,
@@ -589,7 +564,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
     const plan = selected();
     const uid = activeUid() ?? props.snapshot().activeUid ?? "";
     if (!plan || !uid) return;
-    const response = await growthSave({
+    const response = await NativeGrowth.save({
       uid,
       kind: plan.kind,
       itemKey: plan.key,
@@ -614,7 +589,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
     const plan = deletingPlan();
     const uid = activeUid() ?? props.snapshot().activeUid ?? "";
     if (!plan || !uid) return;
-    const response = await growthDelete(uid, plan.kind, plan.key);
+    const response = await NativeGrowth.delete(plan.kind, plan.key, uid);
     if (response.ok) {
       refreshData(uid);
       if (selected()?.kind === plan.kind && selected()?.key === plan.key) {
@@ -641,7 +616,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
 
   const dayFull = (index: number): string => {
     const names = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-    return daysName(dashboard().today.weekdayLabel, index, names);
+    return daysName(dashboard().today.weekdayLabel ?? undefined, index, names);
   };
 
   const summaryRows = () => {
@@ -1200,7 +1175,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
                                     testId: `growth-summary-${row().id}`,
                                     craft: row().craft as GrowthDashboardCraft,
                                     targetName: row().name,
-                                    targetIcon: row().icon,
+                                    targetIcon: row().icon ?? null,
                                     targetRarity: row().rarity,
                                   },
                                   anchor,
@@ -1259,7 +1234,7 @@ export function GrowthPanel(props: GrowthPanelProps) {
                                     testId: `growth-summary-${row().id}`,
                                     craft: row().craft as GrowthDashboardCraft,
                                     targetName: row().name,
-                                    targetIcon: row().icon,
+                                    targetIcon: row().icon ?? null,
                                     targetRarity: row().rarity,
                                   },
                                   anchor,
@@ -1483,7 +1458,7 @@ function PlanEntryView(props: {
   );
 }
 
-function unavailableStock(stock: GrowthStock | undefined): GrowthStock | null {
+function unavailableStock(stock: GrowthStock | null | undefined): GrowthStock | null {
   if (!stock) return null;
   return stock.state === "available" ? null : stock;
 }

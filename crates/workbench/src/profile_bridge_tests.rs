@@ -22,6 +22,18 @@ use crate::role_data::{DataRevision, RoleDataChanges, RoleDataRevisions};
 use crate::roster::{Character, Talent};
 use nsh_core::element::{Runtime, create_root};
 use serde_json::json;
+
+fn json_value<T: nsh_core::element::JsValue>(value: &T) -> Value {
+    nsh_core::element::to_json(value).unwrap_or(Value::Null)
+}
+
+fn with_bridge_json(change: impl FnOnce(&ProfileBridge)) -> Value {
+    json_value(&with_bridge(change))
+}
+
+fn growth_dashboard(uid: &str) -> Value {
+    json_value(&NativeGrowth::dashboard(uid.to_owned()))
+}
 use std::{
     collections::BTreeMap,
     ops::Deref,
@@ -316,8 +328,8 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
             assert_eq!(first_card["artifactSet"]["icon"]["kind"], "artifact");
 
             reset_store_metrics();
-            let again = bridge.snapshot();
-            assert_eq!(again, primed);
+            let again = json_value(&bridge.snapshot());
+            assert_eq!(again, json_value(&profile_snapshot_from_value(&primed)));
             let hit_store = genshin_go_core::test_metrics::snapshot();
             assert_eq!(hit_store.connections, 0, "{hit_store:?}");
             assert_eq!(hit_store.rows, 0, "{hit_store:?}");
@@ -327,7 +339,7 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
             for identity in [&identity0, &identity1, &identity0] {
                 reset_store_metrics();
                 let start = Instant::now();
-                last = with_bridge(|bridge| {
+                last = with_bridge_json(|bridge| {
                     *bridge.0.selected.borrow_mut() = Some(identity.clone());
                 });
                 let elapsed = start.elapsed();
@@ -398,7 +410,7 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
 
             reset_store_metrics();
             let back_start = Instant::now();
-            let back = with_bridge(|bridge| {
+            let back = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = None;
             });
             let back_elapsed = back_start.elapsed();
@@ -441,7 +453,7 @@ fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String>
         profile(UID_A),
         |bridge, _profile, revisions, _enc| {
             bridge.prime_cache();
-            let selected = with_bridge(|bridge| {
+            let selected = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
             });
             assert_eq!(selected["detail"]["weapon"]["key"], "MistsplitterReforged");
@@ -457,7 +469,7 @@ fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String>
             .ok_or_else(|| "roster update was rejected".to_owned())?;
             revisions.notify(changes(true, false, false));
             reset_store_metrics();
-            let snapshot = bridge.snapshot();
+            let snapshot = json_value(&bridge.snapshot());
             let store = genshin_go_core::test_metrics::snapshot();
             assert_eq!(
                 snapshot["roster"]["cards"].as_array().map(Vec::len),
@@ -466,7 +478,7 @@ fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String>
             assert_eq!(snapshot["detail"]["identity"], "1001");
             assert_eq!(store.json_decodes, 1, "{store:?}");
             reset_store_metrics();
-            let repeated = bridge.snapshot();
+            let repeated = json_value(&bridge.snapshot());
             assert_eq!(repeated, snapshot);
             assert_eq!(
                 store_connection_count(),
@@ -482,7 +494,7 @@ fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String>
             )?;
             revisions.notify(changes(false, false, true));
             reset_store_metrics();
-            let snapshot = bridge.snapshot();
+            let snapshot = json_value(&bridge.snapshot());
             let store = genshin_go_core::test_metrics::snapshot();
             assert_eq!(snapshot["detail"]["weapon"]["key"], "StaffOfHoma");
             assert_eq!(
@@ -491,7 +503,7 @@ fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String>
             );
             assert_eq!(store.json_decodes, 2, "{store:?}");
             reset_store_metrics();
-            let repeated = bridge.snapshot();
+            let repeated = json_value(&bridge.snapshot());
             assert_eq!(repeated, snapshot);
             assert_eq!(
                 store_connection_count(),
@@ -499,13 +511,13 @@ fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String>
                 "unchanged snapshot must hit caches"
             );
 
-            let edited = with_bridge(|bridge| bridge.open_create("1001", "KamisatoAyaka"));
+            let edited = with_bridge_json(|bridge| bridge.open_create("1001", "KamisatoAyaka"));
             assert_eq!(
                 edited["detail"]["presets"]["editor"]["title"],
                 "新建圣遗物预设 · 神里绫华"
             );
             reset_store_metrics();
-            let repeated = bridge.snapshot();
+            let repeated = json_value(&bridge.snapshot());
             assert_eq!(repeated, edited);
             assert_eq!(
                 store_connection_count(),
@@ -554,7 +566,7 @@ fn uid_switch_clears_selected_and_reloads_caches() -> Result<(), String> {
         initial,
         |bridge, profile_signal, _revisions, _enc| {
             bridge.prime_cache();
-            let selected = with_bridge(|bridge| {
+            let selected = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
             });
             assert_eq!(selected["detail"]["identity"], "1001");
@@ -563,7 +575,7 @@ fn uid_switch_clears_selected_and_reloads_caches() -> Result<(), String> {
                 profile.active_uid = Some(UID_B.to_owned());
             });
             reset_store_metrics();
-            let switched = bridge.snapshot();
+            let switched = json_value(&bridge.snapshot());
             let store = genshin_go_core::test_metrics::snapshot();
             assert_eq!(switched["activeUid"], UID_B);
             assert!(switched["detail"].is_null());
@@ -575,7 +587,7 @@ fn uid_switch_clears_selected_and_reloads_caches() -> Result<(), String> {
             assert_eq!(store.json_decodes, 3, "{store:?}");
 
             reset_store_metrics();
-            let detail = with_bridge(|bridge| {
+            let detail = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("2001".to_owned());
             });
             let store = genshin_go_core::test_metrics::snapshot();
@@ -617,7 +629,7 @@ fn empty_inventory_empty_roster_and_no_uid_project_safely() -> Result<(), String
             assert_eq!(prime_store.json_decodes, 1, "{prime_store:?}");
 
             reset_store_metrics();
-            let detail = with_bridge(|bridge| {
+            let detail = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
             });
             let store = genshin_go_core::test_metrics::snapshot();
@@ -632,12 +644,12 @@ fn empty_inventory_empty_roster_and_no_uid_project_safely() -> Result<(), String
             profile_signal.update(|profile| {
                 profile.active_uid = Some(UID_NO_ROSTER.to_owned());
             });
-            let empty = bridge.snapshot();
+            let empty = json_value(&bridge.snapshot());
             assert_eq!(empty["activeUid"], UID_NO_ROSTER);
             assert_eq!(empty["roster"]["state"], "empty");
             assert_eq!(empty["roster"]["cards"], json!([]));
             assert!(empty["detail"].is_null());
-            let missing = with_bridge(|bridge| {
+            let missing = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("9999".to_owned());
             });
             assert!(missing["detail"].is_null());
@@ -645,7 +657,7 @@ fn empty_inventory_empty_roster_and_no_uid_project_safely() -> Result<(), String
             profile_signal.update(|profile| {
                 profile.active_uid = None;
             });
-            let no_uid = bridge.snapshot();
+            let no_uid = json_value(&bridge.snapshot());
             assert_eq!(no_uid["activeUid"], Value::Null);
             assert_eq!(no_uid["roster"]["state"], "noUid");
             assert_eq!(no_uid["planner"]["state"], "noUid");
@@ -684,50 +696,62 @@ fn growth_dashboard_reuses_revision_cache_and_invalidates_on_mutation() -> Resul
         profile(UID_A),
         |bridge, _profile, revisions, _enc| {
             reset_store_metrics();
-            let first = NativeGrowth::dashboard(UID_A.to_owned());
+            let first = growth_dashboard(UID_A);
             assert_eq!(first["ok"], true);
             let first_store = genshin_go_core::test_metrics::snapshot();
             assert!(first_store.connections > 0, "{first_store:?}");
             assert!(first_store.rows >= 300, "{first_store:?}");
 
             reset_store_metrics();
-            let second = NativeGrowth::dashboard(UID_A.to_owned());
+            let second = growth_dashboard(UID_A);
             assert_eq!(first, second);
             let hit_store = genshin_go_core::test_metrics::snapshot();
             assert_eq!(hit_store.connections, 0, "{hit_store:?}");
             assert_eq!(hit_store.rows, 0, "{hit_store:?}");
             assert_eq!(hit_store.json_decodes, 0, "{hit_store:?}");
 
-            let saved = crate::growth::bridge::save_plan(&json!({
-                "uid": UID_A,
-                "kind": "character",
-                "itemKey": "10000021",
-                "current": ["1", "0", "1", "1", "1"],
-                "target": ["2", "0", "1", "1", "1"],
-            }));
+            let saved = json_value(&crate::growth::bridge::save_plan(
+                &crate::growth::contracts::GrowthSaveRequest {
+                    uid: UID_A.to_owned(),
+                    kind: crate::growth::contracts::GrowthKind::Character,
+                    item_key: "10000021".to_owned(),
+                    current: ["1", "0", "1", "1", "1"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                    target: ["2", "0", "1", "1", "1"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                },
+            ));
             assert_eq!(saved["ok"], true, "{saved}");
             assert_eq!(revisions.stamp().growth, 1);
             reset_store_metrics();
-            let snapshot = bridge.snapshot();
+            let snapshot = json_value(&bridge.snapshot());
             assert_eq!(snapshot["counts"]["growth"], 1);
             assert!(store_connection_count() > 0);
-            let dashboard = NativeGrowth::dashboard(UID_A.to_owned());
+            let dashboard = growth_dashboard(UID_A);
             assert_eq!(dashboard["ok"], true);
             assert_eq!(
                 dashboard["plans"]["character"].as_array().map(Vec::len),
                 Some(1)
             );
             reset_store_metrics();
-            let dashboard_hit = NativeGrowth::dashboard(UID_A.to_owned());
+            let dashboard_hit = growth_dashboard(UID_A);
             assert_eq!(dashboard, dashboard_hit);
             assert_eq!(store_connection_count(), 0);
 
-            let deleted = crate::growth::bridge::delete_plan("character", "10000021", UID_A);
+            let deleted = json_value(&crate::growth::bridge::delete_plan(
+                "character",
+                "10000021",
+                UID_A,
+            ));
             assert_eq!(deleted["ok"], true, "{deleted}");
             assert_eq!(revisions.stamp().growth, 2);
-            let snapshot = bridge.snapshot();
+            let snapshot = json_value(&bridge.snapshot());
             assert_eq!(snapshot["counts"]["growth"], 0);
-            let dashboard = NativeGrowth::dashboard(UID_A.to_owned());
+            let dashboard = growth_dashboard(UID_A);
             assert_eq!(
                 dashboard["plans"]["character"].as_array().map(Vec::len),
                 Some(0)
@@ -774,13 +798,13 @@ fn preset_mutations_refresh_projection_and_reuse_cache() -> Result<(), String> {
         profile(UID_A),
         |bridge, _profile, _revisions, _enc| {
             bridge.prime_cache();
-            let initial = with_bridge(|bridge| {
+            let initial = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
             });
             assert_eq!(initial["counts"]["presets"], 0);
             assert_eq!(initial["detail"]["presets"]["cards"], json!([]));
             reset_store_metrics();
-            assert_eq!(bridge.snapshot(), initial);
+            assert_eq!(json_value(&bridge.snapshot()), initial);
             assert_eq!(store_connection_count(), 0);
 
             let binding = PresetSlotBinding {
@@ -805,7 +829,7 @@ fn preset_mutations_refresh_projection_and_reuse_cache() -> Result<(), String> {
             )?;
             bridge.0.auto_wear.notify_preset_automation_changed();
             reset_store_metrics();
-            let added = bridge.snapshot();
+            let added = json_value(&bridge.snapshot());
             assert!(store_connection_count() > 0);
             assert_eq!(added["counts"]["presets"], 1);
             assert_eq!(
@@ -813,20 +837,20 @@ fn preset_mutations_refresh_projection_and_reuse_cache() -> Result<(), String> {
                 Some(1)
             );
             reset_store_metrics();
-            assert_eq!(bridge.snapshot(), added);
+            assert_eq!(json_value(&bridge.snapshot()), added);
             assert_eq!(store_connection_count(), 0);
 
             crate::presets::update_preset(&temp, UID_A, preset_id, "缓存预设·改", &[binding])?;
             bridge.0.auto_wear.notify_preset_automation_changed();
             reset_store_metrics();
-            let renamed = bridge.snapshot();
+            let renamed = json_value(&bridge.snapshot());
             assert!(store_connection_count() > 0);
             assert_eq!(
                 renamed["detail"]["presets"]["cards"][0]["name"],
                 "缓存预设·改"
             );
             reset_store_metrics();
-            assert_eq!(bridge.snapshot(), renamed);
+            assert_eq!(json_value(&bridge.snapshot()), renamed);
             assert_eq!(store_connection_count(), 0);
             Ok(())
         },
@@ -857,7 +881,7 @@ fn data_pack_hot_update_refreshes_projection_and_invalidates_cache() -> Result<(
         profile(UID_A),
         |bridge, _profile, revisions, encyclopedia| {
             bridge.prime_cache();
-            let initial = with_bridge(|bridge| {
+            let initial = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
             });
             let initial_name = initial["detail"]["name"]
@@ -869,7 +893,7 @@ fn data_pack_hot_update_refreshes_projection_and_invalidates_cache() -> Result<(
 
             encyclopedia.install_pack_for_test(replacement);
             reset_store_metrics();
-            let updated = bridge.snapshot();
+            let updated = json_value(&bridge.snapshot());
             assert!(
                 store_connection_count() > 0,
                 "data revision must miss caches"
@@ -881,7 +905,7 @@ fn data_pack_hot_update_refreshes_projection_and_invalidates_cache() -> Result<(
                 DataRevision::Pack(encyclopedia.revision())
             );
             reset_store_metrics();
-            let repeated = bridge.snapshot();
+            let repeated = json_value(&bridge.snapshot());
             assert_eq!(repeated, updated);
             assert_eq!(
                 store_connection_count(),
@@ -1080,14 +1104,14 @@ fn revision_matrix_invalidates_each_cache_family_by_dependency() -> Result<(), S
         |bridge, _profile, revisions, encyclopedia| {
             let _ = ArtifactAnalysis::revision_key();
             bridge.prime_cache();
-            let _ = with_bridge(|bridge| {
+            let _ = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
             });
-            let _ = NativeGrowth::dashboard(UID_A.to_owned());
+            let _ = growth_dashboard(UID_A);
 
             reset_store_metrics();
-            let base = bridge.snapshot();
-            assert_eq!(bridge.snapshot(), base);
+            let base = json_value(&bridge.snapshot());
+            assert_eq!(json_value(&bridge.snapshot()), base);
             assert_eq!(
                 store_connection_count(),
                 0,
@@ -1117,23 +1141,23 @@ fn revision_matrix_invalidates_each_cache_family_by_dependency() -> Result<(), S
                 "growth edits must keep enhance cache"
             );
             reset_store_metrics();
-            let growth_changed = bridge.snapshot();
+            let growth_changed = json_value(&bridge.snapshot());
             assert!(
                 store_connection_count() > 0,
                 "counts cache must miss on growth revision"
             );
             assert_eq!(growth_changed["detail"], base["detail"]);
             reset_store_metrics();
-            assert_eq!(bridge.snapshot(), growth_changed);
+            assert_eq!(json_value(&bridge.snapshot()), growth_changed);
             assert_eq!(store_connection_count(), 0);
             reset_store_metrics();
-            let _ = NativeGrowth::dashboard(UID_A.to_owned());
+            let _ = growth_dashboard(UID_A);
             assert!(
                 store_connection_count() > 0,
                 "growth dashboard must miss on growth revision"
             );
             reset_store_metrics();
-            let _ = NativeGrowth::dashboard(UID_A.to_owned());
+            let _ = growth_dashboard(UID_A);
             assert_eq!(store_connection_count(), 0);
 
             revisions.notify(RoleDataChanges::presets_only());
@@ -1144,14 +1168,14 @@ fn revision_matrix_invalidates_each_cache_family_by_dependency() -> Result<(), S
             );
             assert!(enhance.get(UID_A, 1).is_some());
             reset_store_metrics();
-            let preset_changed = bridge.snapshot();
+            let preset_changed = json_value(&bridge.snapshot());
             assert!(
                 store_connection_count() > 0,
                 "detail/counts caches must miss on presets revision"
             );
             assert_eq!(preset_changed["roster"], base["roster"]);
             reset_store_metrics();
-            assert_eq!(bridge.snapshot(), preset_changed);
+            assert_eq!(json_value(&bridge.snapshot()), preset_changed);
             assert_eq!(store_connection_count(), 0);
 
             revisions.notify(RoleDataChanges::planner_only());
@@ -1166,14 +1190,14 @@ fn revision_matrix_invalidates_each_cache_family_by_dependency() -> Result<(), S
                 "planner revision must invalidate enhance"
             );
             reset_store_metrics();
-            let planner_changed = bridge.snapshot();
+            let planner_changed = json_value(&bridge.snapshot());
             assert!(
                 store_connection_count() > 0,
                 "planner cache must miss on planner revision"
             );
             assert_eq!(planner_changed["detail"], preset_changed["detail"]);
             reset_store_metrics();
-            assert_eq!(bridge.snapshot(), planner_changed);
+            assert_eq!(json_value(&bridge.snapshot()), planner_changed);
             assert_eq!(store_connection_count(), 0);
 
             triage.insert(cached_analysis_for_test());
@@ -1191,13 +1215,13 @@ fn revision_matrix_invalidates_each_cache_family_by_dependency() -> Result<(), S
             );
             assert!(enhance.get(UID_A, 1).is_none());
             reset_store_metrics();
-            let data_changed = bridge.snapshot();
+            let data_changed = json_value(&bridge.snapshot());
             assert!(
                 store_connection_count() > 0,
                 "data revision must miss profile caches"
             );
             reset_store_metrics();
-            assert_eq!(bridge.snapshot(), data_changed);
+            assert_eq!(json_value(&bridge.snapshot()), data_changed);
             assert_eq!(store_connection_count(), 0);
             Ok(())
         },
@@ -1226,17 +1250,17 @@ fn planner_target_mutation_refreshes_snapshot_and_invalidates_analysis_revision(
         profile(UID_A),
         |bridge, _profile, revisions, _enc| {
             bridge.prime_cache();
-            let _ = with_bridge(|bridge| {
+            let _ = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
             });
-            let before = bridge.snapshot();
+            let before = json_value(&bridge.snapshot());
             assert_eq!(
                 before["planner"]["targets"].as_array().map(Vec::len),
                 Some(0)
             );
             let planner_revision = revisions.stamp().planner;
             reset_store_metrics();
-            let after = with_bridge(|bridge| {
+            let after = with_bridge_json(|bridge| {
                 bridge.invalidate_planner_revision();
                 let Some(uid) = bridge.active_uid() else {
                     return;
@@ -1386,7 +1410,7 @@ fn preset_checklist_and_editor_project_statuses_owner_main_stat_and_automation()
         profile(UID_A),
         |bridge, _profile, _revisions, _enc| {
             bridge.prime_cache();
-            let snapshot = with_bridge(|bridge| {
+            let snapshot = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
             });
             let card = &snapshot["detail"]["presets"]["cards"][0];
@@ -1433,7 +1457,7 @@ fn preset_checklist_and_editor_project_statuses_owner_main_stat_and_automation()
             assert_eq!(card["automation"]["globalHint"], "等待首页全局总开关开启");
             assert_eq!(card["automation"]["enabledLabel"], "已开启");
 
-            let created = with_bridge(|bridge| {
+            let created = with_bridge_json(|bridge| {
                 bridge.open_create("1001", "Traveler");
             });
             let editor = &created["detail"]["presets"]["editor"];
@@ -1459,7 +1483,7 @@ fn preset_checklist_and_editor_project_statuses_owner_main_stat_and_automation()
 
             let preset = crate::presets::read_preset(&temp, UID_A, preset_id)?
                 .ok_or_else(|| "missing saved preset".to_owned())?;
-            let edited = with_bridge(|bridge| {
+            let edited = with_bridge_json(|bridge| {
                 bridge.open_edit(&preset, "Traveler");
             });
             let editor = &edited["detail"]["presets"]["editor"];
@@ -1521,7 +1545,7 @@ fn preset_checklist_uses_agent_artifacts_for_borrow_ready_mismatch_and_missing()
         Rc::new(ConnectedPort { artifacts }),
         |bridge, _profile, _revisions, _enc| {
             bridge.prime_cache();
-            let snapshot = with_bridge(|bridge| {
+            let snapshot = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = Some("1001".to_owned());
             });
             let card = &snapshot["detail"]["presets"]["cards"][0];
@@ -2280,27 +2304,27 @@ fn icon_bridge_reports_ready_missing_and_classified_failure_statuses() {
     let ready = crate::icon_bridge::icon_outcome_json(crate::image_cache::ImageOutcome::Cached(
         PathBuf::from("C:\\cache\\a.png"),
     ));
-    assert_eq!(ready["status"], "ready");
-    assert!(ready["path"].as_str().is_some());
-    assert!(ready["reason"].is_null());
+    assert_eq!(ready.status, "ready");
+    assert!(ready.path.as_deref().is_some());
+    assert!(ready.reason.is_none());
 
     let missing = crate::icon_bridge::icon_missing_json("unresolved");
-    assert_eq!(missing["status"], "missing");
-    assert!(missing["path"].is_null());
-    assert_eq!(missing["reason"], "unresolved");
+    assert_eq!(missing.status, "missing");
+    assert!(missing.path.is_none());
+    assert_eq!(missing.reason.as_deref(), Some("unresolved"));
 
     let failed =
         crate::icon_bridge::icon_outcome_json(crate::image_cache::ImageOutcome::Unavailable(
             crate::image_cache::ImageFailure::HttpStatus(404),
         ));
-    assert_eq!(failed["status"], "failed");
-    assert!(failed["path"].is_null());
-    assert_eq!(failed["reason"], "not_found");
+    assert_eq!(failed.status, "failed");
+    assert!(failed.path.is_none());
+    assert_eq!(failed.reason.as_deref(), Some("not_found"));
 
     let offline = crate::icon_bridge::icon_outcome_json(
         crate::image_cache::ImageOutcome::Unavailable(crate::image_cache::ImageFailure::Offline),
     );
-    assert_eq!(offline["reason"], "offline");
+    assert_eq!(offline.reason.as_deref(), Some("offline"));
 }
 
 #[test]

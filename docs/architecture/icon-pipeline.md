@@ -32,7 +32,7 @@
 - 业务桥接（profile / inventory / achievements / encyclopedia / wishes / home）不得新增 `icon()` 端点，不得调用 `ImageCache::open*` 自建第二份缓存，也不得在桥接内复制 `item_icon` 解析规则。
 - `encyclopedia/bridge.rs` 不再持有或打开 `ImageCache`；仅保留资料查询与投影。
 - UI 页面/组件不得自建 `iconPathCache`、`Map<string, string | null>` 或永久缓存 `null` 的临时缓存；不得直接调用 `NativeProfile.icon` / `InventoryBridge.icon` / `AchievementsBridge.icon` / `EncyclopediaBridge.icon` / `NativeWishes.icon` / `NativeHomeGame.dailyNoteIcon`。
-- 不得在生产 `ui/profile/bridge.ts` 留有测试调用计数器；性能观测使用 `iconLoader` 的 fetcher adapter 与夹具指标。
+- 不得在桥接或页面代码中留有测试调用计数器；性能观测使用 `iconLoader` 的 fetcher adapter 与夹具指标。
 - 不得为图标请求回退到未受信 host 或绕过 `ImageCache` 直接发网络请求。
 
 ## 验证与导航
