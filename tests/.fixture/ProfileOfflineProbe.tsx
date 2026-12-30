@@ -4,11 +4,11 @@ import { Text, View, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { FixtureMetrics, ProfileHost } from "genshin-go/native";
 import { ProfilePage } from "../../ui/profile/ProfilePage";
-import { loadProfileIcon, type ProfileIconResult } from "../../ui/profile/bridge";
+import { loadIcon, type IconResult } from "../../ui/iconLoader";
 
 FixtureMetrics.useOfflineProfileFixture();
 
-function summarize(result: ProfileIconResult): string {
+function summarize(result: IconResult): string {
   return result.reason ? `${result.status}:${result.reason}` : result.status;
 }
 
@@ -22,7 +22,7 @@ function Probe() {
         <ProfileHost
           onReady={() => {
             ready.set(true);
-            loadProfileIcon({
+            loadIcon({
               kind: "character",
               key: "Traveler",
               configId: "10000005",

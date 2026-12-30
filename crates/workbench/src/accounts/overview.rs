@@ -191,24 +191,15 @@ impl AccountOverviewSession {
         let avatar_url_signal = self.avatar_url;
         self.page_owner.run(|| {
             spawn(async move {
-                let outcome = cache
-                    .load(
-                        &url,
-                        crate::image_cache::Placeholder::new(
-                            crate::image_cache::ImageCategory::Character,
-                        ),
-                    )
-                    .await;
+                let outcome = cache.load(&url).await;
                 if avatar_url_signal.get_untracked().as_deref() != Some(url.as_str()) {
                     return;
                 }
-                avatar_path_signal.set(if outcome.is_placeholder() {
-                    None
-                } else {
+                avatar_path_signal.set(
                     outcome
                         .cached_path()
-                        .map(|path| path.to_string_lossy().into_owned())
-                });
+                        .map(|path| path.to_string_lossy().into_owned()),
+                );
             });
         });
     }

@@ -15,7 +15,6 @@ use crate::tone::Tone;
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
     error_text::{Notice, danger, local_db},
-    image_cache::ImageCache,
     item_icon,
     launcher::MiyoushePort,
     local_db::{GrantScope, LocalDb},
@@ -48,7 +47,6 @@ pub(crate) struct BridgeServices {
     pub(crate) db: Result<LocalDb, String>,
     pub(crate) revision: Signal<u64>,
     pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
-    pub(crate) image_cache: Option<ImageCache>,
     pub(crate) miyoushe: Rc<dyn MiyoushePort>,
 }
 
@@ -78,7 +76,6 @@ struct InventoryState {
     revision: Option<Signal<u64>>,
     changes: Rc<Cell<u64>>,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
-    image_cache: Option<ImageCache>,
     miyoushe: Rc<dyn MiyoushePort>,
     next_token: Rc<Cell<u64>>,
     pending: Rc<RefCell<Option<PendingImport>>>,
@@ -99,7 +96,6 @@ pub(crate) fn install(services: BridgeServices) {
         revision: Some(services.revision),
         changes: Rc::new(Cell::new(0)),
         encyclopedia: services.encyclopedia,
-        image_cache: services.image_cache,
         miyoushe: services.miyoushe,
         next_token: Rc::new(Cell::new(1)),
         pending: Rc::new(RefCell::new(None)),
@@ -121,7 +117,6 @@ fn bridge() -> InventoryState {
             revision: None,
             changes: Rc::new(Cell::new(0)),
             encyclopedia: None,
-            image_cache: None,
             miyoushe: Rc::new(crate::launcher::NoopMiyoushePort),
             next_token: Rc::new(Cell::new(1)),
             pending: Rc::new(RefCell::new(None)),
@@ -145,16 +140,6 @@ fn notice_json(notice: &Notice) -> Value {
 fn danger_json(message: impl AsRef<str>) -> Value {
     let notice = danger(message);
     notice_json(&notice)
-}
-
-fn parse_icon_category(value: &str) -> Option<EncyclopediaCategory> {
-    match value {
-        "weapons" => Some(EncyclopediaCategory::Weapons),
-        "artifact-sets" => Some(EncyclopediaCategory::ArtifactSets),
-        "materials" => Some(EncyclopediaCategory::Materials),
-        "characters" => Some(EncyclopediaCategory::Characters),
-        _ => None,
-    }
 }
 
 fn reset_triage_settings_for(db: &LocalDb, uid: &str) -> Result<TriageSettings, String> {
@@ -2720,31 +2705,6 @@ impl InventoryBridge {
         }
     }
 
-    /// Loads and caches one official item icon, or returns `null` when unavailable.
-    #[must_use]
-    pub async fn icon(request: Value) -> Option<String> {
-        let bridge = bridge();
-        let data = bridge.encyclopedia.as_ref()?.data().ok()?;
-        let category = parse_icon_category(request.get("category").and_then(Value::as_str)?)?;
-        let key = request.get("key").and_then(Value::as_str)?;
-        let entry = item_icon::resolve_item_entry(&data, category, key)?;
-        let slot = request.get("slot").and_then(Value::as_str);
-        let url = match category {
-            EncyclopediaCategory::ArtifactSets => {
-                item_icon::entry_icon_url_for_slot(&data, entry, slot)
-            }
-            EncyclopediaCategory::Characters => item_icon::character_icon_url(&data, entry, None),
-            _ => item_icon::entry_icon_url(&data, entry),
-        }?;
-        let placeholder = item_icon::placeholder_for_entry(&data, entry);
-        let cache = bridge.image_cache?;
-        cache
-            .load(&url, placeholder)
-            .await
-            .cached_path()
-            .map(|path| path.to_string_lossy().into_owned())
-    }
-
     /// Shows the system file picker for an inventory snapshot or UIAF file.
     #[must_use]
     pub async fn pick_file(kind: String) -> Value {
@@ -3799,15 +3759,6 @@ mod tests {
         assert!(claymore_filter.is_active());
         assert!(!claymore_filter.matches(&weapon_rows[0]));
         assert!(!BrowseFilters::from_request(&json!({ "weaponType": "all" })).is_active());
-        assert!(matches!(
-            parse_icon_category("characters"),
-            Some(EncyclopediaCategory::Characters)
-        ));
-        assert!(matches!(
-            parse_icon_category("artifact-sets"),
-            Some(EncyclopediaCategory::ArtifactSets)
-        ));
-        assert!(parse_icon_category("unknown").is_none());
         let character =
             item_icon::resolve_item_entry(&data, EncyclopediaCategory::Characters, "HuTao")
                 .expect("character entry");

@@ -4,11 +4,11 @@ import { Text, View, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { FixtureMetrics, ProfileHost } from "genshin-go/native";
 import { ProfilePage } from "../../ui/profile/ProfilePage";
-import { loadProfileIcon, type ProfileIconResult } from "../../ui/profile/bridge";
+import { loadIcon, type IconResult } from "../../ui/iconLoader";
 
 FixtureMetrics.useContractProfileFixture();
 
-function summarize(result: ProfileIconResult): string {
+function summarize(result: IconResult): string {
   return result.reason ? `${result.status}:${result.reason}` : result.status;
 }
 
@@ -52,7 +52,7 @@ function Probe() {
           <View
             testID="probe-request-item-override"
             onPress={() => {
-              loadProfileIcon({ kind: "item", key: "EelMeat", rarity: 1 }).then(
+              loadIcon({ kind: "item", key: "EelMeat", rarity: 1 }).then(
                 (result) => itemOverride.set(summarize(result)),
               );
             }}
@@ -62,7 +62,7 @@ function Probe() {
           <View
             testID="probe-request-item-equip"
             onPress={() => {
-              loadProfileIcon({ kind: "item", key: "Mora", rarity: 1 }).then(
+              loadIcon({ kind: "item", key: "Mora", rarity: 1 }).then(
                 (result) => itemEquip.set(summarize(result)),
               );
             }}
@@ -72,7 +72,7 @@ function Probe() {
           <View
             testID="probe-request-missing"
             onPress={() => {
-              loadProfileIcon({
+              loadIcon({
                 kind: "character",
                 key: "NotARealCharacter",
                 rarity: 5,
@@ -100,7 +100,7 @@ function Probe() {
           <View
             testID="probe-request-404"
             onPress={() => {
-              loadProfileIcon({
+              loadIcon({
                 kind: "weapon",
                 key: "MistsplitterReforged",
                 rarity: 5,

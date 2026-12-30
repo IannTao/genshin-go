@@ -26,7 +26,7 @@ use crate::profile::Profile;
 use crate::{community_sign_in::CommunitySignIn, game_sign_in::GameSignIn};
 use genshin_go_core::model::UidOverviewMetrics;
 use nsh_core::prelude::*;
-use serde_json::Value;
+
 use std::{cell::Cell, path::Path, rc::Rc};
 
 /// One discovered official installation candidate and its config version.
@@ -391,10 +391,6 @@ pub(crate) struct HomeGameBridge {
     #[cfg(target_os = "windows")]
     auto_wear: Option<AutoWearSession>,
     daily_note: DailyNoteSession,
-    #[cfg(target_os = "windows")]
-    encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
-    #[cfg(target_os = "windows")]
-    image_cache: Option<crate::image_cache::ImageCache>,
 }
 
 #[derive(Clone, Default)]
@@ -425,8 +421,6 @@ impl HomeGameBridge {
         playtime: Option<PlaytimeSession>,
         auto_wear: Option<AutoWearSession>,
         daily_note: DailyNoteSession,
-        encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
-        image_cache: Option<crate::image_cache::ImageCache>,
     ) -> Self {
         Self {
             owner: Owner::current(),
@@ -440,8 +434,6 @@ impl HomeGameBridge {
             playtime,
             auto_wear,
             daily_note,
-            encyclopedia,
-            image_cache,
         }
     }
 
@@ -717,54 +709,6 @@ impl HomeGameBridge {
     }
 }
 
-fn daily_note_icon_missing(reason: &'static str) -> Value {
-    serde_json::json!({
-        "status": "missing",
-        "path": Value::Null,
-        "reason": reason,
-    })
-}
-
-#[cfg(target_os = "windows")]
-fn resolve_daily_note_icon(
-    bridge: &HomeGameBridge,
-    request: &Value,
-) -> Option<(String, crate::image_cache::Placeholder)> {
-    use crate::encyclopedia::Category;
-    use crate::image_cache::{ImageCategory, Placeholder};
-    let kind = request
-        .get("kind")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    match kind {
-        "slot" => {
-            let slot = request.get("slot").and_then(Value::as_str)?;
-            let key = match slot {
-                "resin" => "OriginalResin",
-                "expedition" => "CompanionshipEXP",
-                "home_coin" => "RealmCurrency",
-                "commission" => "AdventureEXP",
-                "lixing" => "DustOfEnlightenment",
-                _ => return None,
-            };
-            let encyclopedia = bridge.encyclopedia.as_ref()?;
-            let data = encyclopedia.data().ok()?;
-            let entry = crate::item_icon::resolve_item_entry(&data, Category::Materials, key)?;
-            let url = crate::item_icon::entry_icon_url(&data, entry)?;
-            let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
-            Some((url, placeholder))
-        }
-        "expedition_avatar" => {
-            let url = request
-                .get("url")
-                .and_then(Value::as_str)
-                .and_then(crate::item_icon::trusted_https_url)?;
-            Some((url, Placeholder::new(ImageCategory::Character)))
-        }
-        _ => None,
-    }
-}
-
 /// Forwards changed snapshots to the active page listener.
 ///
 /// Called once from the native bridge host so the effect is owned by
@@ -909,45 +853,6 @@ impl NativeHomeGame {
         with_bridge(|bridge| {
             bridge.daily_note.refresh();
         })
-    }
-
-    /// Loads one cached official icon for the Home daily note card or dialog.
-    #[cfg(target_os = "windows")]
-    pub(crate) async fn daily_note_icon(request: Value) -> Value {
-        let Some(bridge) = global::<BridgeSlot>().get_untracked().0 else {
-            return daily_note_icon_missing("unavailable");
-        };
-        let Some(cache) = bridge.image_cache.clone() else {
-            return daily_note_icon_missing("unavailable");
-        };
-        let Some((url, placeholder)) = resolve_daily_note_icon(&bridge, &request) else {
-            return daily_note_icon_missing("unresolved");
-        };
-        if let Some(path) = cache.cached_path_if_present(&url) {
-            return serde_json::json!({
-                "status": "ready",
-                "path": path.to_string_lossy().into_owned(),
-                "reason": Value::Null,
-            });
-        }
-        match cache.load(&url, placeholder).await {
-            crate::image_cache::ImageOutcome::Cached(path) => serde_json::json!({
-                "status": "ready",
-                "path": path.to_string_lossy().into_owned(),
-                "reason": Value::Null,
-            }),
-            crate::image_cache::ImageOutcome::Placeholder { failure, .. } => serde_json::json!({
-                "status": "failed",
-                "path": Value::Null,
-                "reason": failure.code(),
-            }),
-        }
-    }
-
-    /// Returns an unavailable daily note icon result on unsupported platforms.
-    #[cfg(not(target_os = "windows"))]
-    pub(crate) async fn daily_note_icon(_request: Value) -> Value {
-        daily_note_icon_missing("unavailable")
     }
 
     /// Selects one discovered directory candidate.

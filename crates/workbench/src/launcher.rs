@@ -988,11 +988,8 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
     let (encyclopedia, image_cache) = library.map_or((None, None), |services| {
         (services.encyclopedia.ok(), Some(services.image_cache))
     });
-    crate::encyclopedia::bridge::install(
-        encyclopedia.clone(),
-        image_cache.clone(),
-        local_db.as_ref().ok().cloned(),
-    );
+    crate::encyclopedia::bridge::install(encyclopedia.clone(), local_db.as_ref().ok().cloned());
+    crate::icon_bridge::install(encyclopedia.clone(), image_cache.clone());
     #[cfg(target_os = "windows")]
     {
         let window = current_window();
@@ -1013,14 +1010,12 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
             db: local_db.clone(),
             revision: revisions.inventory,
             encyclopedia: encyclopedia.clone(),
-            image_cache: image_cache.clone(),
             miyoushe: miyoushe.clone(),
         });
         crate::achievements::bridge::install(crate::achievements::bridge::BridgeServices {
             db: local_db.clone(),
             revision: revisions.achievements,
             encyclopedia: encyclopedia.clone(),
-            image_cache: image_cache.clone(),
         });
     }
     #[cfg(target_os = "windows")]
@@ -1041,7 +1036,6 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         profile,
         revisions.wishes,
         encyclopedia.clone(),
-        image_cache.clone(),
         wish_sync_port,
         settings_module.clone(),
     );
@@ -1137,8 +1131,6 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         desktop_ui.as_ref().map(|ui| ui.playtime.clone()),
         Some(auto_wear.clone()),
         daily_note.clone(),
-        encyclopedia.clone(),
-        image_cache.clone(),
     );
     #[cfg(not(target_os = "windows"))]
     let home_game_bridge = home_game_bridge::HomeGameBridge::new(
@@ -1156,7 +1148,6 @@ pub(crate) fn install_bridge_runtime(runtime: WorkbenchRuntime) {
         profile_error,
         revisions,
         encyclopedia.clone(),
-        image_cache.clone(),
         game_proxy.clone(),
         auto_wear,
     );

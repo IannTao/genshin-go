@@ -7,7 +7,6 @@ import type {
   InventoryDiffResponse,
   InventoryEnhanceResponse,
   InventoryExportResponse,
-  InventoryIconRequest,
   InventoryImportCommitResponse,
   InventoryImportPreviewResponse,
   InventoryImportReadResponse,
@@ -36,10 +35,6 @@ export interface InventoryBrowseRequest {
 
 export function browseInventory(request: InventoryBrowseRequest): InventoryBrowseResponse {
   return InventoryBridge.browse(request) as InventoryBrowseResponse;
-}
-
-export function loadInventoryIcon(request: InventoryIconRequest): Promise<string | null> {
-  return InventoryBridge.icon(request) as Promise<string | null>;
 }
 
 export function pickInventoryFile(kind: "inventory" | "uiaf"): Promise<InventoryPickResponse> {

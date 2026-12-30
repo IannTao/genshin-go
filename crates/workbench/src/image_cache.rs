@@ -1,9 +1,11 @@
 //! Trusted, on-demand image loading with a bounded on-disk LRU cache.
 //!
-//! Only HTTPS images on trusted `MiHoYo` CDN hosts are fetched. Tests may point
+//! Existing disk cache entries are served before URL/origin policy checks so
+//! offline and disabled-network sessions still show cached official art. Only
+//! HTTPS images on trusted `MiHoYo` CDN hosts are fetched; tests may point
 //! `GENSHIN_GO_IMAGE_CACHE_ORIGIN` at a loopback origin, which replaces the
-//! production whitelist. Failures become inline SVG placeholders with a
-//! classified failure reason, short-lived negative cache entries, and bounded
+//! production whitelist for network requests. Failures become structured
+//! classified reasons, short-lived negative cache entries, and bounded
 //! concurrent fetches deduplicated per URL. Cache hits update the index in
 //! memory and only persist on a batch interval, explicit flush, or exit.
 
@@ -11,7 +13,6 @@
 
 use crate::local_db::{AppDataDir, atomic_write};
 use genshin_go_core::http::{Client, Config as HttpConfig, Error as HttpError, Transport};
-use nsh_core::element::ImageSrc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -94,234 +95,6 @@ impl CacheLimit {
     }
 }
 
-struct CategoryMeta {
-    label: &'static str,
-    glyph: &'static str,
-    accent: &'static str,
-}
-
-const CATEGORY_METADATA: [CategoryMeta; 9] = [
-    CategoryMeta {
-        label: "角色",
-        glyph: "角",
-        accent: "#305396",
-    },
-    CategoryMeta {
-        label: "武器",
-        glyph: "武",
-        accent: "#7C4F20",
-    },
-    CategoryMeta {
-        label: "圣遗物",
-        glyph: "圣",
-        accent: "#6D3B82",
-    },
-    CategoryMeta {
-        label: "材料",
-        glyph: "材",
-        accent: "#216856",
-    },
-    CategoryMeta {
-        label: "秘境",
-        glyph: "秘",
-        accent: "#255A75",
-    },
-    CategoryMeta {
-        label: "敌人",
-        glyph: "敌",
-        accent: "#823434",
-    },
-    CategoryMeta {
-        label: "食物",
-        glyph: "食",
-        accent: "#7E4F1E",
-    },
-    CategoryMeta {
-        label: "合成",
-        glyph: "合",
-        accent: "#416327",
-    },
-    CategoryMeta {
-        label: "成就",
-        glyph: "成",
-        accent: "#765819",
-    },
-];
-
-/// Identifies the kind of entry an image stands for, used by the placeholder icon.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(usize)]
-pub(crate) enum ImageCategory {
-    Character,
-    Weapon,
-    Artifact,
-    Material,
-    Domain,
-    Enemy,
-    Food,
-    Craft,
-    Achievement,
-}
-
-impl ImageCategory {
-    const fn meta(self) -> &'static CategoryMeta {
-        &CATEGORY_METADATA[self as usize]
-    }
-
-    const fn label(self) -> &'static str {
-        self.meta().label
-    }
-
-    const fn glyph(self) -> &'static str {
-        self.meta().glyph
-    }
-
-    const fn accent(self) -> &'static str {
-        self.meta().accent
-    }
-}
-
-struct ElementMeta {
-    label: &'static str,
-    color: &'static str,
-}
-
-const ELEMENT_METADATA: [ElementMeta; 8] = [
-    ElementMeta {
-        label: "火",
-        color: "#B83424",
-    },
-    ElementMeta {
-        label: "水",
-        color: "#205FA8",
-    },
-    ElementMeta {
-        label: "风",
-        color: "#1B6D54",
-    },
-    ElementMeta {
-        label: "雷",
-        color: "#69379B",
-    },
-    ElementMeta {
-        label: "草",
-        color: "#3B6916",
-    },
-    ElementMeta {
-        label: "冰",
-        color: "#1B6B82",
-    },
-    ElementMeta {
-        label: "岩",
-        color: "#80570F",
-    },
-    ElementMeta {
-        label: "物理",
-        color: "#4B5463",
-    },
-];
-
-/// Identifies the element an entry belongs to, used by the placeholder icon.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(usize)]
-pub(crate) enum ImageElement {
-    Pyro,
-    Hydro,
-    Anemo,
-    Electro,
-    Dendro,
-    Cryo,
-    Geo,
-    Physical,
-}
-
-impl ImageElement {
-    const fn meta(self) -> &'static ElementMeta {
-        &ELEMENT_METADATA[self as usize]
-    }
-
-    const fn label(self) -> &'static str {
-        self.meta().label
-    }
-
-    const fn color(self) -> &'static str {
-        self.meta().color
-    }
-}
-
-/// Describes the fallback icon shown when an image cannot be loaded.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Placeholder {
-    category: ImageCategory,
-    element: Option<ImageElement>,
-    rarity: Option<u8>,
-}
-
-impl Placeholder {
-    /// Creates a placeholder for `category` without element or rarity styling.
-    pub(crate) const fn new(category: ImageCategory) -> Self {
-        Self {
-            category,
-            element: None,
-            rarity: None,
-        }
-    }
-
-    /// Adds the entry's element accent.
-    #[must_use]
-    pub(crate) const fn with_element(mut self, element: ImageElement) -> Self {
-        self.element = Some(element);
-        self
-    }
-
-    /// Adds the entry's rarity (1–5); other values are ignored.
-    #[must_use]
-    pub(crate) const fn with_rarity(mut self, rarity: u8) -> Self {
-        self.rarity = if rarity >= 1 && rarity <= 5 {
-            Some(rarity)
-        } else {
-            None
-        };
-        self
-    }
-
-    /// Returns the inline SVG placeholder as a renderable image source.
-    pub(crate) fn into_src(self) -> ImageSrc {
-        ImageSrc::svg_markup(&self.svg())
-    }
-
-    /// Renders the deterministic inline SVG icon.
-    fn svg(self) -> String {
-        let accent = self
-            .element
-            .map_or_else(|| self.category.accent(), ImageElement::color);
-        let (background, frame) = rarity_palette(self.rarity);
-        let mut aria_parts = vec![self.category.label().to_owned()];
-        if let Some(rarity) = self.rarity {
-            aria_parts.push(format!("{rarity} 星"));
-        }
-        if let Some(element) = self.element {
-            aria_parts.push(element.label().to_owned());
-        }
-        let aria_label = aria_parts.join(" · ");
-        format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="{aria_label}"><rect width="128" height="128" fill="{background}"/><rect x="3" y="3" width="122" height="122" rx="10" fill="none" stroke="{frame}" stroke-width="4"/><circle cx="64" cy="64" r="42" fill="{accent}"/><text x="64" y="82" text-anchor="middle" font-family="sans-serif" font-size="52" font-weight="700" fill="#FFFFFF">{glyph}</text></svg>"##,
-            glyph = self.category.glyph(),
-        )
-    }
-}
-
-const fn rarity_palette(rarity: Option<u8>) -> (&'static str, &'static str) {
-    match rarity {
-        Some(1) => ("#3F4856", "#7C8798"),
-        Some(2) => ("#215838", "#4F9C6D"),
-        Some(3) => ("#244B7E", "#4C7FBF"),
-        Some(4) => ("#53337A", "#9B6BC4"),
-        Some(_) => ("#6A4B0E", "#C89B3C"),
-        None => ("#2E3440", "#566070"),
-    }
-}
-
 /// Classifies why an image could not be loaded, for diagnostics and short negative caching.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ImageFailure {
@@ -389,39 +162,26 @@ impl ImageFailure {
     }
 }
 
-/// Represents a loaded image: either a file in the disk cache or an inline placeholder.
+/// Represents the structured result of one image cache load.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ImageOutcome {
     Cached(PathBuf),
-    Placeholder { svg: String, failure: ImageFailure },
+    Unavailable(ImageFailure),
 }
 
 impl ImageOutcome {
-    /// Converts the outcome into the source a view can render.
-    pub(crate) fn into_src(self) -> ImageSrc {
-        match self {
-            Self::Cached(path) => ImageSrc::from(path.to_string_lossy().into_owned()),
-            Self::Placeholder { svg, .. } => ImageSrc::svg_markup(&svg),
-        }
-    }
-
     /// Returns the cached file, when the image came from disk.
     pub(crate) fn cached_path(&self) -> Option<&Path> {
         match self {
             Self::Cached(path) => Some(path),
-            Self::Placeholder { .. } => None,
+            Self::Unavailable(_) => None,
         }
     }
 
-    /// Reports whether the outcome is the inline placeholder.
-    pub(crate) fn is_placeholder(&self) -> bool {
-        matches!(self, Self::Placeholder { .. })
-    }
-
-    /// Returns the classified failure when the outcome is an inline placeholder.
+    /// Returns the classified failure when the image could not be loaded.
     pub(crate) const fn failure(&self) -> Option<ImageFailure> {
         match self {
-            Self::Placeholder { failure, .. } => Some(*failure),
+            Self::Unavailable(failure) => Some(*failure),
             Self::Cached(_) => None,
         }
     }
@@ -447,8 +207,6 @@ struct Inner {
     inflight: Mutex<InflightMap>,
     semaphore: Semaphore,
     http: Client,
-    #[cfg(test)]
-    persist_writes: std::sync::atomic::AtomicUsize,
 }
 
 struct IndexState {
@@ -594,12 +352,7 @@ impl TrustedOrigin {
 }
 
 impl ImageCache {
-    /// Opens the cache under `<应用数据目录>/image-cache`.
-    pub(crate) fn open(app_data: &AppDataDir) -> Self {
-        Self::open_configured(app_data, None)
-    }
-
-    /// Opens the cache with an explicit origin override used by isolated fixtures.
+    /// Opens the cache under `<应用数据目录>/image-cache` with an explicit origin override used by isolated fixtures.
     /// `None` falls back to `GENSHIN_GO_IMAGE_CACHE_ORIGIN`.
     pub(crate) fn open_configured(app_data: &AppDataDir, origin_override: Option<&str>) -> Self {
         let policy = origin_override.map_or_else(configured_policy, policy_from_value);
@@ -615,6 +368,12 @@ impl ImageCache {
     pub(crate) fn open_loopback_for_test(root: &Path, origin: &str) -> Option<Self> {
         let origin = TrustedOrigin::from_origin_str(origin)?;
         Some(Self::open_with(root, OriginPolicy::Loopback(origin), None))
+    }
+
+    /// Opens a disabled-network cache for offline cache-hit contract tests.
+    #[cfg(test)]
+    pub(crate) fn open_disabled_for_test(root: &Path) -> Self {
+        Self::open_with(root, OriginPolicy::Disabled, None)
     }
 
     fn open_with_client(
@@ -653,30 +412,19 @@ impl ImageCache {
                 inflight: Mutex::new(HashMap::new()),
                 semaphore: Semaphore::new(MAX_CONCURRENT_FETCHES),
                 http,
-                #[cfg(test)]
-                persist_writes: std::sync::atomic::AtomicUsize::new(0),
             }),
         };
         remove_files(&removed);
         cache
     }
 
-    /// Returns an already cached file for `url` without consulting the network
-    /// origin policy. Local real-time note icons use this so offline startup
-    /// keeps showing previously cached official artwork.
-    pub(crate) fn cached_path_if_present(&self, url: &str) -> Option<PathBuf> {
-        let state = self.inner.state.lock().ok()?;
-        let entry = state.index.entries.get(url)?;
-        let path = self.inner.objects.join(entry.file_name());
-        fs::metadata(&path)
-            .is_ok_and(|metadata| metadata.is_file() && metadata.len() == entry.bytes)
-            .then_some(path)
-    }
-
-    /// Loads `url`, returning a cached file or an inline SVG placeholder.
-    pub(crate) async fn load(&self, url: &str, placeholder: Placeholder) -> ImageOutcome {
+    /// Loads `url`, returning a cached file or a classified failure.
+    ///
+    /// Existing disk cache entries are served before URL/origin policy checks
+    /// so offline and disabled-network sessions still show cached official art.
+    pub(crate) async fn load(&self, url: &str) -> ImageOutcome {
         let client = self.inner.http.clone();
-        self.load_with(url, placeholder, unix_now(), move |url| async move {
+        self.load_with(url, unix_now(), move |url| async move {
             let bytes = client.get(&url, MAX_IMAGE_BYTES).await?;
             if bytes.len() > MAX_IMAGE_BYTES {
                 return Err(HttpError::TooLarge {
@@ -688,20 +436,17 @@ impl ImageCache {
         .await
     }
 
-    async fn load_with<F, Fut>(
-        &self,
-        url: &str,
-        placeholder: Placeholder,
-        now: u64,
-        fetch: F,
-    ) -> ImageOutcome
+    async fn load_with<F, Fut>(&self, url: &str, now: u64, fetch: F) -> ImageOutcome
     where
         F: FnOnce(String) -> Fut,
         Fut: Future<Output = Result<Vec<u8>, HttpError>>,
     {
+        if let Some(path) = self.cache_hit(url, now) {
+            return ImageOutcome::Cached(path);
+        }
         let Ok(parsed) = Url::parse(url) else {
-            log::warn!("图片地址无效[invalid_url]，已使用占位图：{url}");
-            return placeholder_outcome(placeholder, ImageFailure::InvalidUrl);
+            log::warn!("图片地址无效[invalid_url]：{url}");
+            return ImageOutcome::Unavailable(ImageFailure::InvalidUrl);
         };
         if !self.inner.allows(&parsed) {
             let failure = match self.inner.origin {
@@ -711,25 +456,22 @@ impl ImageCache {
                 }
             };
             log::warn!("图片地址不在允许来源内[{}]，已跳过：{url}", failure.code());
-            return placeholder_outcome(placeholder, failure);
-        }
-        if let Some(path) = self.cache_hit(url, now) {
-            return ImageOutcome::Cached(path);
+            return ImageOutcome::Unavailable(failure);
         }
         if let Some(failure) = self.negative_hit(url, now) {
-            log::debug!("图片负缓存命中[{}]，继续使用占位图：{url}", failure.code());
-            return placeholder_outcome(placeholder, failure);
+            log::debug!("图片负缓存命中[{}]：{url}", failure.code());
+            return ImageOutcome::Unavailable(failure);
         }
         let request_url = self.inner.origin.request_url(&parsed);
         let Ok(permit) = self.inner.semaphore.acquire().await else {
-            return placeholder_outcome(placeholder, ImageFailure::Response);
+            return ImageOutcome::Unavailable(ImageFailure::Response);
         };
         if let Some(path) = self.cache_hit(url, now) {
             return ImageOutcome::Cached(path);
         }
         if let Some(failure) = self.negative_hit(url, now) {
-            log::debug!("图片负缓存命中[{}]，继续使用占位图：{url}", failure.code());
-            return placeholder_outcome(placeholder, failure);
+            log::debug!("图片负缓存命中[{}]：{url}", failure.code());
+            return ImageOutcome::Unavailable(failure);
         }
         match self.begin_fetch(url) {
             FetchRole::Follower(rx) => {
@@ -744,15 +486,13 @@ impl ImageCache {
                         .unwrap_or(ImageFailure::CacheWrite),
                     Err(failure) => failure,
                 };
-                placeholder_outcome(placeholder, failure)
+                ImageOutcome::Unavailable(failure)
             }
             FetchRole::Leader(tx) => {
-                let outcome = self
-                    .fetch_and_store(url, request_url, placeholder, now, fetch)
-                    .await;
+                let outcome = self.fetch_and_store(url, request_url, now, fetch).await;
                 let signal = match &outcome {
                     ImageOutcome::Cached(_) => Ok(()),
-                    ImageOutcome::Placeholder { failure, .. } => Err(*failure),
+                    ImageOutcome::Unavailable(failure) => Err(*failure),
                 };
                 self.finish_fetch(url, tx, signal);
                 outcome
@@ -764,7 +504,6 @@ impl ImageCache {
         &self,
         url: &str,
         request_url: String,
-        placeholder: Placeholder,
         now: u64,
         fetch: F,
     ) -> ImageOutcome
@@ -777,25 +516,22 @@ impl ImageCache {
             Err(error) => {
                 let failure = ImageFailure::from_http(error);
                 self.remember_negative(url, failure, now);
-                log::warn!(
-                    "图片加载失败[{}]（{error}），已使用占位图：{url}",
-                    failure.code()
-                );
-                return placeholder_outcome(placeholder, failure);
+                log::warn!("图片加载失败[{}]（{error}）：{url}", failure.code());
+                return ImageOutcome::Unavailable(failure);
             }
         };
         let Some(extension) = image_extension(&bytes) else {
             let failure = ImageFailure::Decode;
             self.remember_negative(url, failure, now);
-            log::warn!("图片内容无法识别[decode_failed]，已使用占位图：{url}");
-            return placeholder_outcome(placeholder, failure);
+            log::warn!("图片内容无法识别[decode_failed]：{url}");
+            return ImageOutcome::Unavailable(failure);
         };
         let limit_bytes = self.limit_bytes();
         if bytes.len() as u64 > limit_bytes {
             let failure = ImageFailure::TooLarge;
             self.remember_negative(url, failure, now);
-            log::warn!("图片超过缓存容量上限[too_large]，已使用占位图：{url}");
-            return placeholder_outcome(placeholder, failure);
+            log::warn!("图片超过缓存容量上限[too_large]：{url}");
+            return ImageOutcome::Unavailable(failure);
         }
         if let Some(path) = self.cache_hit(url, now) {
             self.clear_negative(url);
@@ -805,8 +541,8 @@ impl ImageCache {
             self.clear_negative(url);
             ImageOutcome::Cached(path)
         } else {
-            log::warn!("图片无法写入缓存[cache_write_failed]，已使用占位图：{url}");
-            placeholder_outcome(placeholder, ImageFailure::CacheWrite)
+            log::warn!("图片无法写入缓存[cache_write_failed]：{url}");
+            ImageOutcome::Unavailable(ImageFailure::CacheWrite)
         }
     }
 
@@ -1105,9 +841,6 @@ impl Inner {
     }
 
     fn persist(&self, index: &IndexFile) -> Result<(), String> {
-        #[cfg(test)]
-        self.persist_writes
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         persist(&self.index_path, index)
     }
 }
@@ -1147,13 +880,6 @@ fn policy_from_value(value: &str) -> OriginPolicy {
         return OriginPolicy::Disabled;
     }
     TrustedOrigin::from_origin_str(value).map_or(OriginPolicy::Disabled, OriginPolicy::Loopback)
-}
-
-fn placeholder_outcome(placeholder: Placeholder, failure: ImageFailure) -> ImageOutcome {
-    ImageOutcome::Placeholder {
-        svg: placeholder.svg(),
-        failure,
-    }
 }
 
 const fn megabyte() -> u64 {

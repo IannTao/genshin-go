@@ -8,7 +8,6 @@ use super::{
     archive::{Archive, Record},
     store,
 };
-use crate::image_cache::ImageCache;
 use crate::tone::Tone;
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data},
@@ -35,7 +34,6 @@ pub(crate) struct BridgeServices {
     pub(crate) db: Result<LocalDb, String>,
     pub(crate) revision: Signal<u64>,
     pub(crate) encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
-    pub(crate) image_cache: Option<ImageCache>,
 }
 
 struct PendingUiaf {
@@ -48,7 +46,6 @@ struct AchievementsState {
     db: Result<LocalDb, String>,
     revision: Option<Signal<u64>>,
     encyclopedia: Option<crate::encyclopedia::Encyclopedia>,
-    image_cache: Option<ImageCache>,
     next_token: Rc<Cell<u64>>,
     pending: Rc<RefCell<Option<PendingUiaf>>>,
 }
@@ -63,7 +60,6 @@ pub(crate) fn install(services: BridgeServices) {
         db: services.db,
         revision: Some(services.revision),
         encyclopedia: services.encyclopedia,
-        image_cache: services.image_cache,
         next_token: Rc::new(Cell::new(1)),
         pending: Rc::new(RefCell::new(None)),
     };
@@ -79,7 +75,6 @@ fn bridge() -> AchievementsState {
             db: Err("成就数据服务尚未就绪".to_owned()),
             revision: None,
             encyclopedia: None,
-            image_cache: None,
             next_token: Rc::new(Cell::new(1)),
             pending: Rc::new(RefCell::new(None)),
         })
@@ -1218,28 +1213,6 @@ impl AchievementsBridge {
         })
     }
 
-    /// Loads and caches one official achievement group or reward item icon.
-    pub async fn icon(request: Value) -> Option<String> {
-        let state = bridge();
-        let data = state.encyclopedia.as_ref()?.data().ok()?;
-        let cache = state.image_cache.as_ref()?.clone();
-        let kind = request.get("kind").and_then(Value::as_str)?;
-        let id = i64::try_from(request.get("id").and_then(Value::as_u64)?).ok()?;
-        let category = match kind {
-            "group" => EncyclopediaCategory::AchievementGroups,
-            "item" => EncyclopediaCategory::Materials,
-            _ => return None,
-        };
-        let entry = data.by_internal_id(category, id)?;
-        let url = crate::item_icon::entry_icon_url(&data, entry)?;
-        let placeholder = crate::item_icon::placeholder_for_entry(&data, entry);
-        cache
-            .load(&url, placeholder)
-            .await
-            .cached_path()
-            .map(|path| path.to_string_lossy().into_owned())
-    }
-
     /// Applies one manual or cascaded achievement completion change.
     #[must_use]
     pub fn toggle(request: Value, _cx: &mut ModuleCx) -> Value {
@@ -1565,7 +1538,6 @@ mod tests {
                 db: Ok(database),
                 revision: signal(0),
                 encyclopedia: Some(encyclopedia),
-                image_cache: None,
             });
             let result = test();
             BRIDGE.with(|slot| *slot.borrow_mut() = None);

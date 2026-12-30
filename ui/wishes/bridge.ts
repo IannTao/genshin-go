@@ -37,10 +37,6 @@ export function detailWishes(request: DetailRequest): DetailResponse {
   return NativeWishes.detail(request) as DetailResponse;
 }
 
-export function loadWishIcon(category: string, slug: string): Promise<string | null> {
-  return NativeWishes.icon(category, slug) as Promise<string | null>;
-}
-
 export function pickImportFile(): Promise<PickFileResponse> {
   return NativeWishes.pickImportFile() as Promise<PickFileResponse>;
 }

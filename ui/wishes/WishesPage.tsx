@@ -72,6 +72,7 @@ import { p, type Tone } from "../design/tokens";
 import { BODY, CARD_HEADING, CONTROL, META } from "../design/typography";
 import { SPRING_DISCLOSURE, SPRING_DRAG_SETTLE } from "../design/motion";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
+import { useIconPath } from "../iconLoader";
 import type { PageKey } from "../shell/navigation";
 import { pushNotification } from "../shell/notifications";
 import {
@@ -84,7 +85,6 @@ import {
   exportDefault,
   exportWithPicker,
   getWishesSnapshot,
-  loadWishIcon,
   openUigfStandard,
   pickImportFile,
   selectImportGroup,
@@ -304,26 +304,9 @@ function WishIcon(props: {
   accessibilityLabel?: string;
   size?: number;
 }) {
-  const cached = signal<{ key: string; path: string } | null>(null);
-  effect(() => {
+  const displayed = useIconPath(() => {
     const target = props.target;
-    if (!target) return;
-    const key = `${target.category}:${target.slug}`;
-    let active = true;
-    loadWishIcon(target.category, target.slug)
-      .then((path) => {
-        if (active && path) cached.set({ key, path });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  });
-  const displayed = computed(() => {
-    const target = props.target;
-    const value = cached();
-    if (!target || !value) return null;
-    return value.key === `${target.category}:${target.slug}` ? value.path : null;
+    return target ? { category: target.category, slug: target.slug } : null;
   });
   const size = props.size ?? 20;
   return (

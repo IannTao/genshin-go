@@ -56,12 +56,6 @@ fn png() -> Result<Vec<u8>, String> {
         .map_err(|error| error.to_string())
 }
 
-fn placeholder() -> Placeholder {
-    Placeholder::new(ImageCategory::Character)
-        .with_element(ImageElement::Pyro)
-        .with_rarity(5)
-}
-
 fn read_index(temp: &TempDir) -> Result<IndexFile, String> {
     match fs::read(temp.index_path()) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
@@ -78,12 +72,7 @@ fn cache_with(temp: &TempDir, origin: Option<TrustedOrigin>) -> ImageCache {
 async fn store_image(cache: &ImageCache, url: &str, bytes: &[u8], now: u64) -> ImageOutcome {
     let bytes = bytes.to_vec();
     cache
-        .load_with(
-            url,
-            placeholder(),
-            now,
-            move |_url| async move { Ok(bytes) },
-        )
+        .load_with(url, now, move |_url| async move { Ok(bytes) })
         .await
 }
 
@@ -133,96 +122,6 @@ fn origin_policy_disables_empty_invalid_and_explicit_off_values() {
     ));
 }
 
-#[test]
-fn placeholder_uses_element_rarity_and_category() {
-    let svg = placeholder().svg();
-    assert!(svg.starts_with("<svg xmlns="));
-    assert!(svg.contains("火"));
-    assert!(svg.contains("角"));
-    assert!(svg.contains("#B83424"));
-    assert!(svg.contains("#C89B3C"));
-    assert!(svg.contains("5 星"));
-    let plain = Placeholder::new(ImageCategory::Achievement).svg();
-    assert!(plain.contains("成"));
-    assert!(!plain.contains("星"));
-}
-
-fn srgb_luminance(hex: &str) -> Result<f64, String> {
-    let hex = hex.strip_prefix('#').ok_or("expected hex color")?;
-    if hex.len() != 6 {
-        return Err(format!("expected 6-digit hex color: {hex}"));
-    }
-    let channel = |range: std::ops::Range<usize>| -> Result<f64, String> {
-        let value = u8::from_str_radix(&hex[range], 16).map_err(|error| error.to_string())?;
-        let scaled = f64::from(value) / 255.0;
-        Ok(if scaled <= 0.04045 {
-            scaled / 12.92
-        } else {
-            ((scaled + 0.055) / 1.055).powf(2.4)
-        })
-    };
-    let r = channel(0..2)?;
-    let g = channel(2..4)?;
-    let b = channel(4..6)?;
-    Ok(0.2126 * r + 0.7152 * g + 0.0722 * b)
-}
-
-fn contrast_ratio(foreground: &str, background: &str) -> Result<f64, String> {
-    let light = srgb_luminance(foreground)?;
-    let dark = srgb_luminance(background)?;
-    let (hi, lo) = if light >= dark {
-        (light, dark)
-    } else {
-        (dark, light)
-    };
-    Ok((hi + 0.05) / (lo + 0.05))
-}
-
-#[test]
-fn placeholder_svg_meets_wcag_aa_contrast_and_bounds() -> Result<(), String> {
-    for meta in CATEGORY_METADATA {
-        let ratio = contrast_ratio("#FFFFFF", meta.accent)?;
-        assert!(
-            ratio >= 4.5,
-            "category {} accent {} contrast {ratio:.2} < 4.5",
-            meta.label,
-            meta.accent
-        );
-    }
-    for meta in ELEMENT_METADATA {
-        let ratio = contrast_ratio("#FFFFFF", meta.color)?;
-        assert!(
-            ratio >= 4.5,
-            "element {} color {} contrast {ratio:.2} < 4.5",
-            meta.label,
-            meta.color
-        );
-    }
-    for rarity in [None, Some(1), Some(2), Some(3), Some(4), Some(5)] {
-        let (background, _frame) = rarity_palette(rarity);
-        for ink in ["#FFFFFF", "#F8FAFC"] {
-            let ratio = contrast_ratio(ink, background)?;
-            assert!(
-                ratio >= 4.5,
-                "rarity {rarity:?} ink {ink} on {background} contrast {ratio:.2} < 4.5"
-            );
-        }
-    }
-    let svg = placeholder().svg();
-    assert!(!svg.contains("rx=\"26\""));
-    assert!(svg.contains("rx=\"10\""));
-    assert!(svg.contains("font-size=\"52\""));
-    for tiny in [
-        "font-size=\"11\"",
-        "font-size=\"12\"",
-        "font-size=\"13\"",
-        "font-size=\"14\"",
-    ] {
-        assert!(!svg.contains(tiny), "unexpected micro-text {tiny} in {svg}");
-    }
-    Ok(())
-}
-
 #[tokio::test]
 async fn unsupported_urls_never_start_a_request() -> Result<(), String> {
     let temp = TempDir::new("unsupported")?;
@@ -241,12 +140,12 @@ async fn unsupported_urls_never_start_a_request() -> Result<(), String> {
         let calls = calls.clone();
         let file = file.clone();
         let outcome = cache
-            .load_with(url, placeholder(), 1_000, move |_url| async move {
+            .load_with(url, 1_000, move |_url| async move {
                 calls.fetch_add(1, Ordering::SeqCst);
                 Ok(file)
             })
             .await;
-        assert!(outcome.is_placeholder(), "{url} 不应被加载");
+        assert!(outcome.failure().is_some(), "{url} 不应被加载");
         let expected = if Url::parse(url).is_err() {
             ImageFailure::InvalidUrl
         } else {
@@ -265,30 +164,20 @@ async fn trusted_https_and_injected_loopback_origin_are_allowed() -> Result<(), 
     let cache = cache_with(&temp, None);
     let file = png()?;
     let outcome = cache
-        .load_with(
-            "https://upload-os-bbs.mihoyo.com/a.png",
-            placeholder(),
-            1_000,
-            |_url| {
-                let file = file.clone();
-                async move { Ok(file) }
-            },
-        )
+        .load_with("https://upload-os-bbs.mihoyo.com/a.png", 1_000, |_url| {
+            let file = file.clone();
+            async move { Ok(file) }
+        })
         .await;
     assert!(outcome.cached_path().is_some());
 
     let origin = TrustedOrigin::from_origin_str("http://127.0.0.1:9000").ok_or("回环源应可用")?;
     let loopback = cache_with(&temp, Some(origin));
     let allowed = loopback
-        .load_with(
-            "http://127.0.0.1:9000/a.png",
-            placeholder(),
-            1_000,
-            |_url| {
-                let file = file.clone();
-                async move { Ok(file) }
-            },
-        )
+        .load_with("http://127.0.0.1:9000/a.png", 1_000, |_url| {
+            let file = file.clone();
+            async move { Ok(file) }
+        })
         .await;
     assert!(allowed.cached_path().is_some());
     for url in [
@@ -297,11 +186,9 @@ async fn trusted_https_and_injected_loopback_origin_are_allowed() -> Result<(), 
         "https://127.0.0.1:9000/a.png",
     ] {
         let rejected = loopback
-            .load_with(url, placeholder(), 1_000, |_url| async {
-                Err(HttpError::Response)
-            })
+            .load_with(url, 1_000, |_url| async { Err(HttpError::Response) })
             .await;
-        assert!(rejected.is_placeholder(), "{url} 不应被注入源允许");
+        assert!(rejected.failure().is_some(), "{url} 不应被注入源允许");
         assert_eq!(rejected.failure(), Some(ImageFailure::OriginRejected));
     }
     assert!(
@@ -325,7 +212,6 @@ async fn disabled_policy_never_fetches_trusted_urls() -> Result<(), String> {
     let outcome = cache
         .load_with(
             "https://upload-os-bbs.mihoyo.com/a.png",
-            placeholder(),
             1_000,
             move |_url| async move {
                 calls_for_fetch.fetch_add(1, Ordering::SeqCst);
@@ -333,9 +219,65 @@ async fn disabled_policy_never_fetches_trusted_urls() -> Result<(), String> {
             },
         )
         .await;
-    assert!(outcome.is_placeholder());
+    assert!(outcome.failure().is_some());
     assert_eq!(outcome.failure(), Some(ImageFailure::OriginDisabled));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cached_disk_hit_wins_before_origin_policy_rejection() -> Result<(), String> {
+    let temp = TempDir::new("offline-hit")?;
+    let file = png()?;
+    let url = "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Nahida.png";
+    let seed_cache = cache_with(&temp, None);
+    let seed = seed_cache
+        .load_with(url, 1_000, |_url| {
+            let file = file.clone();
+            async move { Ok(file) }
+        })
+        .await;
+    assert!(seed.cached_path().is_some(), "seed image should cache");
+
+    let loopback = TrustedOrigin::from_origin_str("http://127.0.0.1:9").ok_or("loopback origin")?;
+    let calls = Arc::new(AtomicUsize::new(0));
+    for policy in [
+        OriginPolicy::Disabled,
+        OriginPolicy::Loopback(loopback),
+        OriginPolicy::Production,
+    ] {
+        let cache = ImageCache::open_with(&temp.root(), policy, None);
+        let calls_for_fetch = calls.clone();
+        let hit = cache
+            .load_with(url, 2_000, move |_url| async move {
+                calls_for_fetch.fetch_add(1, Ordering::SeqCst);
+                Err(HttpError::Connect)
+            })
+            .await;
+        let path = hit.cached_path().ok_or("cached disk hit should win")?;
+        assert_eq!(fs::read(path).map_err(|error| error.to_string())?, file);
+        assert_eq!(hit.failure(), None);
+    }
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "offline cache hits must not start a network fetch"
+    );
+
+    let disabled = ImageCache::open_with(&temp.root(), OriginPolicy::Disabled, None);
+    let loaded = disabled.load(url).await;
+    assert!(
+        loaded.cached_path().is_some(),
+        "disabled network policy still serves an existing disk cache entry"
+    );
+    let miss = disabled
+        .load_with(
+            "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/Uncached.png",
+            2_000,
+            |_url| async { panic!("disabled policy must not fetch uncached URLs") },
+        )
+        .await;
+    assert_eq!(miss.failure(), Some(ImageFailure::OriginDisabled));
     Ok(())
 }
 
@@ -346,7 +288,7 @@ async fn successful_load_persists_and_reuses_the_disk_cache() -> Result<(), Stri
     let file = png()?;
     let url = "https://upload-os-bbs.mihoyo.com/persist.png";
     let first = cache
-        .load_with(url, placeholder(), 1_000, |_url| {
+        .load_with(url, 1_000, |_url| {
             let file = file.clone();
             async move { Ok(file) }
         })
@@ -359,18 +301,13 @@ async fn successful_load_persists_and_reuses_the_disk_cache() -> Result<(), Stri
     let calls = Arc::new(AtomicUsize::new(0));
     let calls_for_fetch = calls.clone();
     let second = cache
-        .load_with(url, placeholder(), 2_000, move |_url| async move {
+        .load_with(url, 2_000, move |_url| async move {
             calls_for_fetch.fetch_add(1, Ordering::SeqCst);
             Err(HttpError::Response)
         })
         .await;
     assert_eq!(second.cached_path(), Some(path.as_path()));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        cache.inner.persist_writes.load(Ordering::SeqCst),
-        1,
-        "cache hit must not synchronously rewrite the whole index"
-    );
     assert_eq!(
         read_index(&temp)?.entries[url].last_accessed,
         1_000,
@@ -381,11 +318,6 @@ async fn successful_load_persists_and_reuses_the_disk_cache() -> Result<(), Stri
     assert_eq!(reopened.used_bytes(), file.len() as u64);
     assert_eq!(read_index(&temp)?.entries[url].last_accessed, 1_000);
     cache.flush()?;
-    assert_eq!(
-        cache.inner.persist_writes.load(Ordering::SeqCst),
-        2,
-        "flush persists the batched access timestamp once"
-    );
     assert_eq!(read_index(&temp)?.entries[url].last_accessed, 2_000);
     Ok(())
 }
@@ -438,9 +370,7 @@ async fn official_game_record_icon_urls_are_cached_under_hashed_url_keys() -> Re
     let reopened = cache_with(&temp, None);
     for (url, _) in urls {
         let hit = reopened
-            .load_with(url, placeholder(), 2_000, |_url| async {
-                Err(HttpError::Response)
-            })
+            .load_with(url, 2_000, |_url| async { Err(HttpError::Response) })
             .await;
         assert!(
             hit.cached_path().is_some(),
@@ -459,7 +389,7 @@ async fn concurrent_same_icon_loads_reuse_one_cached_object() -> Result<(), Stri
     let url =
         "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_EquipIcon_Sword_Dawn.png";
     let (first, second) = tokio::join!(
-        cache.load_with(url, placeholder(), 1_000, {
+        cache.load_with(url, 1_000, {
             let calls = calls.clone();
             |_url| {
                 let file = file.clone();
@@ -470,7 +400,7 @@ async fn concurrent_same_icon_loads_reuse_one_cached_object() -> Result<(), Stri
                 }
             }
         }),
-        cache.load_with(url, placeholder(), 1_000, {
+        cache.load_with(url, 1_000, {
             let calls = calls.clone();
             |_url| {
                 let file = file.clone();
@@ -503,33 +433,30 @@ async fn concurrent_same_icon_loads_reuse_one_cached_object() -> Result<(), Stri
 }
 
 #[tokio::test]
-async fn failed_or_invalid_downloads_show_the_placeholder() -> Result<(), String> {
+async fn failed_or_invalid_downloads_report_structured_failures() -> Result<(), String> {
     let temp = TempDir::new("fallback")?;
     let cache = cache_with(&temp, None);
     let invalid = cache
         .load_with(
             "https://upload-os-bbs.mihoyo.com/bad.png",
-            placeholder(),
             1_000,
             |_url| async { Ok(b"<html>not an image</html>".to_vec()) },
         )
         .await;
-    assert!(invalid.is_placeholder());
+    assert!(invalid.failure().is_some());
     assert_eq!(invalid.failure(), Some(ImageFailure::Decode));
     let offline = cache
         .load_with(
             "https://upload-os-bbs.mihoyo.com/offline.png",
-            placeholder(),
             1_000,
             |_url| async { Err(HttpError::Connect) },
         )
         .await;
-    assert!(offline.is_placeholder());
+    assert!(offline.failure().is_some());
     assert_eq!(offline.failure(), Some(ImageFailure::Offline));
     let timeout = cache
         .load_with(
             "https://upload-os-bbs.mihoyo.com/timeout.png",
-            placeholder(),
             1_000,
             |_url| async { Err(HttpError::Timeout) },
         )
@@ -538,7 +465,6 @@ async fn failed_or_invalid_downloads_show_the_placeholder() -> Result<(), String
     let status = cache
         .load_with(
             "https://upload-os-bbs.mihoyo.com/status.png",
-            placeholder(),
             1_000,
             |_url| async { Err(HttpError::Status(500)) },
         )
@@ -547,12 +473,11 @@ async fn failed_or_invalid_downloads_show_the_placeholder() -> Result<(), String
     let truncated = cache
         .load_with(
             "https://upload-os-bbs.mihoyo.com/truncated.png",
-            placeholder(),
             1_000,
             |_url| async { Ok(b"\x89PNG\r\n\x1a\n".to_vec()) },
         )
         .await;
-    assert!(truncated.is_placeholder(), "损坏图片应静默回退");
+    assert!(truncated.failure().is_some(), "损坏图片应静默回退");
     assert_eq!(truncated.failure(), Some(ImageFailure::Decode));
     assert_eq!(cache.used_bytes(), 0);
     assert!(read_index(&temp)?.entries.is_empty());
@@ -680,7 +605,7 @@ async fn loopback_origin_serves_an_image_over_http() -> Result<(), String> {
     let cache = cache_with(&temp, Some(origin));
     let outcome = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        cache.load(&format!("http://{address}/image.png"), placeholder()),
+        cache.load(&format!("http://{address}/image.png")),
     )
     .await
     .map_err(|error| error.to_string())?;
@@ -728,12 +653,9 @@ async fn loopback_origin_mirrors_trusted_official_urls_and_keeps_whitelist() -> 
     let cache = cache_with(&temp, Some(origin));
     let official =
         "https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/UI_RelicIcon_14001_4.png";
-    let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        cache.load(official, placeholder()),
-    )
-    .await
-    .map_err(|error| error.to_string())?;
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), cache.load(official))
+        .await
+        .map_err(|error| error.to_string())?;
     server.await.map_err(|error| error.to_string())?;
     let path = outcome
         .cached_path()
@@ -748,7 +670,10 @@ async fn loopback_origin_mirrors_trusted_official_urls_and_keeps_whitelist() -> 
         "回环模式只按路径镜像受信官方主机"
     );
     let cached = cache
-        .cached_path_if_present(official)
+        .load(official)
+        .await
+        .cached_path()
+        .map(Path::to_path_buf)
         .ok_or("缓存键应保持原始官方 URL")?;
     assert!(cached.is_file());
 
@@ -758,11 +683,11 @@ async fn loopback_origin_mirrors_trusted_official_urls_and_keeps_whitelist() -> 
         "https://upload-os-bbs.mihoyo.com.evil.example/a.png",
     ] {
         let outcome = cache
-            .load_with(rejected, placeholder(), 1_000, |_url| async {
+            .load_with(rejected, 1_000, |_url| async {
                 panic!("非受信主机不得请求回环夹具：{rejected}");
             })
             .await;
-        assert!(outcome.is_placeholder(), "{rejected} should be rejected");
+        assert!(outcome.failure().is_some(), "{rejected} should be rejected");
         assert_eq!(
             outcome.failure(),
             Some(ImageFailure::OriginRejected),
@@ -779,29 +704,20 @@ async fn cache_hits_batch_persistence_and_flush_on_drop() -> Result<(), String> 
     let url = "https://upload-os-bbs.mihoyo.com/batch.png";
     let cache = cache_with(&temp, None);
     let _ = store_image(&cache, url, &file, 1_000).await;
-    assert_eq!(cache.inner.persist_writes.load(Ordering::SeqCst), 1);
     for offset in 0..4 {
         let hit = cache
-            .load_with(url, placeholder(), 1_001 + offset, |_url| async {
+            .load_with(url, 1_001 + offset, |_url| async {
                 Err(HttpError::Response)
             })
             .await;
         assert!(hit.cached_path().is_some());
     }
-    assert_eq!(
-        cache.inner.persist_writes.load(Ordering::SeqCst),
-        1,
-        "four cache hits must not rewrite the full index"
-    );
     assert_eq!(read_index(&temp)?.entries[url].last_accessed, 1_000);
     cache.flush()?;
-    assert_eq!(cache.inner.persist_writes.load(Ordering::SeqCst), 2);
     assert_eq!(read_index(&temp)?.entries[url].last_accessed, 1_004);
 
     let _ = cache
-        .load_with(url, placeholder(), 2_000, |_url| async {
-            Err(HttpError::Response)
-        })
+        .load_with(url, 2_000, |_url| async { Err(HttpError::Response) })
         .await;
     drop(cache);
     assert_eq!(
@@ -821,7 +737,7 @@ async fn not_found_negative_cache_skips_refetch_until_ttl() -> Result<(), String
     let calls = Arc::new(AtomicUsize::new(0));
     let calls_for_fetch = calls.clone();
     let first = cache
-        .load_with(url, placeholder(), 1_000, move |_url| async move {
+        .load_with(url, 1_000, move |_url| async move {
             calls_for_fetch.fetch_add(1, Ordering::SeqCst);
             Err(HttpError::Status(404))
         })
@@ -830,7 +746,7 @@ async fn not_found_negative_cache_skips_refetch_until_ttl() -> Result<(), String
     assert_eq!(first.failure().map(ImageFailure::code), Some("not_found"));
 
     let second = cache
-        .load_with(url, placeholder(), 1_100, |_url| async {
+        .load_with(url, 1_100, |_url| async {
             panic!("negative cache should skip the second 404 request");
         })
         .await;
@@ -841,7 +757,6 @@ async fn not_found_negative_cache_skips_refetch_until_ttl() -> Result<(), String
     let recovered = cache
         .load_with(
             url,
-            placeholder(),
             1_000 + NEGATIVE_TTL_NOT_FOUND_SECS + 1,
             move |_url| async move {
                 calls_for_fetch.fetch_add(1, Ordering::SeqCst);
@@ -866,14 +781,14 @@ async fn decode_and_network_failures_use_short_negative_cache() -> Result<(), St
     let calls = Arc::new(AtomicUsize::new(0));
     let calls_for_fetch = calls.clone();
     let bad = cache
-        .load_with(decode_url, placeholder(), 1_000, move |_url| async move {
+        .load_with(decode_url, 1_000, move |_url| async move {
             calls_for_fetch.fetch_add(1, Ordering::SeqCst);
             Ok(b"<html>not an image</html>".to_vec())
         })
         .await;
     assert_eq!(bad.failure(), Some(ImageFailure::Decode));
     let skipped = cache
-        .load_with(decode_url, placeholder(), 1_050, |_url| async {
+        .load_with(decode_url, 1_050, |_url| async {
             panic!("decode failure should be negatively cached");
         })
         .await;
@@ -883,7 +798,6 @@ async fn decode_and_network_failures_use_short_negative_cache() -> Result<(), St
     let recovered = cache
         .load_with(
             decode_url,
-            placeholder(),
             1_000 + NEGATIVE_TTL_DECODE_SECS + 1,
             move |_url| async move {
                 calls_for_fetch.fetch_add(1, Ordering::SeqCst);
@@ -898,14 +812,14 @@ async fn decode_and_network_failures_use_short_negative_cache() -> Result<(), St
     let offline_calls = Arc::new(AtomicUsize::new(0));
     let offline_for_fetch = offline_calls.clone();
     let offline = cache
-        .load_with(offline_url, placeholder(), 2_000, move |_url| async move {
+        .load_with(offline_url, 2_000, move |_url| async move {
             offline_for_fetch.fetch_add(1, Ordering::SeqCst);
             Err(HttpError::Connect)
         })
         .await;
     assert_eq!(offline.failure(), Some(ImageFailure::Offline));
     let skipped = cache
-        .load_with(offline_url, placeholder(), 2_010, |_url| async {
+        .load_with(offline_url, 2_010, |_url| async {
             panic!("network failure should be negatively cached briefly");
         })
         .await;
@@ -915,7 +829,6 @@ async fn decode_and_network_failures_use_short_negative_cache() -> Result<(), St
     let _ = cache
         .load_with(
             offline_url,
-            placeholder(),
             2_000 + NEGATIVE_TTL_NETWORK_SECS + 1,
             move |_url| async move {
                 offline_for_fetch.fetch_add(1, Ordering::SeqCst);
@@ -941,7 +854,7 @@ async fn concurrent_fetches_are_bounded_by_the_semaphore() -> Result<(), String>
         let active = active.clone();
         let peak = peak.clone();
         let file = file.clone();
-        cache.load_with(url.as_str(), placeholder(), 1_000, move |_url| async move {
+        cache.load_with(url.as_str(), 1_000, move |_url| async move {
             let current = active.fetch_add(1, Ordering::SeqCst) + 1;
             peak.fetch_max(current, Ordering::SeqCst);
             tokio::time::sleep(std::time::Duration::from_millis(15)).await;
@@ -1022,7 +935,7 @@ async fn shared_http_client_reuses_one_keep_alive_connection() -> Result<(), Str
     for path in ["/a.png", "/b.png"] {
         let outcome = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            cache.load(&format!("http://{address}{path}"), placeholder()),
+            cache.load(&format!("http://{address}{path}")),
         )
         .await
         .map_err(|error| error.to_string())?;
@@ -1082,7 +995,7 @@ async fn proxy_failure_falls_back_to_direct_loopback_image_fetch() -> Result<(),
         ImageCache::open_with_client(&temp.root(), OriginPolicy::Loopback(origin), None, http);
     let outcome = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        cache.load(&format!("http://{address}/direct.png"), placeholder()),
+        cache.load(&format!("http://{address}/direct.png")),
     )
     .await
     .map_err(|error| error.to_string())?;
@@ -1098,12 +1011,9 @@ async fn live_probe_official_avatar_through_default_network_path() -> Result<(),
     let temp = TempDir::new("live-probe")?;
     let cache = ImageCache::open_with(&temp.root(), OriginPolicy::Production, None);
     let url = "https://upload-os-bbs.mihoyo.com/game_record/genshin/character_icon/UI_AvatarIcon_Ayaka.png";
-    let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        cache.load(url, placeholder()),
-    )
-    .await
-    .map_err(|error| error.to_string())?;
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(30), cache.load(url))
+        .await
+        .map_err(|error| error.to_string())?;
     let path = outcome
         .cached_path()
         .ok_or_else(|| format!("live probe failed: {:?}", outcome.failure()))?;

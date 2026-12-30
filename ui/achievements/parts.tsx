@@ -2,7 +2,7 @@
 //! official cached icons, primogem amounts, the 296px collection directory,
 //! the 4-cell KPI strip, dense rows/groups and the 368px detail drawer.
 
-import { Scroll, Text, View, createMotion, effect, reduceMotion, signal } from "nsh";
+import { Scroll, Text, View, createMotion, effect, reduceMotion } from "nsh";
 import { Button as BaseButton, Collapsible } from "nsh/base";
 import {
   Card,
@@ -47,7 +47,7 @@ import {
   MOTION_DRAWER_TRAVEL,
   SPRING_DISCLOSURE,
 } from "../design/motion";
-import { loadAchievementIcon } from "./bridge";
+import { useIconPath } from "../iconLoader";
 import { shouldResolveAchievementIcon } from "./iconPolicy";
 import type {
   AchievementCollectionItem,
@@ -62,29 +62,6 @@ export const PRIMOGEM_ID = 201;
 
 export type CollectionQuickKind = "all" | "incomplete" | "region" | "challenge";
 
-const iconPathCache = new Map<string, string>();
-const iconPathPending = new Map<string, Promise<string | null>>();
-
-function resolveIconPath(kind: "group" | "item", id: number): Promise<string | null> {
-  const key = `${kind}:${id}`;
-  const existing = iconPathCache.get(key);
-  if (existing !== undefined) return Promise.resolve(existing);
-  const pending = iconPathPending.get(key);
-  if (pending) return pending;
-  const request = loadAchievementIcon({ kind, id })
-    .then((path) => {
-      const resolved = path ?? null;
-      if (resolved != null) iconPathCache.set(key, resolved);
-      return resolved;
-    })
-    .catch(() => null)
-    .finally(() => {
-      iconPathPending.delete(key);
-    });
-  iconPathPending.set(key, request);
-  return request;
-}
-
 export function AchievementIcon(props: {
   kind: "group" | "item";
   id: () => number;
@@ -93,40 +70,13 @@ export function AchievementIcon(props: {
   placeholder?: string;
   accessibilityLabel?: string;
 }) {
-  const cached = signal<string | null>(null);
-  effect(() => {
+  // Achievement groups use id 0 for the global "天地万象" catalog entry;
+  // only reward items and negative ids are non-resolvable.
+  const cached = useIconPath(() => {
     const id = props.id();
-    const key = `${props.kind}:${id}`;
-    let active = true;
-    // Achievement groups use id 0 for the global "天地万象" catalog entry;
-    // only reward items and negative ids are non-resolvable.
-    if (!shouldResolveAchievementIcon(props.kind, id)) {
-      Promise.resolve().then(() => {
-        if (active) cached.set(null);
-      });
-      return () => {
-        active = false;
-      };
-    }
-    const existing = iconPathCache.get(key);
-    if (existing !== undefined) {
-      Promise.resolve().then(() => {
-        if (active) cached.set(existing);
-      });
-      return () => {
-        active = false;
-      };
-    }
-    resolveIconPath(props.kind, id)
-      .then((path) => {
-        if (active) cached.set(path);
-      })
-      .catch(() => {
-        if (active) cached.set(null);
-      });
-    return () => {
-      active = false;
-    };
+    return shouldResolveAchievementIcon(props.kind, id)
+      ? { kind: props.kind, id }
+      : null;
   });
   return (
     <RarityIcon
