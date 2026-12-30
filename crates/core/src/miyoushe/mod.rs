@@ -14,6 +14,7 @@ pub mod game_record;
 pub mod game_sign_in;
 #[doc(hidden)]
 pub mod materials;
+pub mod record_client;
 #[doc(hidden)]
 pub mod sign_in;
 #[cfg(test)]

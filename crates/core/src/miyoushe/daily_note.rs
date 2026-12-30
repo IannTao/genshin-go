@@ -5,37 +5,23 @@
 //! activity progress using the shared `MiYouShe` transport, DS2 signing, and
 //! risk-classification rules.
 
-use super::{Failure as TransportFailure, Method, Outcome, Request, Transport};
+use super::Transport;
+use super::record_client::{RecordClient, RecordCopy, RecordFailure, RecordRequest};
 use crate::local_db::CommunityGrant;
 use crate::model::{
     DailyNoteExpedition, DailyNoteLixing, DailyNoteProgress, DailyNoteSnapshot,
     DailyNoteTransformer, VerifiedAccount,
 };
-use serde_json::{Value, json};
-use std::collections::HashMap;
+use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const HOST: &str = "https://api-takumi-record.mihoyo.com";
-const DEVICE_FP_URL: &str = "https://public-data-api.mihoyo.com/device-fp/api/getFp";
-const SERVER_OFFICIAL: &str = "cn_gf01";
-const APP_VERSION: &str = "2.102.1";
-const TOOL_VERSION: &str = "v5.0.1-ys";
-const DEVICE_MODEL: &str = "M2101K9C";
-const DEVICE_NAME: &str = "Xiaomi M2101K9C";
-const DEVICE_PLATFORM: &str = "android";
-const DEVICE_SYS_VERSION: &str = "13";
-const DEVICE_CHANNEL: &str = "miyousheluodi";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-const FP_REQUEST_TIMEOUT: Duration = Duration::from_secs(6);
-const MAX_REPLY_BYTES: usize = 512 * 1024;
-const MAX_FP_REPLY_BYTES: usize = 64 * 1024;
-const MAX_FP_CACHE_ENTRIES: usize = 64;
-const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 13; M2101K9C Build/TKQ1.220829.002; wv) \
-AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/108.0.5359.128 Mobile Safari/537.36 miHoYoBBS/2.102.1";
+const DAILY_NOTE_PATH: &str = "/game_record/app/genshin/api/dailyNote";
+const COPY: RecordCopy = RecordCopy {
+    label: "米游社实时便签",
+    connect: "米游社实时便签服务",
+    timeout: "连接米游社实时便签",
+};
 
 /// Request passed across the daily note port with loaded credentials.
 #[derive(Clone)]
@@ -87,216 +73,51 @@ impl DailyNoteFailure {
 pub type DailyNoteOperation =
     Pin<Box<dyn Future<Output = Result<DailyNoteSnapshot, DailyNoteFailure>>>>;
 
-fn daily_note_headers<'a>(
-    device_id: &'a str,
-    device_fp: Option<&'a str>,
-    ds: &'a str,
-) -> Vec<(&'a str, &'a str)> {
-    let mut headers = vec![
-        ("accept", "application/json, text/plain, */*"),
-        ("origin", "https://webstatic.mihoyo.com"),
-        ("referer", "https://webstatic.mihoyo.com/"),
-        ("x-rpc-client_type", "5"),
-        ("x-rpc-app_version", APP_VERSION),
-        ("x-rpc-device_id", device_id),
-        ("x-rpc-tool_verison", TOOL_VERSION),
-        ("x-rpc-device_name", DEVICE_NAME),
-        ("x-rpc-device_model", DEVICE_MODEL),
-        ("x-rpc-platform", DEVICE_PLATFORM),
-        ("x-rpc-sys_version", DEVICE_SYS_VERSION),
-        ("x-rpc-channel", DEVICE_CHANNEL),
-        ("x-rpc-lang", "zh-cn"),
-        ("x-requested-with", "com.mihoyo.hyperion"),
-        ("user-agent", USER_AGENT),
-        ("DS", ds),
-    ];
-    if let Some(fp) = device_fp {
-        headers.push(("x-rpc-device_fp", fp));
-    }
-    headers
-}
-
-fn fingerprint_cache() -> &'static Mutex<HashMap<String, String>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn cached_device_fp(device_id: &str) -> Option<String> {
-    fingerprint_cache().lock().ok()?.get(device_id).cloned()
-}
-
-fn store_device_fp(device_id: &str, device_fp: &str) {
-    if let Ok(mut cache) = fingerprint_cache().lock() {
-        if cache.len() >= MAX_FP_CACHE_ENTRIES && !cache.contains_key(device_id) {
-            cache.clear();
-        }
-        cache.insert(device_id.to_owned(), device_fp.to_owned());
-    }
-}
-
-fn random_hex(length: usize) -> String {
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    let digest = format!("{:x}", md5::compute(format!("{nanos}:{sequence}")));
-    digest.chars().cycle().take(length).collect()
-}
-
-fn random_uuid() -> String {
-    let hex = random_hex(32);
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
-}
-
-fn device_fp_request_body(device_id: &str) -> Option<String> {
-    let seed_time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_millis()
-        .to_string();
-    let ext_fields = json!({
-        "oaid": random_hex(16),
-        "board": DEVICE_MODEL,
-    })
-    .to_string();
-    serde_json::to_string(&json!({
-        "device_id": device_id,
-        "device_fp": random_hex(13),
-        "seed_id": random_uuid(),
-        "seed_time": seed_time,
-        "platform": "2",
-        "app_name": "bbs_cn",
-        "ext_fields": ext_fields,
-        "bbs_device_id": random_uuid(),
-    }))
-    .ok()
-}
-
-fn parse_device_fp(reply: &Value) -> Option<String> {
-    if reply["retcode"].as_i64() != Some(0) {
-        return None;
-    }
-    let data = &reply["data"];
-    if data["code"].as_i64().is_some_and(|code| code != 200) {
-        return None;
-    }
-    let device_fp = data["device_fp"].as_str()?.trim();
-    if device_fp.is_empty() || device_fp.len() > 128 {
-        return None;
-    }
-    device_fp
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        .then(|| device_fp.to_owned())
-}
-
-async fn fetch_device_fp(transport: &dyn Transport, device_id: &str) -> Option<String> {
-    let Some(body) = device_fp_request_body(device_id) else {
-        log::warn!("无法构造米游社设备指纹请求，跳过指纹头继续请求实时便签");
-        return None;
-    };
-    let headers = [
-        ("accept", "application/json, text/plain, */*"),
-        ("content-type", "application/json"),
-        ("user-agent", USER_AGENT),
-    ];
-    let Ok(reply) = transport
-        .send(Request {
-            method: Method::Post,
-            url: DEVICE_FP_URL,
-            headers: &headers,
-            body: Some(body.as_str()),
-            cookie: None,
-            timeout: FP_REQUEST_TIMEOUT,
-            limit: MAX_FP_REPLY_BYTES,
-        })
-        .await
-    else {
-        log::warn!("获取米游社设备指纹失败，跳过指纹头继续请求实时便签");
-        return None;
-    };
-    let Some(device_fp) = parse_device_fp(&reply) else {
-        log::warn!("米游社设备指纹响应无效，跳过指纹头继续请求实时便签");
-        return None;
-    };
-    Some(device_fp)
-}
-
-async fn resolve_device_fp(transport: &dyn Transport, device_id: &str) -> Option<String> {
-    if device_id.is_empty() {
-        return None;
-    }
-    if let Some(device_fp) = cached_device_fp(device_id) {
-        return Some(device_fp);
-    }
-    let device_fp = fetch_device_fp(transport, device_id).await?;
-    store_device_fp(device_id, &device_fp);
-    Some(device_fp)
-}
-
 /// Fetches and parses the real-time daily note for `request.account.uid`.
 pub async fn fetch_daily_note(
+    client: &RecordClient,
     transport: &dyn Transport,
     request: DailyNoteRequest,
 ) -> Result<DailyNoteSnapshot, DailyNoteFailure> {
-    let device_fp = resolve_device_fp(transport, request.grant.device_id.as_str()).await;
-    let timestamp =
-        super::unix_seconds().ok_or_else(|| DailyNoteFailure::Other("系统时间异常".into()))?;
-    let query = format!("role_id={}&server={SERVER_OFFICIAL}", request.account.uid);
-    let ds = super::ds2(super::BINDING_SALT, timestamp, "", &query)
-        .map_err(|failure| map_transport_failure(&failure))?;
-    let url = format!("{HOST}/game_record/app/genshin/api/dailyNote?{query}");
-    let headers = daily_note_headers(
-        request.grant.device_id.as_str(),
-        device_fp.as_deref(),
-        ds.as_str(),
-    );
-    let reply = transport
-        .send(Request {
-            method: Method::Get,
-            url: &url,
-            headers: &headers,
-            body: None,
-            cookie: Some(request.grant.web_cookie.as_str()),
-            timeout: REQUEST_TIMEOUT,
-            limit: MAX_REPLY_BYTES,
-        })
+    let fetched_at =
+        super::unix_seconds().ok_or_else(|| map_record_failure(RecordFailure::Clock))?;
+    let reply = client
+        .fetch(
+            transport,
+            RecordRequest {
+                path: DAILY_NOTE_PATH,
+                uid: request.account.uid.as_str(),
+                cookie: request.grant.web_cookie.as_str(),
+                device_id: request.grant.device_id.as_str(),
+            },
+        )
         .await
-        .map_err(|failure| map_transport_failure(&failure))?;
-    parse_daily_note(&request.account.uid, timestamp, &reply)
+        .map_err(map_record_failure)?;
+    parse_daily_note(&request.account.uid, fetched_at, &reply)
 }
 
-fn map_transport_failure(failure: &TransportFailure) -> DailyNoteFailure {
+fn map_record_failure(failure: RecordFailure) -> DailyNoteFailure {
     match failure {
-        TransportFailure::Timeout => DailyNoteFailure::Timeout,
-        TransportFailure::Authorization | TransportFailure::Cookie => {
-            DailyNoteFailure::Authorization
-        }
-        TransportFailure::Verification(code) => {
+        RecordFailure::Authorization => DailyNoteFailure::Authorization,
+        RecordFailure::Verification(code) => {
             log::warn!("米游社实时便签触发风控验证（服务代码 {code}）");
             DailyNoteFailure::Verification
         }
-        TransportFailure::Network | TransportFailure::Client | TransportFailure::Signing => {
-            DailyNoteFailure::Other("无法连接米游社实时便签服务，请重试".into())
+        RecordFailure::Timeout => DailyNoteFailure::Timeout,
+        RecordFailure::Rejected(10102) => {
+            DailyNoteFailure::Other("米游社实时便签未公开，请在米游社开启实时便签后重试".to_owned())
         }
-        TransportFailure::Http(status) if super::is_timeout_status(*status) => {
-            DailyNoteFailure::Timeout
+        RecordFailure::Rejected(10101) => {
+            DailyNoteFailure::Other("米游社实时便签今日查询次数已达上限，请稍后重试".to_owned())
         }
-        TransportFailure::Http(status) => {
-            DailyNoteFailure::Other(format!("米游社实时便签请求失败（HTTP {status}）"))
+        RecordFailure::Rejected(-110 | 1028) => {
+            DailyNoteFailure::Other("米游社请求过于频繁，请稍后重试".to_owned())
         }
-        TransportFailure::TooLarge => DailyNoteFailure::Other("米游社实时便签响应过大".into()),
-        TransportFailure::Format | TransportFailure::MissingCode => {
-            DailyNoteFailure::Other("米游社实时便签响应格式异常".into())
+        RecordFailure::Rejected(code) => {
+            log::warn!("米游社实时便签返回业务拒绝（服务代码 {code}）");
+            DailyNoteFailure::Other(failure.translate(&COPY))
         }
+        other => DailyNoteFailure::Other(other.translate(&COPY)),
     }
 }
 
@@ -305,19 +126,6 @@ fn parse_daily_note(
     fetched_at: u64,
     reply: &Value,
 ) -> Result<DailyNoteSnapshot, DailyNoteFailure> {
-    match super::classify(reply).map_err(|failure| map_transport_failure(&failure))? {
-        Outcome::Success => {}
-        Outcome::Rejected(code) => {
-            log::warn!("米游社实时便签返回业务拒绝（服务代码 {code}）");
-            let message = match code {
-                10102 => "米游社实时便签未公开，请在米游社开启实时便签后重试".to_owned(),
-                10101 => "米游社实时便签今日查询次数已达上限，请稍后重试".to_owned(),
-                -110 | 1028 => "米游社请求过于频繁，请稍后重试".to_owned(),
-                code => format!("米游社实时便签获取失败（服务代码 {code}）"),
-            };
-            return Err(DailyNoteFailure::Other(message));
-        }
-    }
     let data = reply["data"]
         .as_object()
         .ok_or_else(|| DailyNoteFailure::Other("米游社实时便签响应格式异常".into()))?;
@@ -505,8 +313,18 @@ fn opt_u64(value: Option<&Value>) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::miyoushe::Failure as TransportFailure;
+    use crate::miyoushe::Method;
+    use crate::miyoushe::record_client::DEVICE_FP_URL;
     use crate::miyoushe::test_transport::{MemoryTransport, Recorded};
     use serde_json::json;
+
+    async fn fetch(
+        transport: &MemoryTransport,
+        request: DailyNoteRequest,
+    ) -> Result<DailyNoteSnapshot, DailyNoteFailure> {
+        fetch_daily_note(&RecordClient::new(), transport, request).await
+    }
 
     fn sample_request(device_id: &str) -> DailyNoteRequest {
         DailyNoteRequest {
@@ -535,7 +353,10 @@ mod tests {
         })
     }
 
-    fn scripted(device_fp: &str, replies: Vec<Result<Value, TransportFailure>>) -> MemoryTransport {
+    fn scripted(
+        device_fp: &str,
+        replies: Vec<Result<Value, crate::miyoushe::Failure>>,
+    ) -> MemoryTransport {
         let mut all = vec![Ok(fp_reply(device_fp))];
         all.extend(replies);
         MemoryTransport::new(all)
@@ -624,7 +445,7 @@ mod tests {
             }))],
         );
 
-        let snapshot = fetch_daily_note(&transport, sample_request("device-full"))
+        let snapshot = fetch(&transport, sample_request("device-full"))
             .await
             .unwrap_or_else(|error| panic!("unexpected failure: {error:?}"));
         assert_eq!(snapshot.uid, "123456789");
@@ -720,23 +541,8 @@ mod tests {
             daily.cookie.as_deref(),
             Some("account_id=10001; cookie_token=secret")
         );
-        assert_eq!(header(daily, "x-rpc-app_version"), Some("2.102.1"));
-        assert_eq!(header(daily, "x-rpc-tool_verison"), Some("v5.0.1-ys"));
-        assert_eq!(header(daily, "x-rpc-client_type"), Some("5"));
         assert_eq!(header(daily, "x-rpc-device_id"), Some("device-full"));
         assert_eq!(header(daily, "x-rpc-device_fp"), Some("fpfull123456"));
-        assert_eq!(header(daily, "x-rpc-device_name"), Some("Xiaomi M2101K9C"));
-        assert_eq!(header(daily, "x-rpc-device_model"), Some("M2101K9C"));
-        assert_eq!(header(daily, "x-rpc-platform"), Some("android"));
-        assert_eq!(header(daily, "x-rpc-sys_version"), Some("13"));
-        assert_eq!(header(daily, "x-rpc-channel"), Some("miyousheluodi"));
-        assert_eq!(header(daily, "x-rpc-lang"), Some("zh-cn"));
-        assert_eq!(
-            header(daily, "x-requested-with"),
-            Some("com.mihoyo.hyperion")
-        );
-        let user_agent = header(daily, "user-agent").unwrap_or_default();
-        assert!(user_agent.contains("miHoYoBBS/2.102.1"));
         assert!(
             daily
                 .headers
@@ -749,19 +555,6 @@ mod tests {
                 .iter()
                 .all(|(_, value)| !value.contains("secret"))
         );
-        let ds = header(daily, "DS").unwrap_or_else(|| panic!("missing DS header"));
-        let parts: Vec<&str> = ds.split(',').collect();
-        assert_eq!(parts.len(), 3);
-        let expected = format!(
-            "{:x}",
-            md5::compute(format!(
-                "salt={}&t={}&r={}&b=&q=role_id=123456789&server=cn_gf01",
-                crate::miyoushe::BINDING_SALT,
-                parts[0],
-                parts[1]
-            ))
-        );
-        assert_eq!(parts[2], expected);
     }
 
     #[tokio::test]
@@ -771,10 +564,11 @@ mod tests {
             Ok(minimal_note()),
             Ok(minimal_note()),
         ]);
-        let first = fetch_daily_note(&transport, sample_request("device-cache"))
+        let client = RecordClient::new();
+        let first = fetch_daily_note(&client, &transport, sample_request("device-cache"))
             .await
             .unwrap_or_else(|error| panic!("unexpected first failure: {error:?}"));
-        let second = fetch_daily_note(&transport, sample_request("device-cache"))
+        let second = fetch_daily_note(&client, &transport, sample_request("device-cache"))
             .await
             .unwrap_or_else(|error| panic!("unexpected second failure: {error:?}"));
         assert_eq!(first.current_resin, Some(18));
@@ -792,46 +586,6 @@ mod tests {
         assert_eq!(header(&requests[2], "x-rpc-device_fp"), Some("fpcache123"));
     }
 
-    #[test]
-    fn parses_device_fingerprint_reply_and_builds_signed_body() {
-        assert_eq!(
-            parse_device_fp(&fp_reply("ui33vcedffou")),
-            Some("ui33vcedffou".to_owned())
-        );
-        assert_eq!(
-            parse_device_fp(&json!({"retcode": -502, "message": "invalid", "data": null})),
-            None
-        );
-        assert_eq!(
-            parse_device_fp(&json!({"retcode": 0, "data": {"code": 500, "device_fp": "x"}})),
-            None
-        );
-        assert_eq!(
-            parse_device_fp(&json!({"retcode": 0, "data": {"code": 200, "device_fp": ""}})),
-            None
-        );
-        assert_eq!(
-            parse_device_fp(&json!({"retcode": 0, "data": {"code": 200, "device_fp": "bad fp"}})),
-            None
-        );
-        let body = device_fp_request_body("device-body")
-            .unwrap_or_else(|| panic!("missing fingerprint request body"));
-        let parsed: Value = serde_json::from_str(&body)
-            .unwrap_or_else(|error| panic!("invalid fingerprint body: {error}"));
-        assert_eq!(parsed["device_id"], "device-body");
-        assert_eq!(parsed["platform"], "2");
-        assert_eq!(parsed["app_name"], "bbs_cn");
-        assert_eq!(parsed["device_fp"].as_str().map(str::len), Some(13));
-        assert_eq!(parsed["seed_id"].as_str().map(str::len), Some(36));
-        assert!(
-            parsed["seed_time"]
-                .as_str()
-                .is_some_and(|value| value.parse::<u64>().is_ok())
-        );
-        assert!(parsed["ext_fields"].is_string());
-        assert_eq!(parsed["bbs_device_id"].as_str().map(str::len), Some(36));
-    }
-
     #[tokio::test]
     async fn degrades_when_device_fingerprint_fails_and_recovers() {
         let transport = MemoryTransport::new(vec![
@@ -840,11 +594,12 @@ mod tests {
             Ok(fp_reply("fprecovered")),
             Ok(minimal_note()),
         ]);
-        let first = fetch_daily_note(&transport, sample_request("device-degrade"))
+        let client = RecordClient::new();
+        let first = fetch_daily_note(&client, &transport, sample_request("device-degrade"))
             .await
             .unwrap_or_else(|error| panic!("unexpected degraded failure: {error:?}"));
         assert_eq!(first.current_resin, Some(18));
-        let second = fetch_daily_note(&transport, sample_request("device-degrade"))
+        let second = fetch_daily_note(&client, &transport, sample_request("device-degrade"))
             .await
             .unwrap_or_else(|error| panic!("unexpected recovery failure: {error:?}"));
         assert_eq!(second.current_resin, Some(18));
@@ -863,7 +618,7 @@ mod tests {
             Ok(json!({"retcode": -502, "message": "invalid", "data": null})),
             Ok(minimal_note()),
         ]);
-        let snapshot = fetch_daily_note(&transport, sample_request("device-invalid-fp"))
+        let snapshot = fetch(&transport, sample_request("device-invalid-fp"))
             .await
             .unwrap_or_else(|error| panic!("unexpected invalid-fp failure: {error:?}"));
         assert_eq!(snapshot.current_resin, Some(18));
@@ -887,7 +642,7 @@ mod tests {
                 }
             }))],
         );
-        let snapshot = fetch_daily_note(&transport, sample_request("device-lixing"))
+        let snapshot = fetch(&transport, sample_request("device-lixing"))
             .await
             .unwrap_or_else(|error| panic!("unexpected failure: {error:?}"));
         assert_eq!(snapshot.lixing, None);
@@ -928,7 +683,7 @@ mod tests {
         for (code, reply) in samples {
             let device_id = format!("device-risk-{code}");
             let transport = scripted("fp-risk123456", vec![Ok(reply)]);
-            let result = fetch_daily_note(&transport, sample_request(&device_id)).await;
+            let result = fetch(&transport, sample_request(&device_id)).await;
             assert_eq!(
                 result,
                 Err(DailyNoteFailure::Verification),
@@ -946,7 +701,7 @@ mod tests {
                 vec![Ok(json!({"retcode": code, "message": "Please login"}))],
             );
             assert_eq!(
-                fetch_daily_note(&transport, sample_request(&device_id)).await,
+                fetch(&transport, sample_request(&device_id)).await,
                 Err(DailyNoteFailure::Authorization),
                 "unexpected classification for code {code}"
             );
@@ -962,7 +717,7 @@ mod tests {
                 "fp-reject1234",
                 vec![Ok(json!({"retcode": code, "message": "rejected"}))],
             );
-            let result = fetch_daily_note(&transport, sample_request(&device_id)).await;
+            let result = fetch(&transport, sample_request(&device_id)).await;
             match result {
                 Err(DailyNoteFailure::Other(message)) => {
                     assert!(message.contains(needle), "code {code}: {message}");
@@ -972,7 +727,7 @@ mod tests {
         }
         let timeout = scripted("fp-timeout123", vec![Err(TransportFailure::Timeout)]);
         assert_eq!(
-            fetch_daily_note(&timeout, sample_request("device-timeout")).await,
+            fetch(&timeout, sample_request("device-timeout")).await,
             Err(DailyNoteFailure::Timeout)
         );
         let malformed = scripted(
@@ -980,7 +735,7 @@ mod tests {
             vec![Ok(json!({"retcode": 0, "data": null}))],
         );
         assert!(matches!(
-            fetch_daily_note(&malformed, sample_request("device-malformed")).await,
+            fetch(&malformed, sample_request("device-malformed")).await,
             Err(DailyNoteFailure::Other(_))
         ));
         let rejected = scripted(
@@ -988,7 +743,7 @@ mod tests {
             vec![Ok(json!({"retcode": -1, "message": "当前人数过多"}))],
         );
         assert!(matches!(
-            fetch_daily_note(&rejected, sample_request("device-rejected")).await,
+            fetch(&rejected, sample_request("device-rejected")).await,
             Err(DailyNoteFailure::Other(message)) if message.contains("服务代码 -1")
         ));
     }

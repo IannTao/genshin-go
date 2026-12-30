@@ -72,7 +72,18 @@ fn restart_elevated_launcher() -> Result<(), ElevatedRestartError> {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) struct NativeMiyousheAdapter;
+pub(crate) struct NativeMiyousheAdapter {
+    record: genshin_go_core::miyoushe::record_client::RecordClient,
+}
+
+#[cfg(target_os = "windows")]
+impl NativeMiyousheAdapter {
+    pub(crate) fn new() -> Self {
+        Self {
+            record: genshin_go_core::miyoushe::record_client::RecordClient::new(),
+        }
+    }
+}
 
 #[cfg(target_os = "windows")]
 impl MiyoushePort for NativeMiyousheAdapter {
@@ -122,13 +133,15 @@ impl MiyoushePort for NativeMiyousheAdapter {
         &self,
         request: genshin_go_core::miyoushe::game_record::GameRecordRequest,
     ) -> genshin_go_core::miyoushe::game_record::GameRecordOperation {
+        let record = self.record.clone();
         Box::pin(async move {
             let transport = shared_transport().map_err(|_| {
                 genshin_go_core::miyoushe::game_record::GameRecordFailure::Other(
                     "无法初始化米游社战绩客户端".into(),
                 )
             })?;
-            genshin_go_core::miyoushe::game_record::fetch_overview(transport, request).await
+            genshin_go_core::miyoushe::game_record::fetch_overview(&record, transport, request)
+                .await
         })
     }
 
@@ -136,13 +149,15 @@ impl MiyoushePort for NativeMiyousheAdapter {
         &self,
         request: genshin_go_core::miyoushe::daily_note::DailyNoteRequest,
     ) -> genshin_go_core::miyoushe::daily_note::DailyNoteOperation {
+        let record = self.record.clone();
         Box::pin(async move {
             let transport = shared_transport().map_err(|_| {
                 genshin_go_core::miyoushe::daily_note::DailyNoteFailure::Other(
                     "无法初始化米游社实时便签客户端".into(),
                 )
             })?;
-            genshin_go_core::miyoushe::daily_note::fetch_daily_note(transport, request).await
+            genshin_go_core::miyoushe::daily_note::fetch_daily_note(&record, transport, request)
+                .await
         })
     }
 

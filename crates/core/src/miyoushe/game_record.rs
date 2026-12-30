@@ -5,21 +5,20 @@
 //! Imaginarium Theater summary using the shared `MiYouShe` transport and risk
 //! classification.
 
-use super::{Failure as TransportFailure, Method, Outcome, Request, Transport};
+use super::Transport;
+use super::record_client::{RecordClient, RecordCopy, RecordFailure, RecordRequest};
 use crate::local_db::CommunityGrant;
 use crate::model::{AccountProfileCache, VerifiedAccount};
 use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
-use std::time::Duration;
 
-const HOST: &str = "https://api-takumi-record.mihoyo.com";
-const SERVER_OFFICIAL: &str = "cn_gf01";
-const APP_VERSION: &str = "2.71.1";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_REPLY_BYTES: usize = 512 * 1024;
-const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 13; M2101K9C Build/TKQ1.220829.002; wv) \
-AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/108.0.5359.128 Mobile Safari/537.36 miHoYoBBS/2.71.1";
+const OVERVIEW_PATH: &str = "/game_record/app/genshin/api/index";
+const COPY: RecordCopy = RecordCopy {
+    label: "米游社战绩",
+    connect: "米游社战绩服务",
+    timeout: "连接米游社战绩服务",
+};
 
 /// Request passed across the battle chronicle port with loaded credentials.
 #[derive(Clone)]
@@ -74,67 +73,36 @@ impl GameRecordFailure {
 pub type GameRecordOperation =
     Pin<Box<dyn Future<Output = Result<AccountProfileCache, GameRecordFailure>>>>;
 
-fn overview_headers<'a>(device_id: &'a str, ds: &'a str) -> [(&'a str, &'a str); 9] {
-    [
-        ("accept", "application/json, text/plain, */*"),
-        ("origin", "https://webstatic.mihoyo.com"),
-        ("referer", "https://webstatic.mihoyo.com/"),
-        ("x-rpc-client_type", "5"),
-        ("x-rpc-app_version", APP_VERSION),
-        ("x-rpc-device_id", device_id),
-        ("x-requested-with", "com.mihoyo.hyperion"),
-        ("user-agent", USER_AGENT),
-        ("DS", ds),
-    ]
-}
-
 /// Fetches and parses the battle chronicle overview for `request.account.uid`.
 pub async fn fetch_overview(
+    client: &RecordClient,
     transport: &dyn Transport,
     request: GameRecordRequest,
 ) -> Result<AccountProfileCache, GameRecordFailure> {
-    let timestamp =
-        super::unix_seconds().ok_or_else(|| GameRecordFailure::Other("系统时间异常".into()))?;
-    let query = format!("role_id={}&server={SERVER_OFFICIAL}", request.account.uid);
-    let ds = super::ds2(super::BINDING_SALT, timestamp, "", &query)
-        .map_err(|failure| map_transport_failure(&failure))?;
-    let url = format!("{HOST}/game_record/app/genshin/api/index?{query}");
-    let headers = overview_headers(request.grant.device_id.as_str(), ds.as_str());
-    let reply = transport
-        .send(Request {
-            method: Method::Get,
-            url: &url,
-            headers: &headers,
-            body: None,
-            cookie: Some(request.grant.web_cookie.as_str()),
-            timeout: REQUEST_TIMEOUT,
-            limit: MAX_REPLY_BYTES,
-        })
+    let updated_at =
+        super::unix_seconds().ok_or_else(|| map_record_failure(RecordFailure::Clock))?;
+    let reply = client
+        .fetch(
+            transport,
+            RecordRequest {
+                path: OVERVIEW_PATH,
+                uid: request.account.uid.as_str(),
+                cookie: request.grant.web_cookie.as_str(),
+                device_id: request.grant.device_id.as_str(),
+            },
+        )
         .await
-        .map_err(|failure| map_transport_failure(&failure))?;
-    parse_overview(&request.account.uid, timestamp, &reply)
+        .map_err(map_record_failure)?;
+    parse_overview(&request.account.uid, updated_at, &reply)
 }
 
-fn map_transport_failure(failure: &TransportFailure) -> GameRecordFailure {
+fn map_record_failure(failure: RecordFailure) -> GameRecordFailure {
     match failure {
-        TransportFailure::Timeout => GameRecordFailure::Timeout,
-        TransportFailure::Authorization | TransportFailure::Cookie => {
-            GameRecordFailure::Authorization
-        }
-        TransportFailure::Verification(_) => GameRecordFailure::Verification,
-        TransportFailure::Network | TransportFailure::Client | TransportFailure::Signing => {
-            GameRecordFailure::Other("无法连接米游社战绩服务，请重试".into())
-        }
-        TransportFailure::Http(status) if super::is_timeout_status(*status) => {
-            GameRecordFailure::Timeout
-        }
-        TransportFailure::Http(status) => {
-            GameRecordFailure::Other(format!("米游社战绩请求失败（HTTP {status}）"))
-        }
-        TransportFailure::TooLarge => GameRecordFailure::Other("米游社战绩响应过大".into()),
-        TransportFailure::Format | TransportFailure::MissingCode => {
-            GameRecordFailure::Other("米游社战绩响应格式异常".into())
-        }
+        RecordFailure::Authorization => GameRecordFailure::Authorization,
+        RecordFailure::Verification(_) => GameRecordFailure::Verification,
+        RecordFailure::Timeout => GameRecordFailure::Timeout,
+        RecordFailure::Rejected(10102) => GameRecordFailure::Private,
+        other => GameRecordFailure::Other(other.translate(&COPY)),
     }
 }
 
@@ -143,15 +111,6 @@ fn parse_overview(
     updated_at: u64,
     reply: &Value,
 ) -> Result<AccountProfileCache, GameRecordFailure> {
-    match super::classify(reply).map_err(|failure| map_transport_failure(&failure))? {
-        Outcome::Success => {}
-        Outcome::Rejected(10102) => return Err(GameRecordFailure::Private),
-        Outcome::Rejected(code) => {
-            return Err(GameRecordFailure::Other(format!(
-                "米游社战绩获取失败（服务代码 {code}）"
-            )));
-        }
-    }
     let data = reply["data"]
         .as_object()
         .ok_or_else(|| GameRecordFailure::Other("米游社战绩响应格式异常".into()))?;
@@ -237,8 +196,28 @@ fn map_region_name(region: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::miyoushe::test_transport::MemoryTransport;
+    use crate::miyoushe::test_transport::{MemoryTransport, Recorded};
     use serde_json::json;
+
+    fn fp_reply(device_fp: &str) -> Value {
+        json!({
+            "retcode": 0,
+            "message": "OK",
+            "data": {"code": 200, "device_fp": device_fp, "msg": "ok"}
+        })
+    }
+
+    fn scripted(reply: Result<Value, crate::miyoushe::Failure>) -> MemoryTransport {
+        MemoryTransport::new(vec![Ok(fp_reply("fpoverview12")), reply])
+    }
+
+    fn header<'a>(recorded: &'a Recorded, name: &str) -> Option<&'a str> {
+        recorded
+            .headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
 
     fn sample_request() -> GameRecordRequest {
         GameRecordRequest {
@@ -265,7 +244,7 @@ mod tests {
 
     #[tokio::test]
     async fn fetches_and_parses_full_chronicle_overview() {
-        let transport = MemoryTransport::new(vec![Ok(json!({
+        let transport = scripted(Ok(json!({
             "retcode": 0,
             "message": "OK",
             "data": {
@@ -287,9 +266,9 @@ mod tests {
                     "max_round_id": 10
                 }
             }
-        }))]);
+        })));
 
-        let cache = fetch_overview(&transport, sample_request())
+        let cache = fetch_overview(&RecordClient::new(), &transport, sample_request())
             .await
             .unwrap_or_else(|error| panic!("unexpected failure: {error:?}"));
         assert_eq!(cache.uid, "123456789");
@@ -308,18 +287,22 @@ mod tests {
         assert_eq!(cache.role_combat_round, Some(10));
         assert!(cache.updated_at > 0);
         let requests = transport.requests();
-        assert_eq!(requests.len(), 1);
-        assert!(requests[0].url.contains("role_id=123456789&server=cn_gf01"));
-        assert!(
-            overview_headers("device-1", "1,2,3")
-                .iter()
-                .any(|&(name, value)| name == "x-requested-with" && value == "com.mihoyo.hyperion")
+        assert_eq!(requests.len(), 2);
+        let overview = &requests[1];
+        assert!(overview.url.contains("role_id=123456789&server=cn_gf01"));
+        assert!(overview.url.contains("/game_record/app/genshin/api/index?"));
+        assert_eq!(header(overview, "x-rpc-device_id"), Some("device-1"));
+        assert_eq!(header(overview, "x-rpc-device_fp"), Some("fpoverview12"));
+        assert_eq!(
+            header(overview, "x-requested-with"),
+            Some("com.mihoyo.hyperion")
         );
     }
 
     #[tokio::test]
     async fn handles_optional_fields_and_fallback_avatar() {
         let transport = MemoryTransport::new(vec![
+            Ok(fp_reply("fpoverview12")),
             Ok(json!({
                 "retcode": 0,
                 "data": {
@@ -361,7 +344,8 @@ mod tests {
             })),
         ]);
 
-        let cache = fetch_overview(&transport, sample_request())
+        let client = RecordClient::new();
+        let cache = fetch_overview(&client, &transport, sample_request())
             .await
             .unwrap_or_else(|error| panic!("unexpected failure: {error:?}"));
         assert_eq!(
@@ -371,65 +355,68 @@ mod tests {
         assert_eq!(cache.spiral_abyss, None);
         assert_eq!(cache.role_combat_round, None);
 
-        let fallback = fetch_overview(&transport, sample_request())
+        let fallback = fetch_overview(&client, &transport, sample_request())
             .await
             .unwrap_or_else(|error| panic!("unexpected failure: {error:?}"));
         assert_eq!(
             fallback.avatar_url.as_deref(),
             Some("https://upload-os-bbs.mihoyo.com/fallback.png")
         );
+        assert_eq!(
+            transport
+                .requests()
+                .iter()
+                .filter(|request| request.url.contains("getFp"))
+                .count(),
+            1
+        );
     }
 
     #[tokio::test]
     async fn classifies_private_authorization_verification_and_timeout_errors() {
-        let private = MemoryTransport::new(vec![Ok(
+        use crate::miyoushe::Failure as TransportFailure;
+
+        let private = scripted(Ok(
             json!({"retcode": 10102, "message": "Data is not public"}),
-        )]);
+        ));
         assert_eq!(
-            fetch_overview(&private, sample_request()).await,
+            fetch_overview(&RecordClient::new(), &private, sample_request()).await,
             Err(GameRecordFailure::Private)
         );
 
-        let auth = MemoryTransport::new(vec![Ok(
-            json!({"retcode": -100, "message": "Please login"}),
-        )]);
+        let auth = scripted(Ok(json!({"retcode": -100, "message": "Please login"})));
         assert_eq!(
-            fetch_overview(&auth, sample_request()).await,
+            fetch_overview(&RecordClient::new(), &auth, sample_request()).await,
             Err(GameRecordFailure::Authorization)
         );
 
-        let expired = MemoryTransport::new(vec![Ok(
-            json!({"retcode": 10001, "message": "Please login"}),
-        )]);
+        let expired = scripted(Ok(json!({"retcode": 10001, "message": "Please login"})));
         assert_eq!(
-            fetch_overview(&expired, sample_request()).await,
+            fetch_overview(&RecordClient::new(), &expired, sample_request()).await,
             Err(GameRecordFailure::Authorization)
         );
 
-        let risk =
-            MemoryTransport::new(vec![Ok(json!({"retcode": 0, "data": {"risk_code": 1034}}))]);
+        let risk = scripted(Ok(json!({"retcode": 0, "data": {"risk_code": 1034}})));
         assert_eq!(
-            fetch_overview(&risk, sample_request()).await,
+            fetch_overview(&RecordClient::new(), &risk, sample_request()).await,
             Err(GameRecordFailure::Verification)
         );
 
-        let risk_5003 = MemoryTransport::new(vec![Ok(
-            json!({"retcode": 5003, "message": "", "data": null}),
-        )]);
+        let risk_5003 = scripted(Ok(json!({"retcode": 5003, "message": "", "data": null})));
         assert_eq!(
-            fetch_overview(&risk_5003, sample_request()).await,
+            fetch_overview(&RecordClient::new(), &risk_5003, sample_request()).await,
             Err(GameRecordFailure::Verification)
         );
 
-        let timeout = MemoryTransport::new(vec![Err(TransportFailure::Timeout)]);
+        let timeout = scripted(Err(TransportFailure::Timeout));
         assert_eq!(
-            fetch_overview(&timeout, sample_request()).await,
+            fetch_overview(&RecordClient::new(), &timeout, sample_request()).await,
             Err(GameRecordFailure::Timeout)
         );
 
-        let malformed = MemoryTransport::new(vec![Ok(json!({"retcode": 0, "data": null}))]);
+        let malformed = scripted(Ok(json!({"retcode": 0, "data": null})));
         assert!(matches!(
-            fetch_overview(&malformed, sample_request()).await,
+            fetch_overview(&RecordClient::new(), &malformed, sample_request()).await,
             Err(GameRecordFailure::Other(_))
         ));
     }

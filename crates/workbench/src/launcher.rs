@@ -607,7 +607,7 @@ impl WorkbenchRuntime {
         );
         #[cfg(target_os = "windows")]
         let miyoushe: Rc<dyn MiyoushePort> =
-            Rc::new(crate::native_environment::NativeMiyousheAdapter);
+            Rc::new(crate::native_environment::NativeMiyousheAdapter::new());
         #[cfg(not(target_os = "windows"))]
         let miyoushe: Rc<dyn MiyoushePort> = Rc::new(NoopMiyoushePort);
         let desktop: Option<Rc<dyn DesktopHost>> = Some(Rc::new(
