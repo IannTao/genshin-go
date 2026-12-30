@@ -13,7 +13,11 @@
 #[doc(hidden)]
 pub mod account_service;
 #[doc(hidden)]
+pub mod account_store;
+#[doc(hidden)]
 pub mod achievements;
+#[cfg(all(test, target_os = "windows"))]
+mod architecture_tests;
 #[doc(hidden)]
 pub mod archive_json;
 #[doc(hidden)]
@@ -24,6 +28,8 @@ pub mod capture;
 pub mod encyclopedia;
 #[doc(hidden)]
 pub mod game_proxy;
+#[doc(hidden)]
+pub mod game_sign_in_store;
 #[doc(hidden)]
 pub mod http;
 #[doc(hidden)]
@@ -37,7 +43,11 @@ pub mod model;
 /// Player-facing, redacted descriptions for common failure types.
 pub mod player_error;
 #[doc(hidden)]
+pub mod playtime_store;
+#[doc(hidden)]
 pub mod plugins;
+#[doc(hidden)]
+pub mod profile_store;
 #[doc(hidden)]
 pub mod resource;
 #[doc(hidden)]

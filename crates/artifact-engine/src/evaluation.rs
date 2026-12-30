@@ -92,6 +92,12 @@ pub struct SlotCompletion {
     /// Assigned artifact main stat key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main_stat: Option<StatKey>,
+    /// Assigned artifact rarity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rarity: Option<u8>,
+    /// Assigned artifact enhancement level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
     /// Character that owns a borrowed artifact.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub borrowed_from: Option<CharacterKey>,
@@ -319,6 +325,8 @@ fn project_completion(
                     artifact_id: assignment.map(|item| item.artifact_id.clone()),
                     set_key: assignment.map(|item| item.set_key.clone()),
                     main_stat: assignment.map(|item| item.main_stat),
+                    rarity: assignment.map(|item| item.rarity),
+                    level: assignment.map(|item| item.level),
                     borrowed_from: assignment.and_then(|item| item.borrowed_from.clone()),
                     weighted_rolls: assignment.map_or(0.0, |item| item.weighted_rolls),
                     normalized_score,
@@ -377,6 +385,8 @@ fn zero_slots(target_score: f64) -> Vec<SlotCompletion> {
             artifact_id: None,
             set_key: None,
             main_stat: None,
+            rarity: None,
+            level: None,
             borrowed_from: None,
             weighted_rolls: 0.0,
             normalized_score: 0.0,

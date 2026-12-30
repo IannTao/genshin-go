@@ -52,6 +52,7 @@
 - 验收截图等临时产物放在仓库已忽略的 `.scratch/`（如 `.scratch/ui-verify/<issue>-<slug>/`）或仓库外临时目录，不提交进仓库。
 - 背包页状态与异步请求架构见 [docs/architecture/inventory-workspace.md](../../docs/architecture/inventory-workspace.md)：新筛选器/背包功能必须扩展 `QueryState` 与共用 request guard，禁止新增孤立 `linkedSignal`、手写选中失效清单或恢复 `InventoryBrowser` 转发壳。
 - 原生桥接响应式发布与 TSX 订阅生命周期见 [docs/architecture/reactive-bridge.md](../../docs/architecture/reactive-bridge.md)：Rust 桥接统一经 `reactive_bridge` 发布纯快照，TSX 统一经 `native-store.ts`/`native-stores.ts` 订阅并共享壳层单订阅，Notice/tone 统一使用 `ui/design/tone.ts` 与 Rust `tone.rs`/`error_text.rs`。
+- 圣遗物快照模型、事务边界与分层 guard 见 [docs/architecture/artifact-model.md](../../docs/architecture/artifact-model.md)：修改圣遗物/属性/快照或数据库读路径前必须复用一个 `inventory::snapshot` 解析 seam 与 `genshin-data::keys` 标签来源，禁止向 `local_db.rs` 写领域 SQL 或新增 `artifacts_json` 重复解析/影子模型；审阅 agent 检查单一解析入口、中文标签唯一来源与 `diff_snapshots` 单事务边界。
 
 ## 维护
 

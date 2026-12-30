@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use artifact_engine::{OptimizedBuild, SlotAssignment, SlotKey};
 
 use super::{Preset, PresetDraft, PresetSlotBinding, Slot, store::validate_slots};
-use crate::inventory::ArtifactEntry;
+use crate::inventory::ArtifactSnapshotEntry;
 
 /// Non-blocking hint surfaced before saving an optimizer result as a preset.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -90,7 +90,7 @@ pub(crate) struct PresetDraftMetadata<'a> {
 pub(crate) fn convert_optimizer_build(
     build: &OptimizedBuild,
     target_character_guid: &str,
-    warehouse: &[ArtifactEntry],
+    warehouse: &[ArtifactSnapshotEntry],
     existing_presets: &[Preset],
 ) -> Result<PresetDraftConversion, String> {
     convert_assignments(
@@ -105,7 +105,7 @@ pub(crate) fn convert_optimizer_build(
 pub(crate) fn convert_assignments(
     assignments: &[SlotAssignment],
     target_character_guid: &str,
-    warehouse: &[ArtifactEntry],
+    warehouse: &[ArtifactSnapshotEntry],
     existing_presets: &[Preset],
 ) -> Result<PresetDraftConversion, String> {
     let slots = bindings_from_assignments(assignments)?;

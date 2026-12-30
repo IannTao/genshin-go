@@ -669,22 +669,8 @@ fn artifact_value_text(key: &str, value: f64) -> String {
     }
 }
 
-fn artifact_initial_substats(artifact: &Artifact) -> Option<u8> {
-    let max_upgrade = artifact.rarity.min(5);
-    let used = (artifact.level / 4).min(max_upgrade);
-    let all_rolls = !artifact.substats.is_empty()
-        && artifact.substats.iter().all(|stat| !stat.rolls.is_empty());
-    if !all_rolls {
-        return None;
-    }
-    let total: usize = artifact.substats.iter().map(|stat| stat.rolls.len()).sum();
-    let candidate = total.checked_sub(usize::from(used))?;
-    let count = u8::try_from(candidate).ok()?;
-    (3..=4).contains(&count).then_some(count)
-}
-
 fn artifact_detail_json(artifact: &Artifact) -> Value {
-    let initial = artifact_initial_substats(artifact);
+    let initial = crate::inventory::exact_initial_substat_count(artifact);
     let substats = artifact
         .substats
         .iter()

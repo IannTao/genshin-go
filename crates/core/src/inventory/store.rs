@@ -1,15 +1,17 @@
 use super::{
-    ArtifactEntry, ArtifactProjection, ArtifactSubstat, EquipmentProjection, EquippedArtifact,
-    EquippedArtifacts, EquippedWeapon, EquippedWeapons, MaterialSnapshot,
+    ArtifactProjection, ArtifactSnapshotEntry, EquipmentProjection, EquippedWeapon,
+    EquippedWeapons, MaterialSnapshot,
     archive::{Archive, Artifact, CaptureTime, Inventory, Weapon},
+    snapshot,
 };
 use crate::local_db::{ArchiveBucket, DbError, LocalDb, ReadTx, WriteTx};
 use rusqlite::params;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    fmt::Write as _,
     path::PathBuf,
 };
+
+pub(crate) use snapshot::artifact_identities;
 
 pub const SCHEMA: &str = crate::schema::INVENTORY;
 
@@ -96,37 +98,53 @@ pub fn read(db: &LocalDb, uid: &str, id: i64) -> Result<Inventory, String> {
     db.read(|tx| inventory(tx, uid, id))
 }
 
-/// Compares two saved snapshots of one UID using the stored headers and rows.
+/// Compares two saved snapshots of one UID from headers and rows read in one transaction.
 pub fn diff_snapshots(
     db: &LocalDb,
     uid: &str,
     base_id: i64,
     target_id: i64,
 ) -> Result<super::SnapshotDiff, String> {
-    let history = list(db, uid)?;
-    let base = history
-        .iter()
-        .find(|header| header.id == base_id)
-        .ok_or_else(|| "未找到基准背包快照".to_owned())?;
-    let target = history
-        .iter()
-        .find(|header| header.id == target_id)
-        .ok_or_else(|| "未找到对比背包快照".to_owned())?;
-    let base_inventory = read(db, uid, base_id)?;
-    let target_inventory = read(db, uid, target_id)?;
-    let mut diff = diff_inventories(
-        &base_inventory,
-        &target_inventory,
-        base.coverage,
-        target.coverage,
-    );
-    diff.base_id = base_id;
-    diff.target_id = target_id;
-    diff.base_captured_at.clone_from(&base.captured_at);
-    diff.target_captured_at.clone_from(&target.captured_at);
-    diff.base_source.clone_from(&base.source);
-    diff.target_source.clone_from(&target.source);
-    Ok(diff)
+    db.read(|tx| {
+        let history = headers(tx, uid)?;
+        let (base_captured_at, base_source, base_coverage) = history
+            .iter()
+            .find(|header| header.id == base_id)
+            .map(|header| {
+                (
+                    header.captured_at.clone(),
+                    header.source.clone(),
+                    header.coverage,
+                )
+            })
+            .ok_or_else(|| DbError::from("未找到基准背包快照"))?;
+        let (target_captured_at, target_source, target_coverage) = history
+            .iter()
+            .find(|header| header.id == target_id)
+            .map(|header| {
+                (
+                    header.captured_at.clone(),
+                    header.source.clone(),
+                    header.coverage,
+                )
+            })
+            .ok_or_else(|| DbError::from("未找到对比背包快照"))?;
+        let base_inventory = inventory(tx, uid, base_id)?;
+        let target_inventory = inventory(tx, uid, target_id)?;
+        let mut diff = diff_inventories(
+            &base_inventory,
+            &target_inventory,
+            base_coverage,
+            target_coverage,
+        );
+        diff.base_id = base_id;
+        diff.target_id = target_id;
+        diff.base_captured_at = base_captured_at;
+        diff.target_captured_at = target_captured_at;
+        diff.base_source = base_source;
+        diff.target_source = target_source;
+        Ok(diff)
+    })
 }
 
 #[expect(
@@ -394,33 +412,6 @@ pub fn write_latest_export(
     })
 }
 
-/// Loads the weapon equipped by `character_key` from the newest weapon snapshot.
-pub fn equipped_weapons(
-    db: &LocalDb,
-    uid: &str,
-    character_key: &str,
-) -> Result<Option<Vec<EquippedWeapon>>, String> {
-    db.read(|tx| {
-        let Some(json) = tx.query_optional(
-            "SELECT weapons_json FROM inventory_snapshots
-             WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
-            params![uid, super::WEAPONS],
-            |row| row.get::<_, String>(0),
-        )?
-        else {
-            return Ok(None);
-        };
-        let weapons = decode_inventory_weapons(&json).map_err(DbError::from)?;
-        Ok(Some(
-            weapons
-                .into_iter()
-                .filter(|weapon| weapon.location.as_deref() == Some(character_key))
-                .map(equipped_weapon)
-                .collect(),
-        ))
-    })
-}
-
 /// Loads the newest weapon and artifact snapshots together in one read transaction.
 pub fn equipment_projection(db: &LocalDb, uid: &str) -> Result<EquipmentProjection, String> {
     db.read(|tx| {
@@ -434,75 +425,80 @@ pub fn equipment_projection(db: &LocalDb, uid: &str) -> Result<EquipmentProjecti
             Ok(weapons) => Ok(Some(group_weapons(&weapons))),
             Err(error) => Err(error),
         });
-        let artifact_row = tx.query_optional(
-            "SELECT captured_at, artifacts_json FROM inventory_snapshots
-             WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
-            params![uid, super::ARTIFACTS],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )?;
-        let artifacts = artifact_row.map_or(Ok(None), |(captured_at, json)| {
-            decode_snapshot_artifacts(&json)
-                .map(|artifacts| Some(project_artifacts(captured_at, &artifacts)))
-        });
+        let artifacts = match snapshot::latest(tx, uid) {
+            Ok(snapshot) => Ok(snapshot
+                .map(|snapshot| project_artifacts(snapshot.captured_at, snapshot.artifacts))),
+            Err(DbError::Message(error)) => Err(error),
+            Err(error) => return Err(error),
+        };
         Ok(EquipmentProjection { weapons, artifacts })
     })
 }
 
-/// Loads the artifacts equipped by `character_key` from the latest artifact snapshot.
-pub fn equipped_artifacts(
-    db: &LocalDb,
-    uid: &str,
-    character_key: &str,
-) -> Result<Option<EquippedArtifacts>, String> {
-    db.read(|tx| {
-        let Some((captured_at, artifacts)) = latest_artifacts(tx, uid)? else {
-            return Ok(None);
-        };
-        Ok(Some(EquippedArtifacts {
-            captured_at,
-            artifacts: artifacts
-                .into_iter()
-                .filter(|artifact| artifact.location.as_deref() == Some(character_key))
-                .map(|artifact| EquippedArtifact {
-                    instance_guid: artifact.instance_guid,
-                    slot_key: artifact.slot_key,
-                    set_key: artifact.set_key,
-                    rarity: artifact.rarity,
-                    level: artifact.level,
-                    main_stat_key: artifact.main_stat_key,
-                    substats: artifact.substats,
-                })
-                .collect(),
-        }))
-    })
-}
-
 /// Loads every artifact from the latest artifact snapshot for preset selection.
-pub fn artifact_warehouse(db: &LocalDb, uid: &str) -> Result<Vec<ArtifactEntry>, String> {
-    db.read(|tx| Ok(latest_artifacts(tx, uid)?.map_or_else(Vec::new, |(_, artifacts)| artifacts)))
+pub fn artifact_warehouse(db: &LocalDb, uid: &str) -> Result<Vec<ArtifactSnapshotEntry>, String> {
+    db.read(
+        |tx| Ok(snapshot::latest(tx, uid)?.map_or_else(Vec::new, |snapshot| snapshot.artifacts)),
+    )
 }
 
-fn latest_artifacts(
+/// Counts persisted weapon records for one snapshot without decoding the JSON payload.
+pub fn snapshot_weapon_count(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<usize, DbError> {
+    let count: i64 = tx.query_row(
+        "SELECT json_array_length(weapons_json)
+         FROM inventory_snapshots
+         WHERE uid = ?1 AND id = ?2",
+        params![uid, id],
+        |row| row.get(0),
+    )?;
+    Ok(usize::try_from(count).unwrap_or(0))
+}
+
+/// Counts persisted artifacts and 4/3-star totals through the canonical snapshot decoder.
+pub fn snapshot_artifact_counts(
     tx: &ReadTx<'_>,
     uid: &str,
-) -> Result<Option<(String, Vec<ArtifactEntry>)>, DbError> {
-    let Some((_id, captured_at, json)) = tx.query_optional(
-        "SELECT id, captured_at, artifacts_json FROM inventory_snapshots
-         WHERE uid = ?1 AND (coverage & ?2) <> 0 ORDER BY captured_nanos DESC LIMIT 1",
-        params![uid, super::ARTIFACTS],
-        |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        },
-    )?
-    else {
-        return Ok(None);
-    };
-    let artifacts = decode_snapshot_artifacts(&json).map_err(DbError::from)?;
-    Ok(Some((captured_at, artifact_entries(&artifacts))))
+    id: i64,
+) -> Result<(usize, usize, usize), DbError> {
+    let snapshot = snapshot::require_snapshot(tx, uid, id)?;
+    let four_star = snapshot
+        .artifacts
+        .iter()
+        .filter(|artifact| artifact.rarity == 4)
+        .count();
+    let three_star = snapshot
+        .artifacts
+        .iter()
+        .filter(|artifact| artifact.rarity == 3)
+        .count();
+    Ok((snapshot.artifacts.len(), four_star, three_star))
+}
+
+/// Reads one material quantity for a snapshot row.
+pub fn snapshot_material(
+    tx: &ReadTx<'_>,
+    snapshot_id: i64,
+    good_key: &str,
+) -> Result<Option<u32>, DbError> {
+    let value = tx.query_optional(
+        "SELECT quantity FROM inventory_materials WHERE snapshot_id = ?1 AND good_key = ?2",
+        params![snapshot_id, good_key],
+        |row| row.get::<_, i64>(0),
+    )?;
+    Ok(value.and_then(|quantity| u32::try_from(quantity).ok()))
+}
+
+/// Counts saved inventory snapshots per UID in one grouped read.
+pub fn snapshot_counts_by_uid(tx: &ReadTx<'_>) -> Result<BTreeMap<String, usize>, DbError> {
+    let rows: Vec<(String, i64)> = tx.query_vec(
+        "SELECT uid, COUNT(*) FROM inventory_snapshots GROUP BY uid",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(rows
+        .into_iter()
+        .map(|(uid, count)| (uid, usize::try_from(count).unwrap_or(0)))
+        .collect())
 }
 
 fn decode_inventory_weapons(json: &str) -> Result<Vec<Weapon>, String> {
@@ -510,26 +506,6 @@ fn decode_inventory_weapons(json: &str) -> Result<Vec<Weapon>, String> {
     serde_json::from_str(json).map_err(|error| {
         format!(
             "无法读取已保存的背包记录：{}",
-            crate::player_error::json(&error)
-        )
-    })
-}
-
-fn decode_inventory_artifacts(json: &str) -> Result<Vec<Artifact>, String> {
-    crate::test_metrics::record_json_decode();
-    serde_json::from_str(json).map_err(|error| {
-        format!(
-            "无法读取已保存的背包记录：{}",
-            crate::player_error::json(&error)
-        )
-    })
-}
-
-fn decode_snapshot_artifacts(json: &str) -> Result<Vec<Artifact>, String> {
-    crate::test_metrics::record_json_decode();
-    serde_json::from_str(json).map_err(|error| {
-        format!(
-            "无法读取已保存的圣遗物快照：{}",
             crate::player_error::json(&error)
         )
     })
@@ -557,100 +533,24 @@ fn group_weapons(weapons: &[Weapon]) -> EquippedWeapons {
     EquippedWeapons { by_character }
 }
 
-fn project_artifacts(captured_at: String, artifacts: &[Artifact]) -> ArtifactProjection {
-    let warehouse = artifact_entries(artifacts);
-    let mut by_character: BTreeMap<String, Vec<EquippedArtifact>> = BTreeMap::new();
-    for artifact in &warehouse {
+fn project_artifacts(
+    captured_at: String,
+    artifacts: Vec<ArtifactSnapshotEntry>,
+) -> ArtifactProjection {
+    let mut by_character: BTreeMap<String, Vec<ArtifactSnapshotEntry>> = BTreeMap::new();
+    for artifact in &artifacts {
         if let Some(location) = artifact.location.as_deref() {
             by_character
                 .entry(location.to_owned())
                 .or_default()
-                .push(EquippedArtifact {
-                    instance_guid: artifact.instance_guid.clone(),
-                    slot_key: artifact.slot_key.clone(),
-                    set_key: artifact.set_key.clone(),
-                    rarity: artifact.rarity,
-                    level: artifact.level,
-                    main_stat_key: artifact.main_stat_key.clone(),
-                    substats: artifact.substats.clone(),
-                });
+                .push(artifact.clone());
         }
     }
     ArtifactProjection {
         captured_at,
-        warehouse,
+        warehouse: artifacts,
         by_character,
     }
-}
-
-fn artifact_entries(artifacts: &[Artifact]) -> Vec<ArtifactEntry> {
-    artifacts
-        .iter()
-        .zip(artifact_identities(artifacts))
-        .map(|(artifact, instance_guid)| ArtifactEntry {
-            instance_guid,
-            slot_key: artifact.slot_key.clone(),
-            set_key: artifact.set_key.clone(),
-            rarity: artifact.rarity,
-            level: artifact.level,
-            main_stat_key: artifact.main_stat_key.clone(),
-            substats: artifact
-                .substats
-                .iter()
-                .map(|stat| ArtifactSubstat {
-                    key: stat.key.clone(),
-                    value: stat.value,
-                    rolls: stat.rolls.clone(),
-                })
-                .collect(),
-            location: artifact.location.clone(),
-        })
-        .collect()
-}
-
-/// Returns one stable content identity per artifact, suffixing exact duplicates
-/// by occurrence so every row keeps a unique local identifier.
-pub(crate) fn artifact_identities(artifacts: &[Artifact]) -> Vec<String> {
-    let mut occurrences: HashMap<String, usize> = HashMap::new();
-    artifacts
-        .iter()
-        .map(|artifact| {
-            let base = artifact_identity(artifact);
-            let occurrence = occurrences.entry(base.clone()).or_insert(0);
-            let instance_guid = if *occurrence == 0 {
-                base
-            } else {
-                format!("{base}-{occurrence}")
-            };
-            *occurrence += 1;
-            instance_guid
-        })
-        .collect()
-}
-
-/// Hashes the artifact content into a stable identity because GOOD v3 has no instance GUID.
-fn artifact_identity(artifact: &Artifact) -> String {
-    let mut canonical = format!(
-        "{}|{}|{}|{}|{}",
-        artifact.set_key,
-        artifact.slot_key,
-        artifact.rarity,
-        artifact.level,
-        artifact.main_stat_key
-    );
-    for stat in artifact
-        .substats
-        .iter()
-        .chain(&artifact.unactivated_substats)
-    {
-        let _ = write!(canonical, "|{}={}", stat.key, stat.value.to_bits());
-    }
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for byte in canonical.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("artifact-{hash:016x}")
 }
 
 pub fn inventory(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<Inventory, DbError> {
@@ -662,7 +562,11 @@ pub fn inventory(tx: &ReadTx<'_>, uid: &str, id: i64) -> Result<Inventory, DbErr
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
     let weapons = decode_inventory_weapons(&weapons).map_err(DbError::from)?;
-    let artifacts = decode_inventory_artifacts(&artifacts).map_err(DbError::from)?;
+    let artifacts = snapshot::decode_artifacts_json(&artifacts)
+        .map_err(DbError::from)?
+        .into_iter()
+        .map(ArtifactSnapshotEntry::into_artifact)
+        .collect();
     Ok(Inventory {
         weapons,
         artifacts,
@@ -983,6 +887,66 @@ fn backup(tx: &WriteTx<'_>, preview: &Preview) -> Result<Vec<PathBuf>, String> {
         .map_err(DbError::into_message)
 }
 
+/// Seeds one built-in-capture weapon snapshot for the isolated fixture.
+///
+/// Only available with the `fixture` feature; production builds never expose
+/// this test helper.
+#[cfg(all(feature = "fixture", target_os = "windows"))]
+impl LocalDb {
+    pub fn seed_weapon_snapshot_for_tests(
+        &self,
+        uid: &str,
+        captured_at: &str,
+        captured_nanos: i64,
+        weapons_json: &str,
+    ) -> Result<(), String> {
+        self.write(|tx| {
+            tx.ensure_uid_space(uid)?;
+            tx.execute(
+                "INSERT INTO inventory_snapshots
+                     (uid, captured_at, captured_nanos, source, good_version, weapons_json, artifacts_json, coverage)
+                     VALUES (?1, ?2, ?3, 'Genshin-Go', 3, ?4, '[]', 1)",
+                rusqlite::params![uid, captured_at, captured_nanos, weapons_json],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Seeds one built-in-capture material snapshot for the isolated fixture.
+    ///
+    /// Only available with the `fixture` feature; production builds never expose
+    /// this test helper.
+    pub fn seed_material_snapshot_for_tests(
+        &self,
+        uid: &str,
+        captured_at: &str,
+        captured_nanos: i64,
+        materials: &[(&str, u32)],
+    ) -> Result<(), String> {
+        self.write(|tx| {
+            tx.ensure_uid_space(uid)?;
+            tx.execute(
+                "INSERT INTO inventory_snapshots
+                     (uid, captured_at, captured_nanos, source, good_version, weapons_json, artifacts_json, coverage)
+                     VALUES (?1, ?2, ?3, 'Genshin-Go', 3, '[]', '[]', 4)",
+                rusqlite::params![uid, captured_at, captured_nanos],
+            )?;
+            let id = tx.last_insert_rowid();
+            let mut catalog = tx.prepare(
+                "INSERT INTO material_catalog (good_key) VALUES (?1) ON CONFLICT(good_key) DO NOTHING",
+            )?;
+            let mut amount = tx.prepare(
+                "INSERT INTO inventory_materials (snapshot_id, good_key, quantity) VALUES (?1, ?2, ?3)",
+            )?;
+            for (key, quantity) in materials {
+                catalog.execute([key])?;
+                amount.execute(rusqlite::params![id, key, quantity])?;
+            }
+            Ok(())
+        })
+    }
+}
+
 #[cfg(test)]
 #[expect(
     clippy::expect_used,
@@ -992,6 +956,81 @@ mod tests {
     use super::*;
     use crate::inventory::archive::{Artifact, Substat, Weapon};
     use crate::local_db::TempDb;
+
+    #[test]
+    fn snapshot_stat_read_sees_rarities_counts_and_materials_through_canonical_model()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let db = TempDb::with_uids("genshin-go-inventory-stat-read", &["123456789"])?;
+        let inventory = Inventory {
+            weapons: Vec::new(),
+            artifacts: vec![
+                Artifact {
+                    set_key: "GladiatorsFinale".into(),
+                    slot_key: "flower".into(),
+                    rarity: 5,
+                    main_stat_key: "hp".into(),
+                    level: 20,
+                    substats: Vec::new(),
+                    unactivated_substats: Vec::new(),
+                    location: None,
+                    lock: None,
+                    extra: BTreeMap::new(),
+                },
+                Artifact {
+                    set_key: "Instructor".into(),
+                    slot_key: "plume".into(),
+                    rarity: 4,
+                    main_stat_key: "atk".into(),
+                    level: 8,
+                    substats: Vec::new(),
+                    unactivated_substats: Vec::new(),
+                    location: None,
+                    lock: None,
+                    extra: BTreeMap::new(),
+                },
+                Artifact {
+                    set_key: "Adventurer".into(),
+                    slot_key: "sands".into(),
+                    rarity: 3,
+                    main_stat_key: "hp_".into(),
+                    level: 0,
+                    substats: Vec::new(),
+                    unactivated_substats: Vec::new(),
+                    location: None,
+                    lock: None,
+                    extra: BTreeMap::new(),
+                },
+            ],
+            materials: BTreeMap::from([("Primogem".into(), 160), ("Mora".into(), 900)]),
+        };
+        save_captured_inventory(&db, "123456789", &inventory, 1_760_000_000_000)?;
+        let history = list(&db, "123456789")?;
+        let id = history.first().ok_or("missing snapshot")?.id;
+
+        let (counts, latest_rarities, primogem, mora, by_uid, weapon_count) = db.read(|tx| {
+            let counts = snapshot_artifact_counts(tx, "123456789", id)?;
+            let latest = snapshot::latest(tx, "123456789")?.ok_or("missing canonical snapshot")?;
+            let rarities: Vec<u8> = latest
+                .artifacts
+                .iter()
+                .map(|artifact| artifact.rarity)
+                .collect();
+            Ok::<_, DbError>((
+                counts,
+                rarities,
+                snapshot_material(tx, id, "Primogem")?,
+                snapshot_material(tx, id, "Mora")?,
+                snapshot_counts_by_uid(tx)?,
+                snapshot_weapon_count(tx, "123456789", id)?,
+            ))
+        })?;
+        assert_eq!(counts, (3, 1, 1));
+        assert_eq!(latest_rarities, [5, 4, 3]);
+        assert_eq!((primogem, mora), (Some(160), Some(900)));
+        assert_eq!(by_uid.get("123456789"), Some(&1));
+        assert_eq!(weapon_count, 0);
+        Ok(())
+    }
 
     #[test]
     fn captured_materials_and_equipment_share_one_snapshot_with_backups()

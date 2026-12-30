@@ -1788,7 +1788,7 @@ fn deleting_last_uid_space_returns_to_empty_state() -> Result<(), Box<dyn std::e
     let temp = TempDb::with_uids("genshin-go-delete-space-last", &[TARGET])?;
     seed_complete_uid_data(&temp, TARGET, "目标角色")?;
     let next = temp.delete_uid_space(TARGET)?;
-    assert!(next == super::Profile::default());
+    assert!(next == crate::model::Profile::default());
     assert_eq!(uid_scoped_counts(&temp, TARGET)?, vec![0; 12]);
     assert_eq!(child_preset_counts(&temp)?, vec![0, 0, 0]);
     let active_rows: i64 =

@@ -242,6 +242,41 @@ pub fn load_uid(db: &LocalDb, uid: &str) -> Result<Vec<Wish>, String> {
     db.read(|tx| all(tx, uid))
 }
 
+/// Counts persisted wish records for one UID within the caller transaction.
+pub fn count_records(tx: &ReadTx<'_>, uid: &str) -> Result<usize, DbError> {
+    let count: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM wish_records WHERE uid = ?1",
+        [uid],
+        |row| row.get(0),
+    )?;
+    Ok(usize::try_from(count).unwrap_or(0))
+}
+
+/// Seeds the isolated fixture's wish history for one UID.
+///
+/// Only available with the `fixture` feature; production builds never expose
+/// this test helper.
+#[cfg(all(feature = "fixture", target_os = "windows"))]
+impl LocalDb {
+    pub fn seed_wish_history_for_tests(&self, uid: &str, records_json: &str) -> Result<(), String> {
+        let wishes: Vec<crate::wishes::archive::Wish> = serde_json::from_str(records_json)
+            .map_err(|error| format!("测试祈愿记录无效：{error}"))?;
+        self.write(|tx| {
+            tx.ensure_uid_space(uid)?;
+            let mut insert = tx.prepare(
+                "INSERT INTO wish_records (uid, record_id, drawn_at, record_json)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for wish in &wishes {
+                let json = serde_json::to_string(wish)
+                    .map_err(|error| DbError::from(error.to_string()))?;
+                insert.execute(rusqlite::params![uid, wish.id, wish.time, json])?;
+            }
+            Ok(())
+        })
+    }
+}
+
 fn records(tx: &ReadTx<'_>, uid: &str, limit: i64, offset: i64) -> Result<Vec<Wish>, DbError> {
     tx.query_try_collect(
         "SELECT record_json FROM wish_records WHERE uid = ?1
@@ -546,6 +581,17 @@ mod tests {
             .ok_or_else(|| "expected backup failure".to_owned())?;
         assert!(error.starts_with("清空前备份失败："), "unexpected: {error}");
         assert_eq!(load_uid(&db, uid)?, vec![wish]);
+        Ok(())
+    }
+
+    #[test]
+    fn count_records_read_tx_tracks_persisted_wishes() -> Result<(), String> {
+        let uid = "100000001";
+        let db = TempDb::with_uids("genshin-go-wishes-count", &[uid])?;
+        assert_eq!(db.read(|tx| count_records(tx, uid))?, 0);
+        let wish = sample_wish("600", "2025-10-09 08:00:00", "10000002", "神里绫华")?;
+        insert_synced(&db, uid, &[wish])?;
+        assert_eq!(db.read(|tx| count_records(tx, uid))?, 1);
         Ok(())
     }
 }

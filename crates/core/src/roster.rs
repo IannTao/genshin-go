@@ -1,6 +1,6 @@
 //! Permanent per-UID owned character roster synchronized from built-in packet capture.
 
-use crate::local_db::LocalDb;
+use crate::local_db::{DbError, LocalDb, ReadTx};
 use crate::model::Profile;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -85,25 +85,33 @@ pub fn save_captured(
     })
 }
 
+/// Loads the persisted owned-character roster for `uid` within the caller transaction.
+pub fn load_tx(tx: &ReadTx<'_>, uid: &str) -> Result<Option<Roster>, DbError> {
+    let row = tx.query_optional(
+        "SELECT source_ms, received_ms, characters FROM owned_characters WHERE uid = ?1",
+        [uid],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
+    )?;
+    let Some((source_ms, received_ms, json)) = row else {
+        return Ok(None);
+    };
+    crate::test_metrics::record_json_decode();
+    let characters = serde_json::from_str(&json).map_err(|_| DbError::from("本机角色记录无效"))?;
+    Ok(Some(Roster {
+        source_ms,
+        received_ms,
+        characters,
+    }))
+}
+
 /// Loads the persisted owned-character roster for `uid`, if present.
 pub fn load(db: &LocalDb, uid: &str) -> Result<Option<Roster>, String> {
-    let row = db.read(|tx| {
-        tx.query_optional(
-            "SELECT source_ms, received_ms, characters FROM owned_characters WHERE uid = ?1",
-            [uid],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
-        )
-    })?;
-    row.map(|(source_ms, received_ms, json)| {
-        crate::test_metrics::record_json_decode();
-        let characters = serde_json::from_str(&json).map_err(|_| "本机角色记录无效".to_owned())?;
-        Ok(Roster {
-            source_ms,
-            received_ms,
-            characters,
-        })
-    })
-    .transpose()
+    db.read(|tx| load_tx(tx, uid))
+}
+
+/// Counts persisted owned characters for `uid` without opening a nested transaction.
+pub fn character_count(tx: &ReadTx<'_>, uid: &str) -> Result<Option<usize>, DbError> {
+    Ok(load_tx(tx, uid)?.map(|roster| roster.characters.len()))
 }
 
 fn validate_characters(characters: &[Character]) -> Result<(), String> {
@@ -240,6 +248,20 @@ mod tests {
 
         db.delete_uid_history(UID)?;
         assert!(load(&db, UID)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn character_count_read_tx_matches_persisted_roster() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let db = TempDb::with_uids("genshin-go-roster-count", &[UID])?;
+        assert_eq!(db.read(|tx| character_count(tx, UID))?, None);
+        let characters = vec![
+            sample_character("Jean", None),
+            sample_character("Amber", Some("Pyro")),
+        ];
+        save_captured(&db, UID, &characters, 100, 200)?;
+        assert_eq!(db.read(|tx| character_count(tx, UID))?, Some(2));
         Ok(())
     }
 }

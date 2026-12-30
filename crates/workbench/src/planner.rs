@@ -92,7 +92,6 @@ const SUBSTAT_KEYS: &[StatKey] = &[
 pub(crate) struct PlannerRun {
     uid: String,
     evaluation: WaterfallEvaluation,
-    artifact_levels: BTreeMap<String, (u8, u8)>,
     five_star_artifact_count: usize,
 }
 
@@ -1034,36 +1033,18 @@ fn default_preset_name(character_name: &str, purpose: &str) -> String {
     format!("{character_name} · {}配装", purpose_label(purpose))
 }
 
-fn slot_artifact_json(
-    slot: &artifact_engine::SlotCompletion,
-    run: &PlannerRun,
-    data: Option<&Data>,
-) -> Value {
-    let artifact = slot.artifact_id.as_ref().and_then(|id| {
-        run.artifact_levels.get(id.as_str()).map(|(rarity, level)| {
-            json!({
-                "rarity": rarity,
-                "level": level,
-            })
-        })
-    });
+fn slot_artifact_json(slot: &artifact_engine::SlotCompletion, data: Option<&Data>) -> Value {
     let borrowed_name = slot
         .borrowed_from
         .as_ref()
         .map(|owner| key_character_name(data, owner));
     let has_artifact = slot.artifact_id.is_some();
     let icon = if has_artifact {
-        let rarity = artifact
-            .as_ref()
-            .and_then(|item| item.get("rarity"))
-            .and_then(Value::as_u64)
-            .and_then(|value| u8::try_from(value).ok())
-            .unwrap_or(5);
         json!({
             "kind": "artifact",
             "setKey": slot.set_key.as_ref().map_or("", ArtifactSetKey::as_str),
             "slot": slot.slot.as_key(),
-            "rarity": rarity,
+            "rarity": slot.rarity.unwrap_or(5),
         })
     } else {
         Value::Null
@@ -1075,8 +1056,8 @@ fn slot_artifact_json(
         "setName": slot.set_key.as_ref().map(|key| set_name(data, key.as_str())),
         "icon": icon,
         "mainStatLabel": slot.main_stat.map(stat_label),
-        "rarity": artifact.as_ref().and_then(|item| item.get("rarity")).cloned().unwrap_or(Value::Null),
-        "level": artifact.as_ref().and_then(|item| item.get("level")).cloned().unwrap_or(Value::Null),
+        "rarity": slot.rarity,
+        "level": slot.level,
         "normalizedScore": round1(slot.normalized_score),
         "weightedRolls": round1(slot.weighted_rolls),
         "gapToTarget": round1(slot.gap_to_target),
@@ -1145,7 +1126,7 @@ fn result_json(
         let slots: Vec<Value> = completion
             .slots
             .iter()
-            .map(|slot| slot_artifact_json(slot, run, data))
+            .map(|slot| slot_artifact_json(slot, data))
             .collect();
         let save_name = default_preset_name(&character_name, &completion.purpose);
         let config_id = child_by_target
@@ -1994,7 +1975,7 @@ pub(crate) struct RunRequest {
     pub(crate) scenarios: Vec<OptimizationScenario>,
     pub(crate) policy: ScenarioPolicy,
     pub(crate) objective: OptimizationObjective,
-    pub(crate) artifact_levels: BTreeMap<String, (u8, u8)>,
+    pub(crate) five_star_artifact_count: usize,
 }
 
 /// Builds a validated run request from the active UID's saved configuration.
@@ -2033,16 +2014,11 @@ pub(crate) fn prepare_run(db: &LocalDb, uid: &str, request: &Value) -> Result<Ru
                 .collect(),
         }]
     });
-    let artifact_levels = captured
+    let five_star_artifact_count = captured
         .artifacts
         .iter()
-        .map(|artifact| {
-            (
-                artifact.id.as_str().to_owned(),
-                (artifact.rarity, artifact.level),
-            )
-        })
-        .collect();
+        .filter(|artifact| artifact.rarity >= 5)
+        .count();
     Ok(RunRequest {
         uid: uid.to_owned(),
         inventory: captured.artifacts,
@@ -2050,7 +2026,7 @@ pub(crate) fn prepare_run(db: &LocalDb, uid: &str, request: &Value) -> Result<Ru
         scenarios,
         policy,
         objective,
-        artifact_levels,
+        five_star_artifact_count,
     })
 }
 
@@ -2097,18 +2073,13 @@ pub(crate) fn apply_action_result(
 pub(crate) fn store_run(
     state: &mut PlannerUiState,
     uid: &str,
-    artifact_levels: BTreeMap<String, (u8, u8)>,
+    five_star_artifact_count: usize,
     evaluation: WaterfallEvaluation,
 ) {
     state.uid = Some(uid.to_owned());
-    let five_star_artifact_count = artifact_levels
-        .values()
-        .filter(|(rarity, _)| *rarity >= 5)
-        .count();
     state.run = Some(PlannerRun {
         uid: uid.to_owned(),
         evaluation,
-        artifact_levels,
         five_star_artifact_count,
     });
     state.cancel = None;
@@ -2187,9 +2158,8 @@ fn hint_lines(hints: &[PresetDraftHint], data: Option<&Data>) -> (Vec<String>, b
 
 fn conversion_from_completion(
     completion: &CharacterCompletion,
-    run: &PlannerRun,
     target_guid: &str,
-    warehouse: &[crate::inventory::ArtifactEntry],
+    warehouse: &[crate::inventory::ArtifactSnapshotEntry],
     existing_presets: &[presets::Preset],
 ) -> Result<PresetDraftConversion, String> {
     let assignments: Vec<SlotAssignment> = completion
@@ -2199,11 +2169,8 @@ fn conversion_from_completion(
             let artifact_id = slot.artifact_id.as_ref()?;
             let set_key = slot.set_key.clone()?;
             let main_stat = slot.main_stat?;
-            let (rarity, level) = run
-                .artifact_levels
-                .get(artifact_id.as_str())
-                .copied()
-                .unwrap_or((5, 20));
+            let rarity = slot.rarity.unwrap_or(5);
+            let level = slot.level.unwrap_or(20);
             Some(SlotAssignment {
                 slot: slot.slot,
                 artifact_id: artifact_id.clone(),
@@ -2264,8 +2231,7 @@ fn prepare_save(
         })
         .cloned()
         .collect();
-    let conversion =
-        conversion_from_completion(completion, run, &character_guid, &warehouse, &others)?;
+    let conversion = conversion_from_completion(completion, &character_guid, &warehouse, &others)?;
     if conversion.has_missing() {
         return Err("优化方案中有圣遗物不在当前背包快照中，无法保存预设".to_owned());
     }
@@ -2663,7 +2629,12 @@ mod tests {
         assert_eq!(evaluation.characters.len(), 1);
         let mut state = PlannerUiState::default();
         let run_request = prepare_run(db, UID, &request)?;
-        store_run(&mut state, UID, run_request.artifact_levels, evaluation);
+        store_run(
+            &mut state,
+            UID,
+            run_request.five_star_artifact_count,
+            evaluation,
+        );
         let snapshot = snapshot_json(Ok(db), Some(UID), Some(&data), &state);
         assert_eq!(snapshot["state"], "ready");
         assert_eq!(snapshot["hasSnapshot"], true);
@@ -2699,7 +2670,7 @@ mod tests {
         store_run(
             &mut cancelled_state,
             UID,
-            cancelled_request.artifact_levels,
+            cancelled_request.five_star_artifact_count,
             cancelled,
         );
         let snapshot = snapshot_json(Ok(db), Some(UID), Some(&data), &cancelled_state);
@@ -2723,7 +2694,12 @@ mod tests {
         ));
         let mut state = PlannerUiState::default();
         let run_request = prepare_run(db, UID, &request)?;
-        store_run(&mut state, UID, run_request.artifact_levels, evaluation);
+        store_run(
+            &mut state,
+            UID,
+            run_request.five_star_artifact_count,
+            evaluation,
+        );
         let snapshot = snapshot_json(Ok(db), Some(UID), None, &state);
         assert!(snapshot["result"]["infeasibleSummary"].as_str().is_some());
         Ok(())
@@ -2743,7 +2719,12 @@ mod tests {
         let run_request = prepare_run(db, UID, &request)?;
         let evaluation = evaluate_request(db, UID, &request, false)?;
         let mut state = PlannerUiState::default();
-        store_run(&mut state, UID, run_request.artifact_levels, evaluation);
+        store_run(
+            &mut state,
+            UID,
+            run_request.five_star_artifact_count,
+            evaluation,
+        );
 
         let notice = save_preset(
             db,
