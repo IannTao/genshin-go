@@ -8,10 +8,12 @@
 ## 阶段耗时与汇总
 
 `check-windows.ps1` 现在为每个实际执行的阶段计时，并在结尾（成功、失败或提前返回时）打印
-「阶段耗时汇总」：静态检查、Rust Clippy、Rust 单元测试、各脚本离线自测、NSH 根项目
-`nsh check` / `nsh test`、NSH 隔离夹具 `nsh check` / `nsh test` 都单独列一行。并行 NSH 模式由
-子进程通过内部标记把根项目与隔离夹具各自的 `nsh check` / `nsh test` 耗时回传给父进程汇总，
-日志回放时隐藏内部标记。
+「阶段耗时汇总」：静态检查（含 `check-architecture.ps1` C1–C8、`check-seams.ps1` C9、`check-dead-code.ps1` 与类型快照校验）、
+Rust Clippy、Rust 单元测试、各脚本离线自测、NSH 根项目 `nsh check` / `nsh test`、NSH 隔离夹具
+`nsh check` / `nsh test`，以及独立串行的 NSH 隐藏 Windows 阶段（根/夹具 `.windows/*.test.tsx`
+逐文件隔离运行 `nsh test --target windows`）都单独列一行。并行 NSH 模式由子进程通过内部标记把根项目
+与隔离夹具各自的 `nsh check` / `nsh test` 耗时回传给父进程汇总，日志回放时隐藏内部标记；隐藏 Windows
+阶段始终在根/夹具常规阶段之后串行执行，避免真实窗口互抢焦点。
 
 ## `-Changed` 增量模式
 
@@ -28,7 +30,8 @@
   未暂存与未跟踪文件改动始终计入。
 - `-PlanOnly` 与 `-Changed` 同用只打印识别到的改动文件清单、范围与将运行阶段，不执行构建或测试。
 - `-SelfTest` 运行范围分类离线用例（文档、脚本、`ui/`、Rust、Cargo、混合、根 `App.tsx`、夹具、
-  工作流、无改动）。
+  隐藏 `.windows`、拆分根测试、工作流、无改动）。`-OnlyWindowsTests` 仅运行隐藏 Windows 串行阶段
+  做定向验证，不能与 `-Fast`/`-OnlyNsh`/`-Changed`/`-PlanOnly`/`-Filter` 同用。
 - `-Changed` 与 `-Fast`、`-OnlyNsh` 互斥；`-BaseRef`、`-PlanOnly` 只能配合 `-Changed` 使用。
 
 ## 编译缓存复用：根项目与 `tests/.fixture`

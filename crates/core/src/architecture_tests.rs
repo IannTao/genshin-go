@@ -204,6 +204,57 @@ fn artifact_snapshot_has_one_parse_seam_and_no_shadow_models()
 }
 
 #[test]
+fn seam_cleanup_stays_removed_and_core_lookup_stays_parameterized()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = workspace_root();
+    for removed in [
+        "crates/workbench/src/account_service.rs",
+        "crates/workbench/src/game_proxy.rs",
+        "crates/workbench/src/local_db.rs",
+        "crates/workbench/src/roster.rs",
+        "ui/design/components/BodyText.tsx",
+        "ui/design/components/StatusStrip.tsx",
+        "ui/design/components/PageToolbar.tsx",
+    ] {
+        assert!(
+            !root.join(removed).exists(),
+            "C9 removed passthrough/unused module regressed: {removed}"
+        );
+    }
+    let sources = crate_sources()?;
+    let mut fake_catalog_defs = Vec::new();
+    for (path, content) in &sources {
+        for forbidden in [
+            "trait AppUpdateDriver",
+            "trait LoginItemHost",
+            "trait PluginInjection",
+            "fn convert_optimizer_build",
+        ] {
+            assert!(
+                !content.contains(forbidden),
+                "{path} reintroduced deleted single-impl seam or dead helper: {forbidden}"
+            );
+        }
+        if content.contains("struct FakeCatalog") {
+            fake_catalog_defs.push(path.clone());
+        }
+    }
+    assert_eq!(
+        fake_catalog_defs,
+        vec!["crates/artifact-engine/src/test_support.rs".to_owned()],
+        "FakeCatalog must live only in artifact-engine test_support.rs"
+    );
+    let presets_store = sources
+        .iter()
+        .find(|(path, _)| path == "crates/workbench/src/presets/store.rs")
+        .map(|(_, content)| content)
+        .ok_or("missing presets store source")?;
+    assert!(presets_store.contains("WHERE id = ?2 AND uid = ?1"));
+    assert!(!presets_store.contains("load_presets(tx, uid, None).map("));
+    Ok(())
+}
+
+#[test]
 fn artifact_labels_have_one_authoritative_source() -> Result<(), Box<dyn std::error::Error>> {
     let sources = crate_sources()?;
     let label_source = "crates/genshin-data/src/keys.rs";

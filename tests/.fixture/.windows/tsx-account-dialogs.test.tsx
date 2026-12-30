@@ -136,3 +136,45 @@ test("TSX account removal keeps the keyboard contract in a real Windows window",
   expect(app.shows("id:account-removal-dialog")).toBe(false);
   await waitReceipt(app, "已移除米游社授权，游戏记录已保留。");
 });
+
+test("TSX account UID space removal keeps the keyboard contract in a real Windows window", async () => {
+  const app = await open("../App.tsx", { width: 1080, height: 1000 });
+  const openRemovalDialog = async () => {
+    if (!app.shows("id:account-spaces-panel")) {
+      await app.press("id:account-uid-switcher-toggle");
+      await app.waitFor("id:account-spaces-panel");
+    }
+    await app.press("id:account-remove-uid-1987654322");
+    await app.waitFor("id:account-uid-space-delete-dialog");
+  };
+
+  await app.press("id:nav-account");
+  await app.press("id:account-empty-create");
+  await app.type("game-uid", "1987654322");
+  await app.press("id:account-create-uid");
+  await app.waitUntil(() =>
+    app.shows("id:account-active-uid >> text:UID 1987654322"),
+  );
+  await openRemovalDialog();
+  expect(app.texts()).toContain("移除 UID 1987654322 的数据空间？");
+
+  await verifyDialogKeyboardContract(
+    app,
+    "id:account-uid-space-delete-dialog",
+    "移除 UID 1987654322 的数据空间？",
+    () => {
+      expect(app.shows("id:account-active-uid >> text:UID 1987654322")).toBe(true);
+      expect(app.texts()).not.toContain("已移除 UID 1987654322 的数据空间");
+    },
+    openRemovalDialog,
+  );
+
+  // Tab moves from 取消 to the confirm action; Enter removes the UID space.
+  await openRemovalDialog();
+  expect(app.shows("id:account-uid-space-delete-dialog")).toBe(true);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.shows("id:account-uid-space-delete-dialog"));
+  await waitReceipt(app, "已移除 UID 1987654322 的数据空间");
+  expect(app.shows("id:account-active-uid >> text:UID 1987654322")).toBe(false);
+});

@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use artifact_engine::{OptimizedBuild, SlotAssignment, SlotKey};
+use artifact_engine::{SlotAssignment, SlotKey};
 
 use super::{Preset, PresetDraft, PresetSlotBinding, Slot, store::validate_slots};
 use crate::inventory::ArtifactSnapshotEntry;
@@ -84,21 +84,6 @@ pub(crate) struct PresetDraftMetadata<'a> {
     pub(crate) config_id: &'a str,
     pub(crate) character_name: &'a str,
     pub(crate) name: &'a str,
-}
-
-/// Converts one solved optimizer build into a validated preset conversion.
-pub(crate) fn convert_optimizer_build(
-    build: &OptimizedBuild,
-    target_character_guid: &str,
-    warehouse: &[ArtifactSnapshotEntry],
-    existing_presets: &[Preset],
-) -> Result<PresetDraftConversion, String> {
-    convert_assignments(
-        &build.assignments,
-        target_character_guid,
-        warehouse,
-        existing_presets,
-    )
 }
 
 /// Converts solved slot assignments into preset bindings with offline hints.

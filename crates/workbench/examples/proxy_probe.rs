@@ -8,7 +8,7 @@
 fn main() -> Result<(), String> {
     use std::{io::Write, time::Duration};
 
-    use genshin_go_workbench::game_proxy::pipe::GameProxyClient;
+    use genshin_go_core::game_proxy::pipe::GameProxyClient;
 
     let watch_events = std::env::args().any(|argument| argument == "--watch-events");
     let client = GameProxyClient::new().map_err(|error| error.to_string())?;

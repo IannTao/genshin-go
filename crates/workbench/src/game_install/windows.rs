@@ -2,9 +2,9 @@ use super::{
     DIRECTORY_NAME, InstallControl, MARKER, format_bytes,
     runtime::{DirectoryTaskRuntime, TaskKind, WritePermission},
 };
-use crate::local_db::{AppDataDir, atomic_write};
 use crate::native_environment::validate_installation;
 use futures_util::{StreamExt, pin_mut};
+use genshin_go_core::local_db::{AppDataDir, atomic_write};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,

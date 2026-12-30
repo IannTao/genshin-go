@@ -11,9 +11,7 @@
 
 use crate::encyclopedia::{Data, Encyclopedia};
 use crate::error_text::{Notice, danger, local_db};
-use crate::game_proxy::{GameProxyAccess, GameProxyStatus};
 use crate::inventory::{ArtifactSnapshotEntry, stat_label};
-use crate::local_db::LocalDb;
 use crate::presets::{
     self, Automation, Preset, PresetDraft, PresetSlotBinding, Slot,
     auto_wear::{self, AutoWearSession},
@@ -38,7 +36,9 @@ use crate::profile::view::{
 };
 use crate::reactive_bridge::{self, ReactiveChannel};
 use crate::role_data::{DataRevision, RoleDataChanges, RoleDataRevisions, RoleDataStamp};
-use crate::roster::{self, Character};
+use genshin_go_core::game_proxy::{GameProxyAccess, GameProxyStatus};
+use genshin_go_core::local_db::LocalDb;
+use genshin_go_core::roster::{self, Character};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 use std::{
@@ -961,7 +961,7 @@ impl ProfileBridge {
         let resolution = presets::resolve_wear(target_numeric, &preset.slots, &artifacts);
         let report = match resolution.command() {
             Some(command) => self.0.game_proxy.wear(command),
-            None => Ok(crate::game_proxy::WearReport { slots: Vec::new() }),
+            None => Ok(genshin_go_core::game_proxy::WearReport { slots: Vec::new() }),
         };
         let (outcome, slots) = presets::finish_wear(&resolution, &report);
         let data_arc = self

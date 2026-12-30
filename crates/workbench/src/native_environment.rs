@@ -91,14 +91,14 @@ impl MiyoushePort for NativeMiyousheAdapter {
         &self,
         device_id: String,
     ) -> crate::accounts::AccountOperation<crate::accounts::QrSession> {
-        Box::pin(async move { crate::account_service::create(&device_id).await })
+        Box::pin(async move { genshin_go_core::account_service::create(&device_id).await })
     }
 
     fn poll_qr(
         &self,
         qr: crate::accounts::QrSession,
     ) -> crate::accounts::AccountOperation<crate::accounts::QrStatus> {
-        Box::pin(async move { crate::account_service::poll(&qr).await })
+        Box::pin(async move { genshin_go_core::account_service::poll(&qr).await })
     }
 
     fn verify_uid(
@@ -106,9 +106,9 @@ impl MiyoushePort for NativeMiyousheAdapter {
         authorization: crate::accounts::Authorization,
         device_id: String,
     ) -> crate::accounts::AccountOperation<String> {
-        Box::pin(
-            async move { crate::account_service::verify_uid(&authorization, &device_id).await },
-        )
+        Box::pin(async move {
+            genshin_go_core::account_service::verify_uid(&authorization, &device_id).await
+        })
     }
 
     fn verify_role(
@@ -116,9 +116,9 @@ impl MiyoushePort for NativeMiyousheAdapter {
         authorization: crate::accounts::Authorization,
         device_id: String,
     ) -> crate::accounts::AccountOperation<genshin_go_core::model::VerifiedRoleInfo> {
-        Box::pin(
-            async move { crate::account_service::verify_role(&authorization, &device_id).await },
-        )
+        Box::pin(async move {
+            genshin_go_core::account_service::verify_role(&authorization, &device_id).await
+        })
     }
 
     fn check_authorization(
@@ -126,7 +126,9 @@ impl MiyoushePort for NativeMiyousheAdapter {
         authorization: crate::accounts::Authorization,
         device_id: String,
     ) -> crate::accounts::AccountOperation<bool> {
-        Box::pin(async move { crate::account_service::check(&authorization, &device_id).await })
+        Box::pin(async move {
+            genshin_go_core::account_service::check(&authorization, &device_id).await
+        })
     }
 
     fn fetch_account_profile(
@@ -246,13 +248,13 @@ fn sign_in_clock() -> Option<crate::sign_in::Clock> {
 }
 
 pub(crate) struct NativeDesktopHost {
-    app_data: Result<crate::local_db::AppDataDir, String>,
+    app_data: Result<genshin_go_core::local_db::AppDataDir, String>,
     settings: Settings,
 }
 
 impl NativeDesktopHost {
     pub(crate) fn new(
-        app_data: Result<crate::local_db::AppDataDir, String>,
+        app_data: Result<genshin_go_core::local_db::AppDataDir, String>,
         settings: Settings,
     ) -> Self {
         Self { app_data, settings }
@@ -568,7 +570,7 @@ impl DesktopHost for NativeDesktopHost {
 #[cfg(target_os = "windows")]
 fn login_item_available() -> bool {
     login_item_allowed(
-        crate::local_db::data_dir_is_isolated(),
+        genshin_go_core::local_db::data_dir_is_isolated(),
         std::env::var_os("NSH_APP_DIR").is_some(),
         std::env::current_exe()
             .ok()
@@ -608,7 +610,9 @@ fn with_login_start_marker(command: &str) -> String {
 /// by disabling it or uninstalling.
 #[cfg(target_os = "windows")]
 fn mark_login_item_start() {
-    if crate::local_db::data_dir_is_isolated() || std::env::var_os("NSH_APP_DIR").is_some() {
+    if genshin_go_core::local_db::data_dir_is_isolated()
+        || std::env::var_os("NSH_APP_DIR").is_some()
+    {
         return;
     }
     let Some(id) = login_item_app_id() else {
@@ -1102,7 +1106,7 @@ mod windows_environment {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local_db::AppDataDir;
+    use genshin_go_core::local_db::AppDataDir;
 
     fn sandbox() -> Result<PathBuf, Box<dyn std::error::Error>> {
         let unique = std::time::SystemTime::now()

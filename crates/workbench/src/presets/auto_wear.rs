@@ -7,9 +7,11 @@ use super::{
 };
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Encyclopedia},
+    role_data::{RoleDataChanges, RoleDataRevisions},
+};
+use genshin_go_core::{
     game_proxy::{GameProxyAccess, WearReport, protocol::AgentEvent},
     local_db::LocalDb,
-    role_data::{RoleDataChanges, RoleDataRevisions},
 };
 use nsh_core::element::desktop::on_app_quit;
 use nsh_core::prelude::*;
@@ -600,7 +602,7 @@ fn load_character_names(
     uid: &str,
     encyclopedia: Option<&Encyclopedia>,
 ) -> Vec<(u64, String)> {
-    let Ok(Some(roster)) = crate::roster::load(db, uid) else {
+    let Ok(Some(roster)) = genshin_go_core::roster::load(db, uid) else {
         return Vec::new();
     };
     let data = encyclopedia.and_then(|encyclopedia| encyclopedia.data().ok());

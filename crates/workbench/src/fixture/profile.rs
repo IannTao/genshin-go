@@ -5,15 +5,15 @@
 //! confirmation dialogs run end-to-end against the TSX profile page.
 
 use crate::encyclopedia::Encyclopedia;
-use crate::game_proxy::{
+use crate::launcher::{DesktopHost, NoopMiyoushePort, WorkbenchRuntime};
+use crate::profile_fixture_seed::{seed_contract_profile, seed_large_profile, seed_ui_profile};
+use crate::settings::Settings;
+use genshin_go_core::game_proxy::{
     AGENT_PROTOCOL_VERSION, EquippedSlot, GameProxyPort, GameProxyStatus, ProxyConnection,
     WearCommand, WearReport, WearSlotReport, WearSlotStatus,
     protocol::{Artifact, ArtifactSlot},
 };
-use crate::launcher::{DesktopHost, NoopMiyoushePort, WorkbenchRuntime};
-use crate::local_db::{AppDataDir, LocalDb};
-use crate::profile_fixture_seed::{seed_contract_profile, seed_large_profile, seed_ui_profile};
-use crate::settings::Settings;
+use genshin_go_core::local_db::{AppDataDir, LocalDb};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -49,7 +49,7 @@ pub(crate) fn fixture_info() -> String {
 }
 
 fn large_fixture_info(
-    characters: &[crate::roster::Character],
+    characters: &[genshin_go_core::roster::Character],
     data: &crate::encyclopedia::Data,
 ) -> String {
     let mut rows: Vec<(u8, u8, String)> = characters

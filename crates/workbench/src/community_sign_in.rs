@@ -16,12 +16,12 @@
 use crate::{
     error_text::Notice,
     launcher::MiyoushePort,
-    local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
     sign_in::scheduler::{
         CheckPlan, DriverFuture, SchedulerTrigger, SignInDriver, TickTransition, run_sign_in,
     },
 };
+use genshin_go_core::local_db::{CommunityGrant, GrantScope, LocalDb};
 use nsh_core::{
     element::{Memo, computed, effect, timer},
     prelude::*,

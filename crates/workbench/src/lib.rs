@@ -1,7 +1,5 @@
 //! Genshin-Go native Rust extension services and TSX bridge modules.
 mod account_grant;
-#[cfg(target_os = "windows")]
-mod account_service;
 pub mod accounts;
 pub use accounts::NativeAccount;
 #[cfg(target_os = "windows")]
@@ -44,8 +42,6 @@ mod error_text;
 #[cfg(all(feature = "fixture", target_os = "windows"))]
 pub mod fixture;
 pub mod game_install;
-/// First-party in-game agent status model and runtime port.
-pub mod game_proxy;
 pub mod game_sign_in;
 #[cfg(target_os = "windows")]
 mod growth;
@@ -69,8 +65,6 @@ pub mod launcher;
 pub use bridge_host::{BridgeHost, BridgeHostEvent};
 pub use launcher::{NativeHomeGame, NativeSettings};
 pub use plugins::NativePlugins;
-/// Local `SQLite` store, app-data layout, credential protection, and archive helpers.
-pub mod local_db;
 /// Local, redacted file logging for the desktop launcher.
 pub mod logging;
 mod native_environment;
@@ -93,8 +87,6 @@ pub mod profile_fixture_seed;
 pub use profile_bridge::NativeProfile;
 mod reactive_bridge;
 mod role_data;
-#[cfg(target_os = "windows")]
-pub mod roster;
 /// Re-exports the shared `settings.json` single-writer deep module.
 pub mod settings {
     pub use genshin_go_core::settings::*;

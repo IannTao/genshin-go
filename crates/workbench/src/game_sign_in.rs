@@ -6,7 +6,6 @@
 use crate::{
     error_text::{Notice, danger},
     launcher::MiyoushePort,
-    local_db::{CommunityGrant, GrantScope, LocalDb},
     profile::{Profile, VerifiedAccount},
     sign_in::{
         AuthGuard, Clock, Completion, Failure,
@@ -15,6 +14,7 @@ use crate::{
         },
     },
 };
+use genshin_go_core::local_db::{CommunityGrant, GrantScope, LocalDb};
 use nsh_core::element::{Memo, timer};
 use nsh_core::prelude::*;
 use std::{

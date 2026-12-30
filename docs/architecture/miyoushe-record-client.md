@@ -67,4 +67,4 @@
 
 - Rust 单测 `record_endpoint_modules_do_not_define_duplicate_headers_or_global_caches` 扫描 `crates/core/src/miyoushe/*.rs`：所有子模块禁止新增 `OnceLock`；`game_record` 端点模块禁止出现 `APP_VERSION`、`USER_AGENT`、`x-rpc-app_version`、`x-rpc-tool_verison`、`x-rpc-client_type`、`miHoYoBBS`、旧版 `2.71.1`、`HOST` 等重复定义。
 - `all_game_record_endpoints_share_the_same_header_and_version_contract` 与 `loopback_client_transports_shared_headers_for_both_record_paths` 分别用内存 `MemoryTransport` 与真实 `Client`+本机回环 TCP 验证双端点共享头快照，快照用 `[DS]`/`[device_fp]` 脱敏且断言不含 Cookie 明文。
-- `scripts/check-static.ps1` 未在本票修改（留给总览票 #346 统一接线）；建议 #346 将上述 guard 对应源码规则提升为零豁免静态检查，并确认 `check-windows.ps1` 的 `cargo test --locked --lib` 覆盖 `miyoushe::record_client` 与 `daily_note::interface_tests`。
+- `scripts/check-architecture.ps1` C8（由 `scripts/check-static.ps1` 零豁免调用）已静态检查 `crates/core/src/miyoushe/*.rs` 的 `OnceLock` 与端点重复版本/header/`HOST`；`check-windows.ps1` 的 `cargo test --locked --lib` 继续覆盖 `miyoushe::record_client` 与 `daily_note::interface_tests`。总索引见 [docs/architecture/README.md](README.md)。

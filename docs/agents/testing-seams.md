@@ -17,7 +17,7 @@
 - 入口：`WorkbenchDriver.open(entry, options)`；保留 `app` 只读访问供必要的可访问性断言。
 - 方法按业务意图命名（`createUidSpace`、`switchUidSpace`、`deleteUidHistory`、`waitReceipt`、`startUigfImport`、`importAchievementFixture`、`reopenLauncher`），不要按“点击 testID X”。
 - 优先 `pressAccessible(role, name)` / 可访问名称 / 角色选择器；只有测试契约本身验证 testID/几何时才使用 `id:`、`layout()` 或 `spanStyle()`。
-- 新增测试默认新建 `tests/.fixture/tsx-<page>-*.test.tsx`（或 `.windows/tsx-<page>-*.test.tsx`）；不要把新用例追加到根 `App.test.tsx`。若必须改根测试，说明替换/下沉了哪个旧用例，禁止复制一份堆叠。
+- 新增测试默认新建 `tests/.fixture/tsx-<page>-*.test.tsx`（或 `.windows/tsx-<page>-*.test.tsx`）；不要把新用例追加到根 `App.test.tsx`。根测试已拆分 `Settings.test.tsx` / `Encyclopedia.test.tsx` / `Profile.test.tsx` / `Achievements.test.tsx` / `Plugins.test.tsx` / `Wishes.test.tsx`（`App.test.tsx` 只留壳层冒烟）；若必须改根测试，说明替换/下沉了哪个旧用例，禁止复制一份堆叠。
 
 ## 具体决策清单
 
@@ -31,6 +31,11 @@
 ## 防复发检查
 
 - Rust 单测与 `tests/.fixture/lib.rs` 的 `production_isolation_tests` 守卫：`daily_note_fixture_images` cfg、`seed_ui_fixture` 的 `required-features`、production bridge 无 `fixture::record_*`、fixture/example 不手写 `index.json`。
+- 静态架构护栏：`scripts/check-architecture.ps1`（由 `check-static.ps1` 调用）的 C7 规则检查 `daily_note_fixture_images`/`bridge_observers`/`profile_fixture_seed` 的 cfg、生产代码不得出现 `crate::fixture::` 或夹具 Base64、默认/桌面 feature 不得启用 `fixture`、夹具 manifest 必须显式启用 `fixture`；失败信息指向 [ADR-0005](../adr/ADR-0005-production-test-isolation.md) 与本文件。
 - release 配置检查：默认特性 `cargo check --locked -p genshin-go-workbench --lib` / `cargo build --release` 不引用 `daily_note_fixture_images` 或 `fixture::`；`cargo tree -e features` 不启用 `fixture`。
 - 根 `App.test.tsx` 保持小体积冒烟入口；请求评审时检查改动是否把新用例堆回根文件或真实窗口文件。
-- `.windows` 尚未纳入默认 `nsh test` 阶段；接入统一门禁（含 fixture 接线）由 #346 负责，当前本地按受影响文件手工加跑 `nsh test <file> --target windows`。
+- 统一门禁阶段（`scripts/check-windows.ps1`）：
+  1. **根 `*.test.tsx`**：逐个文件运行 `nsh test <file> -j 1`，每个文件独立 `GENSHIN_GO_DATA_DIR`；`-Filter` 同样遍历全部根 `*.test.tsx`（带 `--filter`），不再只跑 `App.test.tsx`。
+  2. **隔离夹具 `nsh test`**：在 `tests/.fixture` 目录使用独立 `GENSHIN_GO_DATA_DIR`/`APPDATA` 运行。
+  3. **隐藏 `.windows` 阶段**：根 `.windows/*.test.tsx` 与 `tests/.fixture/.windows/*.test.tsx` 由独立串行阶段逐个文件运行 `nsh test <file> --target windows -j 1`；每个文件使用独立临时 `GENSHIN_GO_DATA_DIR` 与 `APPDATA`，根与夹具两组串行执行避免真实窗口互抢焦点；根测试需要预置数据的 `playtime-dialog.test.tsx` / `settings-clear-cache.test.tsx` 用 `seed_ui_fixture` 写入各自数据目录，根组设置 `NSH_APP_DIR` 指向仓库根供 `window-close.test.tsx` 使用；`finally` 恢复全部环境变量、清理临时目录与残留 `_capture_ui_*` / `_capture_fixture_*` 临时测试文件。`-OnlyWindowsTests` 可只跑该阶段做定向验证。
+  4. **过期用例处理**：#298 改版后旧根 `.windows/account-history-dialog.test.tsx` 仍按「打开 UID 管理」操作，已删除；历史删除/账号移除/UID 空间移除的键盘合同统一由 `tests/.fixture/.windows/tsx-account-dialogs.test.tsx` 覆盖（不丢覆盖）。新增真实窗口测试只放 `tests/.fixture/.windows/tsx-<page>-*.test.tsx`。

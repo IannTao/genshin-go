@@ -3,9 +3,9 @@
 use crate::account_grant::{GrantLoadError, load_verified_web_grant};
 use crate::error_text::{Notice, danger};
 use crate::launcher::MiyoushePort;
-use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use crate::role_data::RoleDataRevisions;
+use genshin_go_core::local_db::LocalDb;
 use genshin_go_core::miyoushe::game_record::{GameRecordFailure, GameRecordRequest};
 use genshin_go_core::model::{AccountProfileCache, Authorization, UidOverviewMetrics};
 use nsh_core::prelude::*;
@@ -618,8 +618,8 @@ pub(crate) fn format_sync_time(updated_at: u64) -> String {
 mod tests {
     use super::*;
     use crate::launcher::NoopMiyoushePort;
-    use crate::local_db::TempDb;
     use crate::role_data::{RoleDataChanges, RoleDataRevisions};
+    use genshin_go_core::local_db::TempDb;
     use nsh_core::{ApproxTextEngine, Core, element::Root};
     use std::{cell::RefCell, rc::Rc};
 
@@ -650,20 +650,20 @@ mod tests {
             revisions,
             None,
         );
-        crate::local_db::reset_overview_metrics_read_count();
+        genshin_go_core::local_db::reset_overview_metrics_read_count();
         let state = profile.get_untracked();
         session.reload_from_db(&state);
-        assert_eq!(crate::local_db::overview_metrics_read_count(), 1);
+        assert_eq!(genshin_go_core::local_db::overview_metrics_read_count(), 1);
         assert_eq!(session.metrics_value().snapshot_count, 1);
         session.reload_from_db(&state);
-        assert_eq!(crate::local_db::overview_metrics_read_count(), 1);
+        assert_eq!(genshin_go_core::local_db::overview_metrics_read_count(), 1);
         revisions.notify(RoleDataChanges::all());
         session.reload_from_db(&state);
-        assert_eq!(crate::local_db::overview_metrics_read_count(), 2);
+        assert_eq!(genshin_go_core::local_db::overview_metrics_read_count(), 2);
         session.reload_now();
-        assert_eq!(crate::local_db::overview_metrics_read_count(), 3);
+        assert_eq!(genshin_go_core::local_db::overview_metrics_read_count(), 3);
         session.reload_from_db(&state);
-        assert_eq!(crate::local_db::overview_metrics_read_count(), 3);
+        assert_eq!(genshin_go_core::local_db::overview_metrics_read_count(), 3);
         Ok(())
     }
 

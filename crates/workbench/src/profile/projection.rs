@@ -3,16 +3,16 @@
 
 use crate::encyclopedia::{Category as EncyclopediaCategory, Data};
 use crate::error_text::{Notice, danger, local_db, tone_key};
-use crate::game_proxy::{
-    GameProxyAccess, GameProxyStatus,
-    protocol::{Artifact as AgentArtifact, ArtifactSlot},
-};
 use crate::inventory::{ArtifactSnapshotEntry, EquipmentProjection, stat_label};
 use crate::presets::{self, Automation, Preset, PresetSlotBinding, Slot, WearOutcome, auto_wear};
 use crate::profile::view::{
     Description, DetailView, EditorState, PickerState, PresetCtx, RefreshedEquipment, WearState,
 };
-use crate::roster::Character;
+use genshin_go_core::game_proxy::{
+    GameProxyAccess, GameProxyStatus,
+    protocol::{Artifact as AgentArtifact, ArtifactSlot},
+};
+use genshin_go_core::roster::Character;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 

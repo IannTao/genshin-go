@@ -13,10 +13,10 @@ use super::contracts::{
 };
 use super::projection::{dashboard, delete, editor, preview, save, saved_plans, search};
 use crate::error_text::NoticeSnapshot;
-use crate::local_db::LocalDb;
 use crate::profile::cache::GrowthDashboardKey;
 use crate::profile_bridge::ProfileBridge;
 use crate::role_data::RoleDataChanges;
+use genshin_go_core::local_db::LocalDb;
 use nsh_core::prelude::*;
 
 enum GrowthServiceError {
@@ -298,7 +298,7 @@ mod tests {
     use crate::encyclopedia::{Data, bundled_bytes};
     use crate::growth::{CapturedStock, Kind, Plan, Progress, requirements, store};
     use crate::inventory::archive::Inventory;
-    use crate::local_db::TempDb;
+    use genshin_go_core::local_db::TempDb;
     use std::collections::BTreeMap;
 
     fn data() -> Result<Data, String> {

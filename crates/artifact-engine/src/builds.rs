@@ -383,7 +383,7 @@ pub const fn is_substat_key(stat: StatKey) -> bool {
 )]
 mod tests {
     use super::*;
-    use crate::test_support::crit_target;
+    use crate::test_support::{FakeCatalog, crit_target};
 
     #[test]
     fn valid_target_reports_weights_and_defaults_to_zero() {
@@ -471,36 +471,17 @@ mod tests {
 
     #[test]
     fn catalog_validation_checks_character_set_and_effect_availability() {
-        struct FakeCatalog {
-            characters: Vec<CharacterKey>,
-            sets: BTreeMap<ArtifactSetKey, SetEffects>,
-        }
-        impl ArtifactCatalog for FakeCatalog {
-            fn has_character(&self, key: &CharacterKey) -> bool {
-                self.characters.contains(key)
-            }
-
-            fn character_element(&self, _key: &CharacterKey) -> Option<Element> {
-                None
-            }
-
-            fn set_effects(&self, key: &ArtifactSetKey) -> Option<SetEffects> {
-                self.sets.get(key).copied()
-            }
-        }
-
         let character = CharacterKey::from_key("HuTao").expect("character");
         let set = ArtifactSetKey::from_key("CrimsonWitchOfFlames").expect("set");
-        let mut catalog = FakeCatalog {
-            characters: vec![character.clone()],
-            sets: BTreeMap::from([(
-                set.clone(),
-                SetEffects {
-                    two_piece: true,
-                    four_piece: false,
-                },
-            )]),
-        };
+        let mut catalog = FakeCatalog::default();
+        catalog.characters.insert(character.clone(), None);
+        catalog.sets.insert(
+            set.clone(),
+            SetEffects {
+                two_piece: true,
+                four_piece: false,
+            },
+        );
         let mut target = crit_target("catalog");
         target.set_constraint = SetConstraint::FourPiece {
             set_key: set.clone(),

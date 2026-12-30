@@ -1,7 +1,7 @@
 //! Resolves preset slot bindings into per-slot agent commands and merges the report.
 use super::{PresetSlotBinding, Slot, SlotResult, SlotStatus, WearOutcome};
 
-use crate::game_proxy::{
+use genshin_go_core::game_proxy::{
     WearCommand, WearReport, WearSlotCommand, WearSlotStatus,
     protocol::{Artifact as AgentArtifact, ArtifactSlot},
 };

@@ -34,7 +34,10 @@ test("shared ConfirmDialog satisfies the five Windows keyboard focus contracts",
   expect(app.shows("id:confirm-dialog-danger-icon")).toBe(true);
   const footerHairline = app.layout("id:confirm-dialog-footer-hairline");
   expect(footerHairline).toBeDefined();
-  expect(footerHairline?.height).toBe(1);
+  // Logical 1px hairline; real Windows grid layout can report a fractional
+  // height under display DPI scaling (e.g. 0.8 at 125%).
+  expect(footerHairline?.height).toBeGreaterThan(0);
+  expect(footerHairline?.height).toBeLessThanOrEqual(1.5);
 
   // Default focus is 取消: Enter safely cancels and restores focus to the trigger.
   await app.keyboard.press("enter");

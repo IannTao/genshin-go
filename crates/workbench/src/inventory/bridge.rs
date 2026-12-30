@@ -19,7 +19,6 @@ use crate::{
     error_text::{Notice, NoticeSnapshot, danger, local_db},
     item_icon,
     launcher::MiyoushePort,
-    local_db::{GrantScope, LocalDb},
     page_window::PageWindow,
     profile::{Profile, snapshot_time_from_raw},
 };
@@ -29,6 +28,7 @@ use artifact_engine::{
     builds::filters::FilterPlan,
     triage::{purpose_label, slot_label as engine_slot_label, stat_label as engine_stat_label},
 };
+use genshin_go_core::local_db::{GrantScope, LocalDb};
 use nsh_core::element::pick_save_path;
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
@@ -4849,7 +4849,7 @@ mod tests {
     use genshin_go_core::encyclopedia::keys::{ArtifactSetKey, CharacterKey, SlotKey, StatKey};
 
     use super::*;
-    use crate::local_db::TempDb;
+    use genshin_go_core::local_db::TempDb;
     use serde_json::{Value, json};
 
     fn to_value<T: nsh_core::element::JsValue>(value: &T) -> Value {

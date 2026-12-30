@@ -4,7 +4,7 @@ pub(crate) mod auto_wear;
     not(test),
     expect(
         dead_code,
-        reason = "draft conversion keeps optimizer build and conflict helpers exercised by preset tests"
+        reason = "draft conversion keeps conflict helpers exercised by preset tests"
     )
 )]
 pub(crate) mod draft;

@@ -39,6 +39,6 @@
 
 - Rust 契约：`crates/workbench/src/icon_bridge/tests.rs`、`crates/workbench/src/image_cache/tests.rs`（离线命中、负缓存过期、并发去重、并发上限、坏图/404）。
 - TSX 契约：`tests/.fixture/tsx-icon-loader.test.tsx`（fake fetcher adapter）、`tests/.fixture/tsx-icon-endpoint.test.tsx`（六类页面统一端点与共享缓存）、既有 `tsx-profile-images.test.tsx`、`tsx-home-daily-note.test.tsx` 以及其他页面夹具测试。
-- 架构防复发：`icon_bridge/tests.rs` 中的 `icon_pipeline_guard` 模块测试；建议在 #346 统一接线到 `scripts/check-static.ps1`。
+- 架构防复发：`icon_bridge/tests.rs` 中的 `icon_pipeline_guard` 模块测试，以及 `scripts/check-architecture.ps1` C1（由 `scripts/check-static.ps1` 零豁免调用）；失败信息指向本文件与 `NativeIcons`/`ui/iconLoader.ts`。总索引见 [docs/architecture/README.md](README.md)。
 - 决策背景：`docs/adr/0014-genshin-db-encyclopedia-and-data-pack.md`、评审 C1（#337）。
 - 修改任何图标/图片槽位前先读本文件，并复用 `IconRef` / `ui/iconLoader.ts` / `NativeIcons`。

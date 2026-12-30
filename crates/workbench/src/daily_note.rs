@@ -4,8 +4,8 @@
 use crate::account_grant::{GrantLoadError, load_verified_web_grant};
 use crate::error_text::NoticeSnapshot;
 use crate::launcher::MiyoushePort;
-use crate::local_db::LocalDb;
 use crate::profile::{Profile, VerifiedAccount};
+use genshin_go_core::local_db::LocalDb;
 use genshin_go_core::miyoushe::daily_note::{DailyNoteFailure, DailyNoteRequest};
 use genshin_go_core::model::{
     DailyNoteExpedition, DailyNoteLixing, DailyNoteProgress, DailyNoteSnapshot,
@@ -960,7 +960,7 @@ fn format_fill_clock(fetched_at: u64, remaining_seconds: u64) -> String {
 mod interface_tests {
     use super::*;
     use crate::launcher::MiyoushePort;
-    use crate::local_db::TempDb;
+    use genshin_go_core::local_db::TempDb;
     use genshin_go_core::miyoushe::daily_note::DailyNoteOperation;
     use genshin_go_core::model::Authorization;
     use nsh_core::{ApproxTextEngine, Core, element::Root};

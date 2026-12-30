@@ -23,7 +23,8 @@ use super::{
     },
     windows::{available_bytes, ensure_capacity, ensure_directory, io_error, regular_file, sophon},
 };
-use crate::{local_db::AppDataDir, native_environment::validate_installation};
+use crate::native_environment::validate_installation;
+use genshin_go_core::local_db::AppDataDir;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,

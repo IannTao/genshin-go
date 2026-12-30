@@ -22,7 +22,7 @@ nsh check
 # 2) 把生成声明同步到仓库跟踪快照（提交前执行）
 ./scripts/check-native-types.ps1 -Sync
 
-# 3) 校验跟踪快照未过期（后续 #346 可接入 check-static / CI）
+# 3) 校验跟踪快照未过期（已接入 check-static / CI）
 ./scripts/check-native-types.ps1 -Check
 # 或一步完成：先 nsh check 再比较
 ./scripts/check-native-types.ps1 -Check -RunNsh
@@ -55,7 +55,7 @@ Rust 字段改名、增删或类型变化后，`nsh check` 会重新生成 `.nsh
   - `native_module_contracts_do_not_return_untyped_value` 禁止任何模块契约方法使用 `Value`（白名单为空），并核对 profile/planner/growth 桥接生产代码不直接使用 `serde_json::Value` 契约；
   - `shallow_bridge_wrappers_and_duplicate_dtos_stay_deleted` 禁止重新引入 `ui/**/bridge.ts` 浅层包装或在 `ui/**/types.ts` 重复定义 Profile/Planner/Growth 等生成契约类型；
   - `generated_native_declaration_snapshot_is_current` 检查受控快照包含全部迁移模块与 `ProfileSnapshot`/`PlannerSnapshot`/`GrowthDashboardResponse`/`ProfileIconRef` 等声明，并在 `.nsh/types` 存在时逐字节比对防止过期。
-- **生成物校验脚本**：`./scripts/check-native-types.ps1 -Check`（可加 `-RunNsh`）在快照过期时失败；`#346` 将把它与 Rust guard 接入 `check-static` / CI 零豁免门禁。
+- **生成物校验脚本**：`./scripts/check-native-types.ps1 -Check`（可加 `-RunNsh`）在快照过期时失败；`scripts/check-static.ps1` 已在 `nsh check` 后运行 `-Check`，并调用 `scripts/check-architecture.ps1` C4 静态扫描 `#[module]` 方法 `Value`、已迁移桥接生产 `serde_json::Value`、浅层 `bridge.ts` 与重复 DTO。总索引见 [docs/architecture/README.md](README.md)。
 - **类型漂移测试**：任一 `#[derive(JsObject)]` 字段改名或类型变化后运行 `nsh check`，TypeScript 编译器立即报告 TSX/夹具引用错误；不需要等到真实窗口 GUI 测试。Rust 端单测使用 `nsh_core::element::to_json(&typed)` 校验 JSON 投影，避免在测试里绕回手写 `Value`。
 - **行为与视觉回归**：受影响页面/夹具（profile/planner/growth、`tsx-inventory*`、`tsx-encyclopedia*`、`tsx-achievements*`、`tsx-wishes*` 与根 `*.test.tsx` / `.windows`）继续覆盖交互；`./scripts/capture-ui.ps1 -Seeded -Page all` + `check-ui-golden.ps1 -Exact` 保持 0 像素差异。
 - **AI agent 约束**：修改桥接字段必须同步类型生成并过 `nsh check` / `tsc`；禁止在 `bridge.ts` 中用 `as` 强转绕过类型检查；审阅清单禁止新增 `Value` 桥接与手写重复 DTO。`.agents/skills/nsh/SKILL.md` 与本文件、`AGENTS.md` 保持同一规则指针；profile/planner/growth 领域仍须先读 `docs/architecture/profile-domain.md`。

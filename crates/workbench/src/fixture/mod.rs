@@ -10,17 +10,17 @@ use crate::game_install::{
     PendingPreload, PreloadReport, RepairReport, RollbackReport, ScanReport, UpdateReport,
     VerifyReport,
 };
-use crate::game_proxy::NoopGameProxyPort;
 use crate::game_sign_in::{GameSignInRequest, GameSignInResult, Operation as GameSignInOperation};
 use crate::launcher::{
     DesktopHost, DirectoryChoice, DirectoryPurpose, ElevatedRestartError, ElevationStatus,
     GameInstaller, GameLaunch, GameProcess, MiyoushePort, PlaytimeSample, StartupElevationBlock,
     WorkbenchRuntime,
 };
-use crate::local_db::{AppDataDir, LocalDb};
 use crate::settings::{Settings, backup_path};
 use crate::sign_in::{Clock, Completion, Failure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use genshin_go_core::game_proxy::NoopGameProxyPort;
+use genshin_go_core::local_db::{AppDataDir, LocalDb};
 use genshin_go_core::miyoushe::daily_note::{
     DailyNoteFailure, DailyNoteOperation, DailyNoteRequest,
 };

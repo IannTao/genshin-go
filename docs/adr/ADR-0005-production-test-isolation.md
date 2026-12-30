@@ -37,4 +37,5 @@
 - 发布构建不再包含 Base64 PNG 夹具与 `fixture::record_*` 引用；`cargo check`（默认特性）与 release 配置检查可验证。
 - 新增夹具资源时必须同时检查 `Cargo.toml` feature/cfg 与 `tests/.fixture/lib.rs` guard。
 - 详细测试分层矩阵见 [docs/agents/testing-seams.md](../agents/testing-seams.md)。
+- 静态架构护栏：`scripts/check-architecture.ps1` C7（由 `scripts/check-static.ps1` 调用）检查 `daily_note_fixture_images`/`bridge_observers`/`profile_fixture_seed` cfg、生产代码禁止 `crate::fixture::` 与夹具 Base64、默认/桌面 feature 不得启用 `fixture`；`scripts/check-windows.ps1` 的隐藏 `.windows` 阶段按文件隔离串行运行根/夹具真实窗口测试并清理临时目录与 `_capture_ui_*` 文件。
 - 真实截图基线由 `./scripts/capture-ui.ps1 -Seeded` + `./scripts/check-ui-golden.ps1 -Exact` 验证，脚本负责固定 JS 时钟与 native 签到日期。

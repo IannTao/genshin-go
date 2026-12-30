@@ -9,7 +9,7 @@
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use crate::local_db::AppDataDir;
+    use genshin_go_core::local_db::AppDataDir;
     use sha2::{Digest as _, Sha256};
     use std::{
         ffi::OsStr,
@@ -589,7 +589,7 @@ mod platform {
 /// worktree build cannot touch the real user's data directory by accident.
 #[cfg(target_os = "windows")]
 pub(crate) fn refuse_unusable_development_launch() -> bool {
-    cfg!(debug_assertions) && !crate::local_db::data_dir_is_isolated()
+    cfg!(debug_assertions) && !genshin_go_core::local_db::data_dir_is_isolated()
 }
 
 /// Acquires the process-wide per-data-directory instance lock before UI startup.

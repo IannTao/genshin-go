@@ -59,7 +59,7 @@ crates/artifact-engine（纯模型/评分/推导，无数据库）
   - `artifact_labels_have_one_authoritative_source`
 - 领域 `ReadTx` 单测：`inventory::snapshot::tests`、`inventory::store::tests`、`roster::tests`、`wishes::store::tests`、`achievements::store::tests`、`profile_store::tests`。
 - 现有圣遗物分析/配装/筛选/规划回归：`cargo test --locked -p genshin-go-core --lib`、`cargo test --locked -p artifact-engine --lib`、`cargo test --locked -p genshin-go-workbench --lib`，以及隔离夹具/`.windows` 与 `./scripts/check-ui-golden.ps1 -Exact`（纯数据层重构不改变界面视觉）。
-- **建议 #346 接线**：在 `scripts/check-static.ps1` 增加对 `architecture_tests`（或等价 grep）的静态检查，覆盖 `local_db.rs` 领域 SQL、`artifacts_json` 单一解码、重复中文标签与 `SlotCompletion`/影子表回潮；本轮未修改 `check-static.ps1`。
+- **#346 接线**：`scripts/check-architecture.ps1` C6（由 `scripts/check-static.ps1` 零豁免调用）静态检查 `local_db.rs` 领域 SQL/表名/JSON、`artifacts_json` 单一解码、重复中文标签与 `SlotCompletion`/影子表回潮，并与 `architecture_tests` 双重兜底。总索引见 [docs/architecture/README.md](README.md)。
 
 ## 设计笔记（codebase-design）
 

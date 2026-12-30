@@ -7,10 +7,12 @@ pub use bridge::NativePlugins;
 pub(crate) use bridge::{PluginsBridge, mount_notifications};
 
 use crate::error_text::{Notice, danger};
-use crate::game_proxy::{AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_FILE, BUILTIN_AGENT_NAME};
 use crate::launcher::DesktopHost;
-use crate::local_db::LocalDb;
 use config::{PluginSettings, SettingKind};
+use genshin_go_core::game_proxy::{
+    AGENT_VERSION, BUILTIN_AGENT_DIR, BUILTIN_AGENT_FILE, BUILTIN_AGENT_NAME,
+};
+use genshin_go_core::local_db::LocalDb;
 use load_log::{PluginLoadEntry, PluginLoadLog, SkippedPluginDir};
 use nsh_core::element::pick_paths;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
@@ -26,15 +28,6 @@ use std::{
     rc::Rc,
 };
 use store::{InstalledPlugin, PluginMeta};
-
-/// Narrow seam used by the game launch orchestrator to read the current injection plan.
-pub(crate) trait PluginInjection {
-    /// Reports whether injection is enabled and at least one compliant plugin is enabled.
-    fn is_ready(&self) -> bool;
-    /// Returns the enabled built-in agent first, then plugin entry DLLs in
-    /// directory-name order.
-    fn injectable_dlls(&self) -> Vec<PathBuf>;
-}
 
 type PluginInstallOperation = Pin<Box<dyn Future<Output = Result<InstalledPlugin, String>>>>;
 
@@ -134,8 +127,10 @@ impl PluginsSession {
             .as_ref()
             .and_then(|db| load_log::load_log(db).ok())
             .flatten();
-        let builtin_agent = crate::game_proxy::launcher_install_dir()
-            .and_then(|directory| crate::game_proxy::resolve_builtin_agent_dll(&directory))
+        let builtin_agent = genshin_go_core::game_proxy::launcher_install_dir()
+            .and_then(|directory| {
+                genshin_go_core::game_proxy::resolve_builtin_agent_dll(&directory)
+            })
             .ok();
         Self {
             desktop,
@@ -718,12 +713,15 @@ fn zip_stem(name: &str) -> Option<String> {
     (!stem.is_empty()).then_some(stem)
 }
 
-impl PluginInjection for PluginsSession {
-    fn is_ready(&self) -> bool {
+impl PluginsSession {
+    /// Reports whether injection is enabled and at least one compliant plugin is enabled.
+    pub(crate) fn is_ready(&self) -> bool {
         self.is_injection_ready()
     }
 
-    fn injectable_dlls(&self) -> Vec<PathBuf> {
+    /// Returns the enabled built-in agent first, then plugin entry DLLs in
+    /// directory-name order.
+    pub(crate) fn injectable_dlls(&self) -> Vec<PathBuf> {
         self.record_launch_log();
         let state = self.plugin_state.get_untracked();
         injection_plan(

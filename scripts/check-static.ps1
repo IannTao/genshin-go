@@ -369,6 +369,21 @@ const chipStyle = { height: 28 };
     if ($LASTEXITCODE -ne 0) {
         throw "生成资产可复现校验自测失败（退出码 $LASTEXITCODE）"
     }
+    Write-Host '架构护栏离线自测'
+    & (Join-Path $PSScriptRoot 'check-architecture.ps1') -SelfTest
+    if ($LASTEXITCODE -ne 0) {
+        throw "架构护栏离线自测失败（退出码 $LASTEXITCODE）"
+    }
+    Write-Host '死代码与规模守卫离线自测'
+    & (Join-Path $PSScriptRoot 'check-dead-code.ps1') -SelfTest
+    if ($LASTEXITCODE -ne 0) {
+        throw "死代码与规模守卫离线自测失败（退出码 $LASTEXITCODE）"
+    }
+    Write-Host 'Seam 边界守卫离线自测'
+    & (Join-Path $PSScriptRoot 'check-seams.ps1') -SelfTest
+    if ($LASTEXITCODE -ne 0) {
+        throw "Seam 边界守卫离线自测失败（退出码 $LASTEXITCODE）"
+    }
     exit 0
 }
 
@@ -596,7 +611,26 @@ try {
         throw "检测到 $($archViolations.Count) 处架构边界违规"
     }
 
-    $pseudoIcons = '[▴▾▸▹►▲▼☑☐☒★☆✓✔✕✖●○■□◆◇]'
+    Write-Host '架构适应度函数检查（C1-C8 图标/响应式/Profile/强类型/死代码/圣遗物/隔离/米游社）'
+    try {
+        & (Join-Path $PSScriptRoot 'check-architecture.ps1')
+    } catch {
+        throw "架构护栏检查失败：$($_.Exception.Message)`n修复：先读 docs/architecture/README.md 与违规项对应的 docs/architecture/*.md；脚本位于 scripts/check-architecture.ps1（可用 -SelfTest 离线验证规则），禁止加 allowlist 或删规则。"
+    }
+    Write-Host '死代码、规模与设计原语守卫检查（C5/C9）'
+    try {
+        & (Join-Path $PSScriptRoot 'check-dead-code.ps1')
+    } catch {
+        throw "死代码、规模与设计原语守卫检查失败：$($_.Exception.Message)`n修复：见 docs/architecture/inventory-workspace.md、docs/architecture/seams.md 与 docs/agents/seam-review-checklist.md；脚本位于 scripts/check-dead-code.ps1（可用 -SelfTest 离线验证）。"
+    }
+    Write-Host 'Seam 边界与删除测试检查（C9）'
+    try {
+        & (Join-Path $PSScriptRoot 'check-seams.ps1')
+    } catch {
+        throw "Seam 边界与删除测试检查失败：$($_.Exception.Message)`n修复：先读 docs/architecture/seams.md 与 docs/agents/seam-review-checklist.md；删除纯透传重导出文件、为单实现 dyn trait 补第二 adapter 或测试 fake、保持 read_preset 主键 SQL 与查询计划测试；脚本位于 scripts/check-seams.ps1（可用 -SelfTest 离线验证）。"
+    }
+
+    $pseudoIcons = '[▴▾▸▹►▲▼☑☐☒★☆✓✔✕✖●○□◆◇]'
 
     Write-Host 'TSX 设计与组件规范门禁检查（颜色单源/7 档字号/4px 间距/<=6px 圆角/伪图标/高危确认弹窗）'
     $tsxViolations = [Collections.Generic.List[string]]::new()
@@ -1022,7 +1056,7 @@ try {
     foreach ($single in @('AGENTS.md', 'CODING_STANDARDS.md', 'DESIGN.md', 'GLOSSARY.md', 'README.md')) {
         if (Test-Path -LiteralPath $single -PathType Leaf) { $docCandidates.Add((Resolve-Path -LiteralPath $single).Path) }
     }
-    foreach ($dir in @('docs/agents', 'docs/adr')) {
+    foreach ($dir in @('docs/agents', 'docs/adr', 'docs/architecture')) {
         if (Test-Path -LiteralPath $dir -PathType Container) {
             Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
         }
@@ -1062,6 +1096,15 @@ try {
     nsh check
     if ($LASTEXITCODE -ne 0) {
         throw "nsh check 失败（退出码 $LASTEXITCODE）"
+    }
+    Write-Host '原生桥接生成类型快照校验（check-native-types.ps1 -Check）'
+    try {
+        & (Join-Path $PSScriptRoot 'check-native-types.ps1') -Check
+        if ($LASTEXITCODE -ne 0) {
+            throw "check-native-types.ps1 -Check 失败（退出码 $LASTEXITCODE）"
+        }
+    } catch {
+        throw "生成类型快照校验失败：$($_.Exception.Message)`n修复：运行 nsh check 后执行 ./scripts/check-native-types.ps1 -Sync 并提交 types/genshin-go-native.d.ts（见 docs/architecture/native-bridge-typing.md）。"
     }
 } finally {
     Pop-Location

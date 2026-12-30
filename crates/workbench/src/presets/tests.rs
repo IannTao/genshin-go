@@ -34,12 +34,12 @@ use super::{
     list_character_presets, list_presets, read_preset, replace_slots, resolve_wear, save_auto_wear,
     save_automation, save_preset, save_result, update_preset,
 };
-use crate::game_proxy::{
+use genshin_go_core::game_proxy::{
     AGENT_PROTOCOL_VERSION, GameProxyAccess, GameProxyPort, GameProxyStatus, ProxyConnection,
     WearCommand, WearReport, WearSlotReport, WearSlotStatus,
     protocol::{Artifact, ArtifactSlot},
 };
-use crate::local_db::{LocalDb, TempDb};
+use genshin_go_core::local_db::{LocalDb, TempDb};
 
 const UID_A: &str = "123450111";
 const UID_B: &str = "123450222";
@@ -270,6 +270,50 @@ fn presets_are_isolated_by_uid_and_character() -> Result<(), Box<dyn std::error:
     );
     assert!(read_preset(&temp, UID_A, second)?.is_none());
     assert!(read_preset(&temp, UID_A, first)?.is_some());
+    Ok(())
+}
+
+#[test]
+fn read_preset_uses_primary_key_lookup_and_reads_only_the_target_rows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = TempDb::with_uids("genshin-go-presets-read-index", &[UID_A])?;
+    let target = save_preset(&temp, &draft(UID_A, GUID_A, "目标预设"))?;
+    for index in 0..200 {
+        save_preset(
+            &temp,
+            &draft(UID_A, GUID_A, &format!("批量预设 {index:03}")),
+        )?;
+    }
+
+    let plan: Vec<String> = temp.read(|tx| {
+        tx.query_vec(
+            &format!("EXPLAIN QUERY PLAN {}", super::store::READ_PRESET_SQL),
+            rusqlite::params![UID_A, target],
+            |row| row.get::<_, String>(3),
+        )
+    })?;
+    assert!(
+        plan.iter()
+            .any(|line| line.contains("SEARCH artifact_presets USING INTEGER PRIMARY KEY")),
+        "read_preset must use the artifact_presets primary key, plan: {plan:?}"
+    );
+    assert!(
+        plan.iter()
+            .all(|line| !line.contains("SCAN artifact_presets")),
+        "read_preset must not scan every preset of the UID, plan: {plan:?}"
+    );
+
+    genshin_go_core::test_metrics::reset();
+    let loaded = read_preset(&temp, UID_A, target)?.ok_or("missing target preset")?;
+    assert_eq!(loaded.name, "目标预设");
+    assert_eq!(loaded.slots.len(), 2);
+    let metrics = genshin_go_core::test_metrics::snapshot();
+    assert_eq!(
+        metrics.rows, 3,
+        "read_preset must read only the target row plus its two slot rows"
+    );
+    assert_eq!(metrics.queries, 4);
+    assert!(read_preset(&temp, UID_B, target)?.is_none());
     Ok(())
 }
 
@@ -595,7 +639,7 @@ fn scene_and_team_conditions_normalize_deduplicate_and_match_sets()
 #[test]
 fn trigger_tracker_handles_first_uid_and_dedup() {
     use super::auto_wear::{TriggerSignature, TriggerTracker};
-    use crate::game_proxy::protocol::AgentEvent;
+    use genshin_go_core::game_proxy::protocol::AgentEvent;
 
     let mut tracker = TriggerTracker::default();
     assert_eq!(
@@ -657,7 +701,7 @@ fn trigger_tracker_handles_first_uid_and_dedup() {
 #[test]
 fn trigger_tracker_coalesces_changes_and_stops_after_shutdown() {
     use super::auto_wear::{TriggerSignature, TriggerTracker};
-    use crate::game_proxy::protocol::AgentEvent;
+    use genshin_go_core::game_proxy::protocol::AgentEvent;
 
     let mut tracker = TriggerTracker::default();
     let _ = tracker.observe(
@@ -969,16 +1013,12 @@ fn team_trigger_executes_resolved_wear_and_ignores_other_teams()
 }
 
 #[test]
-fn optimizer_build_converts_to_preset_draft_and_round_trips()
+fn optimizer_assignments_convert_to_preset_draft_and_round_trip()
 -> Result<(), Box<dyn std::error::Error>> {
-    use std::collections::BTreeMap;
-
-    use artifact_engine::{
-        ArtifactId, ArtifactSetKey, OptimizedBuild, SlotAssignment, SlotKey, StatKey,
-    };
+    use artifact_engine::{ArtifactId, ArtifactSetKey, SlotAssignment, SlotKey, StatKey};
 
     use super::draft::{
-        PresetDraftHint, PresetDraftMetadata, bindings_from_assignments, convert_optimizer_build,
+        PresetDraftHint, PresetDraftMetadata, bindings_from_assignments, convert_assignments,
         preset_draft_from_conversion, validate_preset_draft,
     };
     let slot_main = |slot: super::Slot| match slot {
@@ -1013,25 +1053,6 @@ fn optimizer_build_converts_to_preset_draft_and_round_trips()
         assignment(super::Slot::Plume, "artifact-plume"),
         assignment(super::Slot::Goblet, "artifact-goblet"),
     ];
-    let build = OptimizedBuild {
-        assignments: assignments.clone(),
-        weighted_rolls: 20.0,
-        normalized_score: 61.0,
-        crit_rate_total: 10.0,
-        crit_rate_counted: 10.0,
-        crit_rate_capped: false,
-        crit_rate_excess: 0.0,
-        energy_recharge_total: 0.0,
-        energy_recharge_min: None,
-        energy_recharge_shortfall: 0.0,
-        meets_energy_recharge_min: true,
-        set_counts: BTreeMap::new(),
-        baseline_weighted_rolls: 0.0,
-        baseline_normalized_score: 0.0,
-        delta_weighted_rolls: 20.0,
-        delta_normalized_score: 61.0,
-        borrowed_owners: Vec::new(),
-    };
     let warehouse: Vec<ArtifactSnapshotEntry> = [
         "artifact-flower",
         "artifact-plume",
@@ -1043,7 +1064,7 @@ fn optimizer_build_converts_to_preset_draft_and_round_trips()
     .map(good_artifact_entry)
     .collect();
 
-    let conversion = convert_optimizer_build(&build, "1001", &warehouse, &[])?;
+    let conversion = convert_assignments(&assignments, "1001", &warehouse, &[])?;
     assert!(!conversion.has_missing());
     assert!(!conversion.has_conflict());
     assert_eq!(conversion.hints.len(), 0);

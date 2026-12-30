@@ -52,11 +52,12 @@ metadata:
 | 数据密集界面 | 历史明细/日历/大量校验默认收进 `DisclosureSection`（默认收起）；列表行三层（标题→正文→元信息）；空闲不渲染「暂无…」横幅；表格/列表数字等宽；弹窗/浮层安全默认（`ConfirmDialog`/`ContentDialog`，焦点归还） |
 | 弹性与 DPI | 弹性容器内文本/子容器补 `flex:1, minWidth:0` 或 `flexWrap:'wrap'`；长路径/长名称给完整内容入口；兼容 Windows 100%/125%/150% 文本缩放，不写死截断中文的窄宽度 |
 | 动效 | 频率闸门：键盘、100+/天、功能数据路径 `0ms`；中频微反馈 `≤160ms`；偶发浮层 `150–250ms`、退场快于进场；总上限 `<300ms`（弹层/抽屉/Toast `≤350ms`）；`ease-out`（禁 `ease-in`）、禁 `scale(0)`、浮层从 `scale(0.95)+opacity:0` 起步；按压 `scale(0.97)`（图标 `0.95`）`100–160ms`；高频导航/页签/筛选/键盘路径保持 `0ms`；全部守卫 `reduce_motion()`/`reduceMotion()`；Motion Inventory 登记 |
-| 机制边界 | TSX 业务界面用 `ui/design/components.tsx` 共享原语（`PageHeader`/`PageToolbar`/`PageTabs`/`FilterChip`/`SelectableButton`/`QuietLink`/`SelectControl`/`FormRow`/`Hairline`/`Button`/`IconButton`/`ToggleSwitch`/`SegmentedControl`/`Dialog` 等）或 `nsh/base` 语义控件；业务 TSX 不手写颜色覆盖/裸 `AlertDialog`/`Dialog` |
+| 机制边界 | TSX 业务界面用 `ui/design/components.tsx` 共享原语（`PageHeader`/`ToolbarCard`/`PageTabs`/`FilterChip`/`SelectableButton`/`QuietLink`/`SelectControl`/`FormRow`/`Hairline`/`Button`/`IconButton`/`ToggleSwitch`/`SegmentedControl`/`Dialog` 等）或 `nsh/base` 语义控件；业务 TSX 不手写颜色覆盖/裸 `AlertDialog`/`Dialog` |
 
 ## 门禁与证据
 
-- 仓库门禁（由开发方/实现 worker 跑，验收时核对结果）：`./scripts/check-static.ps1`（零豁免：硬编码色、7 档外字号、4px 外间距、>6px 圆角、伪图标、高危 Dialog 绕过、文档断链、动效/主题红线）、`nsh check`、`cargo test --locked --workspace --lib`、`./scripts/capture-ui.ps1 -Seeded -Page <page>`（1920×1280 浅/深双主题截图）、`./scripts/check-windows.ps1 -Fast` / 全量（集成窗口串行跑）。
+- 仓库门禁（由开发方/实现 worker 跑，验收时核对结果）：`./scripts/check-static.ps1`（零豁免：硬编码色、7 档外字号、4px 外间距、>6px 圆角、伪图标、高危 Dialog 绕过、文档断链、动效/主题红线，以及 `scripts/check-architecture.ps1` 的 C1–C8 架构护栏、`scripts/check-seams.ps1` C9 seam 护栏与 `check-dead-code.ps1`/`check-native-types.ps1 -Check`）、`nsh check`、`cargo test --locked --workspace --lib`、`./scripts/capture-ui.ps1 -Seeded -Page <page>`（1920×1280 浅/深双主题截图）、`./scripts/check-windows.ps1 -Fast` / 全量（集成窗口串行跑；根 `*.test.tsx` 与根/夹具 `.windows` 隐藏真实窗口测试均按文件隔离运行）。
+- 架构文档、禁止事项、护栏清单与失败修复指引总入口：[docs/architecture/README.md](../../../docs/architecture/README.md)；C9 seam/删除测试见 [docs/architecture/seams.md](../../../docs/architecture/seams.md) 与 [docs/agents/seam-review-checklist.md](../../../docs/agents/seam-review-checklist.md)；审阅机械项与判断性标准见 [docs/agents/reviewer-checklist.md](../../../docs/agents/reviewer-checklist.md)。
 - 视觉证据：必须打开真实截图逐张看（预览稿看 HTML 自身双主题/缩放；实装看 1920×1280 浅/深截图与重点状态）。测试通过不证明视觉对齐/对比度正确。
 - 收口检查清单（`nsh-design-guides`）：逐组汇报「通过 / 已修 / 未验证」——
   - Copy gate（四问）

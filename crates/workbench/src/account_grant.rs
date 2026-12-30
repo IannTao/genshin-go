@@ -1,6 +1,6 @@
 //! Shared loading of saved `MiYouShe` credentials for workbench sessions.
 
-use crate::local_db::{CommunityGrant, GrantScope, LocalDb};
+use genshin_go_core::local_db::{CommunityGrant, GrantScope, LocalDb};
 
 /// Classifies a failed local credential load before mapping to a UI failure.
 #[derive(Clone, Debug, PartialEq, Eq)]

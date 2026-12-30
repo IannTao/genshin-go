@@ -5,21 +5,21 @@
 
 use super::*;
 use crate::encyclopedia::{Data, Encyclopedia, bundled_bytes};
-use crate::game_proxy::{
-    AGENT_PROTOCOL_VERSION, GameProxyAccess, GameProxyPort, GameProxyStatus, ProxyConnection,
-    protocol::{Artifact as AgentArtifact, ArtifactSlot},
-};
 use crate::growth::bridge::NativeGrowth;
 use crate::image_cache::ImageCache;
 use crate::inventory::analysis::{
     ArtifactAnalysis, CachedAnalysis, CachedEnhancement, EnhanceCache, TriageCache,
 };
 use crate::inventory::archive::{Artifact, Inventory, Substat, Weapon};
-use crate::local_db::TempDb;
 use crate::presets::auto_wear::AutoWearSession;
 use crate::presets::{PresetDraft, PresetSlotBinding, Slot};
 use crate::role_data::{DataRevision, RoleDataChanges, RoleDataRevisions};
-use crate::roster::{Character, Talent};
+use genshin_go_core::game_proxy::{
+    AGENT_PROTOCOL_VERSION, GameProxyAccess, GameProxyPort, GameProxyStatus, ProxyConnection,
+    protocol::{Artifact as AgentArtifact, ArtifactSlot},
+};
+use genshin_go_core::local_db::TempDb;
+use genshin_go_core::roster::{Character, Talent};
 use nsh_core::element::{Runtime, create_root};
 use serde_json::json;
 
@@ -434,7 +434,7 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
 fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String> {
     let temp = TempDb::with_uids("profile-cache-revisions", &[UID_A])?;
     let ayaka = character("1001", "KamisatoAyaka", "Cryo");
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_A,
         std::slice::from_ref(&ayaka),
@@ -459,7 +459,7 @@ fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String>
             assert_eq!(selected["detail"]["weapon"]["key"], "MistsplitterReforged");
 
             let updated_roster = vec![ayaka.clone(), character("1002", "Amber", "Pyro")];
-            crate::roster::save_captured(
+            genshin_go_core::roster::save_captured(
                 &temp,
                 UID_A,
                 &updated_roster,
@@ -532,14 +532,14 @@ fn roster_and_inventory_cache_expire_on_domain_revisions() -> Result<(), String>
 #[test]
 fn uid_switch_clears_selected_and_reloads_caches() -> Result<(), String> {
     let temp = TempDb::with_uids("profile-cache-uid-switch", &[UID_A, UID_B])?;
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_A,
         &[character("1001", "KamisatoAyaka", "Cryo")],
         1_760_000_000_000,
         1_760_000_000_100,
     )?;
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_B,
         &[character("2001", "HuTao", "Pyro")],
@@ -602,7 +602,7 @@ fn uid_switch_clears_selected_and_reloads_caches() -> Result<(), String> {
 #[test]
 fn empty_inventory_empty_roster_and_no_uid_project_safely() -> Result<(), String> {
     let temp = TempDb::with_uids("profile-cache-empty", &[UID_EMPTY, UID_NO_ROSTER])?;
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_EMPTY,
         &[character("1001", "KamisatoAyaka", "Cryo")],
@@ -670,7 +670,7 @@ fn empty_inventory_empty_roster_and_no_uid_project_safely() -> Result<(), String
 #[test]
 fn growth_dashboard_reuses_revision_cache_and_invalidates_on_mutation() -> Result<(), String> {
     let temp = TempDb::with_uids("profile-cache-growth", &[UID_A])?;
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_A,
         &[character("1001", "KamisatoAyaka", "Cryo")],
@@ -765,7 +765,7 @@ fn growth_dashboard_reuses_revision_cache_and_invalidates_on_mutation() -> Resul
 fn preset_mutations_refresh_projection_and_reuse_cache() -> Result<(), String> {
     let temp = TempDb::with_uids("profile-cache-presets", &[UID_A])?;
     let ayaka = character("1001", "KamisatoAyaka", "Cryo");
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_A,
         std::slice::from_ref(&ayaka),
@@ -861,7 +861,7 @@ fn preset_mutations_refresh_projection_and_reuse_cache() -> Result<(), String> {
 fn data_pack_hot_update_refreshes_projection_and_invalidates_cache() -> Result<(), String> {
     let temp = TempDb::with_uids("profile-cache-data-pack", &[UID_A])?;
     let ayaka = character("1001", "KamisatoAyaka", "Cryo");
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_A,
         std::slice::from_ref(&ayaka),
@@ -1083,7 +1083,7 @@ fn revision_matrix_invalidates_each_cache_family_by_dependency() -> Result<(), S
     }
 
     let temp = TempDb::with_uids("profile-cache-matrix", &[UID_A])?;
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_A,
         &[character("1001", "KamisatoAyaka", "Cryo")],
@@ -1232,7 +1232,7 @@ fn revision_matrix_invalidates_each_cache_family_by_dependency() -> Result<(), S
 fn planner_target_mutation_refreshes_snapshot_and_invalidates_analysis_revision()
 -> Result<(), String> {
     let temp = TempDb::with_uids("profile-planner-action", &[UID_A])?;
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_A,
         &board_characters(),
@@ -1329,7 +1329,7 @@ fn preset_checklist_and_editor_project_statuses_owner_main_stat_and_automation()
 -> Result<(), String> {
     let temp = TempDb::with_uids("profile-preset-board", &[UID_A])?;
     let characters = board_characters();
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_A,
         &characters,
@@ -1509,7 +1509,7 @@ fn preset_checklist_uses_agent_artifacts_for_borrow_ready_mismatch_and_missing()
 -> Result<(), String> {
     let temp = TempDb::with_uids("profile-preset-agent-board", &[UID_A])?;
     let characters = board_characters();
-    crate::roster::save_captured(
+    genshin_go_core::roster::save_captured(
         &temp,
         UID_A,
         &characters,

@@ -37,7 +37,6 @@ use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data},
     error_text::{Notice, danger, local_db},
     inventory::artifact_warehouse,
-    local_db::LocalDb,
     presets::{
         self, PresetDraft,
         draft::{
@@ -45,6 +44,9 @@ use crate::{
             preset_draft_from_conversion,
         },
     },
+};
+use genshin_go_core::{
+    local_db::LocalDb,
     roster::{self, Character},
 };
 
@@ -2455,7 +2457,7 @@ mod tests {
     }
 
     fn seed_roster(db: &LocalDb, uid: &str) -> Result<(), String> {
-        crate::roster::save_captured(
+        genshin_go_core::roster::save_captured(
             db,
             uid,
             &[character("HuTao", "1001"), character("Yelan", "1002")],
@@ -2490,7 +2492,8 @@ mod tests {
     )]
     fn target_and_scenario_crud_priority_order_and_uid_isolation()
     -> Result<(), Box<dyn std::error::Error>> {
-        let temp = crate::local_db::TempDb::with_uids("planner-targets", &[UID, UID_OTHER])?;
+        let temp =
+            genshin_go_core::local_db::TempDb::with_uids("planner-targets", &[UID, UID_OTHER])?;
         let db = &*temp;
         let data = data_pack();
         seed_roster(db, UID)?;
@@ -2611,7 +2614,7 @@ mod tests {
     #[test]
     fn evaluation_projects_results_and_honors_cancellation()
     -> Result<(), Box<dyn std::error::Error>> {
-        let temp = crate::local_db::TempDb::with_uids("planner-eval", &[UID])?;
+        let temp = genshin_go_core::local_db::TempDb::with_uids("planner-eval", &[UID])?;
         let db = &*temp;
         let data = data_pack();
         seed_roster(db, UID)?;
@@ -2681,7 +2684,7 @@ mod tests {
     #[test]
     fn evaluation_reports_infeasible_without_inventory_candidates()
     -> Result<(), Box<dyn std::error::Error>> {
-        let temp = crate::local_db::TempDb::with_uids("planner-infeasible", &[UID])?;
+        let temp = genshin_go_core::local_db::TempDb::with_uids("planner-infeasible", &[UID])?;
         let db = &*temp;
         seed_inventory(db, UID, false)?;
         let hu_tao = target("hutao", "HuTao", 10);
@@ -2708,7 +2711,7 @@ mod tests {
     #[test]
     fn save_preset_confirms_overwrite_and_persists_offline_without_wear()
     -> Result<(), Box<dyn std::error::Error>> {
-        let temp = crate::local_db::TempDb::with_uids("planner-save", &[UID])?;
+        let temp = genshin_go_core::local_db::TempDb::with_uids("planner-save", &[UID])?;
         let db = &*temp;
         let data = data_pack();
         seed_roster(db, UID)?;
@@ -2865,7 +2868,8 @@ mod tests {
     )]
     fn resource_budget_prefill_refresh_and_progress_persistence()
     -> Result<(), Box<dyn std::error::Error>> {
-        let temp = crate::local_db::TempDb::with_uids("planner-resource", &[UID, UID_OTHER])?;
+        let temp =
+            genshin_go_core::local_db::TempDb::with_uids("planner-resource", &[UID, UID_OTHER])?;
         let db = &*temp;
         let data = data_pack();
         seed_roster(db, UID)?;
@@ -3016,7 +3020,7 @@ mod tests {
     )]
     fn resource_long_run_projects_progress_completion_and_cancellation()
     -> Result<(), Box<dyn std::error::Error>> {
-        let temp = crate::local_db::TempDb::with_uids("planner-resource-long", &[UID])?;
+        let temp = genshin_go_core::local_db::TempDb::with_uids("planner-resource-long", &[UID])?;
         let db = &*temp;
         let data = data_pack();
         seed_roster(db, UID)?;

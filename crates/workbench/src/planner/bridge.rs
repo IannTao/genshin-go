@@ -24,10 +24,10 @@ use super::{
     update_target,
 };
 use crate::error_text::Notice;
-use crate::local_db::LocalDb;
 use crate::profile::contracts::ProfileSnapshot;
 use crate::profile_bridge::{ProfileBridge, empty_snapshot, with_bridge};
 use artifact_engine::{FarmControl, FarmProgress, ResourceEngine};
+use genshin_go_core::local_db::LocalDb;
 use nsh_core::prelude::*;
 use std::sync::{
     Arc,

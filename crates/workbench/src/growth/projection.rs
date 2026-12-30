@@ -10,8 +10,8 @@
 use super::{CapturedStock, Catalog, Experience, Item, Kind, Plan, Progress, requirements, store};
 use crate::encyclopedia::{Data, EntryRef};
 use crate::error_text::{danger, local_db};
-use crate::local_db::LocalDb;
 use crate::page_window::PageWindow;
+use genshin_go_core::local_db::LocalDb;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;

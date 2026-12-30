@@ -14,9 +14,9 @@ use super::{
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data},
     error_text::{Notice, NoticeSnapshot, danger},
-    local_db::{ArchiveBucket, LocalDb},
     page_window::PageWindow,
 };
+use genshin_go_core::local_db::{ArchiveBucket, LocalDb};
 use nsh_core::prelude::*;
 
 use std::{
@@ -2172,7 +2172,7 @@ impl AchievementsBridge {
 mod tests {
     use super::*;
     use crate::encyclopedia::Encyclopedia;
-    use crate::local_db::TempDb;
+    use genshin_go_core::local_db::TempDb;
     use nsh_core::prelude::signal;
     use serde_json::{Value, json};
 

@@ -4,62 +4,17 @@
 use super::super::DesktopHost;
 use super::SettingsStore;
 use crate::app_update::{
-    AppUpdateService, CheckOutcome, InstallOutcome, UpdateError, UpdateFailureKind, UpdatePhase,
-    UpdateState, VersionRelation,
+    AppUpdateService, InstallOutcome, UpdateError, UpdateFailureKind, UpdatePhase, UpdateState,
+    VersionRelation,
 };
 use crate::error_text::{Notice, danger};
 use genshin_go_core::settings::UpdateChannel;
 use nsh_core::element::desktop::quit;
 use nsh_core::prelude::*;
-use std::{future::Future, pin::Pin, rc::Rc, time::Duration};
+use std::time::Duration;
 
 /// Public release page offered when the app cannot install its own update.
 const APP_RELEASE_URL: &str = "https://github.com/IannTao/genshin-go/releases";
-
-type UpdateFuture = Pin<Box<dyn Future<Output = Result<CheckOutcome, UpdateError>> + 'static>>;
-
-/// Async backend seam for the update service so controller transitions can be tested.
-trait AppUpdateDriver: 'static {
-    fn state(&self) -> UpdateState;
-    fn check_now(&self, channel: UpdateChannel) -> UpdateFuture;
-    fn check_after_channel_switch(&self, channel: UpdateChannel) -> UpdateFuture;
-    fn cancel(&self) -> bool;
-    fn skip_version(&self, version: &str);
-    fn install_downloaded(&self) -> Result<InstallOutcome, UpdateError>;
-    fn rollback(&self) -> Result<InstallOutcome, UpdateError>;
-}
-
-impl AppUpdateDriver for AppUpdateService {
-    fn state(&self) -> UpdateState {
-        AppUpdateService::state(self)
-    }
-
-    fn check_now(&self, channel: UpdateChannel) -> UpdateFuture {
-        let service = self.clone();
-        Box::pin(async move { service.check_now(channel).await })
-    }
-
-    fn check_after_channel_switch(&self, channel: UpdateChannel) -> UpdateFuture {
-        let service = self.clone();
-        Box::pin(async move { service.check_after_channel_switch(channel).await })
-    }
-
-    fn cancel(&self) -> bool {
-        AppUpdateService::cancel(self)
-    }
-
-    fn skip_version(&self, version: &str) {
-        AppUpdateService::skip_version(self, version);
-    }
-
-    fn install_downloaded(&self) -> Result<InstallOutcome, UpdateError> {
-        AppUpdateService::install_downloaded(self)
-    }
-
-    fn rollback(&self) -> Result<InstallOutcome, UpdateError> {
-        AppUpdateService::rollback(self)
-    }
-}
 
 /// Visible state of the update card, including its transient dialogs and notices.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -165,23 +120,22 @@ impl AppUpdateViewState {
 #[derive(Clone)]
 pub(super) struct AppUpdateController {
     store: SettingsStore,
-    driver: Rc<dyn AppUpdateDriver>,
+    service: AppUpdateService,
     state: Signal<AppUpdateViewState>,
 }
 
 impl AppUpdateController {
     pub(super) fn new(service: AppUpdateService, store: SettingsStore) -> Self {
-        let driver: Rc<dyn AppUpdateDriver> = Rc::new(service);
-        let state = signal(AppUpdateViewState::new(driver.state()));
+        let state = signal(AppUpdateViewState::new(service.state()));
         let polled = state;
-        let polled_driver = Rc::clone(&driver);
+        let polled_service = service.clone();
         spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_millis(250)).await;
                 let Some(mut current) = polled.try_get() else {
                     break;
                 };
-                let next = polled_driver.state();
+                let next = polled_service.state();
                 if current.sync_update(next) && !polled.try_set(current) {
                     break;
                 }
@@ -189,7 +143,7 @@ impl AppUpdateController {
         });
         Self {
             store,
-            driver,
+            service,
             state,
         }
     }
@@ -203,7 +157,7 @@ impl AppUpdateController {
     }
 
     fn refresh(&self) {
-        let next = self.driver.state();
+        let next = self.service.state();
         let Some(mut state) = self.state.try_get() else {
             return;
         };
@@ -283,9 +237,9 @@ impl AppUpdateController {
         let controller = self.clone();
         spawn(async move {
             let result = if after_switch {
-                controller.driver.check_after_channel_switch(channel).await
+                controller.service.check_after_channel_switch(channel).await
             } else {
-                controller.driver.check_now(channel).await
+                controller.service.check_now(channel).await
             };
             if let Err(error) = result {
                 log::debug!("应用更新检查失败：{error}");
@@ -302,17 +256,17 @@ impl AppUpdateController {
     }
 
     pub(super) fn cancel(&self) {
-        let cancelled = self.driver.cancel();
+        let cancelled = self.service.cancel();
         self.modify(|state| state.apply_cancel(cancelled));
     }
 
     pub(super) fn skip(&self, version: &str) {
-        self.driver.skip_version(version);
+        self.service.skip_version(version);
         self.refresh();
     }
 
     pub(super) fn install(&self, quit_after_start: bool) {
-        let result = self.driver.install_downloaded();
+        let result = self.service.install_downloaded();
         self.refresh();
         let mut should_quit = false;
         self.modify(|state| {
@@ -329,7 +283,7 @@ impl AppUpdateController {
     }
 
     fn rollback(&self) {
-        let result = self.driver.rollback();
+        let result = self.service.rollback();
         self.refresh();
         let mut should_quit = false;
         self.modify(|state| {
