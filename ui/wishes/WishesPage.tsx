@@ -79,27 +79,8 @@ import type { PageKey } from "../shell/navigation";
 import { pushNotification } from "../shell/notifications";
 import { useNativeStore } from "../shell/native-store";
 import { wishesStore } from "../shell/native-stores";
-import {
-  cancelImport,
-  cancelWishSync,
-  clearImport,
-  clearWishes,
-  confirmImport,
-  detailWishes,
-  exportDefault,
-  exportWithPicker,
-  getWishesSnapshot,
-  openUigfStandard,
-  pickImportFile,
-  selectImportGroup,
-  selectImportTarget,
-  setWishesPoolOrder,
-  startImport,
-  startWishSync,
-  switchWishesUid,
-} from "./bridge";
+import { NativeWishes } from "genshin-go/native";
 import type {
-  BridgeNotice,
   DetailRow,
   ExportOutcome,
   ImportOutcome,
@@ -109,14 +90,12 @@ import type {
   PickFileResponse,
   PityProjection,
   PoolCard,
-  PoolKey,
   ProgressRecord,
-  TierKey,
   WishesSnapshot,
   WishSyncOutcome,
   WishSyncProgress,
-} from "./types";
-
+} from "genshin-go/native";
+import type { BridgeNotice, PoolKey, TierKey } from "./types";
 const STAR = "\u2605";
 const DEFAULT_POOL_ORDER: PoolKey[] = [
   "character",
@@ -168,7 +147,24 @@ interface PoolRect {
   height: number;
 }
 
-function tierColor(tier: TierKey): string {
+function poolKeyOf(key: string): PoolKey {
+  switch (key) {
+    case "standard":
+      return "standard";
+    case "character":
+      return "character";
+    case "weapon":
+      return "weapon";
+    case "chronicled":
+      return "chronicled";
+    case "beginner":
+      return "beginner";
+    default:
+      return "character";
+  }
+}
+
+function tierColor(tier: string): string {
   switch (tier) {
     case "mid":
       return p().meterMidFill;
@@ -287,7 +283,7 @@ function WishIcon(props: {
   iconTestID: string;
   imageTestID: string;
   placeholderTestID: string;
-  target: LinkProjection | null;
+  target: LinkProjection | null | undefined;
   kind: string;
   rarity: number;
   accessibilityLabel?: string;
@@ -681,7 +677,7 @@ function PoolCardView(props: {
     onPanResponderTerminationRequest: () => false,
     onShouldBlockNativeResponder: () => false,
     onPanResponderMove: (_event, gesture: PanResponderGestureState) => {
-      props.onPanMove(props.pool().key, gesture.dx, gesture.dy);
+      props.onPanMove(poolKeyOf(props.pool().key), gesture.dx, gesture.dy);
     },
   });
   return (
@@ -702,7 +698,7 @@ function PoolCardView(props: {
           props.highlighted() || props.dragging() ? p().accent : p().border,
       }}
       onLayout={(event) =>
-        props.onCardLayout(props.pool().key, {
+        props.onCardLayout(poolKeyOf(props.pool().key), {
           x: event.bounds.origin.x,
           y: event.bounds.origin.y,
           width: event.bounds.size.width,
@@ -723,10 +719,10 @@ function PoolCardView(props: {
         <View
           {...panResponder.panHandlers}
           pan={{ x: props.dragAnim.dragX, y: props.dragAnim.dragY }}
-          onPanStart={() => props.onPanStart(props.pool().key)}
+          onPanStart={() => props.onPanStart(poolKeyOf(props.pool().key))}
           onPanEnd={(event) =>
             props.onPanEnd(
-              props.pool().key,
+              poolKeyOf(props.pool().key),
               event.translation.x,
               event.translation.y,
               event.velocity.x,
@@ -739,10 +735,10 @@ function PoolCardView(props: {
           <DragHandle
             testID={`${props.pool().cardTestId}-grip`}
             label={`调整${props.pool().label}顺序`}
-            controlRef={(node) => props.gripRef(props.pool().key, node)}
+            controlRef={(node) => props.gripRef(poolKeyOf(props.pool().key), node)}
             onKeyDown={(event) => {
-              if (event.key === "ArrowLeft") props.onShiftPool(props.pool().key, -1);
-              else if (event.key === "ArrowRight") props.onShiftPool(props.pool().key, 1);
+              if (event.key === "ArrowLeft") props.onShiftPool(poolKeyOf(props.pool().key), -1);
+              else if (event.key === "ArrowRight") props.onShiftPool(poolKeyOf(props.pool().key), 1);
             }}
           />
         </View>
@@ -750,7 +746,7 @@ function PoolCardView(props: {
           testID={`${props.pool().cardTestId}-title`}
           role="button"
           accessibilityLabel={`查看${props.pool().label}抽卡明细`}
-          onPress={() => props.onSelectPool(props.pool().key)}
+          onPress={() => props.onSelectPool(poolKeyOf(props.pool().key))}
           style={{
             flex: 1,
             minWidth: 0,
@@ -959,7 +955,7 @@ export function WishesPage(props: WishesPageProps) {
   };
 
   const refreshSnapshot = () => {
-    getWishesSnapshot()
+    NativeWishes.getSnapshot()
       .then((next) => applySnapshot(next))
       .catch(() => {});
   };
@@ -967,7 +963,7 @@ export function WishesPage(props: WishesPageProps) {
   const clearPendingState = () => {
     pendingFocus = null;
     pending.set(null);
-    clearImport();
+    NativeWishes.clearImport();
   };
 
   const syncSnapshot = (next: WishesSnapshot) => {
@@ -1119,7 +1115,7 @@ export function WishesPage(props: WishesPageProps) {
   const detailData = computed(() => {
     const snap = snapshot();
     if (!snap || !snap.hasRecords) return null;
-    return detailWishes({
+    return NativeWishes.detail({
       pool: poolFilter(),
       rarity: rarityFilter(),
       query: query(),
@@ -1206,7 +1202,7 @@ export function WishesPage(props: WishesPageProps) {
 
   const openStandard = () => {
     moreOpen.set(false);
-    openUigfStandard()
+    NativeWishes.openStandard()
       .then((ok) => {
         if (!ok) {
           const notice: BridgeNotice = {
@@ -1228,7 +1224,7 @@ export function WishesPage(props: WishesPageProps) {
     resetPoolDragVisuals();
     poolOrder.set(normalized);
     message.set(null);
-    setWishesPoolOrder(normalized)
+    NativeWishes.setPoolOrder(normalized)
       .then((result) => {
         if (result.snapshot) applySnapshot(result.snapshot);
         if (result.notice) {
@@ -1429,7 +1425,7 @@ export function WishesPage(props: WishesPageProps) {
   };
   const exportCurrent = () => {
     closeExportMenu();
-    exportDefault()
+    NativeWishes.exportDefault()
       .then((result) => {
         if (result.notice) {
           reportNotice("导出 UIGF", result.notice, "notification-wish-export");
@@ -1443,7 +1439,7 @@ export function WishesPage(props: WishesPageProps) {
   };
   const exportPicker = () => {
     closeExportMenu();
-    exportWithPicker()
+    NativeWishes.exportWithPicker()
       .then((result: ExportOutcome) => {
         if (result.notice) {
           reportNotice("导出 UIGF", result.notice, "notification-wish-export");
@@ -1477,7 +1473,7 @@ export function WishesPage(props: WishesPageProps) {
     message.set(null);
   };
   const runStartImport = (path: string) => {
-    startImport(path)
+    NativeWishes.startImport(path)
       .then((result: ImportOutcome) => {
         if (result.status === "pending" && result.pending) {
           pending.set(result.pending);
@@ -1504,7 +1500,7 @@ export function WishesPage(props: WishesPageProps) {
     runStartImport(importInput());
   };
   const browseImportFile = () => {
-    pickImportFile()
+    NativeWishes.pickImportFile()
       .then((result: PickFileResponse) => {
         if (result.error) {
           const notice: BridgeNotice = { tone: "danger", message: result.error };
@@ -1523,7 +1519,7 @@ export function WishesPage(props: WishesPageProps) {
   };
   const selectPendingGroup = (index: number) => {
     pendingFocus = { kind: "group", index };
-    selectImportGroup(index)
+    NativeWishes.selectImportGroup(index)
       .then((result: PendingSelection) => {
         if (result.ok && result.pending) {
           pending.set(result.pending);
@@ -1537,7 +1533,7 @@ export function WishesPage(props: WishesPageProps) {
   };
   const selectPendingTarget = (uid: string) => {
     pendingFocus = { kind: "target", uid };
-    selectImportTarget(uid)
+    NativeWishes.selectImportTarget(uid)
       .then((result: PendingSelection) => {
         if (result.ok && result.pending) {
           pending.set(result.pending);
@@ -1550,7 +1546,7 @@ export function WishesPage(props: WishesPageProps) {
       });
   };
   const confirmPendingImport = () => {
-    confirmImport()
+    NativeWishes.confirmImport()
       .then((result: ImportOutcome) => {
         if (result.notice) {
           reportNotice("导入 UIGF", result.notice, "notification-wish-import");
@@ -1571,7 +1567,7 @@ export function WishesPage(props: WishesPageProps) {
   };
   const cancelPendingImport = () => {
     pending.set(null);
-    cancelImport()
+    NativeWishes.cancelImport()
       .then((result: ImportOutcome) => {
         if (result.notice) {
           reportNotice("导入 UIGF", result.notice, "notification-wish-import", false);
@@ -1583,7 +1579,7 @@ export function WishesPage(props: WishesPageProps) {
     pending.set(null);
     importOpen.set(false);
     importInput.set("");
-    clearImport();
+    NativeWishes.clearImport();
     props.onNavigate("account");
   };
   const openAccount = () => props.onNavigate("account");
@@ -1621,7 +1617,7 @@ export function WishesPage(props: WishesPageProps) {
     syncPending.set(true);
     message.set(null);
     syncError.set(null);
-    startWishSync()
+    NativeWishes.startSync()
       .then((result: WishSyncOutcome) => {
         syncPending.set(false);
         handleSyncOutcome(result);
@@ -1636,7 +1632,7 @@ export function WishesPage(props: WishesPageProps) {
 
   const cancelSync = () => {
     if (!syncBusy()) return;
-    cancelWishSync().catch(() => {});
+    NativeWishes.cancelSync().catch(() => {});
   };
 
   const runSyncRepair = (err: SyncErrorState) => {
@@ -1644,7 +1640,7 @@ export function WishesPage(props: WishesPageProps) {
     const known = snapshot()?.uids ?? [];
     if (err.code === "uid_mismatch" && cached !== "" && known.includes(cached)) {
       message.set(null);
-      switchWishesUid(cached)
+      NativeWishes.switchUid(cached)
         .then((result) => {
           if (result.snapshot) applySnapshot(result.snapshot);
           if (!result.ok) {
@@ -1688,7 +1684,7 @@ export function WishesPage(props: WishesPageProps) {
 
   const confirmClearWishes = () => {
     clearOpen.set(false);
-    clearWishes()
+    NativeWishes.clearWishes()
       .then((result) => {
         if (result.snapshot) applySnapshot(result.snapshot);
         else refreshSnapshot();
@@ -2125,7 +2121,7 @@ export function WishesPage(props: WishesPageProps) {
                                     onSelectPool={(key) => setPoolFilter(key)}
                                     highlighted={() => poolFilter() === pool().key}
                                     dragging={() => draggingPool() === pool().key}
-                                    dragAnim={dragAnims.get(pool().key)!}
+                                    dragAnim={dragAnims.get(poolKeyOf(pool().key))!}
                                     onPanStart={startPoolDrag}
                                     onPanMove={updatePoolDrag}
                                     onPanEnd={finishPoolDrag}

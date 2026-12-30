@@ -38,7 +38,7 @@ import {
 } from "../design/spacing";
 import { ICON_COMMISSION, ICON_EYE_OFF, ICON_HEART } from "../design/icons";
 import { p } from "../design/tokens";
-import { asTone } from "../design/tone";
+import { asTone, type Notice } from "../design/tone";
 import { BODY, META } from "../design/typography";
 import {
   MOTION_DRAWER_ENTER_MS,
@@ -46,19 +46,15 @@ import {
   MOTION_NONE_MS,
 } from "../design/motion";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
-import type { LinkRef } from "../encyclopedia/types";
+import type { EncyclopediaLinkRef as LinkRef } from "genshin-go/native";
 import { pushNotification } from "../shell/notifications";
-import {
-  browseAchievements,
-  cancelAchievementsImport,
-  commitAchievementsImport,
-  exportAchievementsUiaf,
-  openUiafSpec,
-  pickAchievementsFile,
-  previewAchievementsImport,
-  readAchievementsImport,
-  toggleAchievements,
-} from "./bridge";
+import { AchievementsBridge } from "genshin-go/native";
+import type {
+  AchievementBrowseResponse,
+  AchievementCollectionItem,
+  AchievementGroupProjection,
+  AchievementRowProjection,
+} from "genshin-go/native";
 import {
   AchievementDrawer,
   AchievementGroupView,
@@ -69,14 +65,8 @@ import {
   PrimogemAmount,
   type CollectionQuickKind,
 } from "./parts";
-import type {
-  AchievementBrowseResponse,
-  AchievementGroupProjection,
-  AchievementNotice,
-  AchievementRowProjection,
-  AchievementCollectionItem,
-} from "./types";
 
+type AchievementNotice = Notice;
 export interface AchievementsPageProps {
   active: () => boolean;
   uid: () => string | null;
@@ -239,9 +229,16 @@ export function AchievementsPage(props: AchievementsPageProps) {
     if (!props.active()) return null;
     props.uid();
     revision();
-    return browseAchievements({
+    return AchievementsBridge.browse({
       query: query(),
-      filters: filters(),
+      filters: {
+        category: String(filters().category),
+        version: filters().version,
+        completed: filters().completed,
+        hiddenOnly: filters().hiddenOnly,
+        commissionOnly: filters().commissionOnly,
+        sort: filters().sort,
+      },
       page: page(),
       pageSize: PAGE_SIZE,
     });
@@ -278,7 +275,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
   };
 
   const applyToggle = (ids: number[], completed: boolean) => {
-    toggleAchievements(ids.map((id) => ({ id, completed })))
+    AchievementsBridge.toggle({ changes: ids.map((id) => ({ id, completed })) })
       .then((response) => {
         if (!response.ok) {
           pushReceipt(
@@ -303,7 +300,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
 
   const openImportModal = () => {
     pendingImport.set(null);
-    cancelAchievementsImport();
+    AchievementsBridge.cancelImport();
     importPath.set("");
     importOpen.set(true);
   };
@@ -316,7 +313,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
   const applyImport = (pending: PendingImport) => {
     const uid = pending.selectedUid;
     if (!uid) return;
-    commitAchievementsImport(pending.token, uid)
+    AchievementsBridge.commitImport({ token: pending.token, uid })
       .then((response) => {
         pendingImport.set(null);
         if (response.message) {
@@ -344,7 +341,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
 
   const loadFile = (path: string) => {
     pendingImport.set(null);
-    const response = readAchievementsImport(path);
+    const response = AchievementsBridge.readImport({ path });
     if (!response.ok || response.token == null) {
       const notice = response.message ?? { tone: "danger", message: "读取 UIAF 文件失败" };
       pushReceipt(
@@ -362,17 +359,17 @@ export function AchievementsPage(props: AchievementsPageProps) {
     const previews = declaredMissing
       ? []
       : uids.map((uid) => {
-          const preview = previewAchievementsImport(token, uid);
+          const preview = AchievementsBridge.previewImport({ token, uid });
           return {
             uid,
-            summary: preview.summary,
-            overlap: preview.overlap,
-            added: preview.added,
-            updated: preview.updated,
-            unchanged: preview.unchanged,
-            duplicates: preview.duplicates,
-            conflicts: preview.conflicts,
-            hasChanges: preview.hasChanges,
+            summary: preview.summary ?? undefined,
+            overlap: preview.overlap ?? undefined,
+            added: preview.added ?? undefined,
+            updated: preview.updated ?? undefined,
+            unchanged: preview.unchanged ?? undefined,
+            duplicates: preview.duplicates ?? undefined,
+            conflicts: preview.conflicts ?? undefined,
+            hasChanges: preview.hasChanges ?? undefined,
             error: preview.ok ? undefined : preview.message?.message,
           };
         });
@@ -391,7 +388,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
   };
 
   const pickFile = () => {
-    pickAchievementsFile()
+    AchievementsBridge.pickFile()
       .then((response) => {
         if (response.error) {
           pushReceipt(
@@ -423,7 +420,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
   };
 
   const cancelPendingImport = () => {
-    cancelAchievementsImport();
+    AchievementsBridge.cancelImport();
     pendingImport.set(null);
     importButton?.focus();
   };
@@ -439,7 +436,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
       );
       return;
     }
-    const response = exportAchievementsUiaf(uid);
+    const response = AchievementsBridge.exportUiaf({ uid });
     if (response.message) {
       pushReceipt(
         response.message,
@@ -451,7 +448,7 @@ export function AchievementsPage(props: AchievementsPageProps) {
   };
 
   const openSpec = () => {
-    openUiafSpec()
+    AchievementsBridge.openSpec()
       .then((response) => {
         if (!response.ok && response.message) {
           pushReceipt(
@@ -628,11 +625,11 @@ export function AchievementsPage(props: AchievementsPageProps) {
   const shellPadding = () => (narrow() ? SPACE_3 : SPACE_7);
   const workspaceHeight = () => Math.max(360, windowSize().height - 330);
   const currentData = () => data();
-  const currentOverview = () => data()?.overview;
+  const currentOverview = () => data()?.overview ?? undefined;
   const currentFilters = () => data()?.filters;
   const currentFiltered = () => data()?.filtered;
   const currentPage = () => data()?.page;
-  const currentCollections = () => data()?.collections;
+  const currentCollections = () => data()?.collections ?? undefined;
   const currentGroups = () => data()?.groups ?? [];
   const currentBatch = () => data()?.batch ?? null;
 

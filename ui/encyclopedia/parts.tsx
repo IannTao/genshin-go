@@ -37,11 +37,10 @@ import { p } from "../design/tokens";
 import { BODY, META } from "../design/typography";
 import { useIconPath } from "../iconLoader";
 import type {
-  ChipRef,
-  EncyclopediaCategoryKey,
-  EncyclopediaIconKind,
-  LinkRef,
-} from "./types";
+  EncyclopediaChipRef as ChipRef,
+  EncyclopediaLinkRef as LinkRef,
+} from "genshin-go/native";
+import type { EncyclopediaIconKind } from "./types";
 
 export function motionMs(ms: number): number {
   return reduceMotion() ? MOTION_NONE_MS : ms;
@@ -75,7 +74,7 @@ export function placeholderIcon(category: string): string {
 
 /** Entry image slot with the official cached icon or a rarity-tinted placeholder. */
 export function EntryImage(props: {
-  category: EncyclopediaCategoryKey;
+  category: string;
   slug: string;
   size: number;
   width?: number;
@@ -352,7 +351,7 @@ export function OwnedBadge(props: { label: string; testID?: string }) {
 
 /** Ability icon slot using one official skill/passive/constellation asset name. */
 export function AbilityIcon(props: {
-  category: EncyclopediaCategoryKey;
+  category: string;
   slug: string;
   iconName: string;
   element?: string;

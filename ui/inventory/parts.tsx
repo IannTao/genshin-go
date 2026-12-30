@@ -45,10 +45,10 @@ import { useIconPath } from "../iconLoader";
 import type {
   InventoryArtifactDetail,
   InventoryIconRequest,
-  InventoryInspectorItem,
   InventoryLinkRef,
   InventorySetOption,
-} from "./types";
+} from "genshin-go/native";
+import type { InventoryInspectorItem } from "./types";
 
 function kindIcon(kind: string): string {
   switch (kind) {
@@ -74,14 +74,14 @@ export function itemKindLabel(kind: string): string {
 
 /** Fixed-size official item image with a rarity-tinted shared placeholder. */
 export function ItemIcon(props: {
-  icon: InventoryIconRequest | null;
+  icon: InventoryIconRequest | null | undefined;
   testId: string;
   kind: string;
   rarity: number;
   size?: number;
   accessibilityLabel?: string;
 }) {
-  const cached = useIconPath(() => props.icon);
+  const cached = useIconPath(() => props.icon ?? null);
   return (
     <RarityIcon
       rarity={props.rarity}
@@ -98,12 +98,12 @@ export function ItemIcon(props: {
 
 /** Character avatar projected from one cached official character icon. */
 export function OwnerAvatar(props: {
-  icon: InventoryIconRequest | null;
+  icon: InventoryIconRequest | null | undefined;
   size?: number;
   testID?: string;
   accessibilityLabel?: string;
 }) {
-  const cached = useIconPath(() => props.icon);
+  const cached = useIconPath(() => props.icon ?? null);
   return (
     <Avatar
       size={props.size ?? 24}
@@ -117,7 +117,7 @@ export function OwnerAvatar(props: {
 /** Small owner avatar + display name used on cards, tables, rules and rows. */
 export function OwnerBadge(props: {
   name: string;
-  icon: InventoryIconRequest | null;
+  icon: InventoryIconRequest | null | undefined;
   testID?: string;
   size?: number;
 }) {
@@ -156,7 +156,7 @@ function SetOptionRow(props: {
   label: string;
   count: number;
   selected: boolean;
-  icon: InventoryIconRequest | null;
+  icon: InventoryIconRequest | null | undefined;
   showIcon: boolean;
   onPress: () => void;
 }) {

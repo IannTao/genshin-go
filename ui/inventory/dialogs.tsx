@@ -13,10 +13,8 @@ import { RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
 import type { PendingImportState } from "./query-state";
-import type {
-  InventoryBrowseResponse,
-  InventoryNotice,
-} from "./types";
+import type { InventoryBrowseResponse } from "genshin-go/native";
+import type { InventoryNotice } from "./types";
 
 export function ImportDialog(props: {
   open: boolean;

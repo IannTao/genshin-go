@@ -187,3 +187,238 @@ mod production_isolation_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "bridge typing guard tests fail fast with their workspace context"
+)]
+mod bridge_typing_guard_tests {
+    //! Architecture guards for typed native bridge contracts (C4 / #340).
+
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
+
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .expect("workspace root")
+    }
+
+    fn collect_files(directory: &Path, extension: &str, files: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(directory).expect("read dir") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                collect_files(&path, extension, files);
+            } else if path.extension().and_then(|value| value.to_str()) == Some(extension) {
+                files.push(path);
+            }
+        }
+    }
+
+    fn relative(root: &Path, path: &Path) -> String {
+        path.strip_prefix(root)
+            .expect("strip root")
+            .to_string_lossy()
+            .replace('\\', "/")
+    }
+
+    fn has_value_token(text: &str) -> bool {
+        text.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|token| token == "Value")
+    }
+
+    fn native_contract_methods_using_value(root: &Path) -> Vec<(String, String)> {
+        let source_root = root.join("crates/workbench/src");
+        let mut files = Vec::new();
+        collect_files(&source_root, "rs", &mut files);
+        let mut found = Vec::new();
+        for path in files {
+            let relative = relative(root, &path);
+            let raw = fs::read_to_string(&path).expect("read rust source");
+            let production = raw.split("\n#[cfg(test)]").next().unwrap_or(&raw);
+            let lines = production.lines().collect::<Vec<_>>();
+            let mut index = 0;
+            while index < lines.len() {
+                if lines[index].trim() == "#[module]" {
+                    let mut cursor = index + 1;
+                    let mut impl_line = None;
+                    while cursor < lines.len() && cursor < index + 40 {
+                        let trimmed = lines[cursor].trim();
+                        if trimmed.starts_with("impl ") && trimmed.ends_with('{') {
+                            impl_line = Some(cursor);
+                            break;
+                        }
+                        if trimmed == "#[module]" || trimmed.starts_with("pub struct ") {
+                            break;
+                        }
+                        cursor += 1;
+                    }
+                    if let Some(impl_start) = impl_line {
+                        let mut method_line = impl_start + 1;
+                        while method_line < lines.len() && lines[method_line] != "}" {
+                            let line = lines[method_line];
+                            let indent = line.len() - line.trim_start().len();
+                            let trimmed = line.trim_start();
+                            if indent <= 4
+                                && (trimmed.starts_with("pub fn ")
+                                    || trimmed.starts_with("pub(crate) fn ")
+                                    || trimmed.starts_with("pub async fn ")
+                                    || trimmed.starts_with("pub(crate) async fn "))
+                            {
+                                let mut signature = line.trim().to_owned();
+                                let mut end = method_line;
+                                while !signature.contains('{') && end + 1 < lines.len() {
+                                    end += 1;
+                                    signature.push(' ');
+                                    signature.push_str(lines[end].trim());
+                                }
+                                if has_value_token(&signature) {
+                                    let name = signature
+                                        .split("fn ")
+                                        .nth(1)
+                                        .and_then(|rest| rest.split('(').next())
+                                        .unwrap_or("<unknown>")
+                                        .to_owned();
+                                    found.push((relative.clone(), name));
+                                }
+                                method_line = end;
+                            }
+                            method_line += 1;
+                        }
+                        index = impl_start;
+                    }
+                }
+                index += 1;
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn native_module_contracts_do_not_return_untyped_value() {
+        let root = root();
+        let allowlist = [
+            "crates/workbench/src/profile_bridge.rs",
+            "crates/workbench/src/icon_bridge.rs",
+        ];
+        let violations = native_contract_methods_using_value(&root)
+            .into_iter()
+            .filter(|(file, _)| !allowlist.contains(&file.as_str()))
+            .collect::<Vec<_>>();
+        assert!(
+            violations.is_empty(),
+            "native module request/response contracts must use #[derive(JsObject)] types instead of serde_json::Value (allowlist: profile_bridge/icon_bridge until C3/phase 2): {violations:?}"
+        );
+        let migrated = [
+            "crates/workbench/src/achievements/bridge.rs",
+            "crates/workbench/src/encyclopedia/bridge.rs",
+            "crates/workbench/src/inventory/bridge.rs",
+            "crates/workbench/src/wishes/bridge.rs",
+        ];
+        for file in migrated {
+            let source = fs::read_to_string(root.join(file)).expect("read migrated bridge");
+            let production = source.split("\n#[cfg(test)]").next().unwrap_or(&source);
+            assert!(
+                !production.contains("serde_json::Value"),
+                "{file} must not leak serde_json::Value into its contract"
+            );
+        }
+    }
+
+    #[test]
+    fn shallow_bridge_wrappers_and_duplicate_dtos_stay_deleted() {
+        let root = root();
+        let ui_root = root.join("ui");
+        let mut files = Vec::new();
+        collect_files(&ui_root, "ts", &mut files);
+        collect_files(&ui_root, "tsx", &mut files);
+        let allowed_bridges = ["ui/profile/bridge.ts"];
+        let contract_types = [
+            "AchievementBrowseResponse",
+            "AchievementGroupProjection",
+            "AchievementRowProjection",
+            "EncyclopediaDetailResponse",
+            "EncyclopediaBrowseResponse",
+            "EncyclopediaStatusResponse",
+            "InventoryBrowseResponse",
+            "InventoryDiffResponse",
+            "InventoryEnhanceResponse",
+            "InventoryArtifactAnalysisResponse",
+            "WishesSnapshot",
+            "WishesOverview",
+            "PoolCard",
+            "DetailResponse",
+        ];
+        let mut violations = Vec::new();
+        for path in files {
+            let relative = relative(&root, &path);
+            let source = fs::read_to_string(&path).expect("read ui source");
+            if Path::new(&relative)
+                .file_name()
+                .and_then(|name| name.to_str())
+                == Some("bridge.ts")
+                && !allowed_bridges.contains(&relative.as_str())
+            {
+                violations.push(format!(
+                    "{relative} reintroduces a shallow bridge.ts wrapper; call genshin-go/native directly"
+                ));
+            }
+            if relative.ends_with("/types.ts") {
+                for ty in contract_types {
+                    let interface = format!("export interface {ty}");
+                    let alias = format!("export type {ty} ");
+                    if source.contains(&interface) || source.contains(&alias) {
+                        violations.push(format!(
+                            "{relative} redefines generated contract type {ty}; import it from genshin-go/native"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(
+            violations.is_empty(),
+            "typed bridge guard failed: {violations:?}"
+        );
+    }
+
+    #[test]
+    fn generated_native_declaration_snapshot_is_current() {
+        let root = root();
+        let snapshot_path = root.join("types/genshin-go-native.d.ts");
+        let generated_path = root.join(".nsh/types/genshin-go/native.d.ts");
+        let snapshot = fs::read_to_string(&snapshot_path).expect("read tracked native types");
+        assert!(
+            snapshot.starts_with("// Generated by nsh from its Rust sources: do not edit."),
+            "types/genshin-go-native.d.ts must stay the NSH-generated declaration snapshot"
+        );
+        for interface in [
+            "export interface AchievementsBridgeModule",
+            "export interface EncyclopediaBridgeModule",
+            "export interface InventoryBridgeModule",
+            "export interface NativeWishesModule",
+            "export interface WishesSnapshot",
+            "export interface InventoryBrowseResponse",
+            "export interface EncyclopediaDetailResponse",
+            "export interface AchievementBrowseResponse",
+        ] {
+            assert!(
+                snapshot.contains(interface),
+                "generated declaration is missing {interface}"
+            );
+        }
+        if generated_path.exists() {
+            let generated =
+                fs::read_to_string(&generated_path).expect("read generated native types");
+            let normalize = |text: &str| text.replace("\r\n", "\n");
+            assert_eq!(
+                normalize(&snapshot),
+                normalize(&generated),
+                "types/genshin-go-native.d.ts is stale; run nsh check then ./scripts/check-native-types.ps1 -Sync"
+            );
+        }
+    }
+}

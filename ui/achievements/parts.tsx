@@ -56,7 +56,7 @@ import type {
   AchievementLinkRef,
   AchievementOverviewProjection,
   AchievementRowProjection,
-} from "./types";
+} from "genshin-go/native";
 
 export const PRIMOGEM_ID = 201;
 
@@ -1033,7 +1033,7 @@ export function AchievementGroupView(props: {
       }
     >
       <Collapsible
-        testID={group().groupTestId}
+        testID={group().groupTestId ?? undefined}
         open={props.expanded(group())}
         reveal
         revealSpring={SPRING_DISCLOSURE}

@@ -27,14 +27,14 @@ import {
 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
-import type { LinkRef } from "../encyclopedia/types";
-import { ItemIcon, OwnerBadge } from "./parts";
 import type {
+  EncyclopediaLinkRef as LinkRef,
   InventoryDiffArtifact,
   InventoryDiffResponse,
   InventoryRow,
   InventorySnapshotSummary,
-} from "./types";
+} from "genshin-go/native";
+import { ItemIcon, OwnerBadge } from "./parts";
 
 function formatNumber(value: number): string {
   const raw = String(Math.trunc(Math.abs(value)));

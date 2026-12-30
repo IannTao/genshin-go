@@ -7,11 +7,13 @@
 
 import type {
   InventoryArtifactAnalysisResponse,
-  InventoryArtifactViewKey,
-  InventoryCategoryKey,
   InventoryEnhanceResponse,
   InventoryImportMetadata,
   InventoryImportPreviewResponse,
+} from "genshin-go/native";
+import type {
+  InventoryArtifactViewKey,
+  InventoryCategoryKey,
   InventoryItemViewKey,
   InventoryNotice,
   InventoryTabKey,

@@ -13,12 +13,12 @@ use super::{
 };
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data},
-    error_text::{Notice, danger, notice_value},
+    error_text::{Notice, NoticeSnapshot, danger},
     local_db::{ArchiveBucket, LocalDb},
     page_window::PageWindow,
 };
 use nsh_core::prelude::*;
-use serde_json::{Value, json};
+
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
@@ -31,6 +31,560 @@ const MAX_PAGE_SIZE: usize = 60;
 const PRIMOGEM_MATERIAL_ID: u32 = 201;
 const PRIMOGEM_PER_PULL: u32 = 160;
 
+/// Tab key accepted by the achievements browse filter.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementBrowseFilters {
+    /// Category key: `all`, `outside` or a numeric collection id.
+    #[prop(default)]
+    pub category: String,
+    /// Version filter value.
+    pub version: Option<String>,
+    /// Completion filter value.
+    pub completed: Option<bool>,
+    /// Whether to show hidden achievements only.
+    #[prop(default)]
+    pub hidden_only: bool,
+    /// Whether to show commissions only.
+    #[prop(default)]
+    pub commission_only: bool,
+    /// Sort key.
+    #[prop(default)]
+    pub sort: String,
+}
+
+/// Request for one achievements browse page.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementBrowseRequest {
+    /// Search query text.
+    #[prop(default)]
+    pub query: String,
+    /// Active filters.
+    #[prop(default)]
+    pub filters: AchievementBrowseFilters,
+    /// Zero-based page index.
+    #[prop(default)]
+    pub page: usize,
+    /// Optional page size.
+    pub page_size: Option<usize>,
+}
+
+/// One achievement completion toggle change.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementToggleChange {
+    /// Achievement id.
+    pub id: u32,
+    /// Target completion state.
+    pub completed: bool,
+}
+
+/// Request for toggling achievement completion.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementToggleRequest {
+    /// Completion changes.
+    pub changes: Vec<AchievementToggleChange>,
+}
+
+/// Response for toggle and standard-page actions.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementActionResponse {
+    /// Whether the action succeeded.
+    pub ok: bool,
+    /// Optional notice message.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// Request for reading one UIAF file.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementReadImportRequest {
+    /// UIAF file path.
+    pub path: String,
+}
+
+/// Request carrying the pending import token and target UID.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementImportTargetRequest {
+    /// Pending import token.
+    pub token: u64,
+    /// Target UID.
+    pub uid: String,
+}
+
+/// Request for exporting one UID's achievements.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementExportRequest {
+    /// Target UID.
+    pub uid: String,
+}
+
+/// Link to the matching encyclopedia achievement entry.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementLinkRef {
+    /// Encyclopedia category key.
+    pub category: String,
+    /// Encyclopedia slug.
+    pub slug: String,
+    /// Achievement display name.
+    pub name: String,
+    /// Trail label.
+    pub trail_name: String,
+    /// Link test id.
+    pub test_id: String,
+}
+
+/// One achievement row projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementRowProjection {
+    /// Achievement id.
+    pub id: u32,
+    /// Catalog title.
+    pub title: String,
+    /// Player-facing display name.
+    pub display_name: String,
+    /// Catalog description, when known.
+    pub description: Option<String>,
+    /// Completion state.
+    pub completed: bool,
+    /// Completion badge label.
+    pub badge_label: Option<String>,
+    /// Progress label.
+    pub progress_label: Option<String>,
+    /// Meta line.
+    pub meta_line: Option<String>,
+    /// Completion detail text.
+    pub completion_details: Option<String>,
+    /// Completion timestamp label.
+    pub completion_time: Option<String>,
+    /// Completion source label.
+    pub completion_source: Option<String>,
+    /// Stage number for multi-stage achievements.
+    pub stage_number: Option<u32>,
+    /// Roman stage badge.
+    pub stage_badge: Option<String>,
+    /// Whether hidden.
+    pub hidden: bool,
+    /// Whether a commission achievement.
+    pub commission: bool,
+    /// Reward primogem count.
+    pub reward: Option<u32>,
+    /// Game version.
+    pub version: Option<String>,
+    /// Toggle test id.
+    pub toggle_test_id: String,
+    /// Toggle accessibility label.
+    pub toggle_label: String,
+    /// Affected achievement ids.
+    pub toggle_ids: Vec<u32>,
+    /// Row test id.
+    pub row_test_id: String,
+    /// Encyclopedia link.
+    pub link: Option<AchievementLinkRef>,
+    /// Missing-entry fallback text.
+    pub missing_text: Option<String>,
+}
+
+/// One achievement group projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementGroupProjection {
+    /// Group id.
+    pub id: u32,
+    /// Whether the group has multiple stages.
+    pub multi_stage: bool,
+    /// Group title.
+    pub title: Option<String>,
+    /// Multi-stage header text.
+    pub header_text: Option<String>,
+    /// Completed stage count.
+    pub completed: Option<usize>,
+    /// Total stage count.
+    pub total: Option<usize>,
+    /// Total reward primogems.
+    pub total_reward: Option<u32>,
+    /// Whether every stage is completed.
+    pub all_completed: Option<bool>,
+    /// Whether hidden.
+    pub hidden: Option<bool>,
+    /// Whether a commission.
+    pub commission: Option<bool>,
+    /// Tri-state checkbox value.
+    pub checked: Option<String>,
+    /// Group toggle label.
+    pub toggle_label: Option<String>,
+    /// Group toggle test id.
+    pub toggle_test_id: Option<String>,
+    /// Group toggle target ids.
+    pub toggle_ids: Option<Vec<u32>>,
+    /// Target completion state for the group toggle.
+    pub toggle_completed: Option<bool>,
+    /// Group test id.
+    pub group_test_id: Option<String>,
+    /// Matching rows.
+    pub rows: Vec<AchievementRowProjection>,
+    /// Complete stage rows for multi-stage groups.
+    pub stage_rows: Option<Vec<AchievementRowProjection>>,
+}
+
+/// Filter counts for the browse response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementFilterCounts {
+    /// Total count.
+    pub total: usize,
+    /// Completed count.
+    pub completed: usize,
+    /// Incomplete count.
+    pub incomplete: usize,
+}
+
+/// One version filter option.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementVersionOption {
+    /// Version value.
+    pub value: String,
+    /// Version label.
+    pub label: String,
+}
+
+/// Filter projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementFilterProjection {
+    /// Selected completion filter.
+    pub selected: String,
+    /// Filter counts.
+    pub counts: AchievementFilterCounts,
+    /// Hidden-only flag.
+    pub hidden_only: bool,
+    /// Commission-only flag.
+    pub commission_only: bool,
+    /// Selected version.
+    pub version: Option<String>,
+    /// Selected version label.
+    pub version_label: String,
+    /// Available versions.
+    pub versions: Vec<AchievementVersionOption>,
+    /// Selected sort key.
+    pub sort: String,
+}
+
+/// Overview projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementOverviewProjection {
+    /// Category key.
+    pub category: String,
+    /// Category name.
+    pub category_name: String,
+    /// Completed count.
+    pub completed: usize,
+    /// Total count.
+    pub total: usize,
+    /// Completion percentage.
+    pub percent: usize,
+    /// Earned reward primogems.
+    pub earned_reward: u32,
+    /// Total reward primogems.
+    pub total_reward: u32,
+    /// Remaining reward primogems.
+    pub remaining_reward: u32,
+    /// Remaining pulls.
+    pub pulls: u32,
+    /// Completed hidden count.
+    pub hidden_completed: usize,
+    /// Total hidden count.
+    pub hidden_total: usize,
+    /// Hidden completion percent.
+    pub hidden_percent: usize,
+    /// Whether all completed.
+    pub all_completed: bool,
+}
+
+/// Filtered totals projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementFilteredProjection {
+    /// Total matched.
+    pub total: usize,
+    /// Completed matched.
+    pub completed: usize,
+    /// Total reward.
+    pub total_reward: u32,
+    /// Earned reward.
+    pub earned_reward: u32,
+    /// Remaining reward.
+    pub remaining_reward: u32,
+    /// Remaining pulls.
+    pub pulls: u32,
+}
+
+/// Catalog metadata projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementCatalogProjection {
+    /// Game version.
+    pub version: String,
+    /// Total catalog achievements.
+    pub total_achievements: usize,
+    /// Total catalog groups.
+    pub total_groups: usize,
+    /// Last sync label.
+    pub last_sync: Option<String>,
+}
+
+/// Batch toggle projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementBatchProjection {
+    /// Batch label.
+    pub label: String,
+    /// Category name.
+    pub name: String,
+    /// Target completion state.
+    pub completed: bool,
+    /// Target achievement ids.
+    pub targets: Vec<u32>,
+    /// Target count.
+    pub count: usize,
+    /// Toggle test id.
+    pub toggle_test_id: String,
+}
+
+/// Page projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementPageProjection {
+    /// Current page index.
+    pub page: usize,
+    /// Page count.
+    pub page_count: usize,
+    /// Page size.
+    pub page_size: usize,
+    /// Total groups.
+    pub total_groups: usize,
+    /// Status line.
+    pub status: Option<String>,
+    /// Whether a previous page exists.
+    pub has_prev: bool,
+    /// Whether a next page exists.
+    pub has_next: bool,
+    /// Previous button test id.
+    pub prev_test_id: String,
+    /// Next button test id.
+    pub next_test_id: String,
+    /// Status test id.
+    pub status_test_id: String,
+    /// Whether groups exist.
+    pub has_groups: bool,
+}
+
+/// List stats projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementListStats {
+    /// Completed count.
+    pub completed: usize,
+    /// Total count.
+    pub total: usize,
+}
+
+/// Primogem reward icon projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementPrimogemProjection {
+    /// Material id.
+    pub id: u32,
+    /// Icon name.
+    pub icon_name: String,
+}
+
+/// Collection reward icon projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementCollectionReward {
+    /// Reward id.
+    pub id: u32,
+    /// Reward name.
+    pub name: String,
+    /// Reward key.
+    pub key: String,
+    /// Icon name.
+    pub icon_name: String,
+}
+
+/// One collection card item.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementCollectionItem {
+    /// Category key.
+    pub key: String,
+    /// Numeric category id.
+    pub id: Option<u32>,
+    /// Display name.
+    pub name: String,
+    /// Meta summary.
+    pub meta: String,
+    /// Whether selected.
+    pub selected: bool,
+    /// Test id.
+    pub test_id: String,
+    /// Completed count.
+    pub completed: Option<usize>,
+    /// Total count.
+    pub total: Option<usize>,
+    /// Completion percent.
+    pub percent: Option<usize>,
+    /// Earned reward.
+    pub earned_reward: Option<u32>,
+    /// Total reward.
+    pub total_reward: Option<u32>,
+    /// Remaining reward.
+    pub remaining_reward: Option<u32>,
+    /// Icon name.
+    pub icon_name: Option<String>,
+    /// Reward icon.
+    pub reward: Option<AchievementCollectionReward>,
+    /// Collection kind.
+    pub kind: Option<String>,
+}
+
+/// Quick collection filter group.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementQuickGroup {
+    /// Group key.
+    pub key: String,
+    /// Item count.
+    pub count: usize,
+}
+
+/// Collections projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementCollectionsProjection {
+    /// Total collection count.
+    pub total: usize,
+    /// All-achievements collection card.
+    pub all: AchievementCollectionItem,
+    /// Collection cards.
+    pub items: Vec<AchievementCollectionItem>,
+    /// Outside-catalog collection card.
+    pub outside: Option<AchievementCollectionItem>,
+    /// Quick filter groups.
+    pub quick_groups: Vec<AchievementQuickGroup>,
+}
+
+/// Complete browse response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementBrowseResponse {
+    /// Whether the service is available.
+    pub available: bool,
+    /// Active UID.
+    pub uid: Option<String>,
+    /// Error text.
+    pub error: Option<String>,
+    /// Warning text.
+    pub warning: Option<String>,
+    /// Catalog metadata.
+    pub catalog: Option<AchievementCatalogProjection>,
+    /// Whether records exist.
+    pub has_records: bool,
+    /// Overview projection.
+    pub overview: Option<AchievementOverviewProjection>,
+    /// Filter projection.
+    pub filters: Option<AchievementFilterProjection>,
+    /// Filtered totals.
+    pub filtered: Option<AchievementFilteredProjection>,
+    /// Batch toggle.
+    pub batch: Option<AchievementBatchProjection>,
+    /// Page projection.
+    pub page: Option<AchievementPageProjection>,
+    /// Group projections.
+    pub groups: Vec<AchievementGroupProjection>,
+    /// List stats.
+    pub list_stats: Option<AchievementListStats>,
+    /// Collections projection.
+    pub collections: Option<AchievementCollectionsProjection>,
+    /// Primogem reward projection.
+    pub primogem: Option<AchievementPrimogemProjection>,
+}
+
+/// Read-import response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementReadImportResponse {
+    /// Whether reading succeeded.
+    pub ok: bool,
+    /// Pending token.
+    pub token: Option<u64>,
+    /// Declared UID.
+    pub uid: Option<String>,
+    /// Record count.
+    pub record_count: Option<usize>,
+    /// Known UIDs.
+    pub uids: Option<Vec<String>>,
+    /// Whether the declared UID has no local space.
+    pub declared_missing: Option<bool>,
+    /// Auto-selected target UID.
+    pub auto_target: Option<String>,
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// Preview-import response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementPreviewImportResponse {
+    /// Whether preview succeeded.
+    pub ok: bool,
+    /// Target UID.
+    pub uid: Option<String>,
+    /// Summary text.
+    pub summary: Option<String>,
+    /// Overlap text.
+    pub overlap: Option<String>,
+    /// Whether changes exist.
+    pub has_changes: Option<bool>,
+    /// Added count.
+    pub added: Option<usize>,
+    /// Updated count.
+    pub updated: Option<usize>,
+    /// Unchanged count.
+    pub unchanged: Option<usize>,
+    /// Duplicate count.
+    pub duplicates: Option<usize>,
+    /// Conflict count.
+    pub conflicts: Option<usize>,
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// Commit-import response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementCommitImportResponse {
+    /// Whether commit succeeded.
+    pub ok: bool,
+    /// Whether records changed.
+    pub changed: Option<bool>,
+    /// Backup file path.
+    pub backup_path: Option<String>,
+    /// Summary text.
+    pub summary: Option<String>,
+    /// Overlap text.
+    pub overlap: Option<String>,
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// Export response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementExportResponse {
+    /// Whether export succeeded.
+    pub ok: bool,
+    /// Exported file path.
+    pub path: Option<String>,
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// File picker response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementPickResponse {
+    /// Selected path.
+    pub path: Option<String>,
+    /// Picker error.
+    pub error: Option<String>,
+}
+
+/// Cancel-import response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct AchievementCancelImportResponse {
+    /// Whether cancel completed.
+    pub ok: bool,
+}
 /// Runtime services shared by the TSX achievements page and the Rust bridge.
 #[derive(Clone)]
 pub(crate) struct BridgeServices {
@@ -91,9 +645,8 @@ fn bridge() -> AchievementsState {
         })
 }
 
-fn danger_json(message: impl AsRef<str>) -> Value {
-    let notice = danger(message);
-    notice_value(&notice)
+fn danger_snapshot(message: impl AsRef<str>) -> NoticeSnapshot {
+    danger(message).snapshot()
 }
 
 #[derive(Clone)]
@@ -569,38 +1122,26 @@ fn compare_versions(left: &str, right: &str) -> std::cmp::Ordering {
     version_key(left).cmp(&version_key(right))
 }
 
-fn parse_filters(value: Option<&Value>) -> Filters {
-    let mut filters = Filters::default();
-    let Some(object) = value.and_then(Value::as_object) else {
-        return filters;
-    };
-    filters.category = match object.get("category") {
-        Some(Value::String(text)) if text == "outside" => Category::Outside,
-        Some(Value::String(text)) => text.parse::<u32>().map_or(Category::All, Category::Catalog),
-        Some(Value::Number(number)) => number
-            .as_u64()
-            .and_then(|value| u32::try_from(value).ok())
-            .map_or(Category::All, Category::Catalog),
-        _ => Category::All,
-    };
-    filters.version = object
-        .get("version")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned);
-    filters.completed = object.get("completed").and_then(Value::as_bool);
-    filters.hidden_only = object
-        .get("hiddenOnly")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    filters.commission_only = object
-        .get("commissionOnly")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    filters.sort = Sort::parse(object.get("sort").and_then(Value::as_str));
-    filters
+fn parse_filters(input: &AchievementBrowseFilters) -> Filters {
+    Filters {
+        category: if input.category == "outside" {
+            Category::Outside
+        } else if let Ok(id) = input.category.parse::<u32>() {
+            Category::Catalog(id)
+        } else {
+            Category::All
+        },
+        version: input
+            .version
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
+        completed: input.completed,
+        hidden_only: input.hidden_only,
+        commission_only: input.commission_only,
+        sort: Sort::parse(Some(input.sort.as_str())),
+    }
 }
-
 fn category_name(entries: &Entries, category: Category) -> String {
     match category {
         Category::All => "全部成就".to_owned(),
@@ -637,20 +1178,18 @@ fn stage_badge(number: u32) -> &'static str {
     }
 }
 
-fn link_json(data: Option<&Data>, id: u32, prefix: &str) -> Option<Value> {
+fn link_projection(data: Option<&Data>, id: u32, prefix: &str) -> Option<AchievementLinkRef> {
     let data = data?;
     let entry = data.by_internal_id(EncyclopediaCategory::Achievements, i64::from(id))?;
-    let slug = data.slug(entry);
     let name = data.name(entry).to_owned();
-    Some(json!({
-        "category": "achievements",
-        "slug": slug,
-        "name": name,
-        "trailName": name,
-        "testId": format!("{prefix}{id}"),
-    }))
+    Some(AchievementLinkRef {
+        category: "achievements".to_owned(),
+        slug: data.slug(entry).clone(),
+        name: name.clone(),
+        trail_name: name,
+        test_id: format!("{prefix}{id}"),
+    })
 }
-
 fn row_display(entries: &Entries, row: Row) -> (String, String, Option<String>) {
     let Some(entry) = row.entry(&entries.catalog) else {
         let progress = row.record.and_then(|record| {
@@ -702,7 +1241,12 @@ fn toggle_ids(entries: &Entries, row: Row, stages: Option<&[Row]>) -> Vec<u32> {
     )
 }
 
-fn row_json(entries: &Entries, row: Row, stages: Option<&[Row]>, data: Option<&Data>) -> Value {
+fn row_projection(
+    entries: &Entries,
+    row: Row,
+    stages: Option<&[Row]>,
+    data: Option<&Data>,
+) -> AchievementRowProjection {
     let completed = row.completed();
     let entry = row.entry(&entries.catalog);
     let (title, name, meta_line) = row_display(entries, row);
@@ -712,14 +1256,14 @@ fn row_json(entries: &Entries, row: Row, stages: Option<&[Row]>, data: Option<&D
         "标记完成"
     };
     let badge_label = if completed {
-        Some(row.record.map_or("已领取", Record::status_label))
+        Some(row.record.map_or("已领取", Record::status_label).to_owned())
     } else {
         None
     };
     let stage_number = entry
         .and_then(|entry| entry.stage)
         .map(|stage| stage.number);
-    let link = link_json(data, row.id, "achievement-row-link-");
+    let link = link_projection(data, row.id, "achievement-row-link-");
     let completion_details = row.record.and_then(Record::completion_details);
     let completion_time = row.record.and_then(Record::completion_time_label);
     let completion_source = if completed {
@@ -735,33 +1279,33 @@ fn row_json(entries: &Entries, row: Row, stages: Option<&[Row]>, data: Option<&D
     let progress_label = row
         .record
         .and_then(|record| (record.current() > 0).then(|| format!("进度 {}", record.current())));
-    json!({
-        "id": row.id,
-        "title": title,
-        "displayName": name,
-        "description": entry.map(|entry| entry.description.clone()),
-        "completed": completed,
-        "badgeLabel": badge_label,
-        "progressLabel": progress_label,
-        "metaLine": meta_line,
-        "completionDetails": completion_details,
-        "completionTime": completion_time,
-        "completionSource": completion_source,
-        "stageNumber": stage_number,
-        "stageBadge": stage_number.map(stage_badge),
-        "hidden": entry.is_some_and(|entry| entry.hidden),
-        "commission": entry.is_some_and(|entry| entry.commission),
-        "reward": entry.map(|entry| entry.reward),
-        "version": entry.map(|entry| entry.version.clone()),
-        "toggleTestId": format!("achievement-row-toggle-{}", row.id),
-        "toggleLabel": format!("{action}：{name}"),
-        "toggleIds": toggle_ids(entries, row, stages),
-        "rowTestId": format!("achievement-row-{}", row.id),
-        "link": link,
-        "missingText": link.is_none().then_some("暂无对应资料"),
-    })
+    let missing_text = link.is_none().then(|| "暂无对应资料".to_owned());
+    AchievementRowProjection {
+        id: row.id,
+        title,
+        display_name: name.clone(),
+        description: entry.map(|entry| entry.description.clone()),
+        completed,
+        badge_label,
+        progress_label,
+        meta_line,
+        completion_details,
+        completion_time,
+        completion_source,
+        stage_number,
+        stage_badge: stage_number.map(|number| stage_badge(number).to_owned()),
+        hidden: entry.is_some_and(|entry| entry.hidden),
+        commission: entry.is_some_and(|entry| entry.commission),
+        reward: entry.map(|entry| entry.reward),
+        version: entry.map(|entry| entry.version.clone()),
+        toggle_test_id: format!("achievement-row-toggle-{}", row.id),
+        toggle_label: format!("{action}：{name}"),
+        toggle_ids: toggle_ids(entries, row, stages),
+        row_test_id: format!("achievement-row-{}", row.id),
+        link,
+        missing_text,
+    }
 }
-
 fn collection_kind(name: &str) -> &'static str {
     if [
         "挑战者",
@@ -810,7 +1354,14 @@ fn collection_kind(name: &str) -> &'static str {
     }
 }
 
-fn collections_json(entries: &Entries, filters: &Filters) -> Value {
+#[expect(
+    clippy::too_many_lines,
+    reason = "one collection projection keeps all-category and outside-category cards together"
+)]
+fn collections_projection(
+    entries: &Entries,
+    filters: &Filters,
+) -> AchievementCollectionsProjection {
     let mut quick = BTreeMap::<&'static str, usize>::new();
     let items = entries
         .catalog
@@ -827,71 +1378,100 @@ fn collections_json(entries: &Entries, filters: &Filters) -> Value {
             if kind != "other" {
                 *quick.entry(kind).or_default() += 1;
             }
-            json!({
-                "key": category.id.to_string(),
-                "id": category.id,
-                "name": category.name.clone(),
-                "meta": collection_meta(entries, category_key),
-                "completed": stats.completed,
-                "total": stats.total,
-                "percent": stats.percentage(),
-                "earnedReward": stats.earned_reward,
-                "totalReward": stats.total_reward,
-                "remainingReward": stats.remaining_reward(),
-                "iconName": category.icon_name.clone(),
-                "reward": category.reward.as_ref().map(|reward| json!({
-                    "id": reward.id,
-                    "name": reward.name.clone(),
-                    "key": reward.key.clone(),
-                    "iconName": reward.icon_name.clone(),
-                })),
-                "kind": kind,
-                "selected": filters.category == category_key,
-                "testId": format!("achievement-collection-{}", category.id),
-            })
+            AchievementCollectionItem {
+                key: category.id.to_string(),
+                id: Some(category.id),
+                name: category.name.clone(),
+                meta: collection_meta(entries, category_key),
+                selected: filters.category == category_key,
+                test_id: format!("achievement-collection-{}", category.id),
+                completed: Some(stats.completed),
+                total: Some(stats.total),
+                percent: Some(stats.percentage()),
+                earned_reward: Some(stats.earned_reward),
+                total_reward: Some(stats.total_reward),
+                remaining_reward: Some(stats.remaining_reward()),
+                icon_name: Some(category.icon_name.clone()),
+                reward: category
+                    .reward
+                    .as_ref()
+                    .map(|reward| AchievementCollectionReward {
+                        id: reward.id,
+                        name: reward.name.clone(),
+                        key: reward.key.clone(),
+                        icon_name: reward.icon_name.clone(),
+                    }),
+                kind: Some(kind.to_owned()),
+            }
         })
         .collect::<Vec<_>>();
     let outside = entries.stats(Category::Outside);
     let all_stats = entries.stats(Category::All);
-    json!({
-        "total": items.len(),
-        "all": {
-            "key": "all",
-            "name": "全部成就",
-            "meta": collection_meta(entries, Category::All),
-            "completed": all_stats.completed,
-            "total": all_stats.total,
-            "percent": all_stats.percentage(),
-            "earnedReward": all_stats.earned_reward,
-            "totalReward": all_stats.total_reward,
-            "remainingReward": all_stats.remaining_reward(),
-            "selected": filters.category == Category::All,
-            "testId": "achievement-collection-all",
-        },
-        "items": items,
-        "outside": (outside.total > 0).then(|| json!({
-            "key": "outside",
-            "name": "目录外成就",
-            "meta": collection_meta(entries, Category::Outside),
-            "completed": outside.completed,
-            "total": outside.total,
-            "percent": outside.percentage(),
-            "earnedReward": outside.earned_reward,
-            "totalReward": outside.total_reward,
-            "remainingReward": outside.remaining_reward(),
-            "selected": filters.category == Category::Outside,
-            "testId": "achievement-collection-outside",
-        })),
-        "quickGroups": [
-            { "key": "all", "count": quick.get("all").copied().unwrap_or(0) },
-            { "key": "incomplete", "count": quick.get("incomplete").copied().unwrap_or(0) },
-            { "key": "region", "count": quick.get("region").copied().unwrap_or(0) },
-            { "key": "challenge", "count": quick.get("challenge").copied().unwrap_or(0) },
+    let all = AchievementCollectionItem {
+        key: "all".to_owned(),
+        id: None,
+        name: "全部成就".to_owned(),
+        meta: collection_meta(entries, Category::All),
+        selected: filters.category == Category::All,
+        test_id: "achievement-collection-all".to_owned(),
+        completed: Some(all_stats.completed),
+        total: Some(all_stats.total),
+        percent: Some(all_stats.percentage()),
+        earned_reward: Some(all_stats.earned_reward),
+        total_reward: Some(all_stats.total_reward),
+        remaining_reward: Some(all_stats.remaining_reward()),
+        icon_name: None,
+        reward: None,
+        kind: None,
+    };
+    let outside = (outside.total > 0).then(|| AchievementCollectionItem {
+        key: "outside".to_owned(),
+        id: None,
+        name: "目录外成就".to_owned(),
+        meta: collection_meta(entries, Category::Outside),
+        selected: filters.category == Category::Outside,
+        test_id: "achievement-collection-outside".to_owned(),
+        completed: Some(outside.completed),
+        total: Some(outside.total),
+        percent: Some(outside.percentage()),
+        earned_reward: Some(outside.earned_reward),
+        total_reward: Some(outside.total_reward),
+        remaining_reward: Some(outside.remaining_reward()),
+        icon_name: None,
+        reward: None,
+        kind: None,
+    });
+    AchievementCollectionsProjection {
+        total: items.len(),
+        all,
+        items,
+        outside,
+        quick_groups: vec![
+            AchievementQuickGroup {
+                key: "all".to_owned(),
+                count: quick.get("all").copied().unwrap_or(0),
+            },
+            AchievementQuickGroup {
+                key: "incomplete".to_owned(),
+                count: quick.get("incomplete").copied().unwrap_or(0),
+            },
+            AchievementQuickGroup {
+                key: "region".to_owned(),
+                count: quick.get("region").copied().unwrap_or(0),
+            },
+            AchievementQuickGroup {
+                key: "challenge".to_owned(),
+                count: quick.get("challenge").copied().unwrap_or(0),
+            },
         ],
-    })
+    }
 }
-
-fn group_json(entries: &Entries, id: u32, matching: &[Row], data: Option<&Data>) -> Value {
+fn group_projection(
+    entries: &Entries,
+    id: u32,
+    matching: &[Row],
+    data: Option<&Data>,
+) -> AchievementGroupProjection {
     let all_rows = entries.groups.get(&id).map_or(&[][..], Vec::as_slice);
     let multi_stage = all_rows
         .first()
@@ -899,14 +1479,15 @@ fn group_json(entries: &Entries, id: u32, matching: &[Row], data: Option<&Data>)
         .and_then(|entry| entry.stage)
         .is_some();
     if !multi_stage {
-        return json!({
-            "id": id,
-            "multiStage": false,
-            "rows": matching
+        return AchievementGroupProjection {
+            id,
+            multi_stage: false,
+            rows: matching
                 .iter()
-                .map(|&row| row_json(entries, row, None, data))
+                .map(|&row| row_projection(entries, row, None, data))
                 .collect::<Vec<_>>(),
-        });
+            ..AchievementGroupProjection::default()
+        };
     }
     let title = all_rows
         .first()
@@ -933,51 +1514,51 @@ fn group_json(entries: &Entries, id: u32, matching: &[Row], data: Option<&Data>)
     } else {
         "false"
     };
-    json!({
-        "id": id,
-        "multiStage": true,
-        "title": title,
-        "headerText": format!(
+    AchievementGroupProjection {
+        id,
+        multi_stage: true,
+        title: Some(title.clone()),
+        header_text: Some(format!(
             "{title} · 共 {total_reward} 原石 · 已完成 {completed}/{} 阶段",
             all_rows.len()
+        )),
+        completed: Some(completed),
+        total: Some(all_rows.len()),
+        total_reward: Some(total_reward),
+        all_completed: Some(all_completed),
+        hidden: Some(hidden),
+        commission: Some(commission),
+        checked: Some(checked.to_owned()),
+        toggle_label: Some(toggle_label),
+        toggle_test_id: Some(format!("achievement-group-toggle-{id}")),
+        toggle_ids: Some(all_rows.iter().map(|row| row.id).collect::<Vec<_>>()),
+        toggle_completed: Some(!all_completed),
+        group_test_id: Some(format!("achievement-group-{id}")),
+        rows: matching
+            .iter()
+            .map(|&row| row_projection(entries, row, Some(all_rows), data))
+            .collect::<Vec<_>>(),
+        stage_rows: Some(
+            all_rows
+                .iter()
+                .map(|&row| row_projection(entries, row, Some(all_rows), data))
+                .collect::<Vec<_>>(),
         ),
-        "completed": completed,
-        "total": all_rows.len(),
-        "totalReward": total_reward,
-        "allCompleted": all_completed,
-        "hidden": hidden,
-        "commission": commission,
-        "checked": checked,
-        "toggleLabel": toggle_label,
-        "toggleTestId": format!("achievement-group-toggle-{id}"),
-        "toggleIds": all_rows.iter().map(|row| row.id).collect::<Vec<_>>(),
-        "toggleCompleted": !all_completed,
-        "groupTestId": format!("achievement-group-{id}"),
-        "rows": matching
-            .iter()
-            .map(|&row| row_json(entries, row, Some(all_rows), data))
-            .collect::<Vec<_>>(),
-        "stageRows": all_rows
-            .iter()
-            .map(|&row| row_json(entries, row, Some(all_rows), data))
-            .collect::<Vec<_>>(),
-    })
+    }
 }
-
-fn catalog_json(
+fn catalog_projection(
     version: &str,
     total_achievements: usize,
     total_groups: usize,
     last_sync: Option<&str>,
-) -> Value {
-    json!({
-        "version": version,
-        "totalAchievements": total_achievements,
-        "totalGroups": total_groups,
-        "lastSync": last_sync,
-    })
+) -> AchievementCatalogProjection {
+    AchievementCatalogProjection {
+        version: version.to_owned(),
+        total_achievements,
+        total_groups,
+        last_sync: last_sync.map(str::to_owned),
+    }
 }
-
 /// TSX-facing achievement catalog, toggle and UIAF bridge.
 #[module]
 pub struct AchievementsBridge;
@@ -985,7 +1566,7 @@ pub struct AchievementsBridge;
 #[module]
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "native module functions take JsValue arguments by value"
+    reason = "native module contract methods receive typed request structures by value from TSX"
 )]
 impl AchievementsBridge {
     /// Projects the current achievement overview, filter counts, collection pages and list page.
@@ -994,60 +1575,67 @@ impl AchievementsBridge {
         clippy::too_many_lines,
         reason = "one projection keeps catalog loading, filters, grouping, paging and UIAF metadata together"
     )]
-    pub fn browse(request: Value) -> Value {
+    pub(crate) fn browse(request: AchievementBrowseRequest) -> AchievementBrowseResponse {
         let state = bridge();
         #[cfg(feature = "fixture")]
         state.observers.achievements_browse();
         let Ok(db) = state.db.clone() else {
-            return json!({ "available": false, "error": "成就数据服务尚未就绪" });
+            return AchievementBrowseResponse {
+                error: Some("成就数据服务尚未就绪".to_owned()),
+                ..AchievementBrowseResponse::default()
+            };
         };
         let profile = match db.load_profile() {
             Ok(profile) => profile,
             Err(error) => {
-                return json!({
-                    "available": false,
-                    "error": format!("无法读取本机数据：{error}"),
-                });
+                return AchievementBrowseResponse {
+                    error: Some(format!("无法读取本机数据：{error}")),
+                    ..AchievementBrowseResponse::default()
+                };
             }
         };
         let Some(uid) = profile.active_uid.clone() else {
-            return json!({ "available": true, "uid": Value::Null });
+            return AchievementBrowseResponse {
+                available: true,
+                uid: None,
+                ..AchievementBrowseResponse::default()
+            };
         };
         let Some(encyclopedia) = state.encyclopedia.as_ref() else {
-            return json!({
-                "available": false,
-                "uid": uid,
-                "warning": "游戏资料包暂不可用，无法读取成就数据",
-            });
+            return AchievementBrowseResponse {
+                uid: Some(uid),
+                warning: Some("游戏资料包暂不可用，无法读取成就数据".to_owned()),
+                ..AchievementBrowseResponse::default()
+            };
         };
         let data = match encyclopedia.data() {
             Ok(data) => data,
             Err(error) => {
-                return json!({
-                    "available": false,
-                    "uid": uid,
-                    "error": format!("无法读取成就数据：{error}"),
-                });
+                return AchievementBrowseResponse {
+                    uid: Some(uid),
+                    error: Some(format!("无法读取成就数据：{error}")),
+                    ..AchievementBrowseResponse::default()
+                };
             }
         };
         let catalog = match Catalog::from_encyclopedia(&data) {
             Ok(catalog) => Rc::new(catalog),
             Err(error) => {
-                return json!({
-                    "available": false,
-                    "uid": uid,
-                    "error": format!("无法读取成就数据：{error}"),
-                });
+                return AchievementBrowseResponse {
+                    uid: Some(uid),
+                    error: Some(format!("无法读取成就数据：{error}")),
+                    ..AchievementBrowseResponse::default()
+                };
             }
         };
         let records = match store::records(&db, &uid) {
             Ok(records) => records,
             Err(error) => {
-                return json!({
-                    "available": false,
-                    "uid": uid,
-                    "error": error,
-                });
+                return AchievementBrowseResponse {
+                    uid: Some(uid),
+                    error: Some(error),
+                    ..AchievementBrowseResponse::default()
+                };
             }
         };
         let has_records = !records.is_empty();
@@ -1062,13 +1650,8 @@ impl AchievementsBridge {
                 prefix
             });
         let entries = Entries::new(catalog, records);
-        let filters = parse_filters(request.get("filters"));
-        let query_text = request
-            .get("query")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
+        let filters = parse_filters(&request.filters);
+        let query_text = request.query.trim().to_owned();
         let search = SearchQuery {
             id: query_text.parse::<u32>().ok(),
             text: query_text.clone(),
@@ -1079,15 +1662,9 @@ impl AchievementsBridge {
         let scope_stats = scope.stats;
         let shown_stats = scope.shown;
         let catalog_version = entries.catalog.version.clone();
-        let requested_page = request
-            .get("page")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0);
+        let requested_page = request.page;
         let page_size = request
-            .get("pageSize")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
+            .page_size
             .unwrap_or(PAGE_SIZE)
             .clamp(1, MAX_PAGE_SIZE);
         let window = PageWindow::new(scope.groups.len(), page_size, requested_page);
@@ -1098,7 +1675,7 @@ impl AchievementsBridge {
             .get(window.start..window.end)
             .unwrap_or(&[])
             .iter()
-            .map(|(id, matching)| group_json(&entries, *id, matching, Some(data.as_ref())))
+            .map(|(id, matching)| group_projection(&entries, *id, matching, Some(data.as_ref())))
             .collect::<Vec<_>>();
         let has_groups = !scope.groups.is_empty();
         let page_status = has_groups.then(|| {
@@ -1116,127 +1693,160 @@ impl AchievementsBridge {
         let batch_targets = entries.completion_targets(category, target_completed);
         let batch = (category != Category::Outside && !batch_targets.is_empty()).then(|| {
             let count = batch_targets.len();
-            json!({
-                "label": if all_completed { "取消全选本合辑" } else { "全选本合辑" },
-                "name": category_name(&entries, category),
-                "completed": target_completed,
-                "targets": batch_targets,
-                "count": count,
-                "toggleTestId": "achievement-batch-toggle",
-            })
+            AchievementBatchProjection {
+                label: if all_completed {
+                    "取消全选本合辑".to_owned()
+                } else {
+                    "全选本合辑".to_owned()
+                },
+                name: category_name(&entries, category),
+                completed: target_completed,
+                targets: batch_targets,
+                count,
+                toggle_test_id: "achievement-batch-toggle".to_owned(),
+            }
         });
         let versions = entries
             .catalog
             .versions
             .iter()
-            .map(|version| json!({ "value": version, "label": format!("v{version}") }))
+            .map(|version| AchievementVersionOption {
+                value: version.clone(),
+                label: format!("v{version}"),
+            })
             .collect::<Vec<_>>();
         let hidden_percent = (overview_stats.hidden_completed * 100)
             .checked_div(overview_stats.hidden_total)
             .unwrap_or(0);
-        json!({
-            "available": true,
-            "uid": uid,
-            "catalog": catalog_json(
+        let overview = AchievementOverviewProjection {
+            category: match category {
+                Category::All => "all".to_owned(),
+                Category::Outside => "outside".to_owned(),
+                Category::Catalog(id) => id.to_string(),
+            },
+            category_name: category_name(&entries, category),
+            completed: overview_stats.completed,
+            total: overview_stats.total,
+            percent: overview_stats.percentage(),
+            earned_reward: overview_stats.earned_reward,
+            total_reward: overview_stats.total_reward,
+            remaining_reward: overview_stats.remaining_reward(),
+            pulls: overview_stats.remaining_reward() / PRIMOGEM_PER_PULL,
+            hidden_completed: overview_stats.hidden_completed,
+            hidden_total: overview_stats.hidden_total,
+            hidden_percent,
+            all_completed,
+        };
+        let filters_projection = AchievementFilterProjection {
+            selected: if filters.completed.is_none() {
+                "all".to_owned()
+            } else if filters.completed == Some(true) {
+                "complete".to_owned()
+            } else {
+                "incomplete".to_owned()
+            },
+            counts: AchievementFilterCounts {
+                total: scope_stats.total,
+                completed: scope_stats.completed,
+                incomplete,
+            },
+            hidden_only: filters.hidden_only,
+            commission_only: filters.commission_only,
+            version: filters.version.clone(),
+            version_label: version_label(filters.version.as_deref()),
+            versions,
+            sort: filters.sort.as_str().to_owned(),
+        };
+        let filtered = AchievementFilteredProjection {
+            total: shown_stats.total,
+            completed: shown_stats.completed,
+            total_reward: shown_stats.total_reward,
+            earned_reward: shown_stats.earned_reward,
+            remaining_reward: shown_stats.remaining_reward(),
+            pulls: shown_stats.remaining_reward() / PRIMOGEM_PER_PULL,
+        };
+        let page_projection = AchievementPageProjection {
+            page,
+            page_count,
+            page_size,
+            total_groups: scope.groups.len(),
+            status: page_status,
+            has_prev: page > 0,
+            has_next: page + 1 < page_count,
+            prev_test_id: "achievement-page-prev".to_owned(),
+            next_test_id: "achievement-page-next".to_owned(),
+            status_test_id: "achievement-page-status".to_owned(),
+            has_groups,
+        };
+        let list_stats = AchievementListStats {
+            completed: shown_stats.completed,
+            total: shown_stats.total,
+        };
+        AchievementBrowseResponse {
+            available: true,
+            uid: Some(uid),
+            error: None,
+            warning: None,
+            catalog: Some(catalog_projection(
                 &catalog_version,
                 entries.catalog.entries.len(),
                 entries.catalog.categories.len(),
                 last_sync.as_deref(),
-            ),
-            "hasRecords": has_records,
-            "overview": {
-                "category": match category { Category::All => "all".to_owned(), Category::Outside => "outside".to_owned(), Category::Catalog(id) => id.to_string() },
-                "categoryName": category_name(&entries, category),
-                "completed": overview_stats.completed,
-                "total": overview_stats.total,
-                "percent": overview_stats.percentage(),
-                "earnedReward": overview_stats.earned_reward,
-                "totalReward": overview_stats.total_reward,
-                "remainingReward": overview_stats.remaining_reward(),
-                "pulls": overview_stats.remaining_reward() / PRIMOGEM_PER_PULL,
-                "hiddenCompleted": overview_stats.hidden_completed,
-                "hiddenTotal": overview_stats.hidden_total,
-                "hiddenPercent": hidden_percent,
-                "allCompleted": all_completed,
-            },
-            "filters": {
-                "selected": if filters.completed.is_none() { "all" } else if filters.completed == Some(true) { "complete" } else { "incomplete" },
-                "counts": {
-                    "total": scope_stats.total,
-                    "completed": scope_stats.completed,
-                    "incomplete": incomplete,
-                },
-                "hiddenOnly": filters.hidden_only,
-                "commissionOnly": filters.commission_only,
-                "version": filters.version,
-                "versionLabel": version_label(filters.version.as_deref()),
-                "versions": versions,
-                "sort": filters.sort.as_str(),
-            },
-            "filtered": {
-                "total": shown_stats.total,
-                "completed": shown_stats.completed,
-                "totalReward": shown_stats.total_reward,
-                "earnedReward": shown_stats.earned_reward,
-                "remainingReward": shown_stats.remaining_reward(),
-                "pulls": shown_stats.remaining_reward() / PRIMOGEM_PER_PULL,
-            },
-            "batch": batch,
-            "page": {
-                "page": page,
-                "pageCount": page_count,
-                "pageSize": page_size,
-                "totalGroups": scope.groups.len(),
-                "status": page_status,
-                "hasPrev": page > 0,
-                "hasNext": page + 1 < page_count,
-                "prevTestId": "achievement-page-prev",
-                "nextTestId": "achievement-page-next",
-                "statusTestId": "achievement-page-status",
-                "hasGroups": has_groups,
-            },
-            "groups": groups,
-            "listStats": {
-                "completed": shown_stats.completed,
-                "total": shown_stats.total,
-            },
-            "collections": collections_json(&entries, &filters),
-            "primogem": {
-                "id": PRIMOGEM_MATERIAL_ID,
-                "iconName": "UI_ItemIcon_201",
-            },
-        })
+            )),
+            has_records,
+            overview: Some(overview),
+            filters: Some(filters_projection),
+            filtered: Some(filtered),
+            batch,
+            page: Some(page_projection),
+            groups,
+            list_stats: Some(list_stats),
+            collections: Some(collections_projection(&entries, &filters)),
+            primogem: Some(AchievementPrimogemProjection {
+                id: PRIMOGEM_MATERIAL_ID,
+                icon_name: "UI_ItemIcon_201".to_owned(),
+            }),
+        }
     }
 
     /// Applies one manual or cascaded achievement completion change.
     #[must_use]
-    pub fn toggle(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn toggle(
+        request: AchievementToggleRequest,
+        _cx: &mut ModuleCx,
+    ) -> AchievementActionResponse {
         let state = bridge();
         let Ok(db) = state.db.clone() else {
-            return json!({ "ok": false, "message": danger_json("成就数据服务尚未就绪") });
+            return AchievementActionResponse {
+                ok: false,
+                message: Some(danger_snapshot("成就数据服务尚未就绪")),
+            };
         };
         let profile = match db.load_profile() {
             Ok(profile) => profile,
             Err(error) => {
-                return json!({ "ok": false, "message": danger_json(format!("无法读取本机账号数据：{error}")) });
+                return AchievementActionResponse {
+                    ok: false,
+                    message: Some(danger_snapshot(format!("无法读取本机账号数据：{error}"))),
+                };
             }
         };
         let Some(uid) = profile.active_uid else {
-            return json!({ "ok": false, "message": danger_json("请先选择游戏 UID") });
+            return AchievementActionResponse {
+                ok: false,
+                message: Some(danger_snapshot("请先选择游戏 UID")),
+            };
         };
-        let Some(changes) = request.get("changes").and_then(Value::as_array) else {
-            return json!({ "ok": false, "message": danger_json("成就变更无效") });
-        };
-        let reads = changes
+        let reads = request
+            .changes
             .iter()
-            .filter_map(|change| {
-                let id = u32::try_from(change.get("id")?.as_u64()?).ok()?;
-                let completed = change.get("completed")?.as_bool()?;
-                Some((id, completed))
-            })
+            .map(|change| (change.id, change.completed))
             .collect::<Vec<_>>();
         if reads.is_empty() {
-            return json!({ "ok": false, "message": danger_json("成就变更无效") });
+            return AchievementActionResponse {
+                ok: false,
+                message: Some(danger_snapshot("成就变更无效")),
+            };
         }
         let result = match reads.as_slice() {
             [(id, completed)] => store::set_completion(&db, &uid, *id, *completed),
@@ -1247,43 +1857,59 @@ impl AchievementsBridge {
                 if let Some(revision) = state.revision {
                     revision.update(|revision| *revision += 1);
                 }
-                json!({ "ok": true })
+                AchievementActionResponse {
+                    ok: true,
+                    message: None,
+                }
             }
-            Err(error) => json!({
-                "ok": false,
-                "message": danger_json(format!("保存成就失败：{error}")),
-            }),
+            Err(error) => AchievementActionResponse {
+                ok: false,
+                message: Some(danger_snapshot(format!("保存成就失败：{error}"))),
+            },
         }
     }
 
     /// Shows the system file picker for a UIAF file.
     #[must_use]
-    pub async fn pick_file() -> Value {
+    pub(crate) async fn pick_file() -> AchievementPickResponse {
         match crate::archive_json::pick_json_path("UIAF").await {
-            Ok(Some(path)) => json!({ "path": path.to_string_lossy().into_owned() }),
-            Ok(None) => json!({ "path": Value::Null }),
-            Err(error) => json!({ "path": Value::Null, "error": error }),
+            Ok(Some(path)) => AchievementPickResponse {
+                path: Some(path.to_string_lossy().into_owned()),
+                error: None,
+            },
+            Ok(None) => AchievementPickResponse::default(),
+            Err(error) => AchievementPickResponse {
+                path: None,
+                error: Some(error.clone()),
+            },
         }
     }
 
     /// Reads one UIAF file into a pending import token.
     #[must_use]
-    pub fn read_import(request: Value) -> Value {
+    pub(crate) fn read_import(
+        request: AchievementReadImportRequest,
+    ) -> AchievementReadImportResponse {
         let state = bridge();
         *state.pending.borrow_mut() = None;
-        let path = request
-            .get("path")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .trim_matches('"');
+        let path = request.path.trim().trim_matches('"');
         if path.is_empty() {
             let notice = Notice::warning("请先选择 UIAF 文件");
-            return json!({ "ok": false, "message": notice_value(&notice) });
+            return AchievementReadImportResponse {
+                ok: false,
+                message: Some(notice.snapshot()),
+                ..AchievementReadImportResponse::default()
+            };
         }
         let archive = match Archive::read(Path::new(path)) {
             Ok(archive) => Rc::new(archive),
-            Err(error) => return json!({ "ok": false, "message": danger_json(error) }),
+            Err(error) => {
+                return AchievementReadImportResponse {
+                    ok: false,
+                    message: Some(danger_snapshot(error)),
+                    ..AchievementReadImportResponse::default()
+                };
+            }
         };
         let token = state.next_token.get();
         state.next_token.set(token.saturating_add(1));
@@ -1291,9 +1917,21 @@ impl AchievementsBridge {
         let uids = match state.db.as_ref() {
             Ok(db) => match db.load_profile() {
                 Ok(profile) => profile.uids,
-                Err(error) => return json!({ "ok": false, "message": danger_json(error) }),
+                Err(error) => {
+                    return AchievementReadImportResponse {
+                        ok: false,
+                        message: Some(danger_snapshot(error)),
+                        ..AchievementReadImportResponse::default()
+                    };
+                }
             },
-            Err(error) => return json!({ "ok": false, "message": danger_json(error) }),
+            Err(error) => {
+                return AchievementReadImportResponse {
+                    ok: false,
+                    message: Some(danger_snapshot(error)),
+                    ..AchievementReadImportResponse::default()
+                };
+            }
         };
         let record_count = archive.records.len();
         let declared_missing = uid
@@ -1304,84 +1942,104 @@ impl AchievementsBridge {
             .filter(|declared| uids.iter().any(|candidate| candidate == *declared))
             .map(str::to_owned);
         *state.pending.borrow_mut() = Some(PendingUiaf { token, archive });
-        json!({
-            "ok": true,
-            "token": token,
-            "uid": uid,
-            "recordCount": record_count,
-            "uids": uids,
-            "declaredMissing": declared_missing,
-            "autoTarget": auto_target,
-        })
+        AchievementReadImportResponse {
+            ok: true,
+            token: Some(token),
+            uid,
+            record_count: Some(record_count),
+            uids: Some(uids),
+            declared_missing: Some(declared_missing),
+            auto_target,
+            message: None,
+        }
     }
 
     /// Computes one UIAF import diff preview without writing anything.
     #[must_use]
-    pub fn preview_import(request: Value) -> Value {
+    pub(crate) fn preview_import(
+        request: AchievementImportTargetRequest,
+    ) -> AchievementPreviewImportResponse {
         let state = bridge();
         let Ok(db) = state.db.clone() else {
-            return json!({ "ok": false, "message": danger_json("成就数据服务尚未就绪") });
+            return AchievementPreviewImportResponse {
+                ok: false,
+                message: Some(danger_snapshot("成就数据服务尚未就绪")),
+                ..AchievementPreviewImportResponse::default()
+            };
         };
-        let token = request
-            .get("token")
-            .and_then(Value::as_u64)
-            .unwrap_or_default();
-        let uid = request
-            .get("uid")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
         let pending = state.pending.borrow();
-        let Some(pending) = pending.as_ref().filter(|pending| pending.token == token) else {
-            return json!({ "ok": false, "message": danger_json("UIAF 文件已变化，请重新选择") });
+        let Some(pending) = pending
+            .as_ref()
+            .filter(|pending| pending.token == request.token)
+        else {
+            return AchievementPreviewImportResponse {
+                ok: false,
+                message: Some(danger_snapshot("UIAF 文件已变化，请重新选择")),
+                ..AchievementPreviewImportResponse::default()
+            };
         };
-        match store::preview(&db, uid, &pending.archive) {
-            Ok(preview) => json!({
-                "ok": true,
-                "uid": uid,
-                "summary": preview.summary(),
-                "overlap": preview.overlap(),
-                "hasChanges": preview.has_changes(),
-                "added": preview.additions(),
-                "updated": preview.updates(),
-                "unchanged": preview.unchanged(),
-                "duplicates": preview.duplicates(),
-                "conflicts": preview.conflicts(),
-            }),
-            Err(error) => json!({
-                "ok": false,
-                "message": danger_json(format!("导入失败：{error}")),
-            }),
+        match store::preview(&db, &request.uid, &pending.archive) {
+            Ok(preview) => AchievementPreviewImportResponse {
+                ok: true,
+                uid: Some(request.uid),
+                summary: Some(preview.summary()),
+                overlap: Some(preview.overlap()),
+                has_changes: Some(preview.has_changes()),
+                added: Some(preview.additions()),
+                updated: Some(preview.updates()),
+                unchanged: Some(preview.unchanged()),
+                duplicates: Some(preview.duplicates()),
+                conflicts: Some(preview.conflicts()),
+                message: None,
+            },
+            Err(error) => AchievementPreviewImportResponse {
+                ok: false,
+                message: Some(danger_snapshot(format!("导入失败：{error}"))),
+                ..AchievementPreviewImportResponse::default()
+            },
         }
     }
 
     /// Previews, backs up and imports the pending UIAF file into one UID space.
     #[must_use]
-    pub fn commit_import(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn commit_import(
+        request: AchievementImportTargetRequest,
+        _cx: &mut ModuleCx,
+    ) -> AchievementCommitImportResponse {
         let state = bridge();
         let Ok(db) = state.db.clone() else {
-            return json!({ "ok": false, "message": danger_json("成就数据服务尚未就绪") });
+            return AchievementCommitImportResponse {
+                ok: false,
+                message: Some(danger_snapshot("成就数据服务尚未就绪")),
+                ..AchievementCommitImportResponse::default()
+            };
         };
-        let token = request
-            .get("token")
-            .and_then(Value::as_u64)
-            .unwrap_or_default();
-        let uid = request
-            .get("uid")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        let uid = (!request.uid.trim().is_empty()).then_some(request.uid);
         let pending = state.pending.borrow_mut().take();
-        let Some(pending) = pending.filter(|pending| pending.token == token) else {
-            return json!({ "ok": false, "message": danger_json("UIAF 文件已变化，请重新选择") });
+        let Some(pending) = pending.filter(|pending| pending.token == request.token) else {
+            return AchievementCommitImportResponse {
+                ok: false,
+                message: Some(danger_snapshot("UIAF 文件已变化，请重新选择")),
+                ..AchievementCommitImportResponse::default()
+            };
         };
-        let Some(uid) = uid.filter(|uid| !uid.trim().is_empty()) else {
+        let Some(uid) = uid else {
             let notice = danger("导入失败：请选择导入目标 UID");
-            return json!({ "ok": false, "message": notice_value(&notice) });
+            return AchievementCommitImportResponse {
+                ok: false,
+                message: Some(notice.snapshot()),
+                ..AchievementCommitImportResponse::default()
+            };
         };
         let preview = match store::preview(&db, &uid, &pending.archive) {
             Ok(preview) => preview,
             Err(error) => {
                 let notice = danger(format!("导入失败：{error}"));
-                return json!({ "ok": false, "message": notice_value(&notice) });
+                return AchievementCommitImportResponse {
+                    ok: false,
+                    message: Some(notice.snapshot()),
+                    ..AchievementCommitImportResponse::default()
+                };
             }
         };
         if !preview.has_changes() {
@@ -1390,13 +2048,14 @@ impl AchievementsBridge {
                 preview.summary(),
                 preview.overlap(),
             ));
-            return json!({
-                "ok": true,
-                "changed": false,
-                "summary": preview.summary(),
-                "overlap": preview.overlap(),
-                "message": notice_value(&notice),
-            });
+            return AchievementCommitImportResponse {
+                ok: true,
+                changed: Some(false),
+                backup_path: None,
+                summary: Some(preview.summary()),
+                overlap: Some(preview.overlap()),
+                message: Some(notice.snapshot()),
+            };
         }
         match store::import(&db, &preview) {
             Ok(backup) => {
@@ -1409,40 +2068,46 @@ impl AchievementsBridge {
                     preview.summary(),
                     preview.overlap(),
                 ));
-                json!({
-                    "ok": true,
-                    "changed": true,
-                    "backupPath": backup.display().to_string(),
-                    "summary": preview.summary(),
-                    "overlap": preview.overlap(),
-                    "message": notice_value(&notice),
-                })
+                AchievementCommitImportResponse {
+                    ok: true,
+                    changed: Some(true),
+                    backup_path: Some(backup.display().to_string()),
+                    summary: Some(preview.summary()),
+                    overlap: Some(preview.overlap()),
+                    message: Some(notice.snapshot()),
+                }
             }
             Err(error) => {
                 let notice = danger(format!("导入失败：{error}"));
-                json!({ "ok": false, "message": notice_value(&notice) })
+                AchievementCommitImportResponse {
+                    ok: false,
+                    message: Some(notice.snapshot()),
+                    ..AchievementCommitImportResponse::default()
+                }
             }
         }
     }
 
     /// Clears a pending UIAF import after cancel.
     #[must_use]
-    pub fn cancel_import() -> Value {
+    pub(crate) fn cancel_import() -> AchievementCancelImportResponse {
         bridge().pending.borrow_mut().take();
-        json!({ "ok": true })
+        AchievementCancelImportResponse { ok: true }
     }
 
     /// Exports the selected UID's achievement records as UIAF v1.1.
     #[must_use]
-    pub fn export_uiaf(request: Value) -> Value {
+    pub(crate) fn export_uiaf(request: AchievementExportRequest) -> AchievementExportResponse {
         let state = bridge();
         let Ok(db) = state.db.clone() else {
-            return json!({ "ok": false, "message": danger_json("成就数据服务尚未就绪") });
+            return AchievementExportResponse {
+                ok: false,
+                message: Some(danger_snapshot("成就数据服务尚未就绪")),
+                ..AchievementExportResponse::default()
+            };
         };
-        let uid = request
-            .get("uid")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
+        let uid = (!request.uid.trim().is_empty())
+            .then_some(request.uid)
             .or_else(|| {
                 state
                     .db
@@ -1453,35 +2118,52 @@ impl AchievementsBridge {
             });
         let Some(uid) = uid else {
             let notice = danger("请先选择游戏 UID");
-            return json!({ "ok": false, "message": notice_value(&notice) });
+            return AchievementExportResponse {
+                ok: false,
+                message: Some(notice.snapshot()),
+                ..AchievementExportResponse::default()
+            };
         };
         let folder = db.app_data().bucket_dir(ArchiveBucket::AchievementExports);
         match store::export(&db, &uid, &folder) {
             Ok(path) => {
                 let notice =
                     Notice::success(format!("UID {uid} 的 UIAF 已导出：{}", path.display()));
-                json!({ "ok": true, "path": path.display().to_string(), "message": notice_value(&notice) })
+                AchievementExportResponse {
+                    ok: true,
+                    path: Some(path.display().to_string()),
+                    message: Some(notice.snapshot()),
+                }
             }
             Err(error) => {
                 let notice = danger(format!("导出失败：{error}"));
-                json!({ "ok": false, "message": notice_value(&notice) })
+                AchievementExportResponse {
+                    ok: false,
+                    message: Some(notice.snapshot()),
+                    ..AchievementExportResponse::default()
+                }
             }
         }
     }
 
     /// Opens the UIAF standard page in the default browser.
     #[must_use]
-    pub async fn open_spec() -> Value {
+    pub(crate) async fn open_spec() -> AchievementActionResponse {
         let opened = nsh_core::element::open_url("https://uigf.org/zh/standards/uiaf.html").await;
         if opened {
-            json!({ "ok": true })
+            AchievementActionResponse {
+                ok: true,
+                message: None,
+            }
         } else {
             let notice = Notice::warning("无法打开浏览器，请检查默认浏览器设置后重试。");
-            json!({ "ok": false, "message": notice_value(&notice) })
+            AchievementActionResponse {
+                ok: false,
+                message: Some(notice.snapshot()),
+            }
         }
     }
 }
-
 #[cfg(test)]
 #[expect(
     clippy::expect_used,
@@ -1492,6 +2174,7 @@ mod tests {
     use crate::encyclopedia::Encyclopedia;
     use crate::local_db::TempDb;
     use nsh_core::prelude::signal;
+    use serde_json::{Value, json};
 
     const UID: &str = "123450329";
 
@@ -1544,8 +2227,28 @@ mod tests {
         result
     }
 
+    fn to_value<T: nsh_core::element::JsValue>(value: &T) -> Value {
+        nsh_core::element::to_json(value).expect("typed json")
+    }
+
+    fn parse_filters_value(value: &Value) -> Filters {
+        let parsed: AchievementBrowseFilters =
+            nsh_core::element::from_json(value).expect("filters request");
+        parse_filters(&parsed)
+    }
+
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "test helper parses a JSON request mirror"
+    )]
+    fn browse_value(request: Value) -> Value {
+        let parsed: AchievementBrowseRequest =
+            nsh_core::element::from_json(&request).expect("browse request");
+        to_value(&AchievementsBridge::browse(parsed))
+    }
+
     fn browse(filters: &Value, query: &str, page: u64) -> Value {
-        AchievementsBridge::browse(json!({
+        browse_value(json!({
             "filters": filters,
             "query": query,
             "page": page,
@@ -1635,12 +2338,12 @@ mod tests {
         assert_eq!(group_counts.get(&12), Some(&3));
         assert_eq!(group_counts.values().sum::<usize>(), 81);
 
-        let filters = parse_filters(Some(&json!({
+        let filters = parse_filters_value(&json!({
             "category": "all",
             "commissionOnly": true,
             "hiddenOnly": false,
             "sort": "catalog"
-        })));
+        }));
         assert_eq!(filters.sort, Sort::Catalog);
         assert!(filters.commission_only);
         let search = SearchQuery {
@@ -1652,10 +2355,10 @@ mod tests {
         assert_eq!(commission_scope.shown.total, 81);
         assert_eq!(group_counts.len(), 4);
 
-        let hidden_filters = parse_filters(Some(&json!({
+        let hidden_filters = parse_filters_value(&json!({
             "commissionOnly": true,
             "hiddenOnly": true
-        })));
+        }));
         let hidden_scope = Scope::build(&entries, &hidden_filters, &search);
         let expected_hidden = commission_entries
             .iter()
@@ -1676,7 +2379,7 @@ mod tests {
             id: 84_054,
             record: None,
         };
-        let json = row_json(&entries, row, None, None);
+        let json = to_value(&row_projection(&entries, row, None, None));
         assert_eq!(json["commission"], true);
         assert_eq!(json["hidden"], true);
         assert_eq!(json["version"], "2.4");
@@ -1688,7 +2391,7 @@ mod tests {
         };
         assert!(!false_positive.matches_filters(catalog, &filters));
         assert_eq!(
-            row_json(&entries, false_positive, None, None)["commission"],
+            to_value(&row_projection(&entries, false_positive, None, None))["commission"],
             false
         );
     }
@@ -1696,8 +2399,8 @@ mod tests {
     #[test]
     fn collections_expose_all_75_icons_rewards_and_no_paging() {
         let entries = fixture_entries();
-        let filters = parse_filters(Some(&json!({ "category": "all" })));
-        let collections = collections_json(&entries, &filters);
+        let filters = parse_filters_value(&json!({ "category": "all" }));
+        let collections = to_value(&collections_projection(&entries, &filters));
         assert!(collections.get("page").is_none());
         assert!(collections.get("pageCount").is_none());
         assert_eq!(collections["total"], 75);
@@ -1750,7 +2453,7 @@ mod tests {
             .expect("stage id");
         let rows = entries.groups.get(&group_id).expect("group rows");
         let matching = vec![rows[0]];
-        let group = group_json(&entries, group_id, &matching, None);
+        let group = to_value(&group_projection(&entries, group_id, &matching, None));
         assert_eq!(group["multiStage"], true);
         assert_eq!(group["rows"].as_array().expect("matching rows").len(), 1);
         let stage_rows = group["stageRows"].as_array().expect("stage rows");
@@ -1766,10 +2469,10 @@ mod tests {
             id: None,
             text: String::new(),
         };
-        let reward_filters = parse_filters(Some(&json!({
+        let reward_filters = parse_filters_value(&json!({
             "category": "all",
             "sort": "rewardDesc"
-        })));
+        }));
         let reward_scope = Scope::build(&entries, &reward_filters, &search);
         let rewards: Vec<u32> = reward_scope
             .groups
@@ -1778,10 +2481,10 @@ mod tests {
             .collect();
         assert!(rewards.windows(2).all(|pair| pair[0] >= pair[1]));
 
-        let version_filters = parse_filters(Some(&json!({
+        let version_filters = parse_filters_value(&json!({
             "category": "all",
             "sort": "versionDesc"
-        })));
+        }));
         let version_scope = Scope::build(&entries, &version_filters, &search);
         let versions: Vec<String> = version_scope
             .groups
@@ -1815,7 +2518,7 @@ mod tests {
                 "hiddenOnly": false,
                 "sort": "catalog"
             });
-            let first = AchievementsBridge::browse(json!({
+            let first = browse_value(json!({
                 "filters": filters,
                 "page": 0,
                 "pageSize": 30
@@ -1831,7 +2534,7 @@ mod tests {
 
             let mut ids = Vec::new();
             for page in 0..3_u64 {
-                let response = AchievementsBridge::browse(json!({
+                let response = browse_value(json!({
                     "filters": filters,
                     "page": page,
                     "pageSize": 30

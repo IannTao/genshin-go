@@ -54,13 +54,15 @@ import {
   motionMs,
 } from "./parts";
 import type {
-  AscensionGroup,
+  EncyclopediaAscensionGroup as AscensionGroup,
+  EncyclopediaDetailResponse as DetailResponse,
+  EncyclopediaLinkRef as LinkRef,
+  EncyclopediaPagedLinks as PagedLinks,
+} from "genshin-go/native";
+import type {
   CharacterTab,
-  DetailResponse,
   DetailState,
   EncyclopediaRouteEntry,
-  LinkRef,
-  PagedLinks,
   WeaponAppearance,
 } from "./types";
 import { categoryLabelFor } from "./types";
@@ -294,7 +296,7 @@ function OwnershipBadges(props: { ctx: DetailViewProps }) {
   const ownership = () => detail().ownership;
   return (
     <>
-      <If when={ownership().ownedLabel}>
+      <If when={ownership()?.ownedLabel}>
         {(label) => (
           <OwnedBadge testID="encyclopedia-detail-owned" label={label()} />
         )}
@@ -302,14 +304,14 @@ function OwnershipBadges(props: { ctx: DetailViewProps }) {
       <If
         when={
           detail().category === "achievement-groups" &&
-          (ownership().completedCount ?? 0) > 0 &&
-          !ownership().completed
+          (ownership()?.completedCount ?? 0) > 0 &&
+          !ownership()?.completed
         }
       >
         <PillBadge
           testID="encyclopedia-detail-owned"
           tone="neutral"
-          label={`已完成 ${ownership().completedCount ?? 0}/${ownership().memberCount ?? 0}`}
+          label={`已完成 ${ownership()?.completedCount ?? 0}/${ownership()?.memberCount ?? 0}`}
         />
       </If>
     </>
@@ -1165,7 +1167,7 @@ function WeaponDetail(props: { ctx: DetailViewProps }) {
               <CostSection
                 testID="encyclopedia-detail-materials"
                 title="突破材料"
-                groups={data().ascension}
+                groups={data().ascension ?? null}
                 onLink={ctx.onOpenLink}
               />
             }

@@ -10,27 +10,32 @@ import {
 } from "nsh";
 import { noticeTone } from "../design/components/internal";
 import { openEncyclopediaDetail } from "../encyclopedia/navigation";
-import type { LinkRef } from "../encyclopedia/types";
+import { InventoryBridge } from "genshin-go/native";
+import type {
+  EncyclopediaLinkRef as LinkRef,
+  InventoryArtifactAnalysisResponse,
+  InventoryBrowseRequest,
+  InventoryBrowseResponse,
+  InventoryCommitImportRequest,
+  InventoryDiffRequest,
+  InventoryDiffResponse,
+  InventoryEnhanceRequest,
+  InventoryEnhanceResponse,
+  InventoryEnhanceRow,
+  InventoryExportResponse,
+  InventoryImportCommitResponse,
+  InventoryImportPreviewResponse,
+  InventoryImportReadResponse,
+  InventoryPickResponse,
+  InventoryPreviewImportRequest,
+  InventoryRow,
+  InventoryTriageRequest,
+  InventoryTriageRow,
+  InventoryTriageSettings,
+  InventoryTriageSettingsResponse,
+  InventoryTriageSettingsUpdate,
+} from "genshin-go/native";
 import { pushNotification } from "../shell/notifications";
-import {
-  browseInventory,
-  cancelInventoryImport,
-  cancelInventorySync,
-  commitInventoryImport,
-  diffInventorySnapshots,
-  exportInventorySnapshot,
-  loadInventoryEnhance,
-  loadInventoryTriage,
-  pickInventoryFile,
-  previewInventoryImport,
-  readInventoryImport,
-  resetInventoryTriageSettings,
-  saveInventoryTriageSettings,
-  syncInventoryMaterials,
-  type InventoryBrowseRequest,
-  type InventoryEnhanceRequest,
-  type InventoryTriageRequest,
-} from "./bridge";
 import {
   INVENTORY_FILTER_KEYS,
   WEAPON_TYPE_FILTERS,
@@ -44,27 +49,13 @@ import {
 } from "./query-state";
 import { createRequestGuard, type RequestGuard, type RequestTicket } from "./request-guard";
 import type {
-  InventoryArtifactAnalysisResponse,
   InventoryArtifactViewKey,
-  InventoryBrowseResponse,
   InventoryCategoryKey,
-  InventoryDiffResponse,
-  InventoryEnhanceResponse,
-  InventoryEnhanceRow,
-  InventoryExportResponse,
-  InventoryImportCommitResponse,
-  InventoryImportPreviewResponse,
-  InventoryImportReadResponse,
   InventoryInspectorItem,
   InventoryItemViewKey,
   InventoryNotice,
-  InventoryPickResponse,
-  InventoryRow,
   InventoryTabKey,
   InventoryTriageConclusion,
-  InventoryTriageRow,
-  InventoryTriageSettings,
-  InventoryTriageSettingsResponse,
 } from "./types";
 
 const PAGE_SIZE = 30;
@@ -85,38 +76,36 @@ export interface InventoryWorkspaceRefs {
 /** Thin adapter over the native InventoryBridge; tests inject a memory stub. */
 export interface InventoryAdapter {
   browse(request: InventoryBrowseRequest): InventoryBrowseResponse;
-  diff(request: Parameters<typeof diffInventorySnapshots>[0]): InventoryDiffResponse;
+  diff(request: InventoryDiffRequest): InventoryDiffResponse;
   triage(request: InventoryTriageRequest): Promise<InventoryArtifactAnalysisResponse>;
   enhance(request: InventoryEnhanceRequest): Promise<InventoryEnhanceResponse>;
-  saveTriageSettings(
-    request: Partial<InventoryTriageSettings>,
-  ): InventoryTriageSettingsResponse;
+  saveTriageSettings(request: InventoryTriageSettingsUpdate): InventoryTriageSettingsResponse;
   resetTriageSettings(): InventoryTriageSettingsResponse;
   exportSnapshot(): Promise<InventoryExportResponse>;
   pickFile(kind: "inventory" | "uiaf"): Promise<InventoryPickResponse>;
   readImport(path: string): InventoryImportReadResponse;
-  previewImport(request: Parameters<typeof previewInventoryImport>[0]): InventoryImportPreviewResponse;
-  commitImport(request: Parameters<typeof commitInventoryImport>[0]): Promise<InventoryImportCommitResponse>;
+  previewImport(request: InventoryPreviewImportRequest): InventoryImportPreviewResponse;
+  commitImport(request: InventoryCommitImportRequest): Promise<InventoryImportCommitResponse>;
   cancelImport(): { message?: InventoryNotice | null };
   syncMaterials(): Promise<InventoryImportCommitResponse>;
   cancelSync(): { message?: InventoryNotice | null };
 }
 
 export const inventoryAdapter: InventoryAdapter = {
-  browse: (request) => browseInventory(request),
-  diff: (request) => diffInventorySnapshots(request),
-  triage: (request) => loadInventoryTriage(request),
-  enhance: (request) => loadInventoryEnhance(request),
-  saveTriageSettings: (request) => saveInventoryTriageSettings(request),
-  resetTriageSettings: () => resetInventoryTriageSettings(),
-  exportSnapshot: () => exportInventorySnapshot(),
-  pickFile: (kind) => pickInventoryFile(kind),
-  readImport: (path) => readInventoryImport(path),
-  previewImport: (request) => previewInventoryImport(request),
-  commitImport: (request) => commitInventoryImport(request),
-  cancelImport: () => cancelInventoryImport(),
-  syncMaterials: () => syncInventoryMaterials(),
-  cancelSync: () => cancelInventorySync(),
+  browse: (request) => InventoryBridge.browse(request),
+  diff: (request) => InventoryBridge.diffSnapshots(request),
+  triage: (request) => InventoryBridge.triage(request),
+  enhance: (request) => InventoryBridge.enhance(request),
+  saveTriageSettings: (request) => InventoryBridge.saveTriageSettings(request),
+  resetTriageSettings: () => InventoryBridge.resetTriageSettings(),
+  exportSnapshot: () => InventoryBridge.exportSnapshot(),
+  pickFile: (kind) => InventoryBridge.pickFile(kind),
+  readImport: (path) => InventoryBridge.readImport({ path }),
+  previewImport: (request) => InventoryBridge.previewImport(request),
+  commitImport: (request) => InventoryBridge.commitImport(request),
+  cancelImport: () => InventoryBridge.cancelImport(),
+  syncMaterials: () => InventoryBridge.syncMaterials(),
+  cancelSync: () => InventoryBridge.cancelSync(),
 };
 
 export interface InventoryRequestSink {
@@ -541,8 +530,8 @@ export function createInventoryWorkspaceController(
     return {
       label: match.categoryLabel,
       tone: match.categoryTone,
-      targetLabel: match.targetLabel,
-      scoreText: match.scoreText,
+      targetLabel: match.targetLabel ?? null,
+      scoreText: match.scoreText ?? null,
       rules: match.rules,
     };
   };
@@ -559,12 +548,12 @@ export function createInventoryWorkspaceController(
         subtitle: row.subtitle,
         detail: row.detail,
         rarity: row.rarity,
-        icon: row.icon,
-        link: row.link,
-        missingText: row.missingText,
+        icon: row.icon ?? null,
+        link: row.link ?? null,
+        missingText: row.missingText ?? null,
         slotLabel: row.slotLabel ?? null,
         mainStatText: row.mainStatText ?? null,
-        artifact: row.artifact,
+        artifact: row.artifact ?? null,
         equipped: row.equipped ?? false,
         ownerName: row.ownerName ?? null,
         ownerIcon: row.ownerIcon ?? null,
@@ -581,9 +570,9 @@ export function createInventoryWorkspaceController(
         subtitle: row.subtitle,
         detail: row.mainStatText ?? null,
         rarity: row.rarity,
-        icon: row.icon,
-        link: row.link,
-        missingText: row.missingText,
+        icon: row.icon ?? null,
+        link: row.link ?? null,
+        missingText: row.missingText ?? null,
         slotLabel: row.slotLabel ?? null,
         mainStatText: row.mainStatText ?? null,
         artifact: row.artifact ?? null,
@@ -593,8 +582,8 @@ export function createInventoryWorkspaceController(
         conclusion: {
           label: row.categoryLabel,
           tone: row.categoryTone,
-          targetLabel: row.targetLabel,
-          scoreText: row.scoreText,
+          targetLabel: row.targetLabel ?? null,
+          scoreText: row.scoreText ?? null,
           rules: row.rules,
         },
       };
@@ -609,12 +598,12 @@ export function createInventoryWorkspaceController(
         subtitle: row.subtitle,
         detail: row.mainStatText,
         rarity: row.rarity,
-        icon: row.icon,
-        link: row.link,
-        missingText: row.missingText,
-        slotLabel: row.slotLabel,
-        mainStatText: row.mainStatText,
-        artifact: row.artifact,
+        icon: row.icon ?? null,
+        link: row.link ?? null,
+        missingText: row.missingText ?? null,
+        slotLabel: row.slotLabel ?? null,
+        mainStatText: row.mainStatText ?? null,
+        artifact: row.artifact ?? null,
         equipped: row.equipped ?? false,
         ownerName: row.ownerName ?? null,
         ownerIcon: row.ownerIcon ?? null,
@@ -630,12 +619,12 @@ export function createInventoryWorkspaceController(
       subtitle: row.subtitle,
       detail: row.detail,
       rarity: row.rarity,
-      icon: row.icon,
-      link: row.link,
-      missingText: row.missingText,
+      icon: row.icon ?? null,
+      link: row.link ?? null,
+      missingText: row.missingText ?? null,
       slotLabel: row.slotLabel ?? null,
       mainStatText: row.mainStatText ?? null,
-      artifact: row.artifact,
+      artifact: row.artifact ?? null,
       equipped: row.equipped ?? false,
       ownerName: row.ownerName ?? null,
       ownerIcon: row.ownerIcon ?? null,

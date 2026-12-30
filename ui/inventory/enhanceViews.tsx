@@ -21,12 +21,12 @@ import {
 import { MICRO, RADIUS_INNER, SPACE_1, SPACE_2, SPACE_3 } from "../design/spacing";
 import { p } from "../design/tokens";
 import { BODY, CONTROL, META } from "../design/typography";
-import type { LinkRef } from "../encyclopedia/types";
-import { ItemIcon, OwnerBadge } from "./parts";
 import type {
+  EncyclopediaLinkRef as LinkRef,
   InventoryEnhanceResponse,
   InventoryEnhanceRow,
-} from "./types";
+} from "genshin-go/native";
+import { ItemIcon, OwnerBadge } from "./parts";
 
 function EnhanceCard(props: {
   row: InventoryEnhanceRow;

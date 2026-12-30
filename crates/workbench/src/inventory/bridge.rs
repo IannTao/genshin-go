@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     encyclopedia::{Category as EncyclopediaCategory, Data, EntryRef},
-    error_text::{Notice, danger, local_db, notice_value},
+    error_text::{Notice, NoticeSnapshot, danger, local_db},
     item_icon,
     launcher::MiyoushePort,
     local_db::{GrantScope, LocalDb},
@@ -32,7 +32,6 @@ use artifact_engine::{
 use nsh_core::element::pick_save_path;
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
-use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     path::Path,
@@ -43,6 +42,1263 @@ const PAGE_SIZE: usize = 30;
 const MAX_PAGE_SIZE: usize = 60;
 const HISTORY_PAGE_SIZE: usize = 20;
 const DISPLAY_TIMEZONE: &str = "UTC+8";
+
+/// Icon request projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryIconRequest {
+    /// Encyclopedia category key.
+    pub category: String,
+    /// Entry icon key.
+    pub key: String,
+    /// Artifact slot key.
+    pub slot: Option<String>,
+}
+
+/// Link to the matching encyclopedia entry.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryLinkRef {
+    /// Encyclopedia category key.
+    pub category: String,
+    /// Stable encyclopedia slug.
+    pub slug: String,
+    /// Display name.
+    pub name: String,
+    /// Trail label.
+    pub trail_name: String,
+    /// Link test id.
+    pub test_id: String,
+}
+
+/// One artifact substat line.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryArtifactSubstatDetail {
+    /// Stat key.
+    pub key: String,
+    /// Stat label.
+    pub label: String,
+    /// Formatted value.
+    pub value: String,
+    /// Growth roll count.
+    pub growth_count: Option<u32>,
+    /// Full display line.
+    pub text: String,
+}
+
+/// Artifact detail projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryArtifactDetail {
+    /// Initial substat count label.
+    pub initial_label: Option<String>,
+    /// Activated substats.
+    pub substats: Vec<InventoryArtifactSubstatDetail>,
+    /// Unactivated substats.
+    pub unactivated: Vec<InventoryArtifactSubstatDetail>,
+}
+
+/// One inventory row projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryRow {
+    /// Position on the page.
+    pub position: usize,
+    /// Source record index.
+    pub index: usize,
+    /// Row kind: `weapon`, `artifact` or `material`.
+    pub kind: String,
+    /// Entry key.
+    pub key: String,
+    /// Display name.
+    pub name: String,
+    /// Subtitle.
+    pub subtitle: String,
+    /// Detail line.
+    pub detail: String,
+    /// Type label.
+    pub type_label: String,
+    /// Tag label.
+    pub tag: String,
+    /// Rarity.
+    pub rarity: u32,
+    /// Level.
+    pub level: u32,
+    /// Quantity.
+    pub quantity: u32,
+    /// Icon request.
+    pub icon: Option<InventoryIconRequest>,
+    /// Encyclopedia link.
+    pub link: Option<InventoryLinkRef>,
+    /// Missing-entry fallback text.
+    pub missing_text: Option<String>,
+    /// Artifact detail.
+    pub artifact: Option<InventoryArtifactDetail>,
+    /// Artifact slot key.
+    pub slot_key: Option<String>,
+    /// Artifact slot label.
+    pub slot_label: Option<String>,
+    /// Artifact set key.
+    pub set_key: Option<String>,
+    /// Main stat text.
+    pub main_stat_text: Option<String>,
+    /// Whether locked.
+    pub locked: bool,
+    /// Whether equipped.
+    pub equipped: bool,
+    /// Owner character key.
+    pub owner_key: Option<String>,
+    /// Owner character name.
+    pub owner_name: Option<String>,
+    /// Owner icon request.
+    pub owner_icon: Option<InventoryIconRequest>,
+    /// Title test id.
+    pub title_test_id: String,
+    /// Subtitle test id.
+    pub subtitle_test_id: String,
+    /// Detail test id.
+    pub detail_test_id: String,
+    /// Card test id.
+    pub card_test_id: String,
+    /// Icon test id.
+    pub icon_test_id: String,
+}
+
+/// One material diff row.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryDiffMaterial {
+    /// Position on the page.
+    pub position: usize,
+    /// Source record index.
+    pub index: usize,
+    /// Row kind.
+    pub kind: String,
+    /// Entry key.
+    pub key: String,
+    /// Display name.
+    pub name: String,
+    /// Subtitle.
+    pub subtitle: String,
+    /// Detail line.
+    pub detail: String,
+    /// Type label.
+    pub type_label: String,
+    /// Tag label.
+    pub tag: String,
+    /// Rarity.
+    pub rarity: u32,
+    /// Level.
+    pub level: u32,
+    /// Quantity.
+    pub quantity: u32,
+    /// Icon request.
+    pub icon: Option<InventoryIconRequest>,
+    /// Encyclopedia link.
+    pub link: Option<InventoryLinkRef>,
+    /// Missing-entry fallback text.
+    pub missing_text: Option<String>,
+    /// Artifact detail.
+    pub artifact: Option<InventoryArtifactDetail>,
+    /// Artifact slot key.
+    pub slot_key: Option<String>,
+    /// Artifact slot label.
+    pub slot_label: Option<String>,
+    /// Artifact set key.
+    pub set_key: Option<String>,
+    /// Main stat text.
+    pub main_stat_text: Option<String>,
+    /// Whether locked.
+    pub locked: bool,
+    /// Whether equipped.
+    pub equipped: bool,
+    /// Owner character key.
+    pub owner_key: Option<String>,
+    /// Owner character name.
+    pub owner_name: Option<String>,
+    /// Owner icon request.
+    pub owner_icon: Option<InventoryIconRequest>,
+    /// Title test id.
+    pub title_test_id: String,
+    /// Subtitle test id.
+    pub subtitle_test_id: String,
+    /// Detail test id.
+    pub detail_test_id: String,
+    /// Card test id.
+    pub card_test_id: String,
+    /// Icon test id.
+    pub icon_test_id: String,
+    /// Base quantity.
+    pub base: u32,
+    /// Target quantity.
+    pub target: u32,
+    /// Delta.
+    pub delta: i64,
+    /// Diff row test id.
+    pub test_id: String,
+}
+
+/// One new weapon diff row.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryDiffWeapon {
+    /// Position on the page.
+    pub position: usize,
+    /// Source record index.
+    pub index: usize,
+    /// Row kind.
+    pub kind: String,
+    /// Entry key.
+    pub key: String,
+    /// Display name.
+    pub name: String,
+    /// Subtitle.
+    pub subtitle: String,
+    /// Detail line.
+    pub detail: String,
+    /// Type label.
+    pub type_label: String,
+    /// Tag label.
+    pub tag: String,
+    /// Rarity.
+    pub rarity: u32,
+    /// Level.
+    pub level: u32,
+    /// Quantity.
+    pub quantity: u32,
+    /// Icon request.
+    pub icon: Option<InventoryIconRequest>,
+    /// Encyclopedia link.
+    pub link: Option<InventoryLinkRef>,
+    /// Missing-entry fallback text.
+    pub missing_text: Option<String>,
+    /// Artifact detail.
+    pub artifact: Option<InventoryArtifactDetail>,
+    /// Artifact slot key.
+    pub slot_key: Option<String>,
+    /// Artifact slot label.
+    pub slot_label: Option<String>,
+    /// Artifact set key.
+    pub set_key: Option<String>,
+    /// Main stat text.
+    pub main_stat_text: Option<String>,
+    /// Whether locked.
+    pub locked: bool,
+    /// Whether equipped.
+    pub equipped: bool,
+    /// Owner character key.
+    pub owner_key: Option<String>,
+    /// Owner character name.
+    pub owner_name: Option<String>,
+    /// Owner icon request.
+    pub owner_icon: Option<InventoryIconRequest>,
+    /// Title test id.
+    pub title_test_id: String,
+    /// Subtitle test id.
+    pub subtitle_test_id: String,
+    /// Detail test id.
+    pub detail_test_id: String,
+    /// Card test id.
+    pub card_test_id: String,
+    /// Icon test id.
+    pub icon_test_id: String,
+    /// Diff row test id.
+    pub test_id: String,
+}
+
+/// One artifact transition diff row.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryDiffArtifact {
+    /// Position on the page.
+    pub position: usize,
+    /// Source record index.
+    pub index: usize,
+    /// Row kind.
+    pub kind: String,
+    /// Entry key.
+    pub key: String,
+    /// Display name.
+    pub name: String,
+    /// Subtitle.
+    pub subtitle: String,
+    /// Detail line.
+    pub detail: String,
+    /// Type label.
+    pub type_label: String,
+    /// Tag label.
+    pub tag: String,
+    /// Rarity.
+    pub rarity: u32,
+    /// Level.
+    pub level: u32,
+    /// Quantity.
+    pub quantity: u32,
+    /// Icon request.
+    pub icon: Option<InventoryIconRequest>,
+    /// Encyclopedia link.
+    pub link: Option<InventoryLinkRef>,
+    /// Missing-entry fallback text.
+    pub missing_text: Option<String>,
+    /// Artifact detail.
+    pub artifact: Option<InventoryArtifactDetail>,
+    /// Artifact slot key.
+    pub slot_key: Option<String>,
+    /// Artifact slot label.
+    pub slot_label: Option<String>,
+    /// Artifact set key.
+    pub set_key: Option<String>,
+    /// Main stat text.
+    pub main_stat_text: Option<String>,
+    /// Whether locked.
+    pub locked: bool,
+    /// Whether equipped.
+    pub equipped: bool,
+    /// Owner character key.
+    pub owner_key: Option<String>,
+    /// Owner character name.
+    pub owner_name: Option<String>,
+    /// Owner icon request.
+    pub owner_icon: Option<InventoryIconRequest>,
+    /// Title test id.
+    pub title_test_id: String,
+    /// Subtitle test id.
+    pub subtitle_test_id: String,
+    /// Detail test id.
+    pub detail_test_id: String,
+    /// Card test id.
+    pub card_test_id: String,
+    /// Icon test id.
+    pub icon_test_id: String,
+    /// Transition kind: `upgrade` or `new`.
+    pub transition_kind: String,
+    /// Old level.
+    pub old_level: Option<u32>,
+    /// New level.
+    pub new_level: u32,
+    /// Old substat count.
+    pub old_substats: Option<u32>,
+    /// New substat count.
+    pub new_substats: u32,
+    /// Diff row test id.
+    pub test_id: String,
+}
+
+/// One artifact set option.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventorySetOption {
+    /// Set key.
+    pub key: String,
+    /// Set label.
+    pub label: String,
+    /// Count.
+    pub count: usize,
+    /// Rarity.
+    pub rarity: u32,
+    /// Icon request.
+    pub icon: Option<InventoryIconRequest>,
+    /// Test id.
+    pub test_id: String,
+    /// Position.
+    pub position: usize,
+}
+
+/// Latest export summary.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryExportSummary {
+    /// UID.
+    pub uid: String,
+    /// Weapon count.
+    pub weapons: usize,
+    /// Artifact count.
+    pub artifacts: usize,
+    /// Material count.
+    pub materials: usize,
+    /// Coverage bitmask.
+    pub coverage: u32,
+    /// Coverage label.
+    pub coverage_label: String,
+    /// Captured display.
+    pub captured_display: String,
+}
+
+/// Snapshot summary in diff responses.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventorySnapshotSummary {
+    /// Snapshot id.
+    pub id: i64,
+    /// Captured display.
+    pub captured_display: String,
+    /// Source label.
+    pub source_label: String,
+    /// Coverage bitmask.
+    pub coverage: u32,
+    /// Coverage label.
+    pub coverage_label: String,
+}
+
+/// Comparable category flags.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryDiffComparable {
+    /// Materials comparable.
+    pub materials: bool,
+    /// Weapons comparable.
+    pub weapons: bool,
+    /// Artifacts comparable.
+    pub artifacts: bool,
+}
+
+/// Snapshot diff response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryDiffResponse {
+    /// Whether available.
+    pub available: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Active UID.
+    pub uid: Option<String>,
+    /// Whether enough snapshots exist.
+    pub enough: Option<bool>,
+    /// Snapshot count.
+    pub total: Option<usize>,
+    /// History items.
+    pub history: Option<Vec<InventoryHistoryItem>>,
+    /// Base snapshot id.
+    pub base_id: Option<i64>,
+    /// Target snapshot id.
+    pub target_id: Option<i64>,
+    /// Base snapshot summary.
+    pub base: Option<InventorySnapshotSummary>,
+    /// Target snapshot summary.
+    pub target: Option<InventorySnapshotSummary>,
+    /// Comparable flags.
+    pub comparable: Option<InventoryDiffComparable>,
+    /// Mora diff.
+    pub mora: Option<InventoryDiffMaterial>,
+    /// Material diffs.
+    pub materials: Option<Vec<InventoryDiffMaterial>>,
+    /// New weapons.
+    pub new_weapons: Option<Vec<InventoryDiffWeapon>>,
+    /// Upgraded artifacts.
+    pub upgraded_artifacts: Option<Vec<InventoryDiffArtifact>>,
+    /// New artifacts.
+    pub new_artifacts: Option<Vec<InventoryDiffArtifact>>,
+    /// Sync projection.
+    pub sync: Option<InventorySyncProjection>,
+}
+
+/// Order option.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryOrderOption {
+    /// Order key.
+    pub key: String,
+    /// Order label.
+    pub label: String,
+    /// Test id.
+    pub test_id: String,
+}
+
+/// Snapshot status projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryStatusProjection {
+    /// History index.
+    pub index: usize,
+    /// Snapshot id.
+    pub id: i64,
+    /// Active UID.
+    pub uid: String,
+    /// Captured display.
+    pub captured_display: String,
+    /// Relative captured time.
+    pub captured_relative: Option<String>,
+    /// Whether stale.
+    pub stale: bool,
+    /// Source label.
+    pub source_label: String,
+    /// Snapshot kind label.
+    pub kind: String,
+    /// Coverage bitmask.
+    pub coverage: u32,
+    /// Coverage label.
+    pub coverage_label: String,
+}
+
+/// History item.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryHistoryItem {
+    /// History index.
+    pub index: usize,
+    /// Snapshot id.
+    pub id: i64,
+    /// Label.
+    pub label: String,
+    /// Captured display.
+    pub captured_display: String,
+    /// Source label.
+    pub source_label: String,
+    /// Coverage bitmask.
+    pub coverage: u32,
+    /// Coverage label.
+    pub coverage_label: String,
+    /// Whether latest.
+    pub is_latest: bool,
+}
+
+/// History page.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryHistoryPage {
+    /// Page index.
+    pub page: usize,
+    /// Page count.
+    pub page_count: usize,
+    /// Page size.
+    pub page_size: usize,
+    /// Total items.
+    pub total: usize,
+    /// Status text.
+    pub status: String,
+    /// Items.
+    pub items: Vec<InventoryHistoryItem>,
+}
+
+/// Sync projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventorySyncProjection {
+    /// Whether sync is available.
+    pub available: bool,
+    /// Unavailable explanation.
+    pub unavailable_text: Option<String>,
+    /// Account UID.
+    pub account_uid: Option<String>,
+    /// Description.
+    pub description: Option<String>,
+    /// Whether running.
+    pub running: bool,
+    /// Message notice.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// Inventory browse response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryBrowseResponse {
+    /// Whether available.
+    pub available: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Active UID.
+    pub uid: Option<String>,
+    /// Whether history exists.
+    pub has_history: Option<bool>,
+    /// Total history count.
+    pub history_total: Option<usize>,
+    /// History page.
+    pub history: Option<InventoryHistoryPage>,
+    /// Category key.
+    pub category: Option<String>,
+    /// Category label.
+    pub category_label: Option<String>,
+    /// Order options.
+    pub orders: Option<Vec<InventoryOrderOption>>,
+    /// Order key.
+    pub order: Option<String>,
+    /// Selected history index.
+    pub selected_index: Option<usize>,
+    /// Status projection.
+    pub status: Option<InventoryStatusProjection>,
+    /// Missing text.
+    pub missing_text: Option<String>,
+    /// Whether category records are missing.
+    pub category_records_missing: Option<bool>,
+    /// Summary.
+    pub summary: Option<String>,
+    /// Total rows.
+    pub total: Option<usize>,
+    /// Page index.
+    pub page: Option<usize>,
+    /// Page count.
+    pub page_count: Option<usize>,
+    /// Page size.
+    pub page_size: Option<usize>,
+    /// Rows.
+    pub rows: Option<Vec<InventoryRow>>,
+    /// Set options.
+    pub set_options: Option<Vec<InventorySetOption>>,
+    /// Export summary.
+    pub export_summary: Option<InventoryExportSummary>,
+    /// Empty kind.
+    pub empty_kind: Option<String>,
+    /// Empty title.
+    pub empty_title: Option<String>,
+    /// Empty message.
+    pub empty_message: Option<String>,
+    /// Sync projection.
+    pub sync: Option<InventorySyncProjection>,
+}
+
+/// Captured time projection for imports.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryImportCaptured {
+    /// Display time.
+    pub display: String,
+    /// Relative time.
+    pub relative: Option<String>,
+    /// Full text.
+    pub text: String,
+}
+
+/// Import category counts.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryImportCounts {
+    /// Weapon count.
+    pub weapons: usize,
+    /// Artifact count.
+    pub artifacts: usize,
+    /// Material count.
+    pub materials: usize,
+}
+
+/// Import metadata.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryImportMetadata {
+    /// Pending token.
+    pub token: u64,
+    /// Source label.
+    pub source_label: String,
+    /// Source text.
+    pub source_text: String,
+    /// Declared UID.
+    pub declared_uid: Option<String>,
+    /// Known UIDs.
+    pub uids: Vec<String>,
+    /// Target label.
+    pub target_label: String,
+    /// Whether target is missing.
+    pub missing_target: bool,
+    /// Coverage bitmask.
+    pub coverage: u32,
+    /// Coverage label.
+    pub coverage_label: String,
+    /// Coverage text.
+    pub coverage_text: String,
+    /// Whether partial coverage.
+    pub partial_coverage: bool,
+    /// Partial coverage text.
+    pub partial_text: String,
+    /// Omitted categories.
+    pub omitted_categories: Vec<String>,
+    /// Omitted text.
+    pub omitted_text: Option<String>,
+    /// Captured time.
+    pub captured: Option<InventoryImportCaptured>,
+    /// Whether captured time exists.
+    pub has_captured_at: bool,
+    /// Suggested time.
+    pub suggested_time: String,
+    /// Counts.
+    pub counts: InventoryImportCounts,
+    /// Display timezone.
+    pub timezone: String,
+}
+
+/// Read-import response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryImportReadResponse {
+    /// Whether reading succeeded.
+    pub ok: bool,
+    /// Pending token.
+    pub token: Option<u64>,
+    /// Metadata.
+    pub metadata: Option<InventoryImportMetadata>,
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// Preview-import response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryImportPreviewResponse {
+    /// Whether preview succeeded.
+    pub ok: bool,
+    /// Preview token.
+    pub preview_token: Option<u64>,
+    /// Target UID.
+    pub uid: Option<String>,
+    /// Summary.
+    pub summary: Option<String>,
+    /// Time text.
+    pub time_text: Option<String>,
+    /// Current summary.
+    pub current_summary: Option<String>,
+    /// Effect key.
+    pub effect: Option<String>,
+    /// Effect text.
+    pub effect_text: Option<String>,
+    /// Whether confirm is allowed.
+    pub can_confirm: Option<bool>,
+    /// Confirm label.
+    pub confirm_label: Option<String>,
+    /// Confirm hint.
+    pub confirm_hint: Option<String>,
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// Commit-import response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryImportCommitResponse {
+    /// Whether succeeded.
+    pub ok: bool,
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+    /// Backup paths.
+    pub backups: Option<Vec<String>>,
+    /// Whether the action was cancelled before writing.
+    pub cancelled: Option<bool>,
+}
+
+/// File picker response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryPickResponse {
+    /// Selected path.
+    pub path: Option<String>,
+    /// Picker error.
+    pub error: Option<String>,
+}
+
+/// Message-only response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryMessageResponse {
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// Triage settings.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryTriageSettings {
+    /// Protect four-star artifacts.
+    pub protect_four_star: bool,
+    /// Protect high-level artifacts.
+    pub protect_high_level: bool,
+    /// High-level threshold.
+    pub high_level_min: u32,
+    /// Protect equipped artifacts.
+    pub protect_equipped: bool,
+}
+
+/// Triage settings update request.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryTriageSettingsUpdate {
+    /// Protect four-star artifacts.
+    pub protect_four_star: Option<bool>,
+    /// Protect high-level artifacts.
+    pub protect_high_level: Option<bool>,
+    /// High-level threshold.
+    pub high_level_min: Option<u32>,
+    /// Protect equipped artifacts.
+    pub protect_equipped: Option<bool>,
+}
+
+/// Triage settings response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryTriageSettingsResponse {
+    /// Whether succeeded.
+    pub ok: bool,
+    /// Current settings.
+    pub settings: Option<InventoryTriageSettings>,
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+}
+
+/// Triage summary option.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryTriageSummaryOption {
+    /// Category key.
+    pub key: String,
+    /// Label.
+    pub label: String,
+    /// Count.
+    pub count: usize,
+}
+
+/// One triage rule.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryTriageRule {
+    /// Rule kind.
+    pub kind: String,
+    /// Rule text.
+    pub text: String,
+}
+
+/// One triage row.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryTriageRow {
+    /// Position on the page.
+    pub position: usize,
+    /// Source index.
+    pub index: usize,
+    /// Row kind.
+    pub kind: String,
+    /// Set key.
+    pub key: String,
+    /// Display name.
+    pub name: String,
+    /// Subtitle.
+    pub subtitle: String,
+    /// Rarity.
+    pub rarity: u32,
+    /// Level.
+    pub level: u32,
+    /// Slot key.
+    pub slot_key: Option<String>,
+    /// Slot label.
+    pub slot_label: Option<String>,
+    /// Set key.
+    pub set_key: Option<String>,
+    /// Main stat text.
+    pub main_stat_text: Option<String>,
+    /// Whether locked.
+    pub locked: bool,
+    /// Whether equipped.
+    pub equipped: bool,
+    /// Owner key.
+    pub owner_key: Option<String>,
+    /// Owner name.
+    pub owner_name: Option<String>,
+    /// Owner icon.
+    pub owner_icon: Option<InventoryIconRequest>,
+    /// Artifact detail.
+    pub artifact: Option<InventoryArtifactDetail>,
+    /// Category key.
+    pub category_key: String,
+    /// Category label.
+    pub category_label: String,
+    /// Category tone.
+    pub category_tone: String,
+    /// Target label.
+    pub target_label: Option<String>,
+    /// Score text.
+    pub score_text: Option<String>,
+    /// Rules.
+    pub rules: Vec<InventoryTriageRule>,
+    /// Icon request.
+    pub icon: Option<InventoryIconRequest>,
+    /// Encyclopedia link.
+    pub link: Option<InventoryLinkRef>,
+    /// Missing text.
+    pub missing_text: Option<String>,
+    /// Card test id.
+    pub card_test_id: String,
+    /// Title test id.
+    pub title_test_id: String,
+    /// Subtitle test id.
+    pub subtitle_test_id: String,
+    /// Rules test id.
+    pub rules_test_id: String,
+    /// Icon test id.
+    pub icon_test_id: String,
+}
+
+/// Triage page.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryTriagePage {
+    /// Filter key.
+    pub filter: String,
+    /// Total rows.
+    pub total: usize,
+    /// Page index.
+    pub page: usize,
+    /// Page count.
+    pub page_count: usize,
+    /// Page size.
+    pub page_size: usize,
+    /// Rows.
+    pub rows: Vec<InventoryTriageRow>,
+}
+
+/// Filter target.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryFilterTarget {
+    /// Target id.
+    pub target_id: String,
+    /// Label.
+    pub label: String,
+    /// Priority.
+    pub priority: u32,
+    /// Character key.
+    pub character_key: Option<String>,
+    /// Character name.
+    pub character_name: Option<String>,
+    /// Purpose key.
+    pub purpose: Option<String>,
+    /// Purpose label.
+    pub purpose_label: Option<String>,
+    /// Icon request.
+    pub icon: Option<InventoryIconRequest>,
+}
+
+/// Filter slot.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryFilterSlot {
+    /// Slot key.
+    pub slot_key: String,
+    /// Slot label.
+    pub slot_label: String,
+    /// Slot icon.
+    pub slot_icon: Option<InventoryIconRequest>,
+    /// Main stats.
+    pub main_stats: Vec<String>,
+    /// Key substats.
+    pub key_substats: Vec<String>,
+    /// Main text.
+    pub main_text: String,
+    /// Substat text.
+    pub substat_text: String,
+    /// Targets text.
+    pub targets_text: String,
+    /// Targets.
+    pub targets: Vec<InventoryFilterTarget>,
+    /// Card test id.
+    pub card_test_id: String,
+}
+
+/// Filter set.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryFilterSet {
+    /// Set key.
+    pub set_key: Option<String>,
+    /// Set label.
+    pub set_label: String,
+    /// Set rarity.
+    pub set_rarity: Option<u32>,
+    /// Set icon.
+    pub set_icon: Option<InventoryIconRequest>,
+    /// Slots.
+    pub slots: Vec<InventoryFilterSlot>,
+    /// Targets.
+    pub targets: Vec<InventoryFilterTarget>,
+    /// Targets text.
+    pub targets_text: String,
+    /// Card test id.
+    pub card_test_id: String,
+}
+
+/// Filter projection.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryFilterProjection {
+    /// Target count.
+    pub target_count: usize,
+    /// Clause count.
+    pub clause_count: usize,
+    /// Sets.
+    pub sets: Vec<InventoryFilterSet>,
+}
+
+/// Artifact analysis response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryArtifactAnalysisResponse {
+    /// Whether available.
+    pub available: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Active UID.
+    pub uid: Option<String>,
+    /// Resolved history index.
+    pub selected_index: Option<usize>,
+    /// Summary options.
+    pub summary: Option<Vec<InventoryTriageSummaryOption>>,
+    /// Settings.
+    pub settings: Option<InventoryTriageSettings>,
+    /// Triage page.
+    pub triage: Option<InventoryTriagePage>,
+    /// Filter projection.
+    pub filters: Option<InventoryFilterProjection>,
+}
+
+/// Enhance target option.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryEnhanceTarget {
+    /// Target id.
+    pub target_id: String,
+    /// Label.
+    pub label: String,
+    /// Character key.
+    pub character_key: String,
+    /// Character name.
+    pub character_name: Option<String>,
+    /// Icon request.
+    pub icon: Option<InventoryIconRequest>,
+    /// Purpose key.
+    pub purpose: String,
+    /// Priority.
+    pub priority: u32,
+    /// Whether baseline is available.
+    pub baseline_available: bool,
+    /// Baseline score.
+    pub baseline_score: Option<f64>,
+    /// Candidate count.
+    pub count: usize,
+}
+
+/// Enhance recommendation row.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the enhance projection exposes independent roll, starter and lock/equip flags consumed by TSX"
+)]
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryEnhanceRow {
+    /// Position on the page.
+    pub position: usize,
+    /// Source index.
+    pub index: usize,
+    /// Artifact id.
+    pub artifact_id: String,
+    /// Row kind.
+    pub kind: String,
+    /// Set key.
+    pub key: String,
+    /// Display name.
+    pub name: String,
+    /// Subtitle.
+    pub subtitle: String,
+    /// Rarity.
+    pub rarity: u32,
+    /// Level.
+    pub level: u32,
+    /// Slot key.
+    pub slot_key: Option<String>,
+    /// Slot label.
+    pub slot_label: String,
+    /// Main stat text.
+    pub main_stat_text: String,
+    /// Whether locked.
+    pub locked: bool,
+    /// Whether equipped.
+    pub equipped: bool,
+    /// Owner key.
+    pub owner_key: Option<String>,
+    /// Owner name.
+    pub owner_name: Option<String>,
+    /// Owner icon.
+    pub owner_icon: Option<InventoryIconRequest>,
+    /// Target character key.
+    pub target_character_key: Option<String>,
+    /// Target character name.
+    pub target_character_name: Option<String>,
+    /// Target icon.
+    pub target_icon: Option<InventoryIconRequest>,
+    /// Next checkpoint.
+    pub next_checkpoint: u32,
+    /// Max level.
+    pub max_level: u32,
+    /// Exact rolls flag.
+    pub exact_rolls: bool,
+    /// Missing rolls flag.
+    pub missing_rolls: bool,
+    /// Starter flag.
+    pub starter: bool,
+    /// Improvement probability.
+    pub improvement_probability: Option<f64>,
+    /// Expected positive gain.
+    pub expected_positive_gain: Option<f64>,
+    /// Starter probability.
+    pub starter_probability: Option<f64>,
+    /// Starter threshold.
+    pub starter_threshold: Option<f64>,
+    /// Max gain.
+    pub max_gain: f64,
+    /// Primary target label.
+    pub target_label: Option<String>,
+    /// Other target labels.
+    pub other_target_labels: Vec<String>,
+    /// All target labels.
+    pub target_labels: Vec<String>,
+    /// Artifact detail.
+    pub artifact: Option<InventoryArtifactDetail>,
+    /// Icon request.
+    pub icon: Option<InventoryIconRequest>,
+    /// Encyclopedia link.
+    pub link: Option<InventoryLinkRef>,
+    /// Missing text.
+    pub missing_text: Option<String>,
+    /// Card test id.
+    pub card_test_id: String,
+    /// Title test id.
+    pub title_test_id: String,
+    /// Subtitle test id.
+    pub subtitle_test_id: String,
+    /// Probability test id.
+    pub probability_test_id: String,
+    /// Gain test id.
+    pub gain_test_id: String,
+    /// Checkpoint test id.
+    pub checkpoint_test_id: String,
+    /// Targets test id.
+    pub targets_test_id: String,
+    /// Remove test id.
+    pub remove_test_id: String,
+    /// Icon test id.
+    pub icon_test_id: String,
+}
+
+/// Enhance response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryEnhanceResponse {
+    /// Whether available.
+    pub available: bool,
+    /// Error text.
+    pub error: Option<String>,
+    /// Active UID.
+    pub uid: Option<String>,
+    /// Resolved history index.
+    pub selected_index: Option<usize>,
+    /// Selected target id.
+    pub target_id: Option<String>,
+    /// Sort key.
+    pub sort: Option<String>,
+    /// Target options.
+    pub targets: Option<Vec<InventoryEnhanceTarget>>,
+    /// Total rows.
+    pub total: Option<usize>,
+    /// Page index.
+    pub page: Option<usize>,
+    /// Page count.
+    pub page_count: Option<usize>,
+    /// Page size.
+    pub page_size: Option<usize>,
+    /// Excluded count.
+    pub excluded_count: Option<usize>,
+    /// Rows.
+    pub rows: Option<Vec<InventoryEnhanceRow>>,
+}
+
+/// Export response.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryExportResponse {
+    /// Whether succeeded.
+    pub ok: bool,
+    /// Status key.
+    pub status: Option<String>,
+    /// Exported path.
+    pub path: Option<String>,
+    /// Notice message.
+    pub message: Option<NoticeSnapshot>,
+    /// Weapon count.
+    pub weapons: Option<usize>,
+    /// Artifact count.
+    pub artifacts: Option<usize>,
+    /// Material count.
+    pub materials: Option<usize>,
+}
+
+/// Browse request.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryBrowseRequest {
+    /// Category key.
+    #[prop(default)]
+    pub category: String,
+    /// Order key.
+    #[prop(default)]
+    pub order: String,
+    /// Query text.
+    #[prop(default)]
+    pub query: String,
+    /// Page index.
+    #[prop(default)]
+    pub page: usize,
+    /// Optional page size.
+    pub page_size: Option<usize>,
+    /// Selected history index.
+    #[prop(default)]
+    pub selected_index: usize,
+    /// History page index.
+    #[prop(default)]
+    pub history_page: usize,
+    /// Rarity filter.
+    pub rarity: Option<u32>,
+    /// Slot filter.
+    pub slot: Option<String>,
+    /// Set filter.
+    pub set: Option<String>,
+    /// Locked filter.
+    pub locked: Option<String>,
+    /// Equipped filter.
+    pub equipped: Option<String>,
+    /// Weapon type filter.
+    pub weapon_type: Option<String>,
+}
+
+/// Triage request.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryTriageRequest {
+    /// Selected history index.
+    #[prop(default)]
+    pub selected_index: usize,
+    /// View key.
+    #[prop(default)]
+    pub view: String,
+    /// Filter key.
+    #[prop(default)]
+    pub filter: String,
+    /// Page index.
+    #[prop(default)]
+    pub page: usize,
+}
+
+/// Enhance request.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryEnhanceRequest {
+    /// Selected history index.
+    #[prop(default)]
+    pub selected_index: usize,
+    /// Target id.
+    #[prop(default)]
+    pub target_id: String,
+    /// Sort key.
+    #[prop(default)]
+    pub sort: String,
+    /// Excluded artifact ids.
+    #[prop(default)]
+    pub excluded_ids: Vec<String>,
+    /// Page index.
+    #[prop(default)]
+    pub page: usize,
+}
+
+/// Diff request.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryDiffRequest {
+    /// Base snapshot id.
+    pub base_id: Option<i64>,
+    /// Target snapshot id.
+    pub target_id: Option<i64>,
+}
+
+/// Read-import request.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryReadImportRequest {
+    /// File path.
+    #[prop(default)]
+    pub path: String,
+}
+
+/// Preview-import request.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryPreviewImportRequest {
+    /// Pending token.
+    pub token: Option<u64>,
+    /// Target UID.
+    #[prop(default)]
+    pub uid: String,
+    /// Timestamp text.
+    #[prop(default)]
+    pub timestamp: String,
+    /// Omitted categories confirmed.
+    #[prop(default)]
+    pub omitted_confirmed: bool,
+}
+
+/// Commit-import request.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub(crate) struct InventoryCommitImportRequest {
+    /// Pending token.
+    #[prop(default)]
+    pub token: u64,
+    /// Preview token.
+    #[prop(default)]
+    pub preview_token: u64,
+}
 
 /// Runtime services shared by the TSX inventory page and the Rust bridge.
 #[derive(Clone)]
@@ -138,11 +1394,9 @@ fn bridge() -> InventoryState {
         })
 }
 
-fn danger_json(message: impl AsRef<str>) -> Value {
-    let notice = danger(message);
-    notice_value(&notice)
+fn danger_snapshot(message: impl AsRef<str>) -> NoticeSnapshot {
+    danger(message).snapshot()
 }
-
 fn reset_triage_settings_for(db: &LocalDb, uid: &str) -> Result<TriageSettings, String> {
     genshin_go_core::artifact::delete_triage_settings(db, uid)
         .map_err(|error| format!("无法重置整理设置：{}", local_db(&error)))?;
@@ -217,15 +1471,13 @@ impl DisplayCategory {
         }
     }
 
-    fn orders_json(self) -> Vec<Value> {
+    fn orders_projection(self) -> Vec<InventoryOrderOption> {
         self.orders()
             .iter()
-            .map(|order| {
-                json!({
-                    "key": order.key(),
-                    "label": order.label(),
-                    "testId": order.test_id(),
-                })
+            .map(|order| InventoryOrderOption {
+                key: order.key().to_owned(),
+                label: order.label().to_owned(),
+                test_id: order.test_id().to_owned(),
             })
             .collect()
     }
@@ -309,10 +1561,10 @@ struct Row {
     rarity: u8,
     level: u8,
     quantity: u32,
-    icon: Option<Value>,
-    link: Option<Value>,
+    icon: Option<InventoryIconRequest>,
+    link: Option<InventoryLinkRef>,
     missing_text: Option<&'static str>,
-    artifact: Option<Value>,
+    artifact: Option<InventoryArtifactDetail>,
     slot_key: Option<String>,
     slot_label: Option<String>,
     set_key: Option<String>,
@@ -321,7 +1573,7 @@ struct Row {
     equipped: bool,
     owner_key: Option<String>,
     owner_name: Option<String>,
-    owner_icon: Option<Value>,
+    owner_icon: Option<InventoryIconRequest>,
 }
 
 #[derive(Default)]
@@ -335,35 +1587,29 @@ struct BrowseFilters {
 }
 
 impl BrowseFilters {
-    fn from_request(request: &Value) -> Self {
-        let text = |key: &str| {
-            request
-                .get(key)
-                .and_then(Value::as_str)
+    fn from_request(request: &InventoryBrowseRequest) -> Self {
+        let text = |value: Option<&str>| {
+            value
                 .map(str::trim)
                 .filter(|value| !value.is_empty() && *value != "all")
                 .map(str::to_owned)
         };
-        let rarity = request.get("rarity").and_then(|value| {
-            value
-                .as_u64()
-                .or_else(|| value.as_str().and_then(|text| text.parse::<u64>().ok()))
-                .and_then(|value| u8::try_from(value).ok())
-                .filter(|value| (1..=5).contains(value))
-        });
-        let state = |key: &str, yes: &str, no: &str| match request.get(key) {
-            Some(Value::Bool(value)) => Some(*value),
-            Some(Value::String(value)) if value == yes => Some(true),
-            Some(Value::String(value)) if value == no => Some(false),
+        let rarity = request
+            .rarity
+            .and_then(|value| u8::try_from(value).ok())
+            .filter(|value| (1..=5).contains(value));
+        let state = |value: Option<&str>, yes: &str, no: &str| match value {
+            Some(value) if value == yes => Some(true),
+            Some(value) if value == no => Some(false),
             _ => None,
         };
         Self {
             rarity,
-            slot: text("slot"),
-            set: text("set"),
-            weapon_type: text("weaponType"),
-            locked: state("locked", "locked", "unlocked"),
-            equipped: state("equipped", "equipped", "unequipped"),
+            slot: text(request.slot.as_deref()),
+            set: text(request.set.as_deref()),
+            weapon_type: text(request.weapon_type.as_deref()),
+            locked: state(request.locked.as_deref(), "locked", "unlocked"),
+            equipped: state(request.equipped.as_deref(), "equipped", "unequipped"),
         }
     }
 
@@ -410,39 +1656,39 @@ impl BrowseFilters {
     }
 }
 
-fn row_json(row: &Row, position: usize) -> Value {
-    json!({
-        "position": position,
-        "index": row.index,
-        "kind": row.kind,
-        "key": row.key,
-        "name": row.name,
-        "subtitle": row.subtitle,
-        "detail": row.detail,
-        "typeLabel": row.type_label,
-        "tag": row.tag,
-        "rarity": row.rarity,
-        "level": row.level,
-        "quantity": row.quantity,
-        "icon": row.icon,
-        "link": row.link,
-        "missingText": row.missing_text,
-        "artifact": row.artifact,
-        "slotKey": row.slot_key,
-        "slotLabel": row.slot_label,
-        "setKey": row.set_key,
-        "mainStatText": row.main_stat_text,
-        "locked": row.locked,
-        "equipped": row.equipped,
-        "ownerKey": row.owner_key,
-        "ownerName": row.owner_name,
-        "ownerIcon": row.owner_icon,
-        "titleTestId": format!("inventory-{}-title-{position}", row.kind),
-        "subtitleTestId": format!("inventory-{}-subtitle-{position}", row.kind),
-        "detailTestId": format!("inventory-{}-detail-{position}", row.kind),
-        "cardTestId": format!("inventory-{}-card-{position}", row.kind),
-        "iconTestId": format!("inventory-{}-icon-{position}", row.kind),
-    })
+fn row_projection(row: &Row, position: usize) -> InventoryRow {
+    InventoryRow {
+        position,
+        index: row.index,
+        kind: row.kind.to_owned(),
+        key: row.key.clone(),
+        name: row.name.clone(),
+        subtitle: row.subtitle.clone(),
+        detail: row.detail.clone(),
+        type_label: row.type_label.clone(),
+        tag: row.tag.to_owned(),
+        rarity: u32::from(row.rarity),
+        level: u32::from(row.level),
+        quantity: row.quantity,
+        icon: row.icon.clone(),
+        link: row.link.clone(),
+        missing_text: row.missing_text.map(str::to_owned),
+        artifact: row.artifact.clone(),
+        slot_key: row.slot_key.clone(),
+        slot_label: row.slot_label.clone(),
+        set_key: row.set_key.clone(),
+        main_stat_text: row.main_stat_text.clone(),
+        locked: row.locked,
+        equipped: row.equipped,
+        owner_key: row.owner_key.clone(),
+        owner_name: row.owner_name.clone(),
+        owner_icon: row.owner_icon.clone(),
+        title_test_id: format!("inventory-{}-title-{position}", row.kind),
+        subtitle_test_id: format!("inventory-{}-subtitle-{position}", row.kind),
+        detail_test_id: format!("inventory-{}-detail-{position}", row.kind),
+        card_test_id: format!("inventory-{}-card-{position}", row.kind),
+        icon_test_id: format!("inventory-{}-icon-{position}", row.kind),
+    }
 }
 
 fn matches(row: &Row, category: DisplayCategory, query: &str) -> bool {
@@ -518,7 +1764,7 @@ fn icon_projection(
     kind: &'static str,
     key: &str,
     slot: Option<&str>,
-) -> Option<Value> {
+) -> Option<InventoryIconRequest> {
     let (data, entry) = (data?, target?);
     if kind == "artifact" {
         item_icon::entry_icon_url_for_slot(data, entry, slot)?;
@@ -530,11 +1776,11 @@ fn icon_projection(
         "artifact" => "artifact-sets",
         _ => "materials",
     };
-    Some(json!({
-        "category": category,
-        "key": key,
-        "slot": slot,
-    }))
+    Some(InventoryIconRequest {
+        category: category.to_owned(),
+        key: key.to_owned(),
+        slot: slot.map(str::to_owned),
+    })
 }
 
 fn link_projection(
@@ -542,23 +1788,23 @@ fn link_projection(
     target: Option<EntryRef>,
     kind: &str,
     index: usize,
-) -> Option<Value> {
+) -> Option<InventoryLinkRef> {
     let (data, entry) = (data?, target?);
-    let slug = data.slug(entry);
+    let slug = data.slug(entry).clone();
     let name = data.name(entry).to_owned();
-    Some(json!({
-        "category": entry.category().key(),
-        "slug": slug,
-        "name": name,
-        "trailName": name,
-        "testId": format!("inventory-{kind}-link-{}-{index}", data.slug(entry)),
-    }))
+    Some(InventoryLinkRef {
+        category: entry.category().key().to_owned(),
+        slug: slug.clone(),
+        name: name.clone(),
+        trail_name: name,
+        test_id: format!("inventory-{kind}-link-{}-{index}", data.slug(entry)),
+    })
 }
 
 fn character_projection(
     data: Option<&Data>,
     owner: Option<&str>,
-) -> (Option<String>, Option<String>, Option<Value>) {
+) -> (Option<String>, Option<String>, Option<InventoryIconRequest>) {
     let Some(owner) = owner.map(str::trim).filter(|value| !value.is_empty()) else {
         return (None, None, None);
     };
@@ -574,17 +1820,15 @@ fn character_projection(
         |character| character.key.as_str().to_owned(),
     );
     let name = data.name(entry).to_owned();
-    let icon = item_icon::character_icon_url(data, entry, None).map(|_| {
-        json!({
-            "category": "characters",
-            "key": key,
-            "slot": Value::Null,
-        })
+    let icon = item_icon::character_icon_url(data, entry, None).map(|_| InventoryIconRequest {
+        category: "characters".to_owned(),
+        key: key.clone(),
+        slot: None,
     });
     (Some(key), Some(name), icon)
 }
 
-fn character_icon_for_key(data: Option<&Data>, key: &str) -> Option<Value> {
+fn character_icon_for_key(data: Option<&Data>, key: &str) -> Option<InventoryIconRequest> {
     character_projection(data, Some(key)).2
 }
 
@@ -677,7 +1921,7 @@ fn artifact_value_text(key: &str, value: f64) -> String {
     }
 }
 
-fn artifact_detail_json(artifact: &Artifact) -> Value {
+fn artifact_detail_projection(artifact: &Artifact) -> InventoryArtifactDetail {
     let initial = crate::inventory::exact_initial_substat_count(artifact);
     let substats = artifact
         .substats
@@ -686,18 +1930,19 @@ fn artifact_detail_json(artifact: &Artifact) -> Value {
         .map(|stat| {
             let label = stat_label(&stat.key);
             let value = artifact_value_text(&stat.key, stat.value);
-            let growth_count = (!stat.rolls.is_empty()).then_some(stat.rolls.len());
+            let growth_count =
+                (!stat.rolls.is_empty()).then(|| u32::try_from(stat.rolls.len()).unwrap_or(0));
             let text = match growth_count {
                 Some(count) => format!("{label} {value} · 成长 {count} 次"),
                 None => format!("{label} {value}"),
             };
-            json!({
-                "key": stat.key,
-                "label": label,
-                "value": value,
-                "growthCount": growth_count,
-                "text": text,
-            })
+            InventoryArtifactSubstatDetail {
+                key: stat.key.clone(),
+                label: label.to_owned(),
+                value,
+                growth_count,
+                text,
+            }
         })
         .collect::<Vec<_>>();
     let unactivated = artifact
@@ -707,19 +1952,20 @@ fn artifact_detail_json(artifact: &Artifact) -> Value {
         .map(|stat| {
             let label = stat_label(&stat.key);
             let value = artifact_value_text(&stat.key, stat.value);
-            json!({
-                "key": stat.key,
-                "label": label,
-                "value": value,
-                "text": format!("待激活 {label} {value}"),
-            })
+            InventoryArtifactSubstatDetail {
+                key: stat.key.clone(),
+                label: label.to_owned(),
+                value: value.clone(),
+                growth_count: None,
+                text: format!("待激活 {label} {value}"),
+            }
         })
         .collect::<Vec<_>>();
-    json!({
-        "initialLabel": initial.map(|count| format!("初始 {count} 词条")),
-        "substats": substats,
-        "unactivated": unactivated,
-    })
+    InventoryArtifactDetail {
+        initial_label: initial.map(|count| format!("初始 {count} 词条")),
+        substats,
+        unactivated,
+    }
 }
 
 fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
@@ -768,7 +2014,7 @@ fn artifact_row(artifact: &Artifact, index: usize, data: Option<&Data>) -> Row {
         icon,
         link,
         missing_text: target.map_or(Some("暂无对应资料"), |_| None),
-        artifact: Some(artifact_detail_json(artifact)),
+        artifact: Some(artifact_detail_projection(artifact)),
         slot_key: Some(artifact.slot_key.clone()),
         slot_label: Some(slot_label(&artifact.slot_key).to_owned()),
         set_key: Some(artifact.set_key.clone()),
@@ -820,22 +2066,22 @@ fn material_row(key: &str, amount: u32, index: usize, data: Option<&Data>) -> Ro
     }
 }
 
-fn export_summary_json(db: &LocalDb, uid: &str) -> Value {
+fn export_summary_projection(db: &LocalDb, uid: &str) -> Option<InventoryExportSummary> {
     match store::latest_export_inventory(db, uid) {
-        Ok(Some((captured_at, inventory, coverage))) => json!({
-            "uid": uid,
-            "weapons": inventory.weapons.len(),
-            "artifacts": inventory.artifacts.len(),
-            "materials": inventory.materials.len(),
-            "coverage": coverage,
-            "coverageLabel": categories_label(coverage),
-            "capturedDisplay": capture_display(&captured_at),
+        Ok(Some((captured_at, inventory, coverage))) => Some(InventoryExportSummary {
+            uid: uid.to_owned(),
+            weapons: inventory.weapons.len(),
+            artifacts: inventory.artifacts.len(),
+            materials: inventory.materials.len(),
+            coverage: u32::from(coverage),
+            coverage_label: categories_label(coverage),
+            captured_display: capture_display(&captured_at),
         }),
-        Ok(None) | Err(_) => Value::Null,
+        Ok(None) | Err(_) => None,
     }
 }
 
-fn artifact_set_options(rows: &[Row], data: Option<&Data>) -> Vec<Value> {
+fn artifact_set_options(rows: &[Row], data: Option<&Data>) -> Vec<InventorySetOption> {
     let mut options: Vec<(String, String, usize, u8)> = Vec::new();
     for row in rows {
         if row.kind != "artifact" {
@@ -855,43 +2101,188 @@ fn artifact_set_options(rows: &[Row], data: Option<&Data>) -> Vec<Value> {
         .map(|(position, (key, label, count, rarity))| {
             let target = resolve_entry(data, &key, DisplayCategory::Artifacts);
             let icon = icon_projection(data, target, "artifact", &key, Some("flower"));
-            json!({
-                "key": key,
-                "label": label,
-                "count": count,
-                "rarity": rarity,
-                "icon": icon,
-                "testId": format!("inventory-set-option-{key}"),
-                "position": position,
-            })
+            InventorySetOption {
+                test_id: format!("inventory-set-option-{key}"),
+                key,
+                label,
+                count,
+                rarity: u32::from(rarity),
+                icon,
+                position,
+            }
         })
         .collect()
 }
 
-fn material_delta_json(
+fn diff_material_projection(
+    row: &Row,
+    position: usize,
+    base: u32,
+    target: u32,
+    delta: i64,
+    test_id: String,
+) -> InventoryDiffMaterial {
+    InventoryDiffMaterial {
+        position,
+        index: row.index,
+        kind: row.kind.to_owned(),
+        key: row.key.clone(),
+        name: row.name.clone(),
+        subtitle: row.subtitle.clone(),
+        detail: row.detail.clone(),
+        type_label: row.type_label.clone(),
+        tag: row.tag.to_owned(),
+        rarity: u32::from(row.rarity),
+        level: u32::from(row.level),
+        quantity: row.quantity,
+        icon: row.icon.clone(),
+        link: row.link.clone(),
+        missing_text: row.missing_text.map(str::to_owned),
+        artifact: row.artifact.clone(),
+        slot_key: row.slot_key.clone(),
+        slot_label: row.slot_label.clone(),
+        set_key: row.set_key.clone(),
+        main_stat_text: row.main_stat_text.clone(),
+        locked: row.locked,
+        equipped: row.equipped,
+        owner_key: row.owner_key.clone(),
+        owner_name: row.owner_name.clone(),
+        owner_icon: row.owner_icon.clone(),
+        title_test_id: format!("inventory-{}-title-{position}", row.kind),
+        subtitle_test_id: format!("inventory-{}-subtitle-{position}", row.kind),
+        detail_test_id: format!("inventory-{}-detail-{position}", row.kind),
+        card_test_id: format!("inventory-{}-card-{position}", row.kind),
+        icon_test_id: format!("inventory-{}-icon-{position}", row.kind),
+        base,
+        target,
+        delta,
+        test_id,
+    }
+}
+
+fn diff_weapon_projection(row: &Row, position: usize, test_id: String) -> InventoryDiffWeapon {
+    InventoryDiffWeapon {
+        position,
+        index: row.index,
+        kind: row.kind.to_owned(),
+        key: row.key.clone(),
+        name: row.name.clone(),
+        subtitle: row.subtitle.clone(),
+        detail: row.detail.clone(),
+        type_label: row.type_label.clone(),
+        tag: row.tag.to_owned(),
+        rarity: u32::from(row.rarity),
+        level: u32::from(row.level),
+        quantity: row.quantity,
+        icon: row.icon.clone(),
+        link: row.link.clone(),
+        missing_text: row.missing_text.map(str::to_owned),
+        artifact: row.artifact.clone(),
+        slot_key: row.slot_key.clone(),
+        slot_label: row.slot_label.clone(),
+        set_key: row.set_key.clone(),
+        main_stat_text: row.main_stat_text.clone(),
+        locked: row.locked,
+        equipped: row.equipped,
+        owner_key: row.owner_key.clone(),
+        owner_name: row.owner_name.clone(),
+        owner_icon: row.owner_icon.clone(),
+        title_test_id: format!("inventory-{}-title-{position}", row.kind),
+        subtitle_test_id: format!("inventory-{}-subtitle-{position}", row.kind),
+        detail_test_id: format!("inventory-{}-detail-{position}", row.kind),
+        card_test_id: format!("inventory-{}-card-{position}", row.kind),
+        icon_test_id: format!("inventory-{}-icon-{position}", row.kind),
+        test_id,
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "diff artifact projection carries the row, position, transition metadata and test id"
+)]
+fn diff_artifact_projection(
+    row: &Row,
+    position: usize,
+    transition_kind: &str,
+    old_level: Option<u32>,
+    new_level: u32,
+    old_substats: Option<u32>,
+    new_substats: u32,
+    test_id: String,
+) -> InventoryDiffArtifact {
+    InventoryDiffArtifact {
+        position,
+        index: row.index,
+        kind: row.kind.to_owned(),
+        key: row.key.clone(),
+        name: row.name.clone(),
+        subtitle: row.subtitle.clone(),
+        detail: row.detail.clone(),
+        type_label: row.type_label.clone(),
+        tag: row.tag.to_owned(),
+        rarity: u32::from(row.rarity),
+        level: u32::from(row.level),
+        quantity: row.quantity,
+        icon: row.icon.clone(),
+        link: row.link.clone(),
+        missing_text: row.missing_text.map(str::to_owned),
+        artifact: row.artifact.clone(),
+        slot_key: row.slot_key.clone(),
+        slot_label: row.slot_label.clone(),
+        set_key: row.set_key.clone(),
+        main_stat_text: row.main_stat_text.clone(),
+        locked: row.locked,
+        equipped: row.equipped,
+        owner_key: row.owner_key.clone(),
+        owner_name: row.owner_name.clone(),
+        owner_icon: row.owner_icon.clone(),
+        title_test_id: format!("inventory-{}-title-{position}", row.kind),
+        subtitle_test_id: format!("inventory-{}-subtitle-{position}", row.kind),
+        detail_test_id: format!("inventory-{}-detail-{position}", row.kind),
+        card_test_id: format!("inventory-{}-card-{position}", row.kind),
+        icon_test_id: format!("inventory-{}-icon-{position}", row.kind),
+        transition_kind: transition_kind.to_owned(),
+        old_level,
+        new_level,
+        old_substats,
+        new_substats,
+        test_id,
+    }
+}
+
+fn material_delta_projection(
     delta: &super::MaterialDelta,
     position: usize,
     data: Option<&Data>,
-) -> Value {
+) -> InventoryDiffMaterial {
     let row = material_row(&delta.key, delta.target, position, data);
-    let mut value = row_json(&row, position);
-    if let Value::Object(map) = &mut value {
-        map.insert("base".into(), json!(delta.base));
-        map.insert("target".into(), json!(delta.target));
-        map.insert("delta".into(), json!(delta.delta()));
-        map.insert(
-            "testId".into(),
-            json!(format!("inventory-compare-material-{position}")),
-        );
-    }
-    value
+    diff_material_projection(
+        &row,
+        position,
+        delta.base,
+        delta.target,
+        delta.delta(),
+        format!("inventory-compare-material-{position}"),
+    )
+}
+
+#[derive(Default, JsObject)]
+struct InventoryDiffProjection {
+    base: Option<InventorySnapshotSummary>,
+    target: Option<InventorySnapshotSummary>,
+    comparable: Option<InventoryDiffComparable>,
+    mora: Option<InventoryDiffMaterial>,
+    materials: Option<Vec<InventoryDiffMaterial>>,
+    new_weapons: Option<Vec<InventoryDiffWeapon>>,
+    upgraded_artifacts: Option<Vec<InventoryDiffArtifact>>,
+    new_artifacts: Option<Vec<InventoryDiffArtifact>>,
 }
 
 #[expect(
     clippy::too_many_lines,
     reason = "one diff projection keeps comparable flags, material rows, weapons and artifact transitions together"
 )]
-fn diff_projection(diff: &SnapshotDiff, data: Option<&Data>) -> Value {
+fn diff_projection(diff: &SnapshotDiff, data: Option<&Data>) -> InventoryDiffProjection {
     let materials_comparable =
         diff.base_coverage & MATERIALS != 0 && diff.target_coverage & MATERIALS != 0;
     let weapons_comparable =
@@ -904,7 +2295,7 @@ fn diff_projection(diff: &SnapshotDiff, data: Option<&Data>) -> Value {
             diff.materials
                 .iter()
                 .find(|delta| delta.key == "Mora")
-                .map(|delta| material_delta_json(delta, 0, data))
+                .map(|delta| material_delta_projection(delta, 0, data))
         })
         .flatten();
     let materials = if materials_comparable {
@@ -912,7 +2303,7 @@ fn diff_projection(diff: &SnapshotDiff, data: Option<&Data>) -> Value {
             .iter()
             .filter(|delta| delta.key != "Mora")
             .enumerate()
-            .map(|(position, delta)| material_delta_json(delta, position, data))
+            .map(|(position, delta)| material_delta_projection(delta, position, data))
             .collect::<Vec<_>>()
     } else {
         Vec::new()
@@ -924,14 +2315,11 @@ fn diff_projection(diff: &SnapshotDiff, data: Option<&Data>) -> Value {
             .enumerate()
             .map(|(position, weapon)| {
                 let row = weapon_row(weapon, position, data);
-                let mut value = row_json(&row, position);
-                if let Value::Object(map) = &mut value {
-                    map.insert(
-                        "testId".into(),
-                        json!(format!("inventory-compare-weapon-{position}")),
-                    );
-                }
-                value
+                diff_weapon_projection(
+                    &row,
+                    position,
+                    format!("inventory-compare-weapon-{position}"),
+                )
             })
             .collect::<Vec<_>>()
     } else {
@@ -943,19 +2331,16 @@ fn diff_projection(diff: &SnapshotDiff, data: Option<&Data>) -> Value {
     if artifacts_comparable {
         for transition in &diff.upgraded_artifacts {
             let row = artifact_row(&transition.artifact, artifact_index, data);
-            let mut value = row_json(&row, artifact_index);
-            if let Value::Object(map) = &mut value {
-                map.insert("transitionKind".into(), json!("upgrade"));
-                map.insert("oldLevel".into(), json!(transition.old_level));
-                map.insert("newLevel".into(), json!(transition.new_level));
-                map.insert("oldSubstats".into(), json!(transition.old_substats));
-                map.insert("newSubstats".into(), json!(transition.new_substats));
-                map.insert(
-                    "testId".into(),
-                    json!(format!("inventory-compare-artifact-{artifact_index}")),
-                );
-            }
-            upgraded_artifacts.push(value);
+            upgraded_artifacts.push(diff_artifact_projection(
+                &row,
+                artifact_index,
+                "upgrade",
+                Some(u32::from(transition.old_level)),
+                u32::from(transition.new_level),
+                Some(u32::try_from(transition.old_substats).unwrap_or(0)),
+                u32::try_from(transition.new_substats).unwrap_or(0),
+                format!("inventory-compare-artifact-{artifact_index}"),
+            ));
             artifact_index += 1;
         }
     }
@@ -963,52 +2348,49 @@ fn diff_projection(diff: &SnapshotDiff, data: Option<&Data>) -> Value {
     if artifacts_comparable {
         for artifact in &diff.new_artifacts {
             let row = artifact_row(artifact, artifact_index, data);
-            let mut value = row_json(&row, artifact_index);
-            if let Value::Object(map) = &mut value {
-                map.insert("transitionKind".into(), json!("new"));
-                map.insert("oldLevel".into(), Value::Null);
-                map.insert("newLevel".into(), json!(artifact.level));
-                map.insert("oldSubstats".into(), Value::Null);
-                map.insert("newSubstats".into(), json!(artifact.substats.len()));
-                map.insert(
-                    "testId".into(),
-                    json!(format!("inventory-compare-artifact-{artifact_index}")),
-                );
-            }
-            new_artifacts.push(value);
+            new_artifacts.push(diff_artifact_projection(
+                &row,
+                artifact_index,
+                "new",
+                None,
+                u32::from(artifact.level),
+                None,
+                u32::try_from(artifact.substats.len()).unwrap_or(0),
+                format!("inventory-compare-artifact-{artifact_index}"),
+            ));
             artifact_index += 1;
         }
     }
 
-    json!({
-        "base": {
-            "id": diff.base_id,
-            "capturedDisplay": capture_display(&diff.base_captured_at),
-            "sourceLabel": source_label(&diff.base_source),
-            "coverage": diff.base_coverage,
-            "coverageLabel": categories_label(diff.base_coverage),
-        },
-        "target": {
-            "id": diff.target_id,
-            "capturedDisplay": capture_display(&diff.target_captured_at),
-            "sourceLabel": source_label(&diff.target_source),
-            "coverage": diff.target_coverage,
-            "coverageLabel": categories_label(diff.target_coverage),
-        },
-        "comparable": {
-            "materials": materials_comparable,
-            "weapons": weapons_comparable,
-            "artifacts": artifacts_comparable,
-        },
-        "mora": mora,
-        "materials": materials,
-        "newWeapons": new_weapons,
-        "upgradedArtifacts": upgraded_artifacts,
-        "newArtifacts": new_artifacts,
-    })
+    InventoryDiffProjection {
+        base: Some(InventorySnapshotSummary {
+            id: diff.base_id,
+            captured_display: capture_display(&diff.base_captured_at),
+            source_label: source_label(&diff.base_source).to_owned(),
+            coverage: u32::from(diff.base_coverage),
+            coverage_label: categories_label(diff.base_coverage),
+        }),
+        target: Some(InventorySnapshotSummary {
+            id: diff.target_id,
+            captured_display: capture_display(&diff.target_captured_at),
+            source_label: source_label(&diff.target_source).to_owned(),
+            coverage: u32::from(diff.target_coverage),
+            coverage_label: categories_label(diff.target_coverage),
+        }),
+        comparable: Some(InventoryDiffComparable {
+            materials: materials_comparable,
+            weapons: weapons_comparable,
+            artifacts: artifacts_comparable,
+        }),
+        mora,
+        materials: Some(materials),
+        new_weapons: Some(new_weapons),
+        upgraded_artifacts: Some(upgraded_artifacts),
+        new_artifacts: Some(new_artifacts),
+    }
 }
 
-fn status_json(uid: &str, header: &Header, index: usize) -> Value {
+fn status_projection(uid: &str, header: &Header, index: usize) -> InventoryStatusProjection {
     let time = snapshot_time_from_raw(&header.captured_at);
     let stale = time.as_ref().is_some_and(|time| time.stale);
     let kind = match (index, header.coverage) {
@@ -1016,21 +2398,24 @@ fn status_json(uid: &str, header: &Header, index: usize) -> Value {
         (0, _) => "最新分类快照",
         _ => "历史快照",
     };
-    json!({
-        "index": index,
-        "id": header.id,
-        "capturedDisplay": time.as_ref().map_or_else(|| CaptureTime::format_display(&header.captured_at), |time| time.display.clone()),
-        "capturedRelative": time.as_ref().map(|time| time.relative.clone()),
-        "stale": stale,
-        "sourceLabel": source_label(&header.source),
-        "kind": kind,
-        "coverage": header.coverage,
-        "coverageLabel": categories_label(header.coverage),
-        "uid": uid,
-    })
+    InventoryStatusProjection {
+        index,
+        id: header.id,
+        uid: uid.to_owned(),
+        captured_display: time.as_ref().map_or_else(
+            || CaptureTime::format_display(&header.captured_at),
+            |time| time.display.clone(),
+        ),
+        captured_relative: time.as_ref().map(|time| time.relative.clone()),
+        stale,
+        source_label: source_label(&header.source).to_owned(),
+        kind: kind.to_owned(),
+        coverage: u32::from(header.coverage),
+        coverage_label: categories_label(header.coverage),
+    }
 }
 
-fn history_json(header: &Header, index: usize) -> Value {
+fn history_projection(header: &Header, index: usize) -> InventoryHistoryItem {
     let time = snapshot_time_from_raw(&header.captured_at);
     let display_time = time.as_ref().map_or_else(
         || CaptureTime::format_display(&header.captured_at),
@@ -1045,54 +2430,58 @@ fn history_json(header: &Header, index: usize) -> Value {
             categories_label(header.coverage)
         )
     };
-    json!({
-        "index": index,
-        "id": header.id,
-        "label": label,
-        "capturedDisplay": display_time,
-        "sourceLabel": source,
-        "coverage": header.coverage,
-        "coverageLabel": categories_label(header.coverage),
-        "isLatest": index == 0,
-    })
+    InventoryHistoryItem {
+        index,
+        id: header.id,
+        label,
+        captured_display: display_time,
+        source_label: source.to_owned(),
+        coverage: u32::from(header.coverage),
+        coverage_label: categories_label(header.coverage),
+        is_latest: index == 0,
+    }
 }
 
-fn sync_json(bridge: &InventoryState, profile: &Profile) -> Value {
+fn sync_projection(bridge: &InventoryState, profile: &Profile) -> InventorySyncProjection {
     let matching = profile
         .active_uid
         .as_deref()
         .zip(profile.account.as_ref())
         .filter(|(uid, account)| *uid == account.uid.as_str());
     match matching {
-        None => json!({
-            "available": false,
-            "unavailableText": "当前游戏 UID 与授权账号不一致，无法同步材料。",
-            "running": false,
-            "message": Value::Null,
-        }),
+        None => InventorySyncProjection {
+            available: false,
+            unavailable_text: Some("当前游戏 UID 与授权账号不一致，无法同步材料。".to_owned()),
+            account_uid: None,
+            description: None,
+            running: false,
+            message: None,
+        },
         Some((_, account)) => {
             let state = bridge.sync.borrow();
             let message = state
                 .message
                 .as_ref()
                 .filter(|(uid, _)| uid == &account.uid)
-                .map(|(_, notice)| notice_value(notice));
-            json!({
-                "available": true,
-                "accountUid": account.uid,
-                "description": "",
-                "running": state.running,
-                "message": message,
-            })
+                .map(|(_, notice)| notice.snapshot());
+            InventorySyncProjection {
+                available: true,
+                unavailable_text: None,
+                account_uid: Some(account.uid.clone()),
+                description: Some(String::new()),
+                running: state.running,
+                message,
+            }
         }
     }
 }
 
-fn empty_or_unavailable(message: impl AsRef<str>) -> Value {
-    json!({
-        "available": false,
-        "error": message.as_ref(),
-    })
+fn browse_unavailable(message: impl AsRef<str>) -> InventoryBrowseResponse {
+    InventoryBrowseResponse {
+        available: false,
+        error: Some(message.as_ref().to_owned()),
+        ..InventoryBrowseResponse::default()
+    }
 }
 
 /// Returns whether the bridge has a usable database and its display state.
@@ -1135,39 +2524,33 @@ fn resolve_triage_targets(
         .map_err(|error| format!("无法载入默认配装目标：{error}"))
 }
 
-fn triage_settings_json(settings: TriageSettings) -> Value {
-    json!({
-        "protectFourStar": settings.protect_four_star,
-        "protectHighLevel": settings.protect_high_level,
-        "highLevelMin": settings.high_level_min,
-        "protectEquipped": settings.protect_equipped,
-    })
+fn triage_settings_projection(settings: TriageSettings) -> InventoryTriageSettings {
+    InventoryTriageSettings {
+        protect_four_star: settings.protect_four_star,
+        protect_high_level: settings.protect_high_level,
+        high_level_min: u32::from(settings.high_level_min),
+        protect_equipped: settings.protect_equipped,
+    }
 }
 
 fn parse_triage_settings_update(
     current: TriageSettings,
-    request: &Value,
+    request: &InventoryTriageSettingsUpdate,
 ) -> Result<TriageSettings, String> {
     let mut next = current;
-    if let Some(value) = request.get("protectFourStar") {
-        next.protect_four_star = value
-            .as_bool()
-            .ok_or_else(|| "整理设置格式无效".to_owned())?;
+    if let Some(value) = request.protect_four_star {
+        next.protect_four_star = value;
     }
-    if let Some(value) = request.get("protectHighLevel") {
-        next.protect_high_level = value
-            .as_bool()
-            .ok_or_else(|| "整理设置格式无效".to_owned())?;
+    if let Some(value) = request.protect_high_level {
+        next.protect_high_level = value;
     }
-    if let Some(value) = request.get("protectEquipped") {
-        next.protect_equipped = value
-            .as_bool()
-            .ok_or_else(|| "整理设置格式无效".to_owned())?;
+    if let Some(value) = request.protect_equipped {
+        next.protect_equipped = value;
     }
-    if let Some(value) = request.get("highLevelMin") {
-        let raw = value
-            .as_u64()
-            .and_then(|number| u8::try_from(number).ok())
+    if let Some(value) = request.high_level_min {
+        let raw = u8::try_from(value)
+            .ok()
+            .filter(|value| *value <= 20)
             .ok_or_else(|| "高等级保护阈值需在 0 到 20 之间".to_owned())?;
         next.high_level_min = raw;
     }
@@ -1237,14 +2620,14 @@ fn parse_triage_filter(value: &str) -> Option<TriageCategory> {
     }
 }
 
-fn triage_row_json(
+fn triage_row_projection(
     position: usize,
     index: usize,
     artifact: &artifact_engine::Artifact,
     result: &artifact_engine::TriageResult,
     data: Option<&Data>,
     labels: &TriageLabels,
-) -> Value {
+) -> InventoryTriageRow {
     let category = DisplayCategory::Artifacts;
     let (name, target) = resolved(data, artifact.set_key.as_str(), category);
     let slot_key = artifact.slot.as_key();
@@ -1259,11 +2642,9 @@ fn triage_row_json(
     let rules = result
         .rules
         .iter()
-        .map(|rule| {
-            json!({
-                "kind": rule_kind_key(rule.kind),
-                "text": rule.text,
-            })
+        .map(|rule| InventoryTriageRule {
+            kind: rule_kind_key(rule.kind).to_owned(),
+            text: rule.text.clone(),
         })
         .collect::<Vec<_>>();
     let protected = result.category == TriageCategory::Protected;
@@ -1298,51 +2679,58 @@ fn triage_row_json(
         .as_ref()
         .map(artifact_engine::CharacterKey::as_str);
     let (owner_key, owner_name, owner_icon) = character_projection(data, owner);
-    json!({
-        "position": position,
-        "index": index,
-        "kind": "artifact",
-        "key": artifact.set_key.as_str(),
-        "name": name,
-        "subtitle": format!(
+    let missing_text = target.map_or(Some("暂无对应资料".to_owned()), |_| None);
+    InventoryTriageRow {
+        position,
+        index,
+        kind: "artifact".to_owned(),
+        key: artifact.set_key.as_str().to_owned(),
+        name,
+        subtitle: format!(
             "{} · {} 星 · +{} · {lock_text}",
             engine_slot_label(artifact.slot),
             artifact.rarity,
             artifact.level
         ),
-        "rarity": artifact.rarity,
-        "level": artifact.level,
-        "slotKey": slot_key,
-        "slotLabel": engine_slot_label(artifact.slot),
-        "mainStatText": enhance_main_stat_text(artifact.main_stat.as_key()),
-        "locked": artifact.locked,
-        "equipped": owner_key.is_some(),
-        "ownerKey": owner_key,
-        "ownerName": owner_name,
-        "ownerIcon": owner_icon,
-        "artifact": enhance_artifact_detail_json(artifact),
-        "categoryKey": result.category.key(),
-        "categoryLabel": result.category.label(),
-        "categoryTone": category_tone(result.category),
-        "targetLabel": target_label,
-        "scoreText": score_text,
-        "rules": rules,
-        "icon": icon,
-        "link": link,
-        "missingText": target.map_or(Some("暂无对应资料"), |_| None),
-        "cardTestId": format!("inventory-triage-card-{position}"),
-        "titleTestId": format!("inventory-triage-title-{position}"),
-        "subtitleTestId": format!("inventory-triage-subtitle-{position}"),
-        "rulesTestId": format!("inventory-triage-rules-{position}"),
-        "iconTestId": format!("inventory-triage-icon-{position}"),
-    })
+        rarity: u32::from(artifact.rarity),
+        level: u32::from(artifact.level),
+        slot_key: Some(slot_key.to_owned()),
+        slot_label: Some(engine_slot_label(artifact.slot).to_owned()),
+        set_key: Some(artifact.set_key.as_str().to_owned()),
+        main_stat_text: Some(enhance_main_stat_text(artifact.main_stat.as_key())),
+        locked: artifact.locked,
+        equipped: owner_key.is_some(),
+        owner_key,
+        owner_name,
+        owner_icon,
+        artifact: Some(enhance_artifact_detail_projection(artifact)),
+        category_key: result.category.key().to_owned(),
+        category_label: result.category.label().to_owned(),
+        category_tone: category_tone(result.category).to_owned(),
+        target_label,
+        score_text,
+        rules,
+        icon,
+        link,
+        missing_text,
+        card_test_id: format!("inventory-triage-card-{position}"),
+        title_test_id: format!("inventory-triage-title-{position}"),
+        subtitle_test_id: format!("inventory-triage-subtitle-{position}"),
+        rules_test_id: format!("inventory-triage-rules-{position}"),
+        icon_test_id: format!("inventory-triage-icon-{position}"),
+    }
 }
 
-fn filter_targets_json(
+struct FilterTargetsProjection {
+    items: Vec<InventoryFilterTarget>,
+    text: String,
+}
+
+fn filter_targets_projection(
     targets: &[artifact_engine::builds::filters::FilterTarget],
     labels: &TriageLabels,
     data: Option<&Data>,
-) -> Value {
+) -> FilterTargetsProjection {
     let label_for = |target: &artifact_engine::builds::filters::FilterTarget| {
         let fallback = labels.character_name(&target.character_key);
         let character_name = data
@@ -1355,7 +2743,7 @@ fn filter_targets_json(
                 .map(|entry| data.name(entry).to_owned())
             })
             .unwrap_or(fallback);
-        (character_name, purpose_label(&target.purpose))
+        (character_name, purpose_label(&target.purpose).clone())
     };
     let items = targets
         .iter()
@@ -1363,36 +2751,37 @@ fn filter_targets_json(
             let (character_name, role) = label_for(target);
             let label = format!("{character_name}·{role}");
             let icon = character_icon_for_key(data, target.character_key.as_str());
-            json!({
-                "targetId": target.target_id,
-                "label": label,
-                "priority": target.priority,
-                "characterKey": target.character_key.as_str(),
-                "characterName": character_name,
-                "purpose": target.purpose,
-                "purposeLabel": role,
-                "icon": icon,
-            })
+            InventoryFilterTarget {
+                target_id: target.target_id.clone(),
+                label,
+                priority: target.priority,
+                character_key: Some(target.character_key.as_str().to_owned()),
+                character_name: Some(character_name),
+                purpose: Some(target.purpose.clone()),
+                purpose_label: Some(role),
+                icon,
+            }
         })
         .collect::<Vec<_>>();
     let text = items
         .iter()
-        .filter_map(|item| item["label"].as_str())
+        .map(|item| item.label.as_str())
         .collect::<Vec<_>>()
         .join("、");
-    json!({ "items": items, "text": text })
+    FilterTargetsProjection { items, text }
 }
 
-fn filters_json(plan: &FilterPlan, labels: &TriageLabels, data: Option<&Data>) -> Value {
+fn filters_projection(
+    plan: &FilterPlan,
+    labels: &TriageLabels,
+    data: Option<&Data>,
+) -> InventoryFilterProjection {
     let sets = plan
         .sets
         .iter()
         .enumerate()
         .map(|(set_position, set)| {
-            let set_key = set
-                .set_key
-                .as_ref()
-                .map(|key| key.as_str().to_owned());
+            let set_key = set.set_key.as_ref().map(|key| key.as_str().to_owned());
             let set_label = set
                 .set_key
                 .as_ref()
@@ -1400,9 +2789,9 @@ fn filters_json(plan: &FilterPlan, labels: &TriageLabels, data: Option<&Data>) -
             let set_target = set_key
                 .as_deref()
                 .and_then(|key| resolve_entry(data, key, DisplayCategory::Artifacts));
-            let set_icon = set_key.as_deref().and_then(|key| {
-                icon_projection(data, set_target, "artifact", key, Some("flower"))
-            });
+            let set_icon = set_key
+                .as_deref()
+                .and_then(|key| icon_projection(data, set_target, "artifact", key, Some("flower")));
             let set_rarity = data
                 .zip(set_target)
                 .and_then(|(data, entry)| data.artifact_set(entry))
@@ -1410,13 +2799,7 @@ fn filters_json(plan: &FilterPlan, labels: &TriageLabels, data: Option<&Data>) -
                 .unwrap_or(5);
             let slot_icon = |slot_key: &str| {
                 set_key.as_deref().and_then(|key| {
-                    icon_projection(
-                        data,
-                        set_target,
-                        "artifact",
-                        key,
-                        Some(slot_key),
-                    )
+                    icon_projection(data, set_target, "artifact", key, Some(slot_key))
                 })
             };
             let slots = set
@@ -1427,52 +2810,54 @@ fn filters_json(plan: &FilterPlan, labels: &TriageLabels, data: Option<&Data>) -
                     let main_stats = slot
                         .main_stats
                         .iter()
-                        .map(|stat| engine_stat_label(*stat))
+                        .map(|stat| engine_stat_label(*stat).to_owned())
                         .collect::<Vec<_>>();
                     let key_substats = slot
                         .key_substats
                         .iter()
-                        .map(|stat| engine_stat_label(*stat))
+                        .map(|stat| engine_stat_label(*stat).to_owned())
                         .collect::<Vec<_>>();
-                    let target_projection = filter_targets_json(&slot.targets, labels, data);
+                    let target_projection = filter_targets_projection(&slot.targets, labels, data);
                     let substat_text = if key_substats.is_empty() {
                         "关键副词条：无".to_owned()
                     } else {
                         format!("关键副词条：{}", key_substats.join("、"))
                     };
                     let slot_key = slot.slot.as_key();
-                    json!({
-                        "slotKey": slot_key,
-                        "slotLabel": engine_slot_label(slot.slot),
-                        "slotIcon": slot_icon(slot_key),
-                        "mainStats": main_stats,
-                        "keySubstats": key_substats,
-                        "mainText": format!("主词条：{}", main_stats.join(" / ")),
-                        "substatText": substat_text,
-                        "targetsText": format!("适用角色：{}", target_projection["text"].as_str().unwrap_or_default()),
-                        "targets": target_projection["items"],
-                        "cardTestId": format!("inventory-filter-slot-{set_position}-{slot_position}"),
-                    })
+                    InventoryFilterSlot {
+                        slot_key: slot_key.to_owned(),
+                        slot_label: engine_slot_label(slot.slot).to_owned(),
+                        slot_icon: slot_icon(slot_key),
+                        main_stats: main_stats.clone(),
+                        key_substats,
+                        main_text: format!("主词条：{}", main_stats.join(" / ")),
+                        substat_text,
+                        targets_text: format!("适用角色：{}", target_projection.text),
+                        targets: target_projection.items,
+                        card_test_id: format!(
+                            "inventory-filter-slot-{set_position}-{slot_position}"
+                        ),
+                    }
                 })
                 .collect::<Vec<_>>();
-            let set_targets = filter_targets_json(&set.targets, labels, data);
-            json!({
-                "setKey": set_key,
-                "setLabel": set_label,
-                "setRarity": set_rarity,
-                "setIcon": set_icon,
-                "slots": slots,
-                "targets": set_targets["items"],
-                "targetsText": format!("适用角色：{}", set_targets["text"].as_str().unwrap_or_default()),
-                "cardTestId": format!("inventory-filter-set-{set_position}"),
-            })
+            let set_targets = filter_targets_projection(&set.targets, labels, data);
+            InventoryFilterSet {
+                set_key,
+                set_label,
+                set_rarity: Some(u32::from(set_rarity)),
+                set_icon,
+                slots,
+                targets_text: format!("适用角色：{}", set_targets.text),
+                targets: set_targets.items,
+                card_test_id: format!("inventory-filter-set-{set_position}"),
+            }
         })
         .collect::<Vec<_>>();
-    json!({
-        "targetCount": plan.target_count,
-        "clauseCount": plan.clause_count,
-        "sets": sets,
-    })
+    InventoryFilterProjection {
+        target_count: plan.target_count,
+        clause_count: plan.clause_count,
+        sets,
+    }
 }
 
 fn build_analysis_projection(
@@ -1483,7 +2868,7 @@ fn build_analysis_projection(
     page: usize,
     labels: &TriageLabels,
     data: Option<&Data>,
-) -> Value {
+) -> InventoryArtifactAnalysisResponse {
     let summary = entry.report.summary;
     let summary_options = [
         ("all", "全部", summary.total),
@@ -1510,11 +2895,15 @@ fn build_analysis_projection(
         ),
     ]
     .into_iter()
-    .map(|(key, label, count)| json!({ "key": key, "label": label, "count": count }))
+    .map(|(key, label, count)| InventoryTriageSummaryOption {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        count,
+    })
     .collect::<Vec<_>>();
 
     let triage = if view == "filters" {
-        Value::Null
+        None
     } else {
         let filter_category = parse_triage_filter(filter);
         let matched = entry
@@ -1534,7 +2923,7 @@ fn build_analysis_projection(
             .iter()
             .enumerate()
             .map(|(offset, (index, (result, artifact)))| {
-                triage_row_json(
+                triage_row_projection(
                     window.start + offset,
                     *index,
                     artifact,
@@ -1544,29 +2933,30 @@ fn build_analysis_projection(
                 )
             })
             .collect::<Vec<_>>();
-        json!({
-            "filter": filter,
-            "total": total,
-            "page": window.index,
-            "pageCount": window.pages,
-            "pageSize": PAGE_SIZE,
-            "rows": rows,
+        Some(InventoryTriagePage {
+            filter: filter.to_owned(),
+            total,
+            page: window.index,
+            page_count: window.pages,
+            page_size: PAGE_SIZE,
+            rows,
         })
     };
     let filters = if view == "filters" {
-        filters_json(&entry.filters, labels, data)
+        Some(filters_projection(&entry.filters, labels, data))
     } else {
-        Value::Null
+        None
     };
-    json!({
-        "available": true,
-        "uid": entry.uid,
-        "selectedIndex": resolved_index,
-        "summary": summary_options,
-        "settings": triage_settings_json(entry.settings),
-        "triage": triage,
-        "filters": filters,
-    })
+    InventoryArtifactAnalysisResponse {
+        available: true,
+        error: None,
+        uid: Some(entry.uid.clone()),
+        selected_index: Some(resolved_index),
+        summary: Some(summary_options),
+        settings: Some(triage_settings_projection(entry.settings)),
+        triage,
+        filters,
+    }
 }
 
 fn target_display_label(
@@ -1604,7 +2994,9 @@ fn enhance_main_stat_text(key: &str) -> String {
     }
 }
 
-fn enhance_artifact_detail_json(artifact: &artifact_engine::Artifact) -> Value {
+fn enhance_artifact_detail_projection(
+    artifact: &artifact_engine::Artifact,
+) -> InventoryArtifactDetail {
     let substats = artifact
         .substats
         .iter()
@@ -1613,18 +3005,19 @@ fn enhance_artifact_detail_json(artifact: &artifact_engine::Artifact) -> Value {
             let key = stat.key.as_key();
             let label = stat_label(key);
             let value = artifact_value_text(key, stat.value);
-            let growth_count = (!stat.rolls.is_empty()).then_some(stat.rolls.len());
+            let growth_count =
+                (!stat.rolls.is_empty()).then(|| u32::try_from(stat.rolls.len()).unwrap_or(0));
             let text = match growth_count {
                 Some(count) => format!("{label} {value} · 成长 {count} 次"),
                 None => format!("{label} {value}"),
             };
-            json!({
-                "key": key,
-                "label": label,
-                "value": value,
-                "growthCount": growth_count,
-                "text": text,
-            })
+            InventoryArtifactSubstatDetail {
+                key: key.to_owned(),
+                label: label.to_owned(),
+                value,
+                growth_count,
+                text,
+            }
         })
         .collect::<Vec<_>>();
     let unactivated = artifact
@@ -1640,49 +3033,45 @@ fn enhance_artifact_detail_json(artifact: &artifact_engine::Artifact) -> Value {
             } else {
                 format!("待激活 {label}")
             };
-            json!({
-                "key": key,
-                "label": label,
-                "value": value,
-                "growthCount": Value::Null,
-                "text": text,
-            })
+            InventoryArtifactSubstatDetail {
+                key: key.to_owned(),
+                label: label.to_owned(),
+                value,
+                growth_count: None,
+                text,
+            }
         })
         .collect::<Vec<_>>();
     let state = artifact.upgrade_state();
     let initial_label = state
         .exact_rolls
         .then(|| format!("初始 {} 词条", state.initial_substat_count));
-    json!({
-        "initialLabel": initial_label,
-        "substats": substats,
-        "unactivated": unactivated,
-    })
+    InventoryArtifactDetail {
+        initial_label,
+        substats,
+        unactivated,
+    }
 }
 
-fn parse_enhance_target(request: &Value) -> Option<String> {
-    request
-        .get("targetId")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && *value != "all")
-        .map(str::to_owned)
+fn parse_enhance_target(request: &InventoryEnhanceRequest) -> Option<String> {
+    let value = request.target_id.trim();
+    (!value.is_empty() && value != "all").then(|| value.to_owned())
 }
 
-fn parse_enhance_sort(request: &Value) -> EnhanceSort {
-    match request.get("sort").and_then(Value::as_str) {
-        Some("probability") => EnhanceSort::Probability,
+fn parse_enhance_sort(request: &InventoryEnhanceRequest) -> EnhanceSort {
+    match request.sort.as_str() {
+        "probability" => EnhanceSort::Probability,
         _ => EnhanceSort::ExpectedGain,
     }
 }
 
-fn parse_excluded_ids(request: &Value) -> std::collections::BTreeSet<artifact_engine::ArtifactId> {
+fn parse_excluded_ids(
+    request: &InventoryEnhanceRequest,
+) -> std::collections::BTreeSet<artifact_engine::ArtifactId> {
     let mut excluded = std::collections::BTreeSet::new();
-    if let Some(items) = request.get("excludedIds").and_then(Value::as_array) {
-        for raw in items.iter().filter_map(Value::as_str) {
-            if let Ok(id) = artifact_engine::ArtifactId::new(raw) {
-                excluded.insert(id);
-            }
+    for raw in &request.excluded_ids {
+        if let Ok(id) = artifact_engine::ArtifactId::new(raw) {
+            excluded.insert(id);
         }
     }
     excluded
@@ -1695,18 +3084,14 @@ fn parse_excluded_ids(request: &Value) -> std::collections::BTreeSet<artifact_en
 fn build_enhance_projection(
     entry: &CachedEnhancement,
     resolved_index: usize,
-    request: &Value,
+    request: &InventoryEnhanceRequest,
     labels: &TriageLabels,
     data: Option<&Data>,
-) -> Value {
+) -> InventoryEnhanceResponse {
     let target_id = parse_enhance_target(request);
     let sort = parse_enhance_sort(request);
     let excluded_ids = parse_excluded_ids(request);
-    let page = request
-        .get("page")
-        .and_then(Value::as_u64)
-        .and_then(|value| usize::try_from(value).ok())
-        .unwrap_or(0);
+    let page = request.page;
     let query = EnhanceQuery {
         target_id: target_id.clone(),
         sort,
@@ -1733,18 +3118,18 @@ fn build_enhance_projection(
                 })
                 .count();
             let character_name = labels.character_name(&summary.character_key);
-            json!({
-                "targetId": summary.target_id,
-                "label": target_display_label(labels, summary),
-                "characterKey": summary.character_key.as_str(),
-                "characterName": character_name,
-                "icon": character_icon_for_key(data, summary.character_key.as_str()),
-                "purpose": summary.purpose,
-                "priority": summary.priority,
-                "baselineAvailable": summary.baseline_available,
-                "baselineScore": summary.baseline_score,
-                "count": count,
-            })
+            InventoryEnhanceTarget {
+                target_id: summary.target_id.clone(),
+                label: target_display_label(labels, summary),
+                character_key: summary.character_key.as_str().to_owned(),
+                character_name: Some(character_name),
+                icon: character_icon_for_key(data, summary.character_key.as_str()),
+                purpose: summary.purpose.clone(),
+                priority: summary.priority,
+                baseline_available: summary.baseline_available,
+                baseline_score: summary.baseline_score,
+                count,
+            }
         })
         .collect::<Vec<_>>();
     let rows_start = page_result.page.saturating_mul(page_result.page_size);
@@ -1774,12 +3159,14 @@ fn build_enhance_projection(
                 .and_then(|artifact| artifact.location.as_ref())
                 .map(artifact_engine::CharacterKey::as_str);
             let (owner_key, owner_name, owner_icon) = character_projection(data, owner);
-            let target_character_key = prediction.map(|item| item.character_key.as_str().to_owned());
+            let target_character_key =
+                prediction.map(|item| item.character_key.as_str().to_owned());
             let target_character_name =
                 prediction.map(|item| labels.character_name(&item.character_key));
             let target_icon = prediction
                 .and_then(|item| character_icon_for_key(data, item.character_key.as_str()));
-            let (name, target_entry) = resolved(data, candidate.set_key.as_str(), DisplayCategory::Artifacts);
+            let (name, target_entry) =
+                resolved(data, candidate.set_key.as_str(), DisplayCategory::Artifacts);
             let icon = icon_projection(
                 data,
                 target_entry,
@@ -1788,16 +3175,15 @@ fn build_enhance_projection(
                 Some(candidate.slot.as_key()),
             );
             let link = link_projection(data, target_entry, "artifact", source_index);
-            let detail = source_artifact.map(enhance_artifact_detail_json);
+            let detail = source_artifact.map(enhance_artifact_detail_projection);
             let target_labels: Vec<String> = candidate
                 .predictions
                 .iter()
                 .map(|item| prediction_display_label(labels, item))
                 .collect();
             let primary_label = prediction.map(|item| prediction_display_label(labels, item));
-            let other_labels: Vec<String> = primary_label.as_ref().map_or_else(
-                Vec::new,
-                |primary| {
+            let other_labels: Vec<String> =
+                primary_label.as_ref().map_or_else(Vec::new, |primary| {
                     let mut others = Vec::new();
                     let mut seen = std::collections::BTreeSet::new();
                     seen.insert(primary.clone());
@@ -1808,83 +3194,87 @@ fn build_enhance_projection(
                         }
                     }
                     others
-                },
-            );
-            let mut value = json!({
-                "position": position,
-                "index": source_index,
-                "artifactId": candidate.artifact_id.as_str(),
-                "kind": "artifact",
-                "key": candidate.set_key.as_str(),
-                "name": name,
-                "subtitle": format!(
+                });
+            let missing_text = target_entry.map_or(Some("暂无对应资料".to_owned()), |_| None);
+            InventoryEnhanceRow {
+                position,
+                index: source_index,
+                artifact_id: candidate.artifact_id.as_str().to_owned(),
+                kind: "artifact".to_owned(),
+                key: candidate.set_key.as_str().to_owned(),
+                name,
+                subtitle: format!(
                     "{} · {} 星 · +{}",
                     engine_slot_label(candidate.slot),
                     candidate.rarity,
                     candidate.level
                 ),
-                "rarity": candidate.rarity,
-                "level": candidate.level,
-                "slotLabel": engine_slot_label(candidate.slot),
-                "mainStatText": format!("主词条 {}", enhance_main_stat_text(candidate.main_stat.as_key())),
-                "nextCheckpoint": candidate.next_checkpoint,
-                "maxLevel": candidate.max_level,
-                "exactRolls": candidate.exact_rolls,
-                "missingRolls": candidate.missing_rolls,
-                "starter": prediction.is_some_and(|item| !item.baseline_available),
-                "improvementProbability": prediction.and_then(|item| item.improvement_probability),
-                "expectedPositiveGain": prediction.and_then(|item| item.expected_positive_gain),
-                "starterProbability": prediction.and_then(|item| item.starter_probability),
-                "starterThreshold": prediction.map(|item| item.starter_threshold),
-                "maxGain": prediction.map_or(0.0, |item| item.max_gain),
-                "targetLabel": primary_label,
-                "otherTargetLabels": other_labels,
-                "targetLabels": target_labels,
-                "artifact": detail,
-                "icon": icon,
-                "link": link,
-                "missingText": target_entry.map_or(Some("暂无对应资料"), |_| None),
-                "cardTestId": format!("inventory-enhance-card-{position}"),
-                "titleTestId": format!("inventory-enhance-title-{position}"),
-                "subtitleTestId": format!("inventory-enhance-subtitle-{position}"),
-                "probabilityTestId": format!("inventory-enhance-chance-{position}"),
-                "gainTestId": format!("inventory-enhance-gain-{position}"),
-                "checkpointTestId": format!("inventory-enhance-checkpoint-{position}"),
-                "targetsTestId": format!("inventory-enhance-targets-{position}"),
-                "removeTestId": format!("inventory-enhance-remove-{position}"),
-                "iconTestId": format!("inventory-enhance-icon-{position}"),
-            });
-            if let Value::Object(map) = &mut value {
-                map.insert("slotKey".into(), json!(candidate.slot.as_key()));
-                map.insert("locked".into(), json!(source_artifact.is_some_and(|artifact| artifact.locked)));
-                map.insert("equipped".into(), json!(owner_key.is_some()));
-                map.insert("ownerKey".into(), json!(owner_key));
-                map.insert("ownerName".into(), json!(owner_name));
-                map.insert("ownerIcon".into(), json!(owner_icon));
-                map.insert("targetCharacterKey".into(), json!(target_character_key));
-                map.insert("targetCharacterName".into(), json!(target_character_name));
-                map.insert("targetIcon".into(), json!(target_icon));
+                rarity: u32::from(candidate.rarity),
+                level: u32::from(candidate.level),
+                slot_key: Some(candidate.slot.as_key().to_owned()),
+                slot_label: engine_slot_label(candidate.slot).to_owned(),
+                main_stat_text: format!(
+                    "主词条 {}",
+                    enhance_main_stat_text(candidate.main_stat.as_key())
+                ),
+                locked: source_artifact.is_some_and(|artifact| artifact.locked),
+                equipped: owner_key.is_some(),
+                owner_key,
+                owner_name,
+                owner_icon,
+                target_character_key,
+                target_character_name,
+                target_icon,
+                next_checkpoint: u32::from(candidate.next_checkpoint),
+                max_level: u32::from(candidate.max_level),
+                exact_rolls: candidate.exact_rolls,
+                missing_rolls: candidate.missing_rolls,
+                starter: prediction.is_some_and(|item| !item.baseline_available),
+                improvement_probability: prediction.and_then(|item| item.improvement_probability),
+                expected_positive_gain: prediction.and_then(|item| item.expected_positive_gain),
+                starter_probability: prediction.and_then(|item| item.starter_probability),
+                starter_threshold: prediction.map(|item| item.starter_threshold),
+                max_gain: prediction.map_or(0.0, |item| item.max_gain),
+                target_label: primary_label,
+                other_target_labels: other_labels,
+                target_labels,
+                artifact: detail,
+                icon,
+                link,
+                missing_text,
+                card_test_id: format!("inventory-enhance-card-{position}"),
+                title_test_id: format!("inventory-enhance-title-{position}"),
+                subtitle_test_id: format!("inventory-enhance-subtitle-{position}"),
+                probability_test_id: format!("inventory-enhance-chance-{position}"),
+                gain_test_id: format!("inventory-enhance-gain-{position}"),
+                checkpoint_test_id: format!("inventory-enhance-checkpoint-{position}"),
+                targets_test_id: format!("inventory-enhance-targets-{position}"),
+                remove_test_id: format!("inventory-enhance-remove-{position}"),
+                icon_test_id: format!("inventory-enhance-icon-{position}"),
             }
-            value
         })
         .collect::<Vec<_>>();
-    json!({
-        "available": true,
-        "uid": entry.uid,
-        "selectedIndex": resolved_index,
-        "targetId": target_id.unwrap_or_else(|| "all".to_owned()),
-        "sort": match sort {
-            EnhanceSort::ExpectedGain => "expectedGain",
-            EnhanceSort::Probability => "probability",
-        },
-        "targets": targets,
-        "total": page_result.total,
-        "page": page_result.page,
-        "pageCount": page_result.page_count,
-        "pageSize": page_result.page_size,
-        "excludedCount": page_result.excluded_count,
-        "rows": rows,
-    })
+    InventoryEnhanceResponse {
+        available: true,
+        error: None,
+        uid: Some(entry.uid.clone()),
+        selected_index: Some(resolved_index),
+        target_id: Some(target_id.unwrap_or_else(|| "all".to_owned())),
+        sort: Some(
+            match sort {
+                EnhanceSort::ExpectedGain => "expectedGain",
+                EnhanceSort::Probability => "probability",
+            }
+            .to_owned(),
+        ),
+        targets: Some(targets),
+        total: Some(page_result.total),
+        page: Some(page_result.page),
+        page_count: Some(page_result.page_count),
+        page_size: Some(page_result.page_size),
+        excluded_count: Some(page_result.excluded_count),
+        rows: Some(rows),
+    }
 }
 
 async fn run_blocking<T: Send + 'static>(
@@ -1908,17 +3298,26 @@ async fn run_blocking<T: Send + 'static>(
         .map_err(|error| format!("后台分析任务中断：{error}"))
 }
 
-fn analysis_error(message: impl AsRef<str>) -> Value {
-    json!({
-        "available": true,
-        "error": message.as_ref(),
-    })
+fn analysis_triage_error(message: impl AsRef<str>) -> InventoryArtifactAnalysisResponse {
+    InventoryArtifactAnalysisResponse {
+        available: true,
+        error: Some(message.as_ref().to_owned()),
+        ..InventoryArtifactAnalysisResponse::default()
+    }
+}
+
+fn analysis_enhance_error(message: impl AsRef<str>) -> InventoryEnhanceResponse {
+    InventoryEnhanceResponse {
+        available: true,
+        error: Some(message.as_ref().to_owned()),
+        ..InventoryEnhanceResponse::default()
+    }
 }
 
 #[module]
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "native module functions take JsValue arguments by value"
+    reason = "native module contract methods receive typed request structures by value from TSX"
 )]
 impl InventoryBridge {
     /// Projects the current inventory snapshot page, history page and sync state.
@@ -1927,48 +3326,46 @@ impl InventoryBridge {
         clippy::too_many_lines,
         reason = "one projection keeps validation, history, filtering, rows and sync state together"
     )]
-    pub fn browse(request: Value) -> Value {
+    pub(crate) fn browse(request: InventoryBrowseRequest) -> InventoryBrowseResponse {
         let bridge = bridge();
         #[cfg(feature = "fixture")]
         bridge.observers.inventory_browse();
         if let Some(error) = snapshot_error(&bridge) {
-            return empty_or_unavailable(error);
+            return browse_unavailable(error);
         }
         let Ok(db) = bridge.db.clone() else {
-            return empty_or_unavailable("背包数据服务尚未就绪");
+            return browse_unavailable("背包数据服务尚未就绪");
         };
         let profile = match db.load_profile() {
             Ok(profile) => profile,
             Err(error) => {
-                return empty_or_unavailable(format!("无法读取本机数据：{}", local_db(&error)));
+                return browse_unavailable(format!("无法读取本机数据：{}", local_db(&error)));
             }
         };
         let Some(uid) = profile.active_uid.clone() else {
-            return json!({
-                "available": true,
-                "uid": Value::Null,
-                "sync": sync_json(&bridge, &profile),
-            });
+            return InventoryBrowseResponse {
+                available: true,
+                uid: None,
+                sync: Some(sync_projection(&bridge, &profile)),
+                ..InventoryBrowseResponse::default()
+            };
         };
         let history = match store::list(&db, &uid) {
             Ok(history) => history,
             Err(error) => {
-                return json!({
-                    "available": true,
-                    "uid": uid,
-                    "historyTotal": 0,
-                    "hasHistory": false,
-                    "error": format!("无法读取背包快照：{}", local_db(&error)),
-                    "sync": sync_json(&bridge, &profile),
-                });
+                return InventoryBrowseResponse {
+                    available: true,
+                    uid: Some(uid),
+                    history_total: Some(0),
+                    has_history: Some(false),
+                    error: Some(format!("无法读取背包快照：{}", local_db(&error))),
+                    sync: Some(sync_projection(&bridge, &profile)),
+                    ..InventoryBrowseResponse::default()
+                };
             }
         };
         let history_total = history.len();
-        let requested_history_page = request
-            .get("historyPage")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0);
+        let requested_history_page = request.history_page;
         let history_window =
             PageWindow::new(history_total, HISTORY_PAGE_SIZE, requested_history_page);
         let history_page = history_window.index;
@@ -1978,48 +3375,44 @@ impl InventoryBridge {
             .enumerate()
             .skip(history_window.start)
             .take(history_window.end - history_window.start)
-            .map(|(index, header)| history_json(header, index))
+            .map(|(index, header)| history_projection(header, index))
             .collect::<Vec<_>>();
-        let category = parse_category(
-            request
-                .get("category")
-                .and_then(Value::as_str)
-                .unwrap_or("weapons"),
-        );
+        let category = parse_category(if request.category.is_empty() {
+            "weapons"
+        } else {
+            &request.category
+        });
         let order = parse_order(
-            request
-                .get("order")
-                .and_then(Value::as_str)
-                .unwrap_or("rarity"),
+            if request.order.is_empty() {
+                "rarity"
+            } else {
+                &request.order
+            },
             category,
         );
-        let selected_index = request
-            .get("selectedIndex")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0)
-            .min(history_total.saturating_sub(1));
-        let history_window = json!({
-            "page": history_page,
-            "pageCount": history_pages,
-            "pageSize": HISTORY_PAGE_SIZE,
-            "total": history_total,
-            "status": format!("第 {} / {} 页", history_page + 1, history_pages),
-            "items": history_items,
-        });
+        let selected_index = request.selected_index.min(history_total.saturating_sub(1));
+        let history_window = InventoryHistoryPage {
+            page: history_page,
+            page_count: history_pages,
+            page_size: HISTORY_PAGE_SIZE,
+            total: history_total,
+            status: format!("第 {} / {} 页", history_page + 1, history_pages),
+            items: history_items,
+        };
         if history_total == 0 {
-            return json!({
-                "available": true,
-                "uid": uid,
-                "hasHistory": false,
-                "historyTotal": 0,
-                "history": history_window,
-                "category": category.key(),
-                "orders": category.orders_json(),
-                "order": order.key(),
-                "exportSummary": Value::Null,
-                "sync": sync_json(&bridge, &profile),
-            });
+            return InventoryBrowseResponse {
+                available: true,
+                uid: Some(uid),
+                has_history: Some(false),
+                history_total: Some(0),
+                history: Some(history_window),
+                category: Some(category.key().to_owned()),
+                orders: Some(category.orders_projection()),
+                order: Some(order.key().to_owned()),
+                export_summary: None,
+                sync: Some(sync_projection(&bridge, &profile)),
+                ..InventoryBrowseResponse::default()
+            };
         }
         let bit = category.bit();
         let selected_header = if selected_index == 0 {
@@ -2033,58 +3426,61 @@ impl InventoryBridge {
                 .map(|header| (header, selected_index))
         };
         let Some((header, resolved_index)) = selected_header else {
-            return json!({
-                "available": true,
-                "uid": uid,
-                "hasHistory": true,
-                "historyTotal": history_total,
-                "history": history_window,
-                "category": category.key(),
-                "orders": category.orders_json(),
-                "order": order.key(),
-                "selectedIndex": selected_index,
-                "categoryRecordsMissing": true,
-                "missingText": format!("{}记录尚未采集", category.label()),
-                "exportSummary": export_summary_json(&db, &uid),
-                "sync": sync_json(&bridge, &profile),
-            });
+            return InventoryBrowseResponse {
+                available: true,
+                uid: Some(uid.clone()),
+                has_history: Some(true),
+                history_total: Some(history_total),
+                history: Some(history_window),
+                category: Some(category.key().to_owned()),
+                orders: Some(category.orders_projection()),
+                order: Some(order.key().to_owned()),
+                selected_index: Some(selected_index),
+                category_records_missing: Some(true),
+                missing_text: Some(format!("{}记录尚未采集", category.label())),
+                export_summary: export_summary_projection(&db, &uid),
+                sync: Some(sync_projection(&bridge, &profile)),
+                ..InventoryBrowseResponse::default()
+            };
         };
-        let status = status_json(&uid, header, resolved_index);
+        let status = status_projection(&uid, header, resolved_index);
         if header.coverage & bit == 0 {
-            return json!({
-                "available": true,
-                "uid": uid,
-                "hasHistory": true,
-                "historyTotal": history_total,
-                "history": history_window,
-                "category": category.key(),
-                "orders": category.orders_json(),
-                "order": order.key(),
-                "selectedIndex": resolved_index,
-                "status": status,
-                "missingText": format!("此旧快照未包含{}记录", category.label()),
-                "exportSummary": export_summary_json(&db, &uid),
-                "sync": sync_json(&bridge, &profile),
-            });
+            return InventoryBrowseResponse {
+                available: true,
+                uid: Some(uid.clone()),
+                has_history: Some(true),
+                history_total: Some(history_total),
+                history: Some(history_window),
+                category: Some(category.key().to_owned()),
+                orders: Some(category.orders_projection()),
+                order: Some(order.key().to_owned()),
+                selected_index: Some(resolved_index),
+                status: Some(status),
+                missing_text: Some(format!("此旧快照未包含{}记录", category.label())),
+                export_summary: export_summary_projection(&db, &uid),
+                sync: Some(sync_projection(&bridge, &profile)),
+                ..InventoryBrowseResponse::default()
+            };
         }
         let inventory = match store::read(&db, &uid, header.id) {
             Ok(inventory) => inventory,
             Err(error) => {
-                return json!({
-                    "available": true,
-                    "uid": uid,
-                    "hasHistory": true,
-                    "historyTotal": history_total,
-                    "history": history_window,
-                    "category": category.key(),
-                    "orders": category.orders_json(),
-                    "order": order.key(),
-                    "selectedIndex": resolved_index,
-                    "status": status,
-                    "error": format!("无法读取背包快照：{}", local_db(&error)),
-                    "exportSummary": export_summary_json(&db, &uid),
-                    "sync": sync_json(&bridge, &profile),
-                });
+                return InventoryBrowseResponse {
+                    available: true,
+                    uid: Some(uid.clone()),
+                    has_history: Some(true),
+                    history_total: Some(history_total),
+                    history: Some(history_window),
+                    category: Some(category.key().to_owned()),
+                    orders: Some(category.orders_projection()),
+                    order: Some(order.key().to_owned()),
+                    selected_index: Some(resolved_index),
+                    status: Some(status),
+                    error: Some(format!("无法读取背包快照：{}", local_db(&error))),
+                    export_summary: export_summary_projection(&db, &uid),
+                    sync: Some(sync_projection(&bridge, &profile)),
+                    ..InventoryBrowseResponse::default()
+                };
             }
         };
         let data = bridge
@@ -2097,12 +3493,7 @@ impl InventoryBridge {
         } else {
             Vec::new()
         };
-        let query = request
-            .get("query")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
+        let query = request.query.trim().to_owned();
         let filters = BrowseFilters::from_request(&request);
         let mut indices = rows
             .iter()
@@ -2113,16 +3504,10 @@ impl InventoryBridge {
         sort_rows(&mut indices, &rows, order);
         let total = indices.len();
         let page_size = request
-            .get("pageSize")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
+            .page_size
             .unwrap_or(PAGE_SIZE)
             .clamp(1, MAX_PAGE_SIZE);
-        let requested_page = request
-            .get("page")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0);
+        let requested_page = request.page;
         let window = PageWindow::new(total, page_size, requested_page);
         let page = window.index;
         let page_count = window.pages;
@@ -2131,11 +3516,11 @@ impl InventoryBridge {
             .unwrap_or(&[])
             .iter()
             .enumerate()
-            .map(|(offset, &index)| row_json(&rows[index], window.start + offset))
+            .map(|(offset, &index)| row_projection(&rows[index], window.start + offset))
             .collect::<Vec<_>>();
         let no_match = !query.is_empty() || filters.is_active();
         let empty_kind = if total == 0 {
-            Some(if no_match { "no-match" } else { "no-records" })
+            Some(if no_match { "no-match" } else { "no-records" }.to_owned())
         } else {
             None
         };
@@ -2160,31 +3545,32 @@ impl InventoryBridge {
                 order.label()
             ))
         };
-        json!({
-            "available": true,
-            "uid": uid,
-            "hasHistory": true,
-            "historyTotal": history_total,
-            "history": history_window,
-            "category": category.key(),
-            "categoryLabel": category.label(),
-            "orders": category.orders_json(),
-            "order": order.key(),
-            "selectedIndex": resolved_index,
-            "status": status,
-            "summary": summary,
-            "total": total,
-            "page": page,
-            "pageCount": page_count,
-            "pageSize": page_size,
-            "rows": page_rows,
-            "setOptions": set_options,
-            "emptyKind": empty_kind,
-            "emptyTitle": empty_title,
-            "emptyMessage": Value::Null,
-            "exportSummary": export_summary_json(&db, &uid),
-            "sync": sync_json(&bridge, &profile),
-        })
+        InventoryBrowseResponse {
+            available: true,
+            uid: Some(uid.clone()),
+            has_history: Some(true),
+            history_total: Some(history_total),
+            history: Some(history_window),
+            category: Some(category.key().to_owned()),
+            category_label: Some(category.label().to_owned()),
+            orders: Some(category.orders_projection()),
+            order: Some(order.key().to_owned()),
+            selected_index: Some(resolved_index),
+            status: Some(status),
+            summary,
+            total: Some(total),
+            page: Some(page),
+            page_count: Some(page_count),
+            page_size: Some(page_size),
+            rows: Some(page_rows),
+            set_options: Some(set_options),
+            empty_kind,
+            empty_title,
+            empty_message: None,
+            export_summary: export_summary_projection(&db, &uid),
+            sync: Some(sync_projection(&bridge, &profile)),
+            ..InventoryBrowseResponse::default()
+        }
     }
 
     /// Computes paged artifact triage rows and merged filter rules off the UI
@@ -2194,54 +3580,54 @@ impl InventoryBridge {
         clippy::too_many_lines,
         reason = "one async projection coordinates snapshot resolution, cached analysis, settings and paging"
     )]
-    pub async fn triage(request: Value) -> Value {
+    pub(crate) async fn triage(
+        request: InventoryTriageRequest,
+    ) -> InventoryArtifactAnalysisResponse {
         let bridge = bridge();
         if let Some(error) = snapshot_error(&bridge) {
-            return analysis_error(error);
+            return analysis_triage_error(error);
         }
         let Ok(db) = bridge.db.clone() else {
-            return analysis_error("背包数据服务尚未就绪");
+            return analysis_triage_error("背包数据服务尚未就绪");
         };
         let profile = match db.load_profile() {
             Ok(profile) => profile,
             Err(error) => {
-                return analysis_error(format!("无法读取本机数据：{}", local_db(&error)));
+                return analysis_triage_error(format!("无法读取本机数据：{}", local_db(&error)));
             }
         };
         let Some(uid) = profile.active_uid.clone() else {
-            return json!({ "available": true, "uid": Value::Null });
+            return InventoryArtifactAnalysisResponse {
+                available: true,
+                ..InventoryArtifactAnalysisResponse::default()
+            };
         };
-        let selected_index = request
-            .get("selectedIndex")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0);
-        let view = if request.get("view").and_then(Value::as_str) == Some("filters") {
+        let selected_index = request.selected_index;
+        let view = if request.view == "filters" {
             "filters"
         } else {
             "triage"
         };
-        let filter = request
-            .get("filter")
-            .and_then(Value::as_str)
-            .unwrap_or("all")
-            .to_owned();
-        let page = request
-            .get("page")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0);
+        let filter = if request.filter.is_empty() {
+            "all".to_owned()
+        } else {
+            request.filter.clone()
+        };
+        let page = request.page;
         let (resolved_index, snapshot_id) =
             match resolve_artifact_snapshot(&db, &uid, selected_index) {
                 Ok(resolved) => resolved,
                 Err(error) => {
-                    return analysis_error(format!("无法读取背包快照：{}", local_db(&error)));
+                    return analysis_triage_error(format!(
+                        "无法读取背包快照：{}",
+                        local_db(&error)
+                    ));
                 }
             };
         let settings = match genshin_go_core::artifact::load_triage_settings(&db, &uid) {
             Ok(settings) => settings,
             Err(error) => {
-                return analysis_error(format!("无法读取整理设置：{}", local_db(&error)));
+                return analysis_triage_error(format!("无法读取整理设置：{}", local_db(&error)));
             }
         };
         let data = bridge
@@ -2250,7 +3636,9 @@ impl InventoryBridge {
             .and_then(|encyclopedia| encyclopedia.data().ok());
         let targets = match resolve_triage_targets(&db, &uid, data.as_deref()) {
             Ok(targets) => targets,
-            Err(error) => return analysis_error(format!("无法载入配装目标：{}", local_db(&error))),
+            Err(error) => {
+                return analysis_triage_error(format!("无法载入配装目标：{}", local_db(&error)));
+            }
         };
         let labels = triage_labels(data.as_deref());
         let cached = {
@@ -2288,9 +3676,9 @@ impl InventoryBridge {
         let computed = match computed {
             Ok(Ok(computed)) => computed,
             Ok(Err(error)) => {
-                return analysis_error(format!("无法计算整理结果：{}", local_db(&error)));
+                return analysis_triage_error(format!("无法计算整理结果：{}", local_db(&error)));
             }
-            Err(error) => return analysis_error(error),
+            Err(error) => return analysis_triage_error(error),
         };
         let estimated_bytes =
             analysis::estimate_bytes(&computed.artifacts, &computed.report, &computed.filters);
@@ -2320,33 +3708,35 @@ impl InventoryBridge {
     /// bounded analysis per `(uid, snapshot_id)` and applying session exclusions
     /// without touching inventory or lock state.
     #[must_use]
-    pub async fn enhance(request: Value) -> Value {
+    pub(crate) async fn enhance(request: InventoryEnhanceRequest) -> InventoryEnhanceResponse {
         let bridge = bridge();
         if let Some(error) = snapshot_error(&bridge) {
-            return analysis_error(error);
+            return analysis_enhance_error(error);
         }
         let Ok(db) = bridge.db.clone() else {
-            return analysis_error("背包数据服务尚未就绪");
+            return analysis_enhance_error("背包数据服务尚未就绪");
         };
         let profile = match db.load_profile() {
             Ok(profile) => profile,
             Err(error) => {
-                return analysis_error(format!("无法读取本机数据：{}", local_db(&error)));
+                return analysis_enhance_error(format!("无法读取本机数据：{}", local_db(&error)));
             }
         };
         let Some(uid) = profile.active_uid.clone() else {
-            return json!({ "available": true, "uid": Value::Null });
+            return InventoryEnhanceResponse {
+                available: true,
+                ..InventoryEnhanceResponse::default()
+            };
         };
-        let selected_index = request
-            .get("selectedIndex")
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0);
+        let selected_index = request.selected_index;
         let (resolved_index, snapshot_id) =
             match resolve_artifact_snapshot(&db, &uid, selected_index) {
                 Ok(resolved) => resolved,
                 Err(error) => {
-                    return analysis_error(format!("无法读取背包快照：{}", local_db(&error)));
+                    return analysis_enhance_error(format!(
+                        "无法读取背包快照：{}",
+                        local_db(&error)
+                    ));
                 }
             };
         let data = bridge
@@ -2355,7 +3745,9 @@ impl InventoryBridge {
             .and_then(|encyclopedia| encyclopedia.data().ok());
         let targets = match resolve_triage_targets(&db, &uid, data.as_deref()) {
             Ok(targets) => targets,
-            Err(error) => return analysis_error(format!("无法载入配装目标：{}", local_db(&error))),
+            Err(error) => {
+                return analysis_enhance_error(format!("无法载入配装目标：{}", local_db(&error)));
+            }
         };
         let labels = triage_labels(data.as_deref());
         let cached = {
@@ -2377,9 +3769,9 @@ impl InventoryBridge {
         let computed = match computed {
             Ok(Ok(computed)) => computed,
             Ok(Err(error)) => {
-                return analysis_error(format!("无法计算强化推荐：{}", local_db(&error)));
+                return analysis_enhance_error(format!("无法计算强化推荐：{}", local_db(&error)));
             }
-            Err(error) => return analysis_error(error),
+            Err(error) => return analysis_enhance_error(error),
         };
         let estimated_bytes =
             analysis::estimate_enhance_bytes(&computed.artifacts, &computed.analysis);
@@ -2398,159 +3790,226 @@ impl InventoryBridge {
 
     /// Persists triage protection switches and the high-level threshold.
     #[must_use]
-    pub fn save_triage_settings(request: Value) -> Value {
+    pub(crate) fn save_triage_settings(
+        request: InventoryTriageSettingsUpdate,
+    ) -> InventoryTriageSettingsResponse {
         let bridge = bridge();
         if let Some(error) = snapshot_error(&bridge) {
-            return json!({ "ok": false, "message": danger_json(error) });
+            return InventoryTriageSettingsResponse {
+                ok: false,
+                settings: None,
+                message: Some(danger_snapshot(error)),
+            };
         }
         let Ok(db) = bridge.db.clone() else {
-            return json!({ "ok": false, "message": danger_json("背包数据服务尚未就绪") });
+            return InventoryTriageSettingsResponse {
+                ok: false,
+                settings: None,
+                message: Some(danger_snapshot("背包数据服务尚未就绪")),
+            };
         };
         let uid = match db.load_profile() {
             Ok(profile) => profile.active_uid,
             Err(error) => {
-                return json!({
-                    "ok": false,
-                    "message": danger_json(format!("无法读取本机数据：{}", local_db(&error))),
-                });
+                return InventoryTriageSettingsResponse {
+                    ok: false,
+                    settings: None,
+                    message: Some(danger_snapshot(format!(
+                        "无法读取本机数据：{}",
+                        local_db(&error)
+                    ))),
+                };
             }
         };
         let Some(uid) = uid else {
-            return json!({ "ok": false, "message": danger_json("请先选择游戏 UID") });
+            return InventoryTriageSettingsResponse {
+                ok: false,
+                settings: None,
+                message: Some(danger_snapshot("请先选择游戏 UID")),
+            };
         };
         let current = match genshin_go_core::artifact::load_triage_settings(&db, &uid) {
             Ok(settings) => settings,
             Err(error) => {
-                return json!({
-                    "ok": false,
-                    "message": danger_json(format!("无法读取整理设置：{}", local_db(&error))),
-                });
+                return InventoryTriageSettingsResponse {
+                    ok: false,
+                    settings: None,
+                    message: Some(danger_snapshot(format!(
+                        "无法读取整理设置：{}",
+                        local_db(&error)
+                    ))),
+                };
             }
         };
         let next = match parse_triage_settings_update(current, &request) {
             Ok(settings) => settings,
             Err(error) => {
-                return json!({ "ok": false, "message": danger_json(error) });
+                return InventoryTriageSettingsResponse {
+                    ok: false,
+                    settings: None,
+                    message: Some(danger_snapshot(error)),
+                };
             }
         };
         if let Err(error) = genshin_go_core::artifact::save_triage_settings(&db, &uid, &next) {
-            return json!({
-                "ok": false,
-                "message": danger_json(format!("无法保存整理设置：{}", local_db(&error))),
-            });
+            return InventoryTriageSettingsResponse {
+                ok: false,
+                settings: None,
+                message: Some(danger_snapshot(format!(
+                    "无法保存整理设置：{}",
+                    local_db(&error)
+                ))),
+            };
         }
-        json!({ "ok": true, "settings": triage_settings_json(next) })
+        InventoryTriageSettingsResponse {
+            ok: true,
+            settings: Some(triage_settings_projection(next)),
+            message: None,
+        }
     }
 
     /// Restores default triage protection settings for the active UID.
     #[must_use]
-    pub fn reset_triage_settings() -> Value {
+    pub(crate) fn reset_triage_settings() -> InventoryTriageSettingsResponse {
         let bridge = bridge();
         if let Some(error) = snapshot_error(&bridge) {
-            return json!({ "ok": false, "message": danger_json(error) });
+            return InventoryTriageSettingsResponse {
+                ok: false,
+                settings: None,
+                message: Some(danger_snapshot(error)),
+            };
         }
         let Ok(db) = bridge.db.clone() else {
-            return json!({ "ok": false, "message": danger_json("背包数据服务尚未就绪") });
+            return InventoryTriageSettingsResponse {
+                ok: false,
+                settings: None,
+                message: Some(danger_snapshot("背包数据服务尚未就绪")),
+            };
         };
         let uid = match db.load_profile() {
             Ok(profile) => profile.active_uid,
             Err(error) => {
-                return json!({
-                    "ok": false,
-                    "message": danger_json(format!("无法读取本机数据：{}", local_db(&error))),
-                });
+                return InventoryTriageSettingsResponse {
+                    ok: false,
+                    settings: None,
+                    message: Some(danger_snapshot(format!(
+                        "无法读取本机数据：{}",
+                        local_db(&error)
+                    ))),
+                };
             }
         };
         let Some(uid) = uid else {
-            return json!({ "ok": false, "message": danger_json("请先选择游戏 UID") });
+            return InventoryTriageSettingsResponse {
+                ok: false,
+                settings: None,
+                message: Some(danger_snapshot("请先选择游戏 UID")),
+            };
         };
         let settings = match reset_triage_settings_for(&db, &uid) {
             Ok(settings) => settings,
             Err(error) => {
-                return json!({ "ok": false, "message": danger_json(error) });
+                return InventoryTriageSettingsResponse {
+                    ok: false,
+                    settings: None,
+                    message: Some(danger_snapshot(error)),
+                };
             }
         };
         bridge.changes.set(bridge.changes.get().saturating_add(1));
-        json!({ "ok": true, "settings": triage_settings_json(settings) })
+        InventoryTriageSettingsResponse {
+            ok: true,
+            settings: Some(triage_settings_projection(settings)),
+            message: None,
+        }
     }
 
     /// Compares two saved inventory snapshots without writing anything.
     #[must_use]
-    pub fn diff_snapshots(request: Value) -> Value {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one diff entry keeps empty, insufficient-history, error and full projection branches together"
+    )]
+    pub(crate) fn diff_snapshots(request: InventoryDiffRequest) -> InventoryDiffResponse {
         let bridge = bridge();
         if let Some(error) = snapshot_error(&bridge) {
-            return json!({ "available": false, "error": error });
+            return InventoryDiffResponse {
+                available: false,
+                error: Some(error),
+                ..InventoryDiffResponse::default()
+            };
         }
         let Ok(db) = bridge.db.clone() else {
-            return json!({ "available": false, "error": "背包数据服务尚未就绪" });
+            return InventoryDiffResponse {
+                available: false,
+                error: Some("背包数据服务尚未就绪".to_owned()),
+                ..InventoryDiffResponse::default()
+            };
         };
         let profile = match db.load_profile() {
             Ok(profile) => profile,
             Err(error) => {
-                return json!({
-                    "available": false,
-                    "error": format!("无法读取本机数据：{}", local_db(&error)),
-                });
+                return InventoryDiffResponse {
+                    available: false,
+                    error: Some(format!("无法读取本机数据：{}", local_db(&error))),
+                    ..InventoryDiffResponse::default()
+                };
             }
         };
         let Some(uid) = profile.active_uid.clone() else {
-            return json!({
-                "available": true,
-                "uid": Value::Null,
-                "enough": false,
-                "total": 0,
-                "history": [],
-                "sync": sync_json(&bridge, &profile),
-            });
+            return InventoryDiffResponse {
+                available: true,
+                uid: None,
+                enough: Some(false),
+                total: Some(0),
+                history: Some(Vec::new()),
+                sync: Some(sync_projection(&bridge, &profile)),
+                ..InventoryDiffResponse::default()
+            };
         };
         let history = match store::list(&db, &uid) {
             Ok(history) => history,
             Err(error) => {
-                return json!({
-                    "available": false,
-                    "error": format!("无法读取背包快照：{}", local_db(&error)),
-                });
+                return InventoryDiffResponse {
+                    available: false,
+                    error: Some(format!("无法读取背包快照：{}", local_db(&error))),
+                    ..InventoryDiffResponse::default()
+                };
             }
         };
         let total = history.len();
         let history_items = history
             .iter()
             .enumerate()
-            .map(|(index, header)| history_json(header, index))
+            .map(|(index, header)| history_projection(header, index))
             .collect::<Vec<_>>();
         if total < 2 {
-            return json!({
-                "available": true,
-                "uid": uid,
-                "enough": false,
-                "total": total,
-                "history": history_items,
-                "error": Value::Null,
-                "sync": sync_json(&bridge, &profile),
-            });
+            return InventoryDiffResponse {
+                available: true,
+                uid: Some(uid),
+                enough: Some(false),
+                total: Some(total),
+                history: Some(history_items),
+                error: None,
+                sync: Some(sync_projection(&bridge, &profile)),
+                ..InventoryDiffResponse::default()
+            };
         }
-        let parse_id = |key: &str| {
-            request.get(key).and_then(|value| {
-                value
-                    .as_i64()
-                    .or_else(|| value.as_u64().and_then(|id| i64::try_from(id).ok()))
-                    .or_else(|| value.as_str().and_then(|text| text.parse::<i64>().ok()))
-            })
-        };
-        let target_id = parse_id("targetId").unwrap_or(history[0].id);
-        let base_id = parse_id("baseId").unwrap_or_else(|| history[1].id);
+        let target_id = request.target_id.unwrap_or(history[0].id);
+        let base_id = request.base_id.unwrap_or_else(|| history[1].id);
         let diff = match super::diff_snapshots(&db, &uid, base_id, target_id) {
             Ok(diff) => diff,
             Err(error) => {
-                return json!({
-                    "available": true,
-                    "uid": uid,
-                    "enough": true,
-                    "total": total,
-                    "history": history_items,
-                    "error": error,
-                    "sync": sync_json(&bridge, &profile),
-                });
+                return InventoryDiffResponse {
+                    available: true,
+                    uid: Some(uid),
+                    enough: Some(true),
+                    total: Some(total),
+                    history: Some(history_items),
+                    error: Some(error),
+                    sync: Some(sync_projection(&bridge, &profile)),
+                    ..InventoryDiffResponse::default()
+                };
             }
         };
         let data = bridge
@@ -2558,21 +4017,25 @@ impl InventoryBridge {
             .as_ref()
             .and_then(|encyclopedia| encyclopedia.data().ok());
         let projection = diff_projection(&diff, data.as_deref());
-        let mut value = json!({
-            "available": true,
-            "uid": uid,
-            "enough": true,
-            "total": total,
-            "history": history_items,
-            "baseId": diff.base_id,
-            "targetId": diff.target_id,
-            "error": Value::Null,
-            "sync": sync_json(&bridge, &profile),
-        });
-        if let (Value::Object(target), Value::Object(projection)) = (&mut value, projection) {
-            target.extend(projection);
+        InventoryDiffResponse {
+            available: true,
+            uid: Some(uid),
+            enough: Some(true),
+            total: Some(total),
+            history: Some(history_items),
+            base_id: Some(diff.base_id),
+            target_id: Some(diff.target_id),
+            base: projection.base,
+            target: projection.target,
+            comparable: projection.comparable,
+            mora: projection.mora,
+            materials: projection.materials,
+            new_weapons: projection.new_weapons,
+            upgraded_artifacts: projection.upgraded_artifacts,
+            new_artifacts: projection.new_artifacts,
+            error: None,
+            sync: Some(sync_projection(&bridge, &profile)),
         }
-        value
     }
 
     /// Writes the latest combined inventory snapshot through the system save
@@ -2582,55 +4045,85 @@ impl InventoryBridge {
         clippy::too_many_lines,
         reason = "export keeps profile lookup, empty-snapshot guard, save dialog and result notice together"
     )]
-    pub async fn export_snapshot() -> Value {
+    pub(crate) async fn export_snapshot() -> InventoryExportResponse {
         let bridge = bridge();
         if let Some(error) = snapshot_error(&bridge) {
-            return json!({
-                "ok": false,
-                "status": "failed",
-                "message": danger_json(error),
-            });
+            return InventoryExportResponse {
+                ok: false,
+                status: Some("failed".to_owned()),
+                path: None,
+                message: Some(danger_snapshot(error)),
+                weapons: None,
+                artifacts: None,
+                materials: None,
+            };
         }
         let Ok(db) = bridge.db.clone() else {
-            return json!({
-                "ok": false,
-                "status": "failed",
-                "message": danger_json("背包数据服务尚未就绪"),
-            });
+            return InventoryExportResponse {
+                ok: false,
+                status: Some("failed".to_owned()),
+                path: None,
+                message: Some(danger_snapshot("背包数据服务尚未就绪")),
+                weapons: None,
+                artifacts: None,
+                materials: None,
+            };
         };
         let profile = match db.load_profile() {
             Ok(profile) => profile,
             Err(error) => {
-                return json!({
-                    "ok": false,
-                    "status": "failed",
-                    "message": danger_json(format!("无法读取本机数据：{}", local_db(&error))),
-                });
+                return InventoryExportResponse {
+                    ok: false,
+                    status: Some("failed".to_owned()),
+                    path: None,
+                    message: Some(danger_snapshot(format!(
+                        "无法读取本机数据：{}",
+                        local_db(&error)
+                    ))),
+                    weapons: None,
+                    artifacts: None,
+                    materials: None,
+                };
             }
         };
         let Some(uid) = profile.active_uid.clone() else {
-            return json!({
-                "ok": false,
-                "status": "failed",
-                "message": danger_json("请先选择游戏 UID"),
-            });
+            return InventoryExportResponse {
+                ok: false,
+                status: Some("failed".to_owned()),
+                path: None,
+                message: Some(danger_snapshot("请先选择游戏 UID")),
+                weapons: None,
+                artifacts: None,
+                materials: None,
+            };
         };
         let history = match store::list(&db, &uid) {
             Ok(history) => history,
             Err(error) => {
-                return json!({
-                    "ok": false,
-                    "status": "failed",
-                    "message": danger_json(format!("无法读取背包快照：{}", local_db(&error))),
-                });
+                return InventoryExportResponse {
+                    ok: false,
+                    status: Some("failed".to_owned()),
+                    path: None,
+                    message: Some(danger_snapshot(format!(
+                        "无法读取背包快照：{}",
+                        local_db(&error)
+                    ))),
+                    weapons: None,
+                    artifacts: None,
+                    materials: None,
+                };
             }
         };
         if history.is_empty() {
-            return json!({
-                "ok": false,
-                "status": "failed",
-                "message": danger_json("当前游戏 UID 暂无背包快照"),
-            });
+            return InventoryExportResponse {
+                ok: false,
+                status: Some("failed".to_owned()),
+                path: None,
+                message: Some(danger_snapshot("当前游戏 UID 暂无背包快照")),
+                weapons: None,
+                artifacts: None,
+                materials: None,
+            };
         }
         let suffix = format!("背包快照-{uid}.json");
         let picked = pick_save_path(
@@ -2644,19 +4137,27 @@ impl InventoryBridge {
             Ok(Some(path)) => path,
             Ok(None) => {
                 let notice = Notice::info("已取消导出背包快照");
-                return json!({
-                    "ok": false,
-                    "status": "cancelled",
-                    "message": notice_value(&notice),
-                });
+                return InventoryExportResponse {
+                    ok: false,
+                    status: Some("cancelled".to_owned()),
+                    path: None,
+                    message: Some(notice.snapshot()),
+                    weapons: None,
+                    artifacts: None,
+                    materials: None,
+                };
             }
             Err(error) => {
                 log::warn!("选择背包快照保存位置失败：{error}");
-                return json!({
-                    "ok": false,
-                    "status": "failed",
-                    "message": danger_json("无法选择保存位置，请稍后重试。"),
-                });
+                return InventoryExportResponse {
+                    ok: false,
+                    status: Some("failed".to_owned()),
+                    path: None,
+                    message: Some(danger_snapshot("无法选择保存位置，请稍后重试。")),
+                    weapons: None,
+                    artifacts: None,
+                    materials: None,
+                };
             }
         };
         let db_clone = db.clone();
@@ -2674,65 +4175,91 @@ impl InventoryBridge {
             Ok(exported) => {
                 let notice =
                     Notice::success(format!("已导出 UID {uid} 的背包快照：{}", path.display()));
-                json!({
-                    "ok": true,
-                    "status": "saved",
-                    "path": path.display().to_string(),
-                    "message": notice_value(&notice),
-                    "weapons": exported.weapons,
-                    "artifacts": exported.artifacts,
-                    "materials": exported.materials,
-                })
+                InventoryExportResponse {
+                    ok: true,
+                    status: Some("saved".to_owned()),
+                    path: Some(path.display().to_string()),
+                    message: Some(notice.snapshot()),
+                    weapons: Some(exported.weapons),
+                    artifacts: Some(exported.artifacts),
+                    materials: Some(exported.materials),
+                }
             }
             Err(error) => {
                 log::warn!("导出背包快照失败：{error}");
-                json!({
-                    "ok": false,
-                    "status": "failed",
-                    "message": danger_json(format!("导出背包快照失败：{error}")),
-                })
+                InventoryExportResponse {
+                    ok: false,
+                    status: Some("failed".to_owned()),
+                    path: None,
+                    message: Some(danger_snapshot(format!("导出背包快照失败：{error}"))),
+                    weapons: None,
+                    artifacts: None,
+                    materials: None,
+                }
             }
         }
     }
 
     /// Shows the system file picker for an inventory snapshot or UIAF file.
     #[must_use]
-    pub async fn pick_file(kind: String) -> Value {
+    pub(crate) async fn pick_file(kind: String) -> InventoryPickResponse {
         let format: &'static str = if kind == "uiaf" {
             "UIAF"
         } else {
             "背包快照文件"
         };
         match crate::archive_json::pick_json_path(format).await {
-            Ok(Some(path)) => json!({ "path": path.to_string_lossy().into_owned() }),
-            Ok(None) => json!({ "path": Value::Null }),
-            Err(error) => json!({ "path": Value::Null, "error": error }),
+            Ok(Some(path)) => InventoryPickResponse {
+                path: Some(path.to_string_lossy().into_owned()),
+                error: None,
+            },
+            Ok(None) => InventoryPickResponse::default(),
+            Err(error) => InventoryPickResponse {
+                path: None,
+                error: Some(error.clone()),
+            },
         }
     }
 
     /// Reads one inventory snapshot file into a pending import token.
     #[must_use]
-    pub fn read_import(request: Value) -> Value {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one import reader keeps file validation, archive metadata and captured-time projection together"
+    )]
+    pub(crate) fn read_import(request: InventoryReadImportRequest) -> InventoryImportReadResponse {
         let bridge = bridge();
         if let Some(error) = snapshot_error(&bridge) {
-            return json!({ "ok": false, "message": danger_json(error) });
+            return InventoryImportReadResponse {
+                ok: false,
+                token: None,
+                metadata: None,
+                message: Some(danger_snapshot(error)),
+            };
         }
         *bridge.pending.borrow_mut() = None;
         *bridge.preview.borrow_mut() = None;
-        let path = request
-            .get("path")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .trim_matches('"');
+        let path = request.path.trim().trim_matches('"');
         if path.is_empty() {
             let notice = Notice::warning("请先选择背包快照文件");
-            return json!({ "ok": false, "message": notice_value(&notice) });
+            return InventoryImportReadResponse {
+                ok: false,
+                token: None,
+                metadata: None,
+                message: Some(notice.snapshot()),
+            };
         }
         let path_value = Path::new(path);
         let archive = match Archive::read(path_value) {
             Ok(archive) => Rc::new(archive),
-            Err(error) => return json!({ "ok": false, "message": danger_json(error) }),
+            Err(error) => {
+                return InventoryImportReadResponse {
+                    ok: false,
+                    token: None,
+                    metadata: None,
+                    message: Some(danger_snapshot(error)),
+                };
+            }
         };
         let token = bridge.next_token.get();
         bridge.next_token.set(token.saturating_add(1));
@@ -2740,11 +4267,29 @@ impl InventoryBridge {
         let profile = match bridge.db.as_ref() {
             Ok(db) => match db.load_profile() {
                 Ok(profile) => profile,
-                Err(error) => return json!({ "ok": false, "message": danger_json(error) }),
+                Err(error) => {
+                    return InventoryImportReadResponse {
+                        ok: false,
+                        token: None,
+                        metadata: None,
+                        message: Some(danger_snapshot(error)),
+                    };
+                }
             },
-            Err(error) => return json!({ "ok": false, "message": danger_json(error) }),
+            Err(error) => {
+                return InventoryImportReadResponse {
+                    ok: false,
+                    token: None,
+                    metadata: None,
+                    message: Some(danger_snapshot(error)),
+                };
+            }
         };
         let uids = profile.uids;
+        let missing_target = archive
+            .uid
+            .as_deref()
+            .is_some_and(|uid| !profile_uids_contains(&uids, uid));
         let declared_uid = archive.uid.clone();
         let target_label = match archive.uid.as_deref() {
             Some(uid) if uids.iter().any(|candidate| candidate == uid) => {
@@ -2757,62 +4302,67 @@ impl InventoryBridge {
         let captured = archive.captured_at.as_deref().map(|raw| {
             let display = capture_display(raw);
             match snapshot_time_from_raw(raw) {
-                Some(time) => json!({
-                    "display": display,
-                    "relative": time.relative,
-                    "text": format!("采集时间：{} · {}", time.display, time.relative),
-                }),
-                None => json!({
-                    "display": CaptureTime::format_display(raw),
-                    "relative": Value::Null,
-                    "text": format!("采集时间：{}", CaptureTime::format_display(raw)),
-                }),
+                Some(time) => InventoryImportCaptured {
+                    display,
+                    text: format!("采集时间：{} · {}", time.display, time.relative),
+                    relative: Some(time.relative),
+                },
+                None => InventoryImportCaptured {
+                    display: CaptureTime::format_display(raw),
+                    relative: None,
+                    text: format!("采集时间：{}", CaptureTime::format_display(raw)),
+                },
             }
         });
-        let counts = json!({
-            "weapons": archive.inventory.weapons.len(),
-            "artifacts": archive.inventory.artifacts.len(),
-            "materials": archive.inventory.materials.len(),
-        });
-        let metadata = json!({
-            "token": token,
-            "sourceLabel": source_label(&archive.source),
-            "sourceText": format!("来源：{}", source_label(&archive.source)),
-            "declaredUid": declared_uid,
-            "uids": uids,
-            "targetLabel": target_label,
-            "missingTarget": archive.uid.as_deref().is_some_and(|uid| !profile_uids_contains(&uids, uid)),
-            "coverage": archive.coverage,
-            "coverageLabel": categories_label(archive.coverage),
-            "coverageText": format!("覆盖类别：{}", categories_label(archive.coverage)),
-            "partialCoverage": archive.coverage != ALL,
-            "partialText": format!(
+        let counts = InventoryImportCounts {
+            weapons: archive.inventory.weapons.len(),
+            artifacts: archive.inventory.artifacts.len(),
+            materials: archive.inventory.materials.len(),
+        };
+        let metadata = InventoryImportMetadata {
+            token,
+            source_label: source_label(&archive.source).to_owned(),
+            source_text: format!("来源：{}", source_label(&archive.source)),
+            declared_uid,
+            uids,
+            target_label,
+            missing_target,
+            coverage: u32::from(archive.coverage),
+            coverage_label: categories_label(archive.coverage),
+            coverage_text: format!("覆盖类别：{}", categories_label(archive.coverage)),
+            partial_coverage: archive.coverage != ALL,
+            partial_text: format!(
                 "文件包含：{}；其他类别保留。",
                 categories_label(archive.coverage)
             ),
-            "omittedCategories": archive.omitted_categories,
-            "omittedText": (!archive.omitted_categories.is_empty()).then(|| {
+            omitted_categories: archive
+                .omitted_categories
+                .iter()
+                .map(|value| (*value).to_owned())
+                .collect(),
+            omitted_text: (!archive.omitted_categories.is_empty()).then(|| {
                 format!(
                     "文件未列出{}，请核对扫描范围。",
                     archive.omitted_categories.join("、")
                 )
             }),
-            "captured": captured,
-            "hasCapturedAt": archive.captured_at.is_some(),
-            "suggestedTime": suggested_time,
-            "counts": counts,
-            "timezone": DISPLAY_TIMEZONE,
-        });
+            captured,
+            has_captured_at: archive.captured_at.is_some(),
+            suggested_time,
+            counts,
+            timezone: DISPLAY_TIMEZONE.to_owned(),
+        };
         let pending = PendingImport {
             token,
             archive: Rc::clone(&archive),
         };
         *bridge.pending.borrow_mut() = Some(pending);
-        json!({
-            "ok": true,
-            "token": token,
-            "metadata": metadata,
-        })
+        InventoryImportReadResponse {
+            ok: true,
+            token: Some(token),
+            metadata: Some(metadata),
+            message: None,
+        }
     }
 
     /// Computes one import preview without writing anything.
@@ -2821,7 +4371,9 @@ impl InventoryBridge {
         clippy::too_many_lines,
         reason = "one preview keeps metadata validation, merge diff and warnings together"
     )]
-    pub fn preview_import(request: Value) -> Value {
+    pub(crate) fn preview_import(
+        request: InventoryPreviewImportRequest,
+    ) -> InventoryImportPreviewResponse {
         let bridge = bridge();
         let Some(pending) = bridge
             .pending
@@ -2829,27 +4381,23 @@ impl InventoryBridge {
             .as_ref()
             .map(|pending| (pending.token, Rc::clone(&pending.archive)))
         else {
-            return json!({ "ok": false, "message": danger_json("请先读取背包快照文件") });
+            return InventoryImportPreviewResponse {
+                ok: false,
+                message: Some(danger_snapshot("请先读取背包快照文件")),
+                ..InventoryImportPreviewResponse::default()
+            };
         };
-        let requested_token = request
-            .get("token")
-            .and_then(Value::as_u64)
-            .unwrap_or(pending.0);
+        let requested_token = request.token.unwrap_or(pending.0);
         if requested_token != pending.0 {
-            return json!({ "ok": false, "message": danger_json("背包快照文件已变化，请重新读取") });
+            return InventoryImportPreviewResponse {
+                ok: false,
+                message: Some(danger_snapshot("背包快照文件已变化，请重新读取")),
+                ..InventoryImportPreviewResponse::default()
+            };
         }
-        let uid = request
-            .get("uid")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let timestamp = request
-            .get("timestamp")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let omitted_confirmed = request
-            .get("omittedConfirmed")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let uid = request.uid.as_str();
+        let timestamp = request.timestamp.as_str();
+        let omitted_confirmed = request.omitted_confirmed;
         let coverage = if omitted_confirmed {
             ALL
         } else {
@@ -2858,14 +4406,30 @@ impl InventoryBridge {
         let raw_time = pending.1.captured_at.as_deref().unwrap_or(timestamp);
         let captured_at = match CaptureTime::parse(raw_time) {
             Ok(captured_at) => captured_at,
-            Err(error) => return json!({ "ok": false, "message": danger_json(error) }),
+            Err(error) => {
+                return InventoryImportPreviewResponse {
+                    ok: false,
+                    message: Some(danger_snapshot(error)),
+                    ..InventoryImportPreviewResponse::default()
+                };
+            }
         };
         let Ok(db) = bridge.db.clone() else {
-            return json!({ "ok": false, "message": danger_json("背包数据服务尚未就绪") });
+            return InventoryImportPreviewResponse {
+                ok: false,
+                message: Some(danger_snapshot("背包数据服务尚未就绪")),
+                ..InventoryImportPreviewResponse::default()
+            };
         };
         let plan = match store::preview(&db, uid, &pending.1, &captured_at, coverage) {
             Ok(plan) => plan,
-            Err(error) => return json!({ "ok": false, "message": danger_json(error) }),
+            Err(error) => {
+                return InventoryImportPreviewResponse {
+                    ok: false,
+                    message: Some(danger_snapshot(error)),
+                    ..InventoryImportPreviewResponse::default()
+                };
+            }
         };
         let inventory = &pending.1.inventory;
         let counts = DisplayCategory::ALL
@@ -2928,43 +4492,54 @@ impl InventoryBridge {
             captured_at,
             plan,
         });
-        json!({
-            "ok": true,
-            "previewToken": preview_token,
-            "uid": preview_uid,
-            "summary": preview_summary,
-            "timeText": preview_time,
-            "currentSummary": current_summary,
-            "effect": effect,
-            "effectText": effect_text,
-            "canConfirm": can_confirm,
-            "confirmLabel": confirm_label,
-            "confirmHint": confirm_hint,
-        })
+        InventoryImportPreviewResponse {
+            ok: true,
+            preview_token: Some(preview_token),
+            uid: Some(preview_uid),
+            summary: Some(preview_summary),
+            time_text: Some(preview_time),
+            current_summary,
+            effect: Some(effect.to_owned()),
+            effect_text: Some(effect_text.to_owned()),
+            can_confirm: Some(can_confirm),
+            confirm_label: Some(confirm_label.to_owned()),
+            confirm_hint: Some(confirm_hint.to_owned()),
+            message: None,
+        }
     }
 
     /// Backs up the replaced snapshots and commits the previewed import.
     #[must_use]
-    pub fn commit_import(request: Value, _cx: &mut ModuleCx) -> Value {
+    pub(crate) fn commit_import(
+        request: InventoryCommitImportRequest,
+        _cx: &mut ModuleCx,
+    ) -> InventoryImportCommitResponse {
         let bridge = bridge();
-        let requested_token = request
-            .get("token")
-            .and_then(Value::as_u64)
-            .unwrap_or_default();
-        let requested_preview = request
-            .get("previewToken")
-            .and_then(Value::as_u64)
-            .unwrap_or_default();
         let Some(preview) = bridge.preview.borrow_mut().take() else {
-            return json!({ "ok": false, "message": danger_json("本机历史已变化，请重新预览") });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(danger_snapshot("本机历史已变化，请重新预览")),
+                backups: None,
+                cancelled: None,
+            };
         };
-        if preview.token != requested_preview
-            || (requested_token != 0 && preview.pending_token != requested_token)
+        if preview.token != request.preview_token
+            || (request.token != 0 && preview.pending_token != request.token)
         {
-            return json!({ "ok": false, "message": danger_json("本机历史已变化，请重新预览") });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(danger_snapshot("本机历史已变化，请重新预览")),
+                backups: None,
+                cancelled: None,
+            };
         }
         let Ok(db) = bridge.db.clone() else {
-            return json!({ "ok": false, "message": danger_json("背包数据服务尚未就绪") });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(danger_snapshot("背包数据服务尚未就绪")),
+                backups: None,
+                cancelled: None,
+            };
         };
         match store::import(&db, &preview.archive, &preview.captured_at, &preview.plan) {
             Ok(backups) => {
@@ -2981,26 +4556,40 @@ impl InventoryBridge {
                     "已导入 UID {} 的背包快照。导入前备份：{paths}",
                     preview.plan.uid,
                 ));
-                json!({ "ok": true, "message": notice_value(&notice), "backups": backups.iter().map(|path| path.display().to_string()).collect::<Vec<_>>() })
+                InventoryImportCommitResponse {
+                    ok: true,
+                    message: Some(notice.snapshot()),
+                    backups: Some(
+                        backups
+                            .iter()
+                            .map(|path| path.display().to_string())
+                            .collect::<Vec<_>>(),
+                    ),
+                    cancelled: None,
+                }
             }
-            Err(error) => json!({
-                "ok": false,
-                "message": danger_json(format!("导入失败：{}", local_db(&error))),
-            }),
+            Err(error) => InventoryImportCommitResponse {
+                ok: false,
+                message: Some(danger_snapshot(format!("导入失败：{}", local_db(&error)))),
+                backups: None,
+                cancelled: None,
+            },
         }
     }
 
     /// Clears any pending import files and previews.
     #[must_use]
-    pub fn cancel_import() -> Value {
+    pub(crate) fn cancel_import() -> InventoryMessageResponse {
         let bridge = bridge();
         let had_pending = bridge.pending.borrow_mut().take().is_some()
             || bridge.preview.borrow_mut().take().is_some();
         if had_pending {
             let notice = Notice::info("已取消背包快照导入，本机背包记录未变更");
-            json!({ "message": notice_value(&notice) })
+            InventoryMessageResponse {
+                message: Some(notice.snapshot()),
+            }
         } else {
-            json!({ "message": Value::Null })
+            InventoryMessageResponse { message: None }
         }
     }
 
@@ -3010,42 +4599,82 @@ impl InventoryBridge {
         clippy::too_many_lines,
         reason = "the material sync keeps authorization, revision guards, save and status copy together"
     )]
-    pub async fn sync_materials() -> Value {
+    pub(crate) async fn sync_materials() -> InventoryImportCommitResponse {
         let bridge = bridge();
         let Ok(db) = bridge.db.clone() else {
-            return json!({ "ok": false, "message": danger_json("背包数据服务尚未就绪") });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(danger_snapshot("背包数据服务尚未就绪")),
+                backups: None,
+                cancelled: None,
+            };
         };
         let profile = match db.load_profile() {
             Ok(profile) => profile,
             Err(error) => {
-                return json!({ "ok": false, "message": danger_json(format!("无法读取本机数据：{}", local_db(&error))) });
+                return InventoryImportCommitResponse {
+                    ok: false,
+                    message: Some(danger_snapshot(format!(
+                        "无法读取本机数据：{}",
+                        local_db(&error)
+                    ))),
+                    backups: None,
+                    cancelled: None,
+                };
             }
         };
         let Some(account) = profile.account.clone() else {
-            let notice = danger_json("米游社材料同步失败：请先授权米游社账号");
-            return json!({ "ok": false, "message": notice });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(danger_snapshot("米游社材料同步失败：请先授权米游社账号")),
+                backups: None,
+                cancelled: None,
+            };
         };
         if profile.active_uid.as_deref() != Some(account.uid.as_str()) {
-            let notice = danger_json("米游社材料同步失败：当前浏览 UID 与米游社授权 UID 不一致");
-            return json!({ "ok": false, "message": notice });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(danger_snapshot(
+                    "米游社材料同步失败：当前浏览 UID 与米游社授权 UID 不一致",
+                )),
+                backups: None,
+                cancelled: None,
+            };
         }
         if bridge.sync.borrow().running {
-            return json!({ "ok": false, "message": danger_json("正在同步养成材料，请稍候") });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(danger_snapshot("正在同步养成材料，请稍候")),
+                backups: None,
+                cancelled: None,
+            };
         }
         let grant = match db.grant(GrantScope::VerifiedWeb(&account)) {
             Ok(grant) => grant,
             Err(error) => {
-                return json!({ "ok": false, "message": danger_json(format!("米游社材料同步失败：{}", local_db(&error))) });
+                return InventoryImportCommitResponse {
+                    ok: false,
+                    message: Some(danger_snapshot(format!(
+                        "米游社材料同步失败：{}",
+                        local_db(&error)
+                    ))),
+                    backups: None,
+                    cancelled: None,
+                };
             }
         };
         let Some(auth) = grant.authorization else {
-            let notice =
-                danger_json("米游社材料同步失败：米游社授权已变化或移除，请先重新检查授权");
+            let notice = danger("米游社材料同步失败：米游社授权已变化或移除，请先重新检查授权");
             bridge.sync.borrow_mut().message = Some((
                 account.uid.clone(),
                 Notice::danger("米游社材料同步失败：米游社授权已变化或移除，请先重新检查授权"),
             ));
-            return json!({ "ok": false, "message": notice });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(notice.snapshot()),
+                backups: None,
+                cancelled: None,
+            };
         };
         let data = bridge
             .encyclopedia
@@ -3070,7 +4699,12 @@ impl InventoryBridge {
         {
             let mut state = bridge.sync.borrow_mut();
             if state.generation != starting_generation {
-                return json!({ "ok": false, "cancelled": true, "message": Value::Null });
+                return InventoryImportCommitResponse {
+                    ok: false,
+                    message: None,
+                    backups: None,
+                    cancelled: Some(true),
+                };
             }
             state.running = false;
         }
@@ -3083,12 +4717,22 @@ impl InventoryBridge {
         {
             let notice = Notice::warning("米游社授权已变化，本次材料同步结果未写入。");
             bridge.sync.borrow_mut().message = Some((uid.clone(), notice.clone()));
-            return json!({ "ok": false, "message": notice_value(&notice) });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(notice.snapshot()),
+                backups: None,
+                cancelled: None,
+            };
         }
         if bridge.changes.get() != starting_revision {
             let notice = Notice::warning("本机历史已变化，本次材料同步结果未写入，请重新同步。");
             bridge.sync.borrow_mut().message = Some((uid.clone(), notice.clone()));
-            return json!({ "ok": false, "message": notice_value(&notice) });
+            return InventoryImportCommitResponse {
+                ok: false,
+                message: Some(notice.snapshot()),
+                backups: None,
+                cancelled: None,
+            };
         }
         match result {
             Ok(materials) => {
@@ -3121,26 +4765,46 @@ impl InventoryBridge {
                             account.uid
                         ));
                         bridge.sync.borrow_mut().message = Some((uid, notice.clone()));
-                        json!({ "ok": true, "message": notice_value(&notice) })
+                        InventoryImportCommitResponse {
+                            ok: true,
+                            message: Some(notice.snapshot()),
+                            backups: Some(
+                                backups
+                                    .iter()
+                                    .map(|path| path.display().to_string())
+                                    .collect::<Vec<_>>(),
+                            ),
+                            cancelled: None,
+                        }
                     }
                     Err(error) => {
                         let notice = danger(format!("保存米游社材料失败：{}", local_db(&error)));
                         bridge.sync.borrow_mut().message = Some((uid, notice.clone()));
-                        json!({ "ok": false, "message": notice_value(&notice) })
+                        InventoryImportCommitResponse {
+                            ok: false,
+                            message: Some(notice.snapshot()),
+                            backups: None,
+                            cancelled: None,
+                        }
                     }
                 }
             }
             Err(error) => {
                 let notice = danger(format!("米游社材料同步失败：{}", local_db(&error)));
                 bridge.sync.borrow_mut().message = Some((uid, notice.clone()));
-                json!({ "ok": false, "message": notice_value(&notice) })
+                InventoryImportCommitResponse {
+                    ok: false,
+                    message: Some(notice.snapshot()),
+                    backups: None,
+                    cancelled: None,
+                }
             }
         }
     }
 
     /// Cancels an in-flight `MiYouShe` material sync without writing its result.
     #[must_use]
-    pub fn cancel_sync() -> Value {
+    pub(crate) fn cancel_sync() -> InventoryMessageResponse {
         let bridge = bridge();
         let active_uid = bridge
             .db
@@ -3150,7 +4814,7 @@ impl InventoryBridge {
             .and_then(|profile| profile.active_uid);
         let mut state = bridge.sync.borrow_mut();
         if !state.running {
-            return json!({ "message": Value::Null });
+            return InventoryMessageResponse { message: None };
         }
         state.generation = state.generation.saturating_add(1);
         state.running = false;
@@ -3158,7 +4822,9 @@ impl InventoryBridge {
         if let Some(uid) = active_uid {
             state.message = Some((uid, notice.clone()));
         }
-        json!({ "message": notice_value(&notice) })
+        InventoryMessageResponse {
+            message: Some(notice.snapshot()),
+        }
     }
 }
 
@@ -3184,6 +4850,84 @@ mod tests {
 
     use super::*;
     use crate::local_db::TempDb;
+    use serde_json::{Value, json};
+
+    fn to_value<T: nsh_core::element::JsValue>(value: &T) -> Value {
+        nsh_core::element::to_json(value).expect("typed json")
+    }
+
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "test helper parses a JSON request mirror"
+    )]
+    fn browse_filters(value: Value) -> BrowseFilters {
+        let request: InventoryBrowseRequest =
+            nsh_core::element::from_json(&value).expect("browse request");
+        BrowseFilters::from_request(&request)
+    }
+
+    fn row_json(row: &Row, position: usize) -> Value {
+        to_value(&row_projection(row, position))
+    }
+
+    fn triage_row_json(
+        position: usize,
+        index: usize,
+        artifact: &artifact_engine::Artifact,
+        result: &artifact_engine::TriageResult,
+        data: Option<&Data>,
+        labels: &TriageLabels,
+    ) -> Value {
+        to_value(&triage_row_projection(
+            position, index, artifact, result, data, labels,
+        ))
+    }
+
+    fn filters_json(plan: &FilterPlan, labels: &TriageLabels, data: Option<&Data>) -> Value {
+        to_value(&filters_projection(plan, labels, data))
+    }
+
+    fn build_analysis_projection(
+        entry: &CachedAnalysis,
+        resolved_index: usize,
+        view: &str,
+        filter: &str,
+        page: usize,
+        labels: &TriageLabels,
+        data: Option<&Data>,
+    ) -> Value {
+        to_value(&super::build_analysis_projection(
+            entry,
+            resolved_index,
+            view,
+            filter,
+            page,
+            labels,
+            data,
+        ))
+    }
+
+    fn build_enhance_projection(
+        entry: &CachedEnhancement,
+        resolved_index: usize,
+        request: &Value,
+        labels: &TriageLabels,
+        data: Option<&Data>,
+    ) -> Value {
+        let parsed: InventoryEnhanceRequest =
+            nsh_core::element::from_json(request).expect("enhance request");
+        to_value(&super::build_enhance_projection(
+            entry,
+            resolved_index,
+            &parsed,
+            labels,
+            data,
+        ))
+    }
+
+    fn diff_projection(diff: &SnapshotDiff, data: Option<&Data>) -> Value {
+        to_value(&super::diff_projection(diff, data))
+    }
 
     fn engine_artifact(index: usize) -> artifact_engine::Artifact {
         artifact_engine::Artifact {
@@ -3332,23 +5076,39 @@ mod tests {
     fn triage_settings_update_validates_bounds_and_persists_across_reopen()
     -> Result<(), Box<dyn std::error::Error>> {
         let current = TriageSettings::default();
-        let parsed = parse_triage_settings_update(
-            current,
-            &json!({
-                "protectFourStar": false,
-                "protectHighLevel": true,
-                "highLevelMin": 20,
-                "protectEquipped": false,
-            }),
-        )?;
+        let update: InventoryTriageSettingsUpdate = nsh_core::element::from_json(&json!({
+            "protectFourStar": false,
+            "protectHighLevel": true,
+            "highLevelMin": 20,
+            "protectEquipped": false,
+        }))
+        .expect("settings update");
+        let parsed = parse_triage_settings_update(current, &update)?;
         assert!(!parsed.protect_four_star);
         assert_eq!(parsed.high_level_min, 20);
         assert!(!parsed.protect_equipped);
-        assert!(parse_triage_settings_update(current, &json!({ "highLevelMin": 21 })).is_err());
         assert!(
-            parse_triage_settings_update(current, &json!({ "protectEquipped": "yes" })).is_err()
+            parse_triage_settings_update(
+                current,
+                &InventoryTriageSettingsUpdate {
+                    high_level_min: Some(21),
+                    ..InventoryTriageSettingsUpdate::default()
+                }
+            )
+            .is_err()
         );
-        assert!(parse_triage_settings_update(current, &json!({ "highLevelMin": -1 })).is_err());
+        assert!(
+            nsh_core::element::from_json::<InventoryTriageSettingsUpdate>(
+                &json!({ "protectEquipped": "yes" })
+            )
+            .is_err()
+        );
+        assert!(
+            nsh_core::element::from_json::<InventoryTriageSettingsUpdate>(
+                &json!({ "highLevelMin": -1 })
+            )
+            .is_err()
+        );
 
         let temp = TempDb::with_uids("genshin-go-bridge-triage-settings", &["123456789"])?;
         assert_eq!(
@@ -3706,7 +5466,7 @@ mod tests {
         assert_eq!(value["ownerIcon"]["category"], "characters");
         assert_eq!(value["ownerIcon"]["key"], "HuTao");
 
-        let filters = BrowseFilters::from_request(&json!({
+        let filters = browse_filters(json!({
             "rarity": 5,
             "slot": "flower",
             "set": "CrimsonWitchOfFlames",
@@ -3714,7 +5474,7 @@ mod tests {
             "equipped": "equipped",
         }));
         assert!(filters.matches(row));
-        let excluded = BrowseFilters::from_request(&json!({
+        let excluded = browse_filters(json!({
             "rarity": 5,
             "slot": "flower",
             "set": "CrimsonWitchOfFlames",
@@ -3722,13 +5482,13 @@ mod tests {
             "equipped": "equipped",
         }));
         assert!(!excluded.matches(row));
-        let wrong_slot = BrowseFilters::from_request(&json!({ "slot": "plume" }));
+        let wrong_slot = browse_filters(json!({ "slot": "plume" }));
         assert!(!wrong_slot.matches(row));
-        let wrong_rarity = BrowseFilters::from_request(&json!({ "rarity": "4" }));
+        let wrong_rarity = browse_filters(json!({ "rarity": 4 }));
         assert!(!wrong_rarity.matches(row));
 
-        let options = artifact_set_options(&rows, Some(&data));
-        assert_eq!(options.len(), 1);
+        let options = to_value(&artifact_set_options(&rows, Some(&data)));
+        assert_eq!(options.as_array().expect("options").len(), 1);
         assert_eq!(options[0]["key"], "CrimsonWitchOfFlames");
         assert_eq!(options[0]["count"], 1);
         assert_eq!(options[0]["icon"]["category"], "artifact-sets");
@@ -3740,15 +5500,15 @@ mod tests {
         assert_eq!(weapon["ownerKey"], "HuTao");
         assert_eq!(weapon["equipped"], true);
         assert_eq!(weapon["locked"], true);
-        let weapon_filter = BrowseFilters::from_request(&json!({ "locked": "locked" }));
+        let weapon_filter = browse_filters(json!({ "locked": "locked" }));
         assert!(weapon_filter.matches(&weapon_rows[0]));
-        let polearm_filter = BrowseFilters::from_request(&json!({ "weaponType": "长柄武器" }));
+        let polearm_filter = browse_filters(json!({ "weaponType": "长柄武器" }));
         assert!(polearm_filter.is_active());
         assert!(polearm_filter.matches(&weapon_rows[0]));
-        let claymore_filter = BrowseFilters::from_request(&json!({ "weaponType": "双手剑" }));
+        let claymore_filter = browse_filters(json!({ "weaponType": "双手剑" }));
         assert!(claymore_filter.is_active());
         assert!(!claymore_filter.matches(&weapon_rows[0]));
-        assert!(!BrowseFilters::from_request(&json!({ "weaponType": "all" })).is_active());
+        assert!(!browse_filters(json!({ "weaponType": "all" })).is_active());
         let character =
             item_icon::resolve_item_entry(&data, EncyclopediaCategory::Characters, "HuTao")
                 .expect("character entry");
