@@ -1,3 +1,6 @@
+//! Growth-plan domain (catalog, requirement math, projection and the narrow
+//! `NativeGrowth` bridge in `growth/bridge.rs`; see
+//! `docs/architecture/profile-domain.md` for cache/revision ownership).
 pub(crate) mod bridge;
 mod store;
 mod weapon;

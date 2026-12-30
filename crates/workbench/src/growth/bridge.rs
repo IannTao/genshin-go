@@ -1,6 +1,8 @@
 //! Lightweight growth-plan projections and calculations consumed by the TSX page.
 //!
-//! Shared page-window projections follow `docs/architecture/reactive-bridge.md`.
+//! Shared page-window projections follow `docs/architecture/reactive-bridge.md`;
+//! the independent `NativeGrowth` domain bridge and cache keys follow
+//! `docs/architecture/profile-domain.md`.
 //!
 //! The catalog, per-level requirement math, stock comparison and persistence all
 //! remain in Rust; TSX receives only computed display rows and link identities.
@@ -10,6 +12,10 @@ use crate::encyclopedia::{Data, EntryRef};
 use crate::error_text::{danger, local_db};
 use crate::local_db::LocalDb;
 use crate::page_window::PageWindow;
+use crate::profile::cache::GrowthDashboardKey;
+use crate::profile_bridge::ProfileBridge;
+use crate::role_data::RoleDataChanges;
+use nsh_core::prelude::*;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -973,6 +979,206 @@ pub(crate) fn save(db: &LocalDb, data: &Data, uid: &str, request: &Value) -> Val
             },
         }),
     }
+}
+
+/// Independent growth-plan domain bridge.
+#[module]
+pub struct NativeGrowth;
+
+enum GrowthServiceError {
+    Database,
+    Data,
+}
+
+fn growth_services(
+    bridge: &ProfileBridge,
+) -> Result<(LocalDb, std::sync::Arc<Data>), GrowthServiceError> {
+    let db = bridge
+        .database()
+        .map_err(|_| GrowthServiceError::Database)?;
+    let data = bridge.encyclopedia_data().ok_or(GrowthServiceError::Data)?;
+    Ok((db, data))
+}
+
+fn notify_growth_changed(bridge: &ProfileBridge, response: &Value) {
+    if response.get("ok").and_then(Value::as_bool) == Some(true) {
+        bridge.revisions().notify(RoleDataChanges::growth_only());
+    }
+}
+
+#[module]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "native module actions receive request arguments by value from TSX"
+)]
+impl NativeGrowth {
+    /// Projects the full growth dashboard for the active UID and plan kinds.
+    pub(crate) fn dashboard(uid: String) -> Value {
+        let Some(bridge) = ProfileBridge::current() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        #[cfg(feature = "fixture")]
+        bridge.observers().growth_dashboard_request();
+        bridge.refresh_data_revision();
+        if uid.trim().is_empty() {
+            return json!({ "ok": true, "uid": null, "plans": { "character": [], "weapon": [] }, "summary": { "rows": [] }, "upgradeable": [], "today": { "weekday": 0, "weekdays": [], "open": [] } });
+        }
+        let (db, data) = match growth_services(&bridge) {
+            Ok(services) => services,
+            Err(GrowthServiceError::Database) => {
+                return json!({ "ok": false, "error": "本地数据服务不可用" });
+            }
+            Err(GrowthServiceError::Data) => {
+                return json!({ "ok": false, "error": "游戏资料包数据不可用，无法汇总养成计划" });
+            }
+        };
+        let stamp = bridge.revisions().stamp();
+        let key = GrowthDashboardKey {
+            uid: uid.clone(),
+            roster_revision: stamp.roster,
+            growth_revision: stamp.growth,
+            inventory_revision: stamp.inventory,
+            data: stamp.data,
+            local_day: chrono::Local::now().date_naive().to_string(),
+        };
+        bridge
+            .snapshot_cache()
+            .growth_dashboard(key, || dashboard(&db, &data, &uid))
+    }
+
+    /// Deletes one saved growth plan for the active bridge database.
+    pub(crate) fn delete(kind: String, key: String, uid: String, _cx: &mut ModuleCx) -> Value {
+        delete_plan(&kind, &key, &uid)
+    }
+
+    /// Lists saved growth plans for one explicit UID and plan kind.
+    pub(crate) fn plans(kind: String, uid: String) -> Value {
+        let Some(bridge) = ProfileBridge::current() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        #[cfg(feature = "fixture")]
+        bridge.observers().growth_plans_request();
+        if uid.trim().is_empty() {
+            return json!({ "ok": true, "uid": null, "items": [], "total": 0, "pageSize": 8 });
+        }
+        let (db, data) = match growth_services(&bridge) {
+            Ok(services) => services,
+            Err(GrowthServiceError::Database) => {
+                return json!({ "ok": false, "error": "本机数据暂不可用" });
+            }
+            Err(GrowthServiceError::Data) => {
+                return json!({ "ok": false, "error": "游戏资料包暂不可用，无法读取成长规划" });
+            }
+        };
+        saved_plans(&db, &data, &uid, &kind)
+    }
+
+    /// Filters one growth catalog picker page by name or ID.
+    pub(crate) fn search(kind: String, query: String, page: u32) -> Value {
+        let Some(bridge) = ProfileBridge::current() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        let Some(data) = bridge.encyclopedia_data() else {
+            return json!({ "ok": false, "error": "游戏资料包暂不可用，无法读取养成规则" });
+        };
+        search(&data, &kind, &query, page as usize)
+    }
+
+    /// Returns metadata and initial input values for one growth editor item.
+    pub(crate) fn editor(kind: String, key: String, uid: String) -> Value {
+        let Some(bridge) = ProfileBridge::current() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        if uid.trim().is_empty() {
+            return json!({ "ok": false, "error": "尚未选择游戏 UID" });
+        }
+        let (db, data) = match growth_services(&bridge) {
+            Ok(services) => services,
+            Err(GrowthServiceError::Database) => {
+                return json!({ "ok": false, "error": "本机数据暂不可用" });
+            }
+            Err(GrowthServiceError::Data) => {
+                return json!({ "ok": false, "error": "游戏资料包暂不可用，无法读取成长规划" });
+            }
+        };
+        editor(&db, &data, &uid, &kind, &key)
+    }
+
+    /// Calculates requirements, stock gaps and material links for one draft.
+    pub(crate) fn preview(request: Value) -> Value {
+        let Some(bridge) = ProfileBridge::current() else {
+            return json!({ "ok": false, "error": "unavailable" });
+        };
+        let uid = request
+            .get("uid")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if uid.trim().is_empty() {
+            return json!({ "ok": false, "error": "尚未选择游戏 UID" });
+        }
+        let (db, data) = match growth_services(&bridge) {
+            Ok(services) => services,
+            Err(GrowthServiceError::Database) => {
+                return json!({ "ok": false, "error": "本机数据暂不可用" });
+            }
+            Err(GrowthServiceError::Data) => {
+                return json!({ "ok": false, "error": "游戏资料包暂不可用，无法读取成长规划" });
+            }
+        };
+        preview(&db, &data, uid, &request)
+    }
+
+    /// Validates and saves one growth plan draft.
+    pub(crate) fn save(request: Value, _cx: &mut ModuleCx) -> Value {
+        save_plan(&request)
+    }
+}
+
+/// Deletes one saved growth plan and notifies the shared growth revision.
+pub(crate) fn delete_plan(kind: &str, key: &str, uid: &str) -> Value {
+    let Some(bridge) = ProfileBridge::current() else {
+        return json!({ "ok": false, "error": "unavailable" });
+    };
+    bridge.refresh_data_revision();
+    let (db, data) = match growth_services(&bridge) {
+        Ok(services) => services,
+        Err(GrowthServiceError::Database) => {
+            return json!({ "ok": false, "error": "本地数据服务不可用" });
+        }
+        Err(GrowthServiceError::Data) => {
+            return json!({ "ok": false, "error": "游戏资料包数据不可用，无法删除养成计划" });
+        }
+    };
+    let response = delete(&db, &data, uid, kind, key);
+    notify_growth_changed(&bridge, &response);
+    response
+}
+
+/// Validates, saves one growth plan draft and notifies the shared growth revision.
+pub(crate) fn save_plan(request: &Value) -> Value {
+    let Some(bridge) = ProfileBridge::current() else {
+        return json!({ "ok": false, "notice": { "tone": "danger", "message": "unavailable" } });
+    };
+    bridge.refresh_data_revision();
+    let uid = request
+        .get("uid")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if uid.trim().is_empty() {
+        return json!({ "ok": false, "notice": { "tone": "danger", "message": "尚未选择游戏 UID" } });
+    }
+    let (db, data) = match growth_services(&bridge) {
+        Ok(services) => services,
+        Err(GrowthServiceError::Database) => {
+            return json!({ "ok": false, "notice": { "tone": "danger", "message": "本机数据暂不可用" } });
+        }
+        Err(GrowthServiceError::Data) => {
+            return json!({ "ok": false, "notice": { "tone": "danger", "message": "游戏资料包暂不可用，无法读取成长规划" } });
+        }
+    };
+    let response = save(&db, &data, uid, request);
+    notify_growth_changed(&bridge, &response);
+    response
 }
 
 #[cfg(all(test, target_os = "windows"))]

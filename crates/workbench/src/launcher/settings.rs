@@ -108,6 +108,7 @@ impl SettingsRuntime {
         settings: &Settings,
         app_data: &Result<AppDataDir, String>,
         library: Option<LibraryServices>,
+        revisions: crate::role_data::RoleDataRevisions,
     ) -> Self {
         let (data_dir, notice) = match app_data {
             Ok(directory) => (
@@ -140,12 +141,12 @@ impl SettingsRuntime {
                 store,
                 preferences,
                 update: None,
-                library: library.map(|services| LibraryController::new(services, store)),
+                library: library.map(|services| LibraryController::new(services, store, revisions)),
             }
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let _ = library;
+            let _ = (library, revisions);
             Self { store, preferences }
         }
     }

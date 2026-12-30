@@ -1,8 +1,17 @@
-//! Profile model re-exports and UTC+8 snapshot timestamp formatting.
+//! Profile model re-exports, shared snapshot cache, pure projections and UTC+8
+//! timestamp formatting. Domain boundaries and revision ownership follow
+//! `docs/architecture/profile-domain.md`.
 
 use chrono::{DateTime, FixedOffset, Utc};
 
 pub use genshin_go_core::model::{Profile, VerifiedAccount, validate_uid};
+
+pub(crate) mod cache;
+pub(crate) mod projection;
+pub(crate) mod view;
+
+#[cfg(all(test, target_os = "windows"))]
+mod architecture_tests;
 
 #[cfg(test)]
 mod tests;

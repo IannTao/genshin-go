@@ -1,9 +1,13 @@
-//! Artifact build-planning bridge over `artifact-engine`, `genshin-go-core` and
-//! the offline preset store.
+//! Artifact build-planning domain over `artifact-engine`, `genshin-go-core` and
+//! the offline preset store; the narrow `NativePlanner` bridge lives in
+//! `planner/bridge.rs` and cache/revision ownership follows
+//! `docs/architecture/profile-domain.md`.
 //!
 //! Target and scenario edits persist through the per-UID configuration tables,
 //! optimization runs off the UI thread with a cooperative cancel token, and
 //! saving a solved build as a preset only writes local `artifact_presets` rows.
+
+pub(crate) mod bridge;
 
 use std::{
     collections::BTreeMap,
