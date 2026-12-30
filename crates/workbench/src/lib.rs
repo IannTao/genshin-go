@@ -1,4 +1,5 @@
 //! Genshin-Go native Rust extension services and TSX bridge modules.
+mod account_grant;
 #[cfg(target_os = "windows")]
 mod account_service;
 pub mod accounts;

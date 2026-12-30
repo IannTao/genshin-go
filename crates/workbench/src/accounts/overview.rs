@@ -1,12 +1,13 @@
 //! `MiYouShe` account overview state, battle chronicle cache, local metrics fusion, and sidebar summary.
 
+use crate::account_grant::{GrantLoadError, load_verified_web_grant};
 use crate::error_text::{Notice, danger};
 use crate::launcher::MiyoushePort;
-use crate::local_db::{CommunityGrant, GrantScope, LocalDb};
+use crate::local_db::LocalDb;
 use crate::profile::Profile;
 use crate::role_data::RoleDataRevisions;
 use genshin_go_core::miyoushe::game_record::{GameRecordFailure, GameRecordRequest};
-use genshin_go_core::model::{AccountProfileCache, UidOverviewMetrics};
+use genshin_go_core::model::{AccountProfileCache, Authorization, UidOverviewMetrics};
 use nsh_core::prelude::*;
 use std::{cell::RefCell, rc::Rc};
 
@@ -319,26 +320,21 @@ impl AccountOverviewSession {
             }
             return None;
         };
-        let device_grant = match db.grant(GrantScope::VerifiedWeb(&account)) {
+        let grant = match load_verified_web_grant(&db, &account) {
             Ok(grant) => grant,
-            Err(error) => {
+            Err(GrantLoadError::Database(error)) => {
                 if manual {
                     self.refresh_notice.set(Some(danger(error)));
                 }
                 return None;
             }
-        };
-        let Some(auth) = device_grant.authorization else {
-            if manual {
-                self.refresh_notice
-                    .set(Some(Notice::warning("米游社授权已失效，请重新扫码续期")));
+            Err(GrantLoadError::Authorization) => {
+                if manual {
+                    self.refresh_notice
+                        .set(Some(Notice::warning("米游社授权已失效，请重新扫码续期")));
+                }
+                return None;
             }
-            return None;
-        };
-        let grant = CommunityGrant {
-            web_cookie: auth.cookie_header,
-            community_cookie: auth.community_cookie,
-            device_id: device_grant.device_id,
         };
         Some((db, GameRecordRequest { account, grant }))
     }
@@ -416,11 +412,13 @@ impl AccountOverviewSession {
         if !profile.uids.iter().any(|uid| uid == &account.uid) {
             return false;
         }
-        let Ok(grant) = db.grant(GrantScope::VerifiedWeb(&account)) else {
+        let Ok(grant) = load_verified_web_grant(db, &account) else {
             return false;
         };
-        let Some(auth) = grant.authorization else {
-            return false;
+        let auth = Authorization {
+            account_id: account.account_id.clone(),
+            cookie_header: grant.web_cookie,
+            community_cookie: grant.community_cookie,
         };
         if let Ok(role) = self.miyoushe.verify_role(auth, grant.device_id).await {
             let profile = self.profile.get_untracked();

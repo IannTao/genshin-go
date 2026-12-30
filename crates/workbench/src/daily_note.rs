@@ -1,9 +1,10 @@
 //! Home real-time daily note state, local snapshot cache, refresh receipts,
 //! and display projection for the TSX Home card and detail dialog.
 
+use crate::account_grant::{GrantLoadError, load_verified_web_grant};
 use crate::error_text::NoticeSnapshot;
 use crate::launcher::MiyoushePort;
-use crate::local_db::{CommunityGrant, GrantScope, LocalDb};
+use crate::local_db::LocalDb;
 use crate::profile::{Profile, VerifiedAccount};
 use genshin_go_core::miyoushe::daily_note::{DailyNoteFailure, DailyNoteRequest};
 use genshin_go_core::model::{
@@ -372,19 +373,13 @@ fn build_request(
     db: &LocalDb,
     account: &VerifiedAccount,
 ) -> Result<DailyNoteRequest, DailyNoteFailure> {
-    let device_grant = db
-        .grant(GrantScope::VerifiedWeb(account))
-        .map_err(DailyNoteFailure::Other)?;
-    let Some(authorization) = device_grant.authorization else {
-        return Err(DailyNoteFailure::Authorization);
-    };
+    let grant = load_verified_web_grant(db, account).map_err(|error| match error {
+        GrantLoadError::Database(message) => DailyNoteFailure::Other(message),
+        GrantLoadError::Authorization => DailyNoteFailure::Authorization,
+    })?;
     Ok(DailyNoteRequest {
         account: account.clone(),
-        grant: CommunityGrant {
-            web_cookie: authorization.cookie_header,
-            community_cookie: authorization.community_cookie,
-            device_id: device_grant.device_id,
-        },
+        grant,
     })
 }
 
@@ -958,6 +953,447 @@ fn format_fill_clock(fetched_at: u64, remaining_seconds: u64) -> String {
         format!("{clock} 回满")
     } else {
         format!("{} 回满", target_local.format("%m-%d %H:%M"))
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod interface_tests {
+    use super::*;
+    use crate::launcher::MiyoushePort;
+    use crate::local_db::TempDb;
+    use genshin_go_core::miyoushe::daily_note::DailyNoteOperation;
+    use genshin_go_core::model::Authorization;
+    use nsh_core::{ApproxTextEngine, Core, element::Root};
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use tokio::sync::{mpsc, oneshot};
+
+    type Command = Box<dyn FnOnce()>;
+    type DailyResult = Result<DailyNoteSnapshot, DailyNoteFailure>;
+
+    enum ScriptedReply {
+        Ready(Box<DailyResult>),
+        Deferred(oneshot::Receiver<DailyResult>),
+    }
+
+    fn ready_reply(result: DailyResult) -> ScriptedReply {
+        ScriptedReply::Ready(Box::new(result))
+    }
+
+    struct ScriptedPort {
+        calls: RefCell<Vec<DailyNoteRequest>>,
+        replies: RefCell<VecDeque<ScriptedReply>>,
+    }
+
+    impl ScriptedPort {
+        fn new(replies: Vec<ScriptedReply>) -> Rc<Self> {
+            Rc::new(Self {
+                calls: RefCell::new(Vec::new()),
+                replies: RefCell::new(replies.into()),
+            })
+        }
+
+        fn call_count(&self) -> usize {
+            self.calls.borrow().len()
+        }
+    }
+
+    impl MiyoushePort for ScriptedPort {
+        fn fetch_daily_note(&self, request: DailyNoteRequest) -> DailyNoteOperation {
+            self.calls.borrow_mut().push(request);
+            let reply = self.replies.borrow_mut().pop_front().unwrap_or_else(|| {
+                ready_reply(Err(DailyNoteFailure::Other(
+                    "unexpected scripted daily note call".into(),
+                )))
+            });
+            Box::pin(async move {
+                match reply {
+                    ScriptedReply::Ready(result) => *result,
+                    ScriptedReply::Deferred(receiver) => receiver.await.unwrap_or_else(|_| {
+                        Err(DailyNoteFailure::Other("scripted reply dropped".into()))
+                    }),
+                }
+            })
+        }
+    }
+
+    fn deferred_reply() -> (oneshot::Sender<DailyResult>, ScriptedReply) {
+        let (sender, receiver) = oneshot::channel();
+        (sender, ScriptedReply::Deferred(receiver))
+    }
+
+    fn snapshot_with(resin: u32, fetched_at: u64) -> DailyNoteSnapshot {
+        DailyNoteSnapshot {
+            uid: "123456789".into(),
+            current_resin: Some(resin),
+            max_resin: Some(200),
+            resin_recovery_time: Some(87_360),
+            fetched_at,
+            ..DailyNoteSnapshot::default()
+        }
+    }
+
+    thread_local! {
+        static PROBE_DB: RefCell<Option<Result<LocalDb, String>>> = const { RefCell::new(None) };
+        static PROBE_PORT: RefCell<Option<Rc<ScriptedPort>>> = const { RefCell::new(None) };
+        static PROBE_PROFILE: RefCell<Option<Profile>> = const { RefCell::new(None) };
+        static PROBE_SIGNAL: RefCell<Option<Signal<Profile>>> = const { RefCell::new(None) };
+        static PROBE_SESSION: RefCell<Option<DailyNoteSession>> = const { RefCell::new(None) };
+        static PROBE_RX: RefCell<Option<mpsc::UnboundedReceiver<Command>>> =
+            const { RefCell::new(None) };
+    }
+
+    #[component]
+    fn DailyNoteProbe() -> impl IntoElement {
+        let db = PROBE_DB
+            .with(|slot| slot.borrow_mut().take())
+            .unwrap_or_else(|| unreachable!("missing probe database"));
+        let port = PROBE_PORT
+            .with(|slot| slot.borrow_mut().take())
+            .unwrap_or_else(|| unreachable!("missing probe port"));
+        let profile = PROBE_PROFILE
+            .with(|slot| slot.borrow_mut().take())
+            .unwrap_or_else(|| unreachable!("missing probe profile"));
+        let receiver = PROBE_RX.with(|slot| slot.borrow_mut().take());
+        let profile_signal = signal(profile);
+        PROBE_SIGNAL.with(|slot| *slot.borrow_mut() = Some(profile_signal));
+        let session = DailyNoteSession::new(db, port as Rc<dyn MiyoushePort>, profile_signal);
+        PROBE_SESSION.with(|slot| *slot.borrow_mut() = Some(session));
+        spawn(async move {
+            let Some(mut receiver) = receiver else {
+                return;
+            };
+            while let Some(command) = receiver.recv().await {
+                command();
+            }
+        });
+        view()
+    }
+
+    struct Harness {
+        core: Core<ApproxTextEngine>,
+        session: DailyNoteSession,
+        profile: Signal<Profile>,
+        port: Rc<ScriptedPort>,
+        commands: mpsc::UnboundedSender<Command>,
+    }
+
+    impl Harness {
+        fn open(db: &TempDb, profile: Profile, replies: Vec<ScriptedReply>) -> Self {
+            let port = ScriptedPort::new(replies);
+            let (commands, receiver) = mpsc::unbounded_channel::<Command>();
+            PROBE_DB.with(|slot| *slot.borrow_mut() = Some(Ok((**db).clone())));
+            PROBE_PORT.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&port)));
+            PROBE_PROFILE.with(|slot| *slot.borrow_mut() = Some(profile));
+            PROBE_RX.with(|slot| *slot.borrow_mut() = Some(receiver));
+            PROBE_SIGNAL.with(|slot| *slot.borrow_mut() = None);
+            PROBE_SESSION.with(|slot| *slot.borrow_mut() = None);
+            let mut core = Core::new(ApproxTextEngine, size(px(200.0), px(200.0)));
+            core.mount_root(&Root::of::<DailyNoteProbe>());
+            let _ = core.commit();
+            core.run_component_tasks();
+            let session = PROBE_SESSION
+                .with(|slot| slot.borrow_mut().take())
+                .unwrap_or_else(|| unreachable!("probe did not create a daily note session"));
+            let profile = PROBE_SIGNAL
+                .with(|slot| *slot.borrow())
+                .unwrap_or_else(|| unreachable!("probe did not create a profile signal"));
+            let mut harness = Self {
+                core,
+                session,
+                profile,
+                port,
+                commands,
+            };
+            harness.pump();
+            harness
+        }
+
+        fn run(&mut self, command: impl FnOnce() + 'static) {
+            let ran = Rc::new(Cell::new(false));
+            let marker = Rc::clone(&ran);
+            assert!(
+                self.commands
+                    .send(Box::new(move || {
+                        command();
+                        marker.set(true);
+                    }))
+                    .is_ok()
+            );
+            for _ in 0..32 {
+                self.core.run_component_tasks();
+                if ran.get() {
+                    break;
+                }
+            }
+            assert!(ran.get(), "test command did not run");
+            self.pump();
+        }
+
+        fn pump(&mut self) {
+            for _ in 0..8 {
+                let _ = self.core.commit();
+                self.core.run_component_tasks();
+            }
+        }
+
+        fn snapshot(&mut self) -> HomeDailyNoteSnapshot {
+            let output = Rc::new(RefCell::new(None));
+            let slot = Rc::clone(&output);
+            let session = self.session.clone();
+            self.run(move || {
+                *slot.borrow_mut() = Some(session.snapshot());
+            });
+            let value = output.borrow_mut().take();
+            value.unwrap_or_else(|| unreachable!("snapshot command produced no value"))
+        }
+
+        fn set_profile(&mut self, profile: Profile) {
+            let signal = self.profile;
+            self.run(move || {
+                signal.set(profile);
+            });
+        }
+    }
+
+    fn authorized_db() -> Result<(TempDb, Profile), String> {
+        let temp = TempDb::open("genshin-go-daily-note-session")?;
+        let profile = temp.save_authorization(
+            Authorization {
+                account_id: "10001".into(),
+                cookie_header: "account_id=10001; cookie_token=secret".into(),
+                community_cookie: None,
+            },
+            "123456789",
+            None,
+        )?;
+        Ok((temp, profile))
+    }
+
+    #[test]
+    fn daily_note_session_loads_cache_and_persists_successful_refresh() -> Result<(), String> {
+        let (temp, profile) = authorized_db()?;
+        let cached = snapshot_with(77, 1_700_000_000);
+        temp.save_daily_note_cache(&cached)?;
+        let (sender, deferred) = deferred_reply();
+        let mut harness = Harness::open(&temp, profile, vec![deferred]);
+        let loading = harness.snapshot();
+        assert_eq!(
+            loading.resin.current,
+            Some(77),
+            "cached snapshot must render while refreshing"
+        );
+        assert!(loading.refreshing);
+        assert_eq!(harness.port.call_count(), 1);
+        {
+            let calls = harness.port.calls.borrow();
+            assert_eq!(calls[0].account.uid, "123456789");
+            assert_eq!(
+                calls[0].grant.web_cookie,
+                "account_id=10001; cookie_token=secret"
+            );
+        }
+
+        let fresh = snapshot_with(18, 1_700_000_100);
+        assert!(sender.send(Ok(fresh.clone())).is_ok());
+        harness.pump();
+        let loaded = harness.snapshot();
+        assert_eq!(loaded.state, "normal");
+        assert_eq!(loaded.resin.current, Some(18));
+        assert!(!loaded.refreshing);
+        assert!(!loaded.stale);
+        assert_eq!(
+            temp.load_daily_note_cache("123456789")?,
+            Some(fresh),
+            "successful refresh must persist the snapshot and timestamp"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn daily_note_session_loads_persisted_cache_on_profile_startup() -> Result<(), String> {
+        let (temp, profile) = authorized_db()?;
+        let cached = snapshot_with(77, 1_700_000_000);
+        temp.save_daily_note_cache(&cached)?;
+        let (_sender, deferred) = deferred_reply();
+        let mut harness = Harness::open(&temp, profile, vec![deferred]);
+        let view = harness.snapshot();
+        assert_eq!(view.fetched_at, Some(1_700_000_000));
+        assert_eq!(view.cached_at_label, format_hm(1_700_000_000));
+        assert_eq!(view.resin.current, Some(77));
+        Ok(())
+    }
+
+    #[test]
+    fn daily_note_session_retains_timestamped_cache_when_refresh_fails() -> Result<(), String> {
+        let (temp, profile) = authorized_db()?;
+        let cached = snapshot_with(77, 1_700_000_000);
+        temp.save_daily_note_cache(&cached)?;
+        let mut harness = Harness::open(
+            &temp,
+            profile,
+            vec![ready_reply(Err(DailyNoteFailure::Timeout))],
+        );
+        let failed = harness.snapshot();
+        assert_eq!(failed.state, "degraded");
+        assert!(failed.stale);
+        assert_eq!(failed.resin.current, Some(77));
+        assert_eq!(
+            failed.badge_label,
+            format!("缓存 · {}", format_hm(cached.fetched_at))
+        );
+        assert!(failed.degraded_notice.as_ref().is_some_and(|notice| {
+            notice.message.contains("缓存快照")
+                && notice.message.contains(&format_hm(cached.fetched_at))
+        }));
+        let receipt = failed
+            .receipt
+            .as_ref()
+            .unwrap_or_else(|| panic!("missing failure receipt"));
+        assert_eq!(receipt.title, "实时便签刷新超时");
+        assert!(receipt.message.contains("已保留"));
+        assert_eq!(temp.load_daily_note_cache("123456789")?, Some(cached));
+        Ok(())
+    }
+
+    #[test]
+    fn daily_note_session_discards_out_of_order_response_by_generation() -> Result<(), String> {
+        let (temp, profile) = authorized_db()?;
+        let (old_sender, old_reply) = deferred_reply();
+        let (new_sender, new_reply) = deferred_reply();
+        let mut harness = Harness::open(&temp, profile.clone(), vec![old_reply, new_reply]);
+        assert_eq!(harness.port.call_count(), 1);
+
+        let signed_out = Profile {
+            uids: profile.uids.clone(),
+            active_uid: profile.active_uid.clone(),
+            account: None,
+        };
+        harness.set_profile(signed_out);
+        harness.set_profile(profile);
+        assert_eq!(harness.port.call_count(), 2);
+
+        assert!(
+            old_sender
+                .send(Ok(snapshot_with(11, 1_700_000_050)))
+                .is_ok()
+        );
+        harness.pump();
+        let after_stale = harness.snapshot();
+        assert_ne!(after_stale.resin.current, Some(11));
+        assert!(after_stale.refreshing);
+        assert_eq!(temp.load_daily_note_cache("123456789")?, None);
+
+        assert!(
+            new_sender
+                .send(Ok(snapshot_with(22, 1_700_000_200)))
+                .is_ok()
+        );
+        harness.pump();
+        let after_fresh = harness.snapshot();
+        assert_eq!(after_fresh.state, "normal");
+        assert_eq!(after_fresh.resin.current, Some(22));
+        assert_eq!(
+            temp.load_daily_note_cache("123456789")?,
+            Some(snapshot_with(22, 1_700_000_200))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn daily_note_session_maps_authorization_verification_timeout_and_private_errors()
+    -> Result<(), String> {
+        struct Case {
+            failure: DailyNoteFailure,
+            title: &'static str,
+            needle: &'static str,
+            can_renew: bool,
+            renew_label: &'static str,
+        }
+        let cases = [
+            Case {
+                failure: DailyNoteFailure::Authorization,
+                title: "实时便签授权已失效",
+                needle: "授权已失效",
+                can_renew: true,
+                renew_label: "前往续期",
+            },
+            Case {
+                failure: DailyNoteFailure::Verification,
+                title: "实时便签账号被风控",
+                needle: "风控或需要安全验证",
+                can_renew: true,
+                renew_label: "重新绑定",
+            },
+            Case {
+                failure: DailyNoteFailure::Timeout,
+                title: "实时便签刷新超时",
+                needle: "超时",
+                can_renew: false,
+                renew_label: "",
+            },
+            Case {
+                failure: DailyNoteFailure::Other(
+                    "米游社实时便签未公开，请在米游社开启实时便签后重试".into(),
+                ),
+                title: "实时便签刷新失败",
+                needle: "未公开",
+                can_renew: false,
+                renew_label: "",
+            },
+        ];
+        for case in cases {
+            let (temp, profile) = authorized_db()?;
+            let mut harness =
+                Harness::open(&temp, profile, vec![ready_reply(Err(case.failure.clone()))]);
+            let view = harness.snapshot();
+            assert_eq!(view.state, "degraded", "case {}", case.title);
+            assert_eq!(view.badge_label, "同步失败");
+            assert_eq!(view.can_renew, case.can_renew, "case {}", case.title);
+            assert_eq!(view.renew_label, case.renew_label, "case {}", case.title);
+            let notice = view
+                .degraded_notice
+                .as_ref()
+                .unwrap_or_else(|| panic!("missing degraded notice for {}", case.title));
+            assert!(
+                notice.message.contains(case.needle),
+                "case {}: {}",
+                case.title,
+                notice.message
+            );
+            let receipt = view
+                .receipt
+                .as_ref()
+                .unwrap_or_else(|| panic!("missing receipt for {}", case.title));
+            assert_eq!(receipt.title, case.title);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn daily_note_session_maps_missing_grant_to_authorization_without_remote_call()
+    -> Result<(), String> {
+        let temp = TempDb::open("genshin-go-daily-note-missing-grant")?;
+        let profile = Profile {
+            uids: vec!["123456789".into()],
+            active_uid: Some("123456789".into()),
+            account: Some(VerifiedAccount {
+                account_id: "10001".into(),
+                uid: "123456789".into(),
+                revision: "missing-revision".into(),
+            }),
+        };
+        let mut harness = Harness::open(&temp, profile, Vec::new());
+        let view = harness.snapshot();
+        assert_eq!(view.state, "degraded");
+        assert_eq!(view.renew_label, "前往续期");
+        assert_eq!(harness.port.call_count(), 0);
+        assert!(
+            view.degraded_notice
+                .as_ref()
+                .is_some_and(|notice| { notice.message.contains("授权已失效") })
+        );
+        Ok(())
     }
 }
 
