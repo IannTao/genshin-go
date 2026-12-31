@@ -13,6 +13,7 @@ use crate::inventory::analysis::{
 use crate::inventory::archive::{Artifact, Inventory, Substat, Weapon};
 use crate::presets::auto_wear::AutoWearSession;
 use crate::presets::{PresetDraft, PresetSlotBinding, Slot};
+use crate::profile::cache::{CacheFamily, CacheStats};
 use crate::role_data::{DataRevision, RoleDataChanges, RoleDataRevisions};
 use genshin_go_core::game_proxy::{
     AGENT_PROTOCOL_VERSION, GameProxyAccess, GameProxyPort, GameProxyStatus, ProxyConnection,
@@ -34,14 +35,7 @@ fn with_bridge_json(change: impl FnOnce(&ProfileBridge)) -> Value {
 fn growth_dashboard(uid: &str) -> Value {
     json_value(&NativeGrowth::dashboard(uid.to_owned()))
 }
-use std::{
-    collections::BTreeMap,
-    ops::Deref,
-    path::PathBuf,
-    rc::Rc,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, ops::Deref, path::PathBuf, rc::Rc, sync::Arc};
 
 const UID_A: &str = "123456789";
 const UID_B: &str = "987654321";
@@ -234,6 +228,15 @@ fn store_connection_count() -> u64 {
     genshin_go_core::test_metrics::snapshot().connections
 }
 
+fn assert_cache_usage(stats: &CacheStats, family: CacheFamily, hits: u64, misses: u64) {
+    assert_eq!(stats.hits(family), hits, "{family:?} hits in {stats:?}");
+    assert_eq!(
+        stats.misses(family),
+        misses,
+        "{family:?} misses in {stats:?}"
+    );
+}
+
 fn seed_large_fixture(
     temp: &TempDb,
     uid: &str,
@@ -272,11 +275,12 @@ fn signed_pack_with_ayaka_name(name: &str) -> Result<Data, String> {
 
 // Baseline before #316 on this 90-character fixture (debug): about 1.2 s per
 // select, 193 SQLite connections, 647 JSON decodes, 90 roster-card projections
-// and one planner recompute. The cached path keeps clicks in the low
-// millisecond range with at most one presets read and zero inventory decodes.
+// and one planner recompute. The cached path reuses roster, equipment and
+// planner entries with at most one presets read and zero inventory decodes;
+// assertions count cache hits/misses instead of wall-clock time.
 #[expect(
     clippy::too_many_lines,
-    reason = "one regression test measures prime, detail switching and back navigation on the large fixture"
+    reason = "one regression test covers prime, detail switching and back navigation on the large fixture"
 )]
 #[test]
 fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Result<(), String> {
@@ -297,14 +301,19 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
         profile(UID_A),
         |bridge, _profile, _revisions, _enc| {
             reset_store_metrics();
-            let prime_start = Instant::now();
+            bridge.snapshot_cache().reset_stats();
             bridge.prime_cache();
-            let prime_elapsed = prime_start.elapsed();
             let prime_store = genshin_go_core::test_metrics::snapshot();
             assert_eq!(prime_store.json_decodes, 3);
             assert!(prime_store.connections <= 9, "{prime_store:?}");
             assert!(prime_store.rows < 64, "{prime_store:?}");
-            assert!(prime_elapsed < Duration::from_secs(2), "{prime_elapsed:?}");
+            let prime_cache = bridge.snapshot_cache().stats();
+            assert_cache_usage(&prime_cache, CacheFamily::RosterSource, 1, 1);
+            assert_cache_usage(&prime_cache, CacheFamily::Equipment, 0, 1);
+            assert_cache_usage(&prime_cache, CacheFamily::RosterCards, 0, 1);
+            assert_cache_usage(&prime_cache, CacheFamily::Detail, 0, 0);
+            assert_cache_usage(&prime_cache, CacheFamily::Counts, 0, 1);
+            assert_cache_usage(&prime_cache, CacheFamily::Planner, 0, 1);
 
             let primed = bridge
                 .cached_snapshot()
@@ -328,27 +337,41 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
             assert_eq!(first_card["artifactSet"]["icon"]["kind"], "artifact");
 
             reset_store_metrics();
+            bridge.snapshot_cache().reset_stats();
             let again = json_value(&bridge.snapshot());
             assert_eq!(again, json_value(&profile_snapshot_from_value(&primed)));
             let hit_store = genshin_go_core::test_metrics::snapshot();
             assert_eq!(hit_store.connections, 0, "{hit_store:?}");
             assert_eq!(hit_store.rows, 0, "{hit_store:?}");
             assert_eq!(hit_store.json_decodes, 0, "{hit_store:?}");
+            let hit_cache = bridge.snapshot_cache().stats();
+            assert_cache_usage(&hit_cache, CacheFamily::RosterSource, 0, 0);
+            assert_cache_usage(&hit_cache, CacheFamily::Equipment, 0, 0);
+            assert_cache_usage(&hit_cache, CacheFamily::RosterCards, 1, 0);
+            assert_cache_usage(&hit_cache, CacheFamily::Detail, 0, 0);
+            assert_cache_usage(&hit_cache, CacheFamily::Counts, 1, 0);
+            assert_cache_usage(&hit_cache, CacheFamily::Planner, 1, 0);
 
             let mut last = Value::Null;
             for identity in [&identity0, &identity1, &identity0] {
                 reset_store_metrics();
-                let start = Instant::now();
+                bridge.snapshot_cache().reset_stats();
                 last = with_bridge_json(|bridge| {
                     *bridge.0.selected.borrow_mut() = Some(identity.clone());
                 });
-                let elapsed = start.elapsed();
                 let store = genshin_go_core::test_metrics::snapshot();
+                let cache = bridge.snapshot_cache().stats();
                 assert_eq!(last["detail"]["identity"], identity.as_str());
                 assert_eq!(store.json_decodes, 0, "{store:?}");
                 assert!(store.connections <= 1, "{store:?}");
                 assert!(store.rows <= 16, "{store:?}");
-                assert!(elapsed < Duration::from_millis(150), "{elapsed:?}");
+                assert_cache_usage(&cache, CacheFamily::RosterSource, 1, 0);
+                assert_cache_usage(&cache, CacheFamily::Equipment, 1, 0);
+                assert_cache_usage(&cache, CacheFamily::RosterCards, 1, 0);
+                assert_cache_usage(&cache, CacheFamily::Counts, 1, 0);
+                assert_cache_usage(&cache, CacheFamily::Planner, 1, 0);
+                assert_eq!(cache.hits(CacheFamily::Detail), 0, "{cache:?}");
+                assert_eq!(cache.misses(CacheFamily::Detail), 1, "{cache:?}");
             }
 
             assert!(
@@ -409,20 +432,22 @@ fn ninety_character_select_reuses_cached_roster_equipment_and_planner() -> Resul
             assert_eq!(last["planner"]["uid"], UID_A);
 
             reset_store_metrics();
-            let back_start = Instant::now();
+            bridge.snapshot_cache().reset_stats();
             let back = with_bridge_json(|bridge| {
                 *bridge.0.selected.borrow_mut() = None;
             });
-            let back_elapsed = back_start.elapsed();
             let back_store = genshin_go_core::test_metrics::snapshot();
+            let back_cache = bridge.snapshot_cache().stats();
             assert!(back["detail"].is_null());
             assert_eq!(back_store.connections, 0);
             assert_eq!(back_store.json_decodes, 0);
             assert_eq!(back_store.rows, 0);
-            assert!(
-                back_elapsed < Duration::from_millis(150),
-                "{back_elapsed:?}"
-            );
+            assert_cache_usage(&back_cache, CacheFamily::RosterSource, 0, 0);
+            assert_cache_usage(&back_cache, CacheFamily::Equipment, 0, 0);
+            assert_cache_usage(&back_cache, CacheFamily::RosterCards, 1, 0);
+            assert_cache_usage(&back_cache, CacheFamily::Detail, 0, 0);
+            assert_cache_usage(&back_cache, CacheFamily::Counts, 1, 0);
+            assert_cache_usage(&back_cache, CacheFamily::Planner, 1, 0);
             assert!(fixture.artifacts >= 800);
             assert!(fixture.materials >= 1200);
             Ok(())

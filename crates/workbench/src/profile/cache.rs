@@ -109,6 +109,55 @@ struct GrowthDashboardEntry {
     value: Value,
 }
 
+/// Cache families observed by deterministic hit/miss assertions in tests.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CacheFamily {
+    RosterSource,
+    Equipment,
+    RosterCards,
+    Detail,
+    Counts,
+    Planner,
+    GrowthDashboard,
+}
+
+#[cfg(test)]
+impl CacheFamily {
+    const COUNT: usize = 7;
+
+    fn index(self) -> usize {
+        match self {
+            Self::RosterSource => 0,
+            Self::Equipment => 1,
+            Self::RosterCards => 2,
+            Self::Detail => 3,
+            Self::Counts => 4,
+            Self::Planner => 5,
+            Self::GrowthDashboard => 6,
+        }
+    }
+}
+
+/// Per-instance cache hit/miss counters used by deterministic reuse tests.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CacheStats {
+    hits: [u64; CacheFamily::COUNT],
+    misses: [u64; CacheFamily::COUNT],
+}
+
+#[cfg(test)]
+impl CacheStats {
+    pub(crate) fn hits(&self, family: CacheFamily) -> u64 {
+        self.hits[family.index()]
+    }
+
+    pub(crate) fn misses(&self, family: CacheFamily) -> u64 {
+        self.misses[family.index()]
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct RoleSnapshotCache {
     roster_source: RefCell<Option<RosterSourceEntry>>,
@@ -118,9 +167,35 @@ pub(crate) struct RoleSnapshotCache {
     counts: RefCell<Option<CountsEntry>>,
     planner: RefCell<Option<PlannerEntry>>,
     growth_dashboard: RefCell<Option<GrowthDashboardEntry>>,
+    #[cfg(test)]
+    stats: std::cell::Cell<CacheStats>,
 }
 
 impl RoleSnapshotCache {
+    #[cfg(test)]
+    pub(crate) fn reset_stats(&self) {
+        self.stats.set(CacheStats::default());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stats(&self) -> CacheStats {
+        self.stats.get()
+    }
+
+    #[cfg(test)]
+    fn record_hit(&self, family: CacheFamily) {
+        let mut stats = self.stats.get();
+        stats.hits[family.index()] += 1;
+        self.stats.set(stats);
+    }
+
+    #[cfg(test)]
+    fn record_miss(&self, family: CacheFamily) {
+        let mut stats = self.stats.get();
+        stats.misses[family.index()] += 1;
+        self.stats.set(stats);
+    }
+
     /// Loads a cached raw roster for `(uid, roster_revision)`.
     pub(crate) fn roster_source(
         &self,
@@ -132,8 +207,12 @@ impl RoleSnapshotCache {
             && entry.uid == uid
             && entry.roster_revision == roster_revision
         {
+            #[cfg(test)]
+            self.record_hit(CacheFamily::RosterSource);
             return entry.value.clone();
         }
+        #[cfg(test)]
+        self.record_miss(CacheFamily::RosterSource);
         let value = roster::load(db, uid).map(|loaded| loaded.map(Rc::new));
         *self.roster_source.borrow_mut() = Some(RosterSourceEntry {
             uid: uid.to_owned(),
@@ -154,8 +233,12 @@ impl RoleSnapshotCache {
             && entry.uid == uid
             && entry.inventory_revision == inventory_revision
         {
+            #[cfg(test)]
+            self.record_hit(CacheFamily::Equipment);
             return entry.value.clone();
         }
+        #[cfg(test)]
+        self.record_miss(CacheFamily::Equipment);
         let value = crate::inventory::equipment_projection(db, uid).map(Rc::new);
         *self.equipment.borrow_mut() = Some(EquipmentEntry {
             uid: uid.to_owned(),
@@ -174,8 +257,12 @@ impl RoleSnapshotCache {
         if let Some(entry) = self.roster_cards.borrow().as_ref()
             && entry.key == key
         {
+            #[cfg(test)]
+            self.record_hit(CacheFamily::RosterCards);
             return (entry.source_ms, entry.value.clone());
         }
+        #[cfg(test)]
+        self.record_miss(CacheFamily::RosterCards);
         let (source_ms, value) = compute();
         *self.roster_cards.borrow_mut() = Some(RosterCardsEntry {
             key,
@@ -194,8 +281,12 @@ impl RoleSnapshotCache {
         if let Some(entry) = self.detail.borrow().as_ref()
             && entry.key == key
         {
+            #[cfg(test)]
+            self.record_hit(CacheFamily::Detail);
             return (entry.source_ms, entry.value.clone());
         }
+        #[cfg(test)]
+        self.record_miss(CacheFamily::Detail);
         let (source_ms, value) = compute();
         *self.detail.borrow_mut() = Some(DetailEntry {
             key,
@@ -210,8 +301,12 @@ impl RoleSnapshotCache {
         if let Some(entry) = self.counts.borrow().as_ref()
             && entry.key == key
         {
+            #[cfg(test)]
+            self.record_hit(CacheFamily::Counts);
             return entry.value.clone();
         }
+        #[cfg(test)]
+        self.record_miss(CacheFamily::Counts);
         let value = compute();
         *self.counts.borrow_mut() = Some(CountsEntry {
             key,
@@ -225,8 +320,12 @@ impl RoleSnapshotCache {
         if let Some(entry) = self.planner.borrow().as_ref()
             && entry.key == key
         {
+            #[cfg(test)]
+            self.record_hit(CacheFamily::Planner);
             return entry.value.clone();
         }
+        #[cfg(test)]
+        self.record_miss(CacheFamily::Planner);
         let value = compute();
         *self.planner.borrow_mut() = Some(PlannerEntry {
             key,
@@ -244,8 +343,12 @@ impl RoleSnapshotCache {
         if let Some(entry) = self.growth_dashboard.borrow().as_ref()
             && entry.key == key
         {
+            #[cfg(test)]
+            self.record_hit(CacheFamily::GrowthDashboard);
             return entry.value.clone();
         }
+        #[cfg(test)]
+        self.record_miss(CacheFamily::GrowthDashboard);
         let value = compute();
         *self.growth_dashboard.borrow_mut() = Some(GrowthDashboardEntry {
             key,
