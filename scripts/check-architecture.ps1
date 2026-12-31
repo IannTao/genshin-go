@@ -688,16 +688,17 @@ function Get-ArchitectureViolations([string]$root) {
         if ($file -eq 'record_client.rs' -or $file -eq 'mod.rs' -or $file -eq 'test_transport.rs') { continue }
         $text = Get-Text $rel
         Add-NeedleViolations $violations 'C8 米游社' $rel $text @('OnceLock') 'game_record 子模块新增进程级 OnceLock 缓存' '改用注入的 RecordClient 实例级 Arc<Mutex<HashMap<..>>> 缓存；见 docs/architecture/miyoushe-record-client.md'
-        $isRecordEndpoint = $file -eq 'daily_note.rs' -or $file -eq 'game_record.rs' -or $text.Contains('/game_record/')
+        $isRecordEndpoint = $file -eq 'daily_note.rs' -or $file -eq 'game_record.rs' -or $file -eq 'community_sign_in.rs' -or $text.Contains('/game_record/')
         if (-not $isRecordEndpoint) { continue }
         $recordEndpoints++
         Add-NeedleViolations $violations 'C8 米游社' $rel $text @(
             'APP_VERSION', 'USER_AGENT', 'x-rpc-app_version', 'x-rpc-tool_verison',
-            'x-rpc-client_type', 'miHoYoBBS', '2.102.1', '2.71.1', 'HOST'
-        ) 'game_record 端点重复定义版本/请求头常量' $miyousheFix
+            'x-rpc-client_type', 'x-rpc-verify_key', 'miHoYoBBS', '2.102.1', '2.106.2',
+            '2.71.1', 'okhttp/4.9.3', 'HOST'
+        ) 'game_record/社区签到端点重复定义版本/请求头常量' $miyousheFix
     }
-    if ($recordEndpoints -lt 2) {
-        Add-Violation $violations 'C8 米游社' 'crates/core/src/miyoushe' 0 "仅发现 $recordEndpoints 个 game_record 端点（应至少含 daily_note.rs 与 game_record.rs）" $miyousheFix
+    if ($recordEndpoints -lt 3) {
+        Add-Violation $violations 'C8 米游社' 'crates/core/src/miyoushe' 0 "仅发现 $recordEndpoints 个共享指纹端点（应至少含 daily_note.rs、game_record.rs 与 community_sign_in.rs）" $miyousheFix
     }
 
     # ------------------------------------------------------------------
@@ -791,6 +792,11 @@ const SQL: &str = "SELECT * FROM artifact_presets";
 const APP_VERSION: &str = "2.102.1";
 static CACHE: OnceLock<String> = OnceLock::new();
 '@
+        Set-Content -LiteralPath (Join-Path $temp 'crates/core/src/miyoushe/game_record.rs') -Encoding UTF8 -Value 'const PATH: &str = "/game_record/";'
+        Set-Content -LiteralPath (Join-Path $temp 'crates/core/src/miyoushe/community_sign_in.rs') -Encoding UTF8 -Value @'
+const DUPLICATE_HEADER: &str = "x-rpc-app_version";
+const OLD_UA: &str = "okhttp/4.9.3";
+'@
         Set-Content -LiteralPath (Join-Path $temp 'crates/core/src/local_db.rs') -Encoding UTF8 -Value 'const SQL: &str = "SELECT * FROM uid_spaces";'
         Set-Content -LiteralPath (Join-Path $temp 'ui/profile/parts.tsx') -Encoding UTF8 -Value 'const iconPathCache = new Map<string, string | null>(); const x = NativeProfile.icon();'
         Set-Content -LiteralPath (Join-Path $temp 'ui/shell/uid.ts') -Encoding UTF8 -Value 'export {};'
@@ -799,6 +805,7 @@ static CACHE: OnceLock<String> = OnceLock::new();
         $joined = ($hits -join "`n")
         $expected = @(
             'profile_bridge.rs', '行数', 'data_present', 'SELECT', 'APP_VERSION', 'OnceLock',
+            'community_sign_in.rs', 'x-rpc-app_version', 'okhttp/4.9.3',
             'local_db.rs', 'iconPathCache', 'uid.ts', 'ListenerSlot'
         )
         foreach ($needle in $expected) {

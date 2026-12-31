@@ -284,7 +284,7 @@ async fn execute_check<D: SignInDriver>(
     match scheduler.classify_result(token, observed) {
         ResultFreshness::Current => driver.apply_result(plan, result),
         ResultFreshness::DayChanged => match result {
-            Err(failure @ (Failure::Authorization | Failure::Verification)) => {
+            Err(failure @ (Failure::Authorization(_) | Failure::Verification(_))) => {
                 driver.apply_blocking(plan, failure);
             }
             _ => driver.cancel_check(plan),

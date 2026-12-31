@@ -436,9 +436,10 @@ test("does not carry a verification retry into the next day's blocked sign-in", 
   await app.waitFor("已签到 · 领取待确认", { timeout: 8000 });
   await app.press("模拟签到需要人工验证");
   await app.press("id:community-sign-in-action");
-  await app.waitFor("社区签到：失败，请在米游社完成验证或签到后重试", {
+  await app.waitFor("社区签到：失败，请在米游社完成安全验证后重试", {
     timeout: 8000,
   });
+  expect(app.texts()).toContain("服务代码 5003 · 请完成安全验证 · 2026-12-31 15:56:28");
   expect(app.texts()).not.toContain("检查奖励领取");
 
   await app.press("模拟当天签到尚未完成");
@@ -459,11 +460,11 @@ test("waits for the user when community sign-in requires verification or a new s
   await app.press("模拟签到需要人工验证");
   await scanToAccount(app);
   await waitCommunityRequests(app, 1);
-  await app.waitFor("社区签到：失败，请在米游社完成验证或签到后重试", {
+  await app.waitFor("社区签到：失败，请在米游社完成安全验证后重试", {
     timeout: 8000,
   });
   await app.press("模拟签到跨日");
-  await app.waitFor("社区签到：失败，请在米游社完成验证或签到后重试");
+  await app.waitFor("社区签到：失败，请在米游社完成安全验证后重试");
   await app.press("模拟休眠恢复");
   await app.press("模拟签到跨日");
   await app.wait(4000);
@@ -471,7 +472,7 @@ test("waits for the user when community sign-in requires verification or a new s
 
   await app.press("模拟签到授权失效");
   await app.press("id:community-sign-in-action");
-  const expired = "社区签到：失败，签到授权不可用";
+  const expired = "社区签到：失败，签到授权已失效，请重新扫码续期";
   await app.waitFor(expired, { timeout: 8000 });
   expect(app.shows("id:account-renewal-banner")).toBe(true);
   expect(app.shows("id:account-renewal-action >> text:重新扫码续期")).toBe(true);

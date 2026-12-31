@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const HOST: &str = "https://api-takumi-record.mihoyo.com";
+const COMMUNITY_HOST: &str = "https://bbs-api.miyoushe.com";
 pub(super) const DEVICE_FP_URL: &str = "https://public-data-api.mihoyo.com/device-fp/api/getFp";
 const SERVER_OFFICIAL: &str = "cn_gf01";
 const APP_VERSION: &str = "2.102.1";
@@ -23,8 +24,10 @@ const DEVICE_PLATFORM: &str = "android";
 const DEVICE_SYS_VERSION: &str = "13";
 const DEVICE_CHANNEL: &str = "miyousheluodi";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const COMMUNITY_TIMEOUT: Duration = Duration::from_secs(10);
 const FP_REQUEST_TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_REPLY_BYTES: usize = 512 * 1024;
+const COMMUNITY_MAX_REPLY_BYTES: usize = 64 * 1024;
 const MAX_FP_REPLY_BYTES: usize = 64 * 1024;
 const MAX_FP_CACHE_ENTRIES: usize = 64;
 const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 13; M2101K9C Build/TKQ1.220829.002; wv) \
@@ -41,6 +44,31 @@ pub struct RecordRequest<'a> {
     pub cookie: &'a str,
     /// Stable local device identifier paired with the authorization.
     pub device_id: &'a str,
+}
+
+/// One signed request below the community `bbs-api.miyoushe.com` host.
+///
+/// The client supplies every shared fingerprint header, DS2 signing, and the
+/// instance-scoped `device_fp`; endpoint modules only choose the path, query,
+/// salt, body, cookie, and whether the app JSON/verify-key headers are needed.
+#[derive(Clone, Copy, Debug)]
+pub struct CommunityRequest<'a> {
+    /// Selects the HTTP method.
+    pub method: Method,
+    /// Endpoint path beginning with `/`.
+    pub path: &'a str,
+    /// Query string without a leading `?`, included in DS2 signing.
+    pub query: &'a str,
+    /// DS2 salt for this community endpoint.
+    pub salt: &'a str,
+    /// Optional JSON body included in DS2 signing and sent on POST.
+    pub body: Option<&'a str>,
+    /// Optional sensitive Cookie header value.
+    pub cookie: Option<&'a str>,
+    /// Stable local device identifier paired with the authorization.
+    pub device_id: &'a str,
+    /// Whether to add the app JSON content type and `x-rpc-verify_key` header.
+    pub app_json: bool,
 }
 
 /// Failure classification shared by every game-record endpoint.
@@ -149,6 +177,53 @@ impl RecordClient {
             .await
     }
 
+    /// Sends one signed community request with the shared fingerprint headers.
+    ///
+    /// Transport/HTTP/size/JSON failures are classified as [`RecordFailure`];
+    /// a JSON reply with a non-zero business `retcode` is returned intact so
+    /// the sign-in protocol can attach redacted server diagnostics.
+    pub async fn fetch_community(
+        &self,
+        transport: &dyn Transport,
+        request: CommunityRequest<'_>,
+    ) -> Result<Value, RecordFailure> {
+        let device_fp = self.resolve_device_fp(transport, request.device_id).await;
+        self.send_community(transport, COMMUNITY_HOST, request, device_fp.as_deref())
+            .await
+    }
+
+    async fn send_community(
+        &self,
+        transport: &dyn Transport,
+        base_url: &str,
+        request: CommunityRequest<'_>,
+        device_fp: Option<&str>,
+    ) -> Result<Value, RecordFailure> {
+        let timestamp = super::unix_seconds().ok_or(RecordFailure::Clock)?;
+        let body = request.body.unwrap_or_default();
+        let ds = super::ds2(request.salt, timestamp, body, request.query)
+            .map_err(|failure| RecordFailure::from_transport(&failure))?;
+        let url = if request.query.is_empty() {
+            format!("{base_url}{}", request.path)
+        } else {
+            format!("{base_url}{}?{}", request.path, request.query)
+        };
+        let headers =
+            community_headers(request.device_id, device_fp, ds.as_str(), request.app_json);
+        transport
+            .send(Request {
+                method: request.method,
+                url: &url,
+                headers: &headers,
+                body: request.body,
+                cookie: request.cookie,
+                timeout: COMMUNITY_TIMEOUT,
+                limit: COMMUNITY_MAX_REPLY_BYTES,
+            })
+            .await
+            .map_err(|failure| RecordFailure::from_transport(&failure))
+    }
+
     async fn send(
         &self,
         transport: &dyn Transport,
@@ -235,6 +310,20 @@ fn record_headers<'a>(
     ];
     if let Some(fp) = device_fp {
         headers.push(("x-rpc-device_fp", fp));
+    }
+    headers
+}
+
+fn community_headers<'a>(
+    device_id: &'a str,
+    device_fp: Option<&'a str>,
+    ds: &'a str,
+    app_json: bool,
+) -> Vec<(&'a str, &'a str)> {
+    let mut headers = record_headers(device_id, device_fp, ds);
+    if app_json {
+        headers.push(("content-type", "application/json; charset=UTF-8"));
+        headers.push(("x-rpc-verify_key", super::APP_ID));
     }
     headers
 }
@@ -339,10 +428,12 @@ async fn fetch_device_fp(transport: &dyn Transport, device_id: &str) -> Option<S
 mod tests {
     use super::*;
     use crate::local_db::CommunityGrant;
+    use crate::miyoushe::community_sign_in::{SignInRequest, sign_in};
     use crate::miyoushe::daily_note::{DailyNoteRequest, fetch_daily_note};
     use crate::miyoushe::game_record::{GameRecordRequest, fetch_overview};
     use crate::miyoushe::test_transport::{MemoryTransport, Recorded};
     use crate::model::VerifiedAccount;
+    use crate::sign_in::AuthGuard;
     use std::io::Read as _;
     use std::net::TcpListener as StdTcpListener;
     use std::sync::{Arc, Mutex as StdMutex};
@@ -480,6 +571,138 @@ mod tests {
             .map_err(|error| format!("{error:?}"))?;
         assert_eq!(cache.nickname.as_deref(), Some("望月旅人"));
         Ok(())
+    }
+
+    fn community_request() -> SignInRequest {
+        SignInRequest {
+            account: sample_account(),
+            grant: CommunityGrant {
+                web_cookie: "account_id=10001; cookie_token=secret".into(),
+                community_cookie: Some("stuid=10001; stoken=community-secret".into()),
+                device_id: "device-shared".into(),
+            },
+            day: crate::miyoushe::beijing_day(crate::miyoushe::unix_seconds().unwrap_or_default()),
+            allow_submission: true,
+            auth_guard: AuthGuard::new(|| Ok(true)),
+        }
+    }
+
+    #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one contract test asserts the shared header matrix, DS2, cache reuse and cookie separation for community sign-in"
+    )]
+    async fn community_sign_in_requests_share_record_client_headers_and_cache_device_fp() {
+        let transport = MemoryTransport::new(vec![
+            Ok(fp_reply("fpshared1234")),
+            Ok(json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":0}]}})),
+            Ok(json!({"retcode":0,"message":"OK"})),
+            Ok(json!({"retcode":0,"data":{"states":[{"mission_id":58,"is_get_award":true}]}})),
+            Ok(
+                json!({"retcode":0,"data":{"missions":[{"id":58,"mission_key":"continuous_sign","points":30}]}}),
+            ),
+            Ok(
+                json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":1,"is_get_award":false}]}}),
+            ),
+        ]);
+        let client = RecordClient::new();
+        let first = sign_in(&client, &transport, community_request())
+            .await
+            .unwrap_or_else(|error| panic!("first community sign-in failed: {error:?}"));
+        assert_eq!(first.completion, crate::sign_in::Completion::Signed);
+        let second = sign_in(
+            &client,
+            &transport,
+            SignInRequest {
+                allow_submission: false,
+                ..community_request()
+            },
+        )
+        .await
+        .unwrap_or_else(|error| panic!("second community sign-in failed: {error:?}"));
+        assert_eq!(second.completion, crate::sign_in::Completion::AlreadySigned);
+
+        let requests = transport.requests();
+        assert_eq!(requests.len(), 6);
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|request| request.url == DEVICE_FP_URL)
+                .count(),
+            1,
+            "device_fp must be cached by the injected RecordClient instance"
+        );
+        let state = &requests[1];
+        assert_eq!(state.method, Method::Get);
+        assert!(state.url.starts_with(
+            "https://bbs-api.miyoushe.com/apihub/wapi/getUserMissionsState?point_sn=myb"
+        ));
+        assert_eq!(sanitized_snapshot(state), expected_snapshot());
+        assert_eq!(
+            state.cookie.as_deref(),
+            Some("account_id=10001; cookie_token=secret")
+        );
+        assert!(
+            state
+                .headers
+                .iter()
+                .all(|(key, _)| !key.eq_ignore_ascii_case("cookie"))
+        );
+        assert!(
+            state
+                .headers
+                .iter()
+                .all(|(_, value)| !value.contains("secret"))
+        );
+
+        let sign = &requests[2];
+        assert_eq!(sign.method, Method::Post);
+        assert!(sign.url.ends_with("/apihub/app/api/signIn"));
+        assert_eq!(sign.body.as_deref(), Some(r#"{"gids":2}"#));
+        let mut sign_shared: Vec<(String, String)> = sanitized_snapshot(sign)
+            .into_iter()
+            .filter(|(name, _)| {
+                !name.eq_ignore_ascii_case("content-type")
+                    && !name.eq_ignore_ascii_case("x-rpc-verify_key")
+            })
+            .collect();
+        sign_shared.sort();
+        assert_eq!(sign_shared, expected_snapshot());
+        assert_eq!(
+            header(sign, "content-type"),
+            Some("application/json; charset=UTF-8")
+        );
+        assert_eq!(
+            header(sign, "x-rpc-verify_key"),
+            Some(crate::miyoushe::APP_ID)
+        );
+        assert_eq!(
+            sign.cookie.as_deref(),
+            Some("stuid=10001; stoken=community-secret")
+        );
+        assert_eq!(header(sign, "x-rpc-device_fp"), Some("fpshared1234"));
+        assert_eq!(header(sign, "x-rpc-app_version"), Some("2.102.1"));
+        assert_eq!(header(sign, "x-rpc-tool_verison"), Some("v5.0.1-ys"));
+        assert!(header(sign, "user-agent").is_some_and(|ua| ua.ends_with("miHoYoBBS/2.102.1")));
+        let ds = header(sign, "DS").unwrap_or_default();
+        let parts: Vec<&str> = ds.split(',').collect();
+        assert_eq!(parts.len(), 3);
+        let expected = format!(
+            "{:x}",
+            md5::compute(format!(
+                "salt={}&t={}&r={}&b={{\"gids\":2}}&q=",
+                crate::miyoushe::SIGN_IN_SALT,
+                parts[0],
+                parts[1]
+            ))
+        );
+        assert_eq!(parts[2], expected);
+
+        for request in &requests[3..] {
+            assert_eq!(header(request, "x-rpc-device_fp"), Some("fpshared1234"));
+            assert_eq!(header(request, "x-rpc-app_version"), Some("2.102.1"));
+            assert_eq!(sanitized_snapshot(request), expected_snapshot());
+        }
     }
 
     #[tokio::test]
@@ -754,6 +977,134 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one loopback contract test checks both community GET and POST raw header matrices"
+    )]
+    async fn loopback_client_transports_shared_headers_for_community_requests() {
+        use crate::miyoushe::Client;
+
+        let cases = [
+            (
+                "state",
+                Method::Get,
+                "/apihub/wapi/getUserMissionsState",
+                "point_sn=myb",
+                crate::miyoushe::BINDING_SALT,
+                None,
+                false,
+            ),
+            (
+                "signIn",
+                Method::Post,
+                "/apihub/app/api/signIn",
+                "",
+                crate::miyoushe::SIGN_IN_SALT,
+                Some(r#"{"gids":2}"#),
+                true,
+            ),
+        ];
+        for (name, method, path, query, salt, body, app_json) in cases {
+            let listener = StdTcpListener::bind(("127.0.0.1", 0))
+                .unwrap_or_else(|error| panic!("{name}: bind failed: {error}"));
+            let address = listener
+                .local_addr()
+                .unwrap_or_else(|error| panic!("{name}: addr failed: {error}"));
+            let captured = Arc::new(StdMutex::new(String::new()));
+            let writer = Arc::clone(&captured);
+            let server = std::thread::spawn(move || {
+                let Ok((mut socket, _)) = listener.accept() else {
+                    return;
+                };
+                socket.set_read_timeout(Some(Duration::from_secs(5))).ok();
+                let mut raw = Vec::new();
+                let mut buffer = [0_u8; 1024];
+                while !raw.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match socket.read(&mut buffer) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => raw.extend_from_slice(&buffer[..read]),
+                    }
+                }
+                if let Ok(mut guard) = writer.lock() {
+                    *guard = String::from_utf8_lossy(&raw).into_owned();
+                }
+                let body = br#"{"retcode":0,"message":"OK","data":{}}"#;
+                let _ = std::io::Write::write_all(
+                    &mut socket,
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+                let _ = std::io::Write::write_all(&mut socket, body);
+            });
+            let client = RecordClient::new();
+            let transport = Client::new().unwrap_or_else(|error| panic!("{name}: {error:?}"));
+            let base = format!("http://{address}");
+            let reply = client
+                .send_community(
+                    &transport,
+                    &base,
+                    CommunityRequest {
+                        method,
+                        path,
+                        query,
+                        salt,
+                        body,
+                        cookie: Some("account_id=10001; cookie_token=secret"),
+                        device_id: "device-shared",
+                        app_json,
+                    },
+                    Some("fpshared1234"),
+                )
+                .await
+                .unwrap_or_else(|error| panic!("{name}: unexpected failure: {error:?}"));
+            assert_eq!(reply["retcode"], 0, "{name}");
+            server
+                .join()
+                .unwrap_or_else(|_| panic!("{name}: loopback server panicked"));
+            let raw = captured.lock().map_or_default(|guard| guard.clone());
+            let method_name = if matches!(method, Method::Get) {
+                "GET"
+            } else {
+                "POST"
+            };
+            assert!(
+                raw.starts_with(&format!("{method_name} {path}")),
+                "{name}: {raw}"
+            );
+            if !query.is_empty() {
+                assert!(
+                    raw.starts_with(&format!("GET {path}?{query}")),
+                    "{name}: {raw}"
+                );
+            }
+            assert!(raw.contains("x-rpc-app_version: 2.102.1"), "{name}");
+            assert!(raw.contains("x-rpc-tool_verison: v5.0.1-ys"), "{name}");
+            assert!(raw.contains("x-rpc-device_fp: fpshared1234"), "{name}");
+            assert!(raw.contains("x-rpc-device_id: device-shared"), "{name}");
+            assert!(raw.to_ascii_lowercase().contains("ds: "), "{name}: {raw}");
+            assert!(raw.contains("miHoYoBBS/2.102.1"), "{name}");
+            assert!(
+                raw.contains("account_id=10001; cookie_token=secret"),
+                "{name}"
+            );
+            if app_json {
+                assert!(
+                    raw.contains("content-type: application/json; charset=UTF-8"),
+                    "{name}: {raw}"
+                );
+                assert!(
+                    raw.contains("x-rpc-verify_key: bll8iq97cem8"),
+                    "{name}: {raw}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn record_endpoint_modules_do_not_define_duplicate_headers_or_global_caches() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/miyoushe");
@@ -781,6 +1132,7 @@ mod tests {
             );
             let is_record_endpoint = file == "daily_note.rs"
                 || file == "game_record.rs"
+                || file == "community_sign_in.rs"
                 || source.contains("/game_record/");
             if !is_record_endpoint {
                 continue;
@@ -792,9 +1144,12 @@ mod tests {
                 "x-rpc-app_version",
                 "x-rpc-tool_verison",
                 "x-rpc-client_type",
+                "x-rpc-verify_key",
                 "miHoYoBBS",
                 "2.102.1",
+                "2.106.2",
                 "2.71.1",
+                "okhttp/4.9.3",
                 "HOST",
             ] {
                 assert!(
@@ -804,8 +1159,8 @@ mod tests {
             }
         }
         assert!(
-            checked >= 2,
-            "expected daily_note and game_record endpoints"
+            checked >= 3,
+            "expected daily_note, game_record and community_sign_in endpoints"
         );
     }
 }

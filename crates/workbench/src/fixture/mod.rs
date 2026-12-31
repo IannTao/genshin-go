@@ -17,7 +17,7 @@ use crate::launcher::{
     WorkbenchRuntime,
 };
 use crate::settings::{Settings, backup_path};
-use crate::sign_in::{Clock, Completion, Failure};
+use crate::sign_in::{Clock, Completion, Failure, FailureDetail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use genshin_go_core::game_proxy::NoopGameProxyPort;
 use genshin_go_core::local_db::{AppDataDir, LocalDb};
@@ -1729,12 +1729,24 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
         )
         .child(
             view()
-                .on_press(move || sign_in_reply.set(Err(Failure::Verification)))
+                .on_press(move || {
+                    sign_in_reply.set(Err(Failure::Verification(FailureDetail {
+                        retcode: Some(5003),
+                        message: "请完成安全验证".into(),
+                        occurred_at: Some(1_798_703_788),
+                    })));
+                })
                 .child(text("模拟签到需要人工验证")),
         )
         .child(
             view()
-                .on_press(move || sign_in_reply.set(Err(Failure::Authorization)))
+                .on_press(move || {
+                    sign_in_reply.set(Err(Failure::Authorization(FailureDetail {
+                        retcode: Some(-100),
+                        message: "请先登录".into(),
+                        occurred_at: Some(1_798_703_788),
+                    })));
+                })
                 .child(text("模拟签到授权失效")),
         )
         .child(
@@ -1784,12 +1796,16 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
                 )
                 .child(
                     view()
-                        .on_press(move || game_sign_in_reply.set(Err(Failure::Verification)))
+                        .on_press(move || {
+                            game_sign_in_reply.set(Err(Failure::verification()));
+                        })
                         .child(text("模拟游戏签到需要安全验证")),
                 )
                 .child(
                     view()
-                        .on_press(move || game_sign_in_reply.set(Err(Failure::Authorization)))
+                        .on_press(move || {
+                            game_sign_in_reply.set(Err(Failure::authorization()));
+                        })
                         .child(text("模拟游戏签到授权失效")),
                 )
         }))

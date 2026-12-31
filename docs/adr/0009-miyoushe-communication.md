@@ -21,4 +21,6 @@ Passport 扫码状态（如 `-3501` 过期、`-3505` 取消）仍留在 `account
 > - **统一风控**：`classify` 现在先识别 `data/根级` 的 `risk_code`、`is_risk`、`captcha`，命中即返回 `Verification`；原先只存在于游戏签到的 `has_risk_marker` 下沉为共享 `has_risk_marker`，各协议不再各自判断。
 > - **合并重复判定**：两个签到协议共用 `sign_in::submission` 的「成功 / 已签到 / 拒绝」判定（游戏签到的 `-5003` 作为可选已签到码传入）、共用「已签到」文案短语识别与 `Failure` 映射；玩家文案仍由各协议 module 通过 `ReplyText` 与本地 `rejected` 文本翻译，`account_service` 与材料同步保留各自文案。
 > - **直接 async**：扫码创建/轮询、UID 归属校验与授权检查改为 `async fn`，运行在应用运行时上；删除每次调用新建的 current-thread Tokio runtime 与 `spawn_blocking` 桥接。Passport SDK 端点另设私有 `Passport` 接缝（生产 `SdkPassport`，测试脚本适配器），使扫码轮询与换票在同一假传输下完成多步编排验证。
+>
+> > 2027-01-01 后续修订（[#355](https://github.com/IannTao/genshin-go/issues/355)）：社区签到三个请求改经共享 `RecordClient::fetch_community` 发送，复用 `game_record` 的共享指纹头/DS2/实例级 `device_fp` 缓存（社区提交仅追加应用端 `content-type` 与 `x-rpc-verify_key`），并删除旧 `okhttp/4.9.3`、`2.106.2`、独立请求头与 `HOST`。签到失败分类新增脱敏 `FailureDetail`（`retcode`/`message`/北京时间）与 `-464` 授权码、`1008` 重复打卡已签到码；详见 [miyoushe-record-client.md](../../docs/architecture/miyoushe-record-client.md)。
 

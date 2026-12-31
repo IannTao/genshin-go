@@ -248,6 +248,8 @@ pub(crate) struct CommunitySnapshot {
     pub retry_label: Option<String>,
     /// Manual sign-in, retry or reward-check label.
     pub action_label: Option<String>,
+    /// Redacted server retcode/message and observation time for a failed check.
+    pub failure_detail: Option<String>,
     /// Whether today's automatic community sign-in switch is on.
     pub auto_switch_on: bool,
     /// Whether the automatic community sign-in switch can change.
@@ -505,6 +507,7 @@ impl AccountBridge {
                 needs_renewal: community.needs_renewal,
                 retry_label: community.retry_label,
                 action_label: community.action_label,
+                failure_detail: community.failure_detail,
                 auto_switch_on: community.auto_switch_on,
                 auto_switch_enabled: community.auto_switch_enabled,
                 auto_label: community.auto_label,

@@ -820,6 +820,8 @@ export interface CommunitySnapshot {
   retryLabel?: string | null;
   /** Manual sign-in, retry or reward-check label. */
   actionLabel?: string | null;
+  /** Redacted server retcode/message and observation time for a failed check. */
+  failureDetail?: string | null;
   /** Whether today's automatic community sign-in switch is on. */
   autoSwitchOn: boolean;
   /** Whether the automatic community sign-in switch can change. */

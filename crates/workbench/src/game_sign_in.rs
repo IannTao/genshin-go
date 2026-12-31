@@ -96,8 +96,8 @@ enum Blocked {
 impl Blocked {
     const fn of(failure: &Failure) -> Self {
         match failure {
-            Failure::Authorization => Self::Authorization,
-            Failure::Verification => Self::Verification,
+            Failure::Authorization(_) => Self::Authorization,
+            Failure::Verification(_) => Self::Verification,
             Failure::Timeout | Failure::Other(_) => Self::Other,
         }
     }
@@ -317,8 +317,8 @@ fn reward_text(record: &GameSignInRecord) -> String {
 fn failure_status_label(failure: Option<&Failure>) -> &'static str {
     match failure {
         Some(Failure::Timeout) => "今日签到失败（网络超时）",
-        Some(Failure::Authorization) => "今日签到失败（授权不可用）",
-        Some(Failure::Verification) => "今日签到失败（需要人工验证）",
+        Some(Failure::Authorization(_)) => "今日签到失败（授权不可用）",
+        Some(Failure::Verification(_)) => "今日签到失败（需要人工验证）",
         Some(Failure::Other(_)) | None => "今日签到失败",
     }
 }
@@ -366,8 +366,8 @@ fn restored_block(
 ) -> Option<Failure> {
     let latest = records.values().next_back()?;
     match latest.status {
-        GameSignInStatus::Verification if latest.day == day => Some(Failure::Verification),
-        GameSignInStatus::Authorization if !renewed => Some(Failure::Authorization),
+        GameSignInStatus::Verification if latest.day == day => Some(Failure::verification()),
+        GameSignInStatus::Authorization if !renewed => Some(Failure::authorization()),
         _ => None,
     }
 }
@@ -565,8 +565,8 @@ impl GameSignIn {
             Action::Renew | Action::None => None,
         };
         let hint = match board.blocked.clone() {
-            Some(Failure::Verification) => Some(VERIFICATION_HINT.to_owned()),
-            Some(Failure::Authorization) => Some(AUTHORIZATION_HINT.to_owned()),
+            Some(Failure::Verification(_)) => Some(VERIFICATION_HINT.to_owned()),
+            Some(Failure::Authorization(_)) => Some(AUTHORIZATION_HINT.to_owned()),
             _ if !board.auto_enabled => Some(OFF_HINT.to_owned()),
             _ => None,
         };
@@ -680,7 +680,10 @@ impl SignInDriver for GameSignInDriver {
         } else if transition.resumed {
             self.board.update(|board| {
                 if board.blocked.as_ref().is_some_and(|failure| {
-                    !matches!(failure, Failure::Authorization | Failure::Verification)
+                    !matches!(
+                        failure,
+                        Failure::Authorization(_) | Failure::Verification(_)
+                    )
                 }) {
                     board.blocked = None;
                 }
@@ -747,10 +750,10 @@ impl SignInDriver for GameSignInDriver {
         let updated_at = unix_seconds();
         let record = match &result {
             Ok(result) => record_from_result(day, result, updated_at),
-            Err(Failure::Verification) => {
+            Err(Failure::Verification(_)) => {
                 record_blocked(day, GameSignInStatus::Verification, updated_at)
             }
-            Err(Failure::Authorization) => {
+            Err(Failure::Authorization(_)) => {
                 record_blocked(day, GameSignInStatus::Authorization, updated_at)
             }
             Err(_) => record_failed(day, updated_at),
@@ -829,7 +832,7 @@ fn build_request(
         .grant(GrantScope::VerifiedWeb(account))
         .map_err(Failure::Other)?;
     let Some(authorization) = device_grant.authorization else {
-        return Err(Failure::Authorization);
+        return Err(Failure::authorization());
     };
     let check_db = local_db.clone();
     let expected = account.clone();
@@ -984,14 +987,14 @@ mod tests {
         records.insert(day, record(day, GameSignInStatus::Verification));
         assert_eq!(
             restored_block(&records, day, false),
-            Some(Failure::Verification)
+            Some(Failure::verification())
         );
         assert_eq!(restored_block(&records, day + 1, false), None);
 
         records.insert(day, record(day, GameSignInStatus::Authorization));
         assert_eq!(
             restored_block(&records, day + 1, false),
-            Some(Failure::Authorization)
+            Some(Failure::authorization())
         );
         assert_eq!(restored_block(&records, day + 1, true), None);
 
@@ -1027,13 +1030,13 @@ mod tests {
         assert_eq!(board.action(), Action::Manual);
 
         board.auto_enabled = true;
-        board.blocked = Some(Failure::Verification);
+        board.blocked = Some(Failure::verification());
         assert_eq!(board.status_label(), "需要安全验证");
         assert_eq!(board.auto_label(), "已开启");
         assert!(board.auto_switch_on());
         assert_eq!(board.action(), Action::Retry);
 
-        board.blocked = Some(Failure::Authorization);
+        board.blocked = Some(Failure::authorization());
         assert_eq!(board.status_label(), "授权不可用");
         assert_eq!(board.auto_label(), "已暂停");
         assert!(!board.auto_switch_on());

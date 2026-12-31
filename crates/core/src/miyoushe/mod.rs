@@ -287,6 +287,10 @@ pub fn classify(value: &Value) -> Result<Outcome, Failure> {
     let verification = message.contains("验证码")
         || message.contains("人机验证")
         || message.contains("安全验证")
+        || message.contains("完成验证")
+        || message.contains("安全校验")
+        || message.contains("滑块验证")
+        || message.contains("行为验证")
         || message.contains("风控");
     Ok(match code {
         0 => Outcome::Success,
@@ -300,9 +304,16 @@ pub fn classify(value: &Value) -> Result<Outcome, Failure> {
 /// Detects the message phrase that sign-in endpoints use for an already completed day.
 pub fn already_signed(value: &Value) -> bool {
     value["message"].as_str().is_some_and(|message| {
-        ["已签到", "已经签到", "请勿重复签到"]
-            .iter()
-            .any(|phrase| message.contains(phrase))
+        [
+            "已签到",
+            "已经签到",
+            "请勿重复签到",
+            "重复打卡",
+            "请勿重复打卡",
+            "已经打卡",
+        ]
+        .iter()
+        .any(|phrase| message.contains(phrase))
     })
 }
 
@@ -386,6 +397,14 @@ mod tests {
             Err(Failure::Verification(-1))
         );
         assert_eq!(
+            classify(&json!({"retcode": -1, "message": "请完成验证后重试"})),
+            Err(Failure::Verification(-1))
+        );
+        assert_eq!(
+            classify(&json!({"retcode": -1, "message": "请通过滑块验证"})),
+            Err(Failure::Verification(-1))
+        );
+        assert_eq!(
             classify(&json!({"retcode": -1, "message": "当前人数过多"})),
             Ok(Outcome::Rejected(-1))
         );
@@ -460,6 +479,9 @@ mod tests {
         ));
         assert!(already_signed(
             &json!({"retcode": -1, "message": "请勿重复签到"})
+        ));
+        assert!(already_signed(
+            &json!({"retcode": 1008, "message": "打卡失败或重复打卡"})
         ));
         assert!(!already_signed(
             &json!({"retcode": -1, "message": "活动未开始"})

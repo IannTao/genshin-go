@@ -1136,6 +1136,7 @@ function SignInCardView(props: {
   rewardValueTestID: string;
   totalLabel: string;
   totalValueTestID: string;
+  failureDetail?: string | null;
   autoLabel: string;
   autoSwitchOn: boolean;
   autoSwitchEnabled: boolean;
@@ -1214,6 +1215,19 @@ function SignInCardView(props: {
           value={props.totalLabel}
           valueTestID={props.totalValueTestID}
         />
+        <If when={props.failureDetail}>
+          {(detail) => (
+            <PropertyRow
+              testID={`${props.testID}-failure-detail-row`}
+              label="失败详情"
+              value={detail()}
+              valueTestID={`${props.testID}-failure-detail`}
+              layout="stacked"
+              variant="compact"
+              tabular={false}
+            />
+          )}
+        </If>
         <View
           testID={`${props.testID}-auto-row`}
           style={{
@@ -1321,6 +1335,7 @@ function CommunitySection(props: { snap: SnapshotAccessor; actions: AccountActio
         rewardValueTestID="community-sign-in-reward-value"
         totalLabel={props.snap().community.totalLabel}
         totalValueTestID="community-sign-in-total-value"
+        failureDetail={props.snap().community.failureDetail}
         autoLabel={props.snap().community.autoLabel}
         autoSwitchOn={props.snap().community.autoSwitchOn}
         autoSwitchEnabled={props.snap().community.autoSwitchEnabled}

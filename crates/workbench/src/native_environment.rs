@@ -171,10 +171,11 @@ impl MiyoushePort for NativeMiyousheAdapter {
         &self,
         request: genshin_go_core::miyoushe::community_sign_in::SignInRequest,
     ) -> genshin_go_core::miyoushe::community_sign_in::Operation {
+        let record = self.record.clone();
         Box::pin(async move {
             let transport = shared_transport()
                 .map_err(|_| crate::sign_in::Failure::Other("无法初始化米游社签到".into()))?;
-            genshin_go_core::miyoushe::community_sign_in::sign_in(transport, request).await
+            genshin_go_core::miyoushe::community_sign_in::sign_in(&record, transport, request).await
         })
     }
 

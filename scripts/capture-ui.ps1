@@ -78,6 +78,13 @@ $goldenMasks = @{
         light = @()
         dark = @()
     }
+    # Seeded Account embeds the live server failure timestamp in the community
+    # sign-in failure-detail row; mask only that dynamic diagnostic row so the
+    # rest of the card (including the renamed status label) stays compared.
+    account = @{
+        light = @('480,820,620,62')
+        dark = @('480,820,620,62')
+    }
     # Seeded Game Management embeds the temporary fixture directory GUID, the
     # host free-space readout, relative 7-day chart dates and session clock
     # stamps; mask only those dynamic text regions so the toolbar/card geometry

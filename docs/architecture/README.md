@@ -12,7 +12,7 @@
 | `genshin-go/native` 字段/类型、`#[derive(JsObject)]`、生成 `.d.ts` | [native-bridge-typing.md](native-bridge-typing.md) | Rust `#[derive(JsObject)]`、`types/genshin-go-native.d.ts` |
 | 圣遗物快照、`artifacts_json`、属性投影、`local_db.rs`、领域 SQL | [artifact-model.md](artifact-model.md) | `crates/core/src/inventory/snapshot.rs`、领域 store `ReadTx`、`genshin-data::keys` |
 | 背包页面状态、筛选器、`linkedSignal`、`InventoryWorkspace` | [inventory-workspace.md](inventory-workspace.md) | `ui/inventory/workspace.ts` 的 `QueryState`、`InventoryWorkspace.tsx` |
-| 米游社 `daily_note` / `game_record`、协议版本、请求头、`device_fp` | [miyoushe-record-client.md](miyoushe-record-client.md) | `crates/core/src/miyoushe/record_client.rs` |
+| 米游社 `daily_note` / `game_record` / 社区签到、协议版本、请求头、`device_fp`、失败诊断 | [miyoushe-record-client.md](miyoushe-record-client.md) | `crates/core/src/miyoushe/record_client.rs` |
 | 测试分层、夹具、`.windows`、根 `*.test.tsx` | [testing-seams.md](../agents/testing-seams.md) 与 [ADR-0005](../adr/ADR-0005-production-test-isolation.md) | `WorkbenchDriver`、`tests/.fixture`、`feature = "fixture"` |
 | 跨域角色数据修订通知 | [0008-role-data-notifications.md](../adr/0008-role-data-notifications.md) | `RoleDataChanges` / `RoleDataRevisions` |
 | 新增 trait/`dyn` adapter、重导出文件、共享测试夹具、核心读查询 / 删除零收益抽象（C9） | [seams.md](seams.md) 与 [seam-review-checklist.md](../agents/seam-review-checklist.md) | 真实变化点/可替换测试 adapter；`crates/artifact-engine/src/test_support.rs` 的 `FakeCatalog`；按 id 主键/索引查询 |
@@ -28,7 +28,7 @@
 | C5 | #341 | InventoryWorkspace 与死代码清理 | [inventory-workspace.md](inventory-workspace.md) | `./scripts/check-dead-code.ps1`（由 `check-static.ps1` 调用） |
 | C6 | #342 | 圣遗物快照模型与 `local_db` 分层 | [artifact-model.md](artifact-model.md) | `scripts/check-architecture.ps1` C6 + `crates/core/src/architecture_tests.rs` |
 | C7 | #343 | 生产/测试隔离与根测试拆分 | [ADR-0005](../adr/ADR-0005-production-test-isolation.md)、[testing-seams.md](../agents/testing-seams.md) | `scripts/check-architecture.ps1` C7 + `lib.rs` / `tests/.fixture/lib.rs` 隔离测试 + `check-windows.ps1` 隐藏 `.windows` 阶段 |
-| C8 | #344 | 米游社共享 `RecordClient` 与实例级 `device_fp` | [miyoushe-record-client.md](miyoushe-record-client.md) | `scripts/check-architecture.ps1` C8 + `record_client.rs` guard 单测 |
+| C8 | #344 | 米游社共享 `RecordClient` 与实例级 `device_fp`（#355 起社区签到共用） | [miyoushe-record-client.md](miyoushe-record-client.md) | `scripts/check-architecture.ps1` C8 + `record_client.rs` guard 单测 |
 | C9 | #345 | 零收益透传重导出与单 adapter seam 清理 | [seams.md](seams.md)、[seam-review-checklist.md](../agents/seam-review-checklist.md) | `scripts/check-seams.ps1`（纯透传重导出/单实现 `dyn` trait/`read_preset` 主键 SQL 与查询计划）+ `scripts/check-dead-code.ps1`（零生产调用/已删除设计原语、Inventory 规模）；均已接入 `check-static.ps1` 与脚本离线自测 |
 
 相关 ADR：[ADR-0005 生产测试隔离](../adr/ADR-0005-production-test-isolation.md)、[ADR-0008 角色数据通知](../adr/0008-role-data-notifications.md)、[0009 米游社通信](../adr/0009-miyoushe-communication.md)、[0014 百科资料包与数据包](../adr/0014-genshin-db-encyclopedia-and-data-pack.md)。
@@ -41,7 +41,7 @@
 - **强类型契约**：`#[module]` 方法签名不得出现 `Value`；已迁移桥接生产代码不得使用 `serde_json::Value`；禁止 `ui/**/bridge.ts` 浅层包装与 `types.ts` 重复 DTO；受控快照必须与生成的 `.nsh/types/genshin-go/native.d.ts` 一致。
 - **圣遗物 / local_db**：`local_db.rs` 不得出现业务 SQL、`serde_json` 与领域表名；`artifacts_json` 唯一解码在 `inventory/snapshot.rs`；禁止影子模型与 SQL `json_each`/`json_extract`；中文部位/词条标签唯一来源 `genshin-data::keys`。
 - **生产隔离**：生产代码不得引用 `crate::fixture::`、`daily_note_fixture_images` 或携带夹具 Base64；`daily_note_fixture_images` 仅在 `cfg(any(test, feature = "fixture"))`，`seed_ui_fixture` 必须 `required-features = ["fixture"]`；默认/发布 feature 不得启用 `fixture`；夹具缓存预置只走 `ImageCache` 内部 API。
-- **米游社**：`game_record` 端点模块不得定义第二份 `APP_VERSION`/`USER_AGENT`/请求头/`HOST`/旧版本号，不得新增进程级 `OnceLock` 缓存；共享头/版本/DS2 只维护在 `record_client.rs`。
+- **米游社**：`game_record` 与社区签到端点模块不得定义第二份 `APP_VERSION`/`USER_AGENT`/请求头/`HOST`/旧版本号/旧 UA，不得新增进程级 `OnceLock` 缓存；共享头/版本/DS2/实例级 `device_fp` 只维护在 `record_client.rs`，签到失败诊断必须脱敏并保留 `retcode`/`message`/时间。
 - **Seam / 删除测试（C9）**：seam 只允许存在于真实第二变化点或可替换测试 adapter；禁止纯透传重导出文件、仅 1 个实现且无测试 fake 的 `dyn` trait、重复 `FakeCatalog`（`artifact-engine` 测试统一从 `test_support.rs` 引入）与「先按 UID 全量加载再内存过滤」的核心查询（按 id 必须参数化主键/索引 SQL + `EXPLAIN QUERY PLAN`/读取行数断言）；禁止恢复零生产调用或已删除的设计原语 `BodyText`/`StatusStrip`/`PageToolbar`，共享 `ui/design/components/*.tsx` 的每个导出原语必须有生产调用方。
 
 ## 生成命令与漂移门禁

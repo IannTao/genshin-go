@@ -28,7 +28,7 @@ use nsh_core::{
 };
 use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};
 
-pub use crate::sign_in::{AuthGuard, Clock, Completion, Failure};
+pub use crate::sign_in::{AuthGuard, Clock, Completion, Failure, FailureDetail};
 pub use genshin_go_core::miyoushe::community_sign_in::{
     Operation, Reward, SignInRequest, SignInResult,
 };
@@ -49,8 +49,12 @@ impl Status {
                 Completion::AlreadySigned => "社区签到：已签到",
             },
             Self::Failed(Failure::Timeout) => "社区签到：失败，网络超时，请重试",
-            Self::Failed(Failure::Authorization) => "社区签到：失败，签到授权不可用",
-            Self::Failed(Failure::Verification) => "社区签到：失败，请在米游社完成验证或签到后重试",
+            Self::Failed(Failure::Authorization(_)) => {
+                "社区签到：失败，签到授权已失效，请重新扫码续期"
+            }
+            Self::Failed(Failure::Verification(_)) => {
+                "社区签到：失败，请在米游社完成安全验证后重试"
+            }
             Self::Failed(Failure::Other(message)) => return format!("社区签到：失败，{message}"),
         }
         .into()
@@ -131,7 +135,7 @@ impl Calendar {
     }
 
     fn needs_renewal(&self) -> bool {
-        self.blocked == Some(Failure::Authorization)
+        matches!(self.blocked, Some(Failure::Authorization(_)))
     }
 
     fn complete(&self) -> bool {
@@ -144,14 +148,23 @@ impl Calendar {
 
     fn retry_action_label(&self) -> Option<&'static str> {
         match (&self.blocked, self.today()) {
-            (Some(Failure::Authorization), _) => None,
-            (Some(Failure::Verification), _) | (_, Status::Failed(_)) => Some("重试社区签到"),
+            (Some(Failure::Authorization(_)), _) => None,
+            (Some(Failure::Verification(_)), _) | (_, Status::Failed(_)) => Some("重试社区签到"),
             (_, Status::Complete(result)) if !result.reward_claimed || result.reward.is_none() => {
                 Some("检查奖励领取")
             }
             (_, Status::Pending) if !self.auto_enabled => Some("立即社区签到"),
             _ => None,
         }
+    }
+
+    fn failure_detail(&self) -> Option<String> {
+        let failure = self.blocked.as_ref().or_else(|| match self.today() {
+            Status::Failed(failure) => Some(failure),
+            _ => None,
+        })?;
+        let detail = failure.detail()?;
+        (!detail.is_empty()).then(|| detail.summary())
     }
 
     fn manual_action_label(&self) -> Option<&'static str> {
@@ -162,7 +175,7 @@ impl Calendar {
     }
 
     fn auto_label(&self) -> &'static str {
-        if self.blocked == Some(Failure::Authorization) {
+        if matches!(self.blocked, Some(Failure::Authorization(_))) {
             "已暂停"
         } else if self.auto_enabled {
             "已开启"
@@ -172,11 +185,11 @@ impl Calendar {
     }
 
     fn auto_switch_on(&self) -> bool {
-        self.auto_enabled && self.blocked != Some(Failure::Authorization)
+        self.auto_enabled && !matches!(self.blocked, Some(Failure::Authorization(_)))
     }
 
     fn auto_switch_enabled(&self) -> bool {
-        self.blocked != Some(Failure::Authorization)
+        !matches!(self.blocked, Some(Failure::Authorization(_)))
     }
 
     fn card_value(&self) -> String {
@@ -200,7 +213,7 @@ impl Calendar {
     fn record(&mut self, status: Status) {
         self.retrying = false;
         self.blocked = match &status {
-            Status::Failed(error @ (Failure::Authorization | Failure::Verification)) => {
+            Status::Failed(error @ (Failure::Authorization(_) | Failure::Verification(_))) => {
                 Some(error.clone())
             }
             _ => None,
@@ -311,6 +324,7 @@ pub(crate) struct CommunityCardState {
     pub(crate) needs_renewal: bool,
     pub(crate) retry_label: Option<String>,
     pub(crate) action_label: Option<String>,
+    pub(crate) failure_detail: Option<String>,
     pub(crate) auto_switch_on: bool,
     pub(crate) auto_switch_enabled: bool,
     pub(crate) auto_label: String,
@@ -439,7 +453,7 @@ impl CommunitySignIn {
         }
         let calendar = self.calendar;
         let status_tone = calendar.with(|calendar| {
-            if calendar.blocked == Some(Failure::Authorization)
+            if matches!(calendar.blocked, Some(Failure::Authorization(_)))
                 || matches!(calendar.today(), Status::Failed(_))
             {
                 "danger"
@@ -465,6 +479,7 @@ impl CommunitySignIn {
                 .with(|calendar| calendar.manual_action_label().map(str::to_owned)),
             action_label: calendar
                 .with(|calendar| calendar.manual_action_label().map(str::to_owned)),
+            failure_detail: calendar.with(Calendar::failure_detail),
             auto_switch_on: calendar.with(Calendar::auto_switch_on),
             auto_switch_enabled: calendar.with(Calendar::auto_switch_enabled),
             auto_label: calendar.with(Calendar::auto_label).to_owned(),
@@ -551,7 +566,7 @@ fn build_sign_in_request(
         .grant(GrantScope::VerifiedCommunity(account))
         .map_err(Failure::Other)?;
     let Some(authorization) = device_grant.authorization else {
-        return Err(Failure::Authorization);
+        return Err(Failure::authorization());
     };
     let check_db = local_db.clone();
     let expected = account.clone();
@@ -621,8 +636,8 @@ impl SignInDriver for CommunitySignInDriver {
         let should_check = self
             .calendar
             .with_untracked(|calendar| match calendar.blocked {
-                Some(Failure::Authorization) => false,
-                Some(Failure::Verification) => trigger.manual(),
+                Some(Failure::Authorization(_)) => false,
+                Some(Failure::Verification(_)) => trigger.manual(),
                 _ => {
                     trigger.manual()
                         || (calendar.auto_enabled
@@ -954,13 +969,76 @@ mod tests {
             auto_enabled: true,
             ..Calendar::default()
         };
-        blocked_calendar.record(Status::Failed(Failure::Verification));
+        blocked_calendar.record(Status::Failed(Failure::verification()));
         assert_eq!(blocked_calendar.manual_action_label(), Some("重试社区签到"));
         assert!(blocked_calendar.auto_switch_enabled());
-        blocked_calendar.record(Status::Failed(Failure::Authorization));
+        blocked_calendar.record(Status::Failed(Failure::authorization()));
         assert!(!blocked_calendar.auto_switch_enabled());
         assert_eq!(blocked_calendar.auto_label(), "已暂停");
         assert_eq!(blocked_calendar.manual_action_label(), None);
+    }
+
+    #[test]
+    fn failure_detail_is_exposed_without_leaking_into_the_calendar_status() {
+        let day = beijing_epoch_day(2026, 12, 31);
+        let mut calendar = Calendar {
+            day,
+            ..Calendar::default()
+        };
+        assert_eq!(calendar.failure_detail(), None);
+        calendar.record(Status::Failed(Failure::Verification(FailureDetail {
+            retcode: Some(5003),
+            message: "请完成验证码".into(),
+            occurred_at: Some(1_798_703_788),
+        })));
+        let detail = calendar.failure_detail().unwrap_or_default();
+        assert!(detail.contains("服务代码 5003"), "{detail}");
+        assert!(detail.contains("请完成验证码"), "{detail}");
+        assert!(detail.contains("2026-12-31 15:56:28"), "{detail}");
+        assert_eq!(
+            calendar.status_label(),
+            "社区签到：失败，请在米游社完成安全验证后重试"
+        );
+        assert_eq!(calendar.today().status_text(), "失败");
+        assert_eq!(calendar.today().reward_text(), "未领取");
+    }
+
+    #[test]
+    fn unchecked_history_days_are_not_backfilled_or_marked_failed() {
+        let mut calendar = Calendar {
+            day: beijing_epoch_day(2026, 12, 31),
+            ..Calendar::default()
+        };
+        calendar.record(Status::Failed(Failure::Timeout));
+        let rows = calendar.calendar_days();
+        assert_eq!(rows[0].status, "失败");
+        assert_eq!(rows[0].reward, "未领取");
+        for row in &rows[1..] {
+            assert_eq!(row.status, "未检查");
+            assert_eq!(row.reward, "未知");
+            assert_eq!(row.state, "unchecked");
+        }
+        assert_eq!(calendar.recent_signed_days(), None);
+    }
+
+    #[test]
+    fn missing_saved_authorization_blocks_sign_in_before_remote_calls() {
+        let temp = genshin_go_core::local_db::TempDb::open("genshin-go-community-missing-grant")
+            .unwrap_or_else(|error| panic!("temp db: {error}"));
+        let account = VerifiedAccount {
+            account_id: "10001".into(),
+            uid: "123456789".into(),
+            revision: "missing-revision".into(),
+        };
+        let failure = build_sign_in_request(&Ok(temp.clone()), &account, 20_000, true)
+            .err()
+            .unwrap_or_else(|| panic!("missing grant must fail"));
+        assert!(matches!(failure, Failure::Authorization(_)));
+        let database_failure =
+            build_sign_in_request(&Err("数据库不可用".into()), &account, 20_000, true)
+                .err()
+                .unwrap_or_else(|| panic!("database error must fail"));
+        assert_eq!(database_failure, Failure::Other("数据库不可用".into()));
     }
 
     #[test]

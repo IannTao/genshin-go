@@ -281,7 +281,7 @@ async fn submit(
         .await
         .map_err(Failure::Other)?
     {
-        return Err(Failure::Authorization);
+        return Err(Failure::authorization());
     }
     let (timestamp, ds) = request_ds()?;
     if super::beijing_day(timestamp) != day {
@@ -409,14 +409,14 @@ mod tests {
             super::super::sign_in::submission(&json!({"retcode":-5003}), Some(-5003), text),
             Ok(Submission::AlreadySigned)
         );
-        assert_eq!(
+        assert!(matches!(
             super::super::sign_in::submission(&json!({"retcode":-100}), Some(-5003), text),
-            Err(Failure::Authorization)
-        );
-        assert_eq!(
+            Err(Failure::Authorization(_))
+        ));
+        assert!(matches!(
             super::super::sign_in::submission(&json!({"retcode":1034}), Some(-5003), text),
-            Err(Failure::Verification)
-        );
+            Err(Failure::Verification(_))
+        ));
         assert!(matches!(
             super::super::sign_in::submission(
                 &json!({"retcode":-1,"message":"活动未开始"}),
@@ -435,10 +435,10 @@ mod tests {
             json!({"retcode":0,"data":{"is_risk":true}}),
             json!({"retcode":0,"data":{"captcha":"请完成验证码"}}),
         ] {
-            assert_eq!(
+            assert!(matches!(
                 super::super::sign_in::submission(&reply, Some(-5003), text),
-                Err(Failure::Verification)
-            );
+                Err(Failure::Verification(_))
+            ));
         }
         assert_eq!(
             super::super::sign_in::submission(
@@ -520,7 +520,7 @@ mod tests {
             MemoryTransport::new(vec![Ok(json!({"retcode":0,"data":{"risk_code":1034}}))]);
         let result = sign_in(&transport, request("123456789", true)).await;
 
-        assert_eq!(result, Err(Failure::Verification));
+        assert!(matches!(result, Err(Failure::Verification(_))));
         assert_eq!(transport.requests().len(), 1);
     }
 
@@ -533,7 +533,7 @@ mod tests {
         ]);
         let result = sign_in(&transport, request("123456789", true)).await;
 
-        assert_eq!(result, Err(Failure::Authorization));
+        assert!(matches!(result, Err(Failure::Authorization(_))));
         assert_eq!(transport.requests().len(), 3);
     }
 

@@ -5,6 +5,8 @@
 //! tick, Beijing day rollover, system-resume detection, immediate startup check,
 //! timeout retry backoff, and generation checks that drop stale write-backs.
 
-pub use genshin_go_core::sign_in::{AuthGuard, Clock, Completion, Failure, Operation};
+pub use genshin_go_core::sign_in::{
+    AuthGuard, Clock, Completion, Failure, FailureDetail, Operation,
+};
 
 pub(crate) mod scheduler;

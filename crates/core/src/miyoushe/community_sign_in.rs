@@ -12,25 +12,33 @@
 //! - 社区签到不支持补签：漏签日期无法事后补领，因此未观测或未确认的日期一律显示
 //!   明确状态（`未知` / `不可用`），不以任务定义的数量回填，也不显示 0。
 //!
+//! 所有社区签到请求都经由共享 [`RecordClient`] 发送：统一指纹请求头、实例级
+//! `device_fp` 缓存、DS2 签名由共享客户端维护，本模块只保留路径、盐、正文与解析。
+//!
 //! [T13 验证记录]: ../../../../docs/validation/t13.md
 
 use crate::local_db::CommunityGrant;
 use crate::model::VerifiedAccount;
 use serde_json::Value;
-use std::time::Duration;
 
-use super::sign_in::{ReplyText, Submission};
-use super::{APP_ID, SIGN_IN_SALT, Transport};
-use crate::sign_in::{AuthGuard, Completion, Failure};
+use super::record_client::{CommunityRequest, RecordClient, RecordFailure};
+use super::sign_in::{
+    ReplyText, Submission, detail_from_reply, reply_code_with_secrets, submission_with_secrets,
+};
+use super::{BINDING_SALT, SIGN_IN_SALT, Transport};
+use crate::sign_in::{AuthGuard, Completion, Failure, FailureDetail};
 
-const HOST: &str = "https://bbs-api.miyoushe.com";
+const STATE_PATH: &str = "/apihub/wapi/getUserMissionsState";
+const REWARD_PATH: &str = "/apihub/wapi/getMissions";
+const SIGN_PATH: &str = "/apihub/app/api/signIn";
+const POINT_QUERY: &str = "point_sn=myb";
 const SIGN_BODY: &str = r#"{"gids":2}"#;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_REPLY_BYTES: usize = 64 * 1024;
 const SIGN_MISSION_ID: u64 = 58;
 const SIGN_MISSION_KEY: &str = "continuous_sign";
 /// The `point_sn=myb` currency that the community sign-in mission awards.
 const REWARD_NAME: &str = "米游币";
+/// Community sign-in reports a duplicate daily check-in with this business code.
+const ALREADY_SIGNED_CODE: i64 = 1008;
 const REPLY_TEXT: ReplyText = ReplyText {
     too_large: "签到响应过大",
     malformed: "米游社签到响应格式异常",
@@ -97,20 +105,70 @@ fn invalid_reply() -> Failure {
     Failure::Other(REPLY_TEXT.malformed.into())
 }
 
-fn rejected(code: i64) -> Failure {
-    Failure::Other(format!("米游社拒绝签到请求（服务代码 {code}）"))
+fn grant_secrets(grant: &CommunityGrant) -> Vec<&str> {
+    let mut secrets = vec![grant.web_cookie.as_str(), grant.device_id.as_str()];
+    if let Some(cookie) = grant.community_cookie.as_deref() {
+        secrets.push(cookie);
+    }
+    secrets
 }
 
-#[derive(Default)]
+fn rejected(reply: &Value, code: i64, secrets: &[&str]) -> Failure {
+    let detail = detail_from_reply(reply, Some(code), secrets);
+    Failure::Other(format!("米游社拒绝签到请求（{}）", detail.summary()))
+}
+
+fn log_failure(stage: &str, failure: Failure) -> Failure {
+    match &failure {
+        Failure::Timeout => log::warn!("社区签到失败（{stage}）：网络超时"),
+        Failure::Authorization(detail) | Failure::Verification(detail) => {
+            log::warn!("社区签到失败（{stage}）：{}", detail.summary());
+        }
+        Failure::Other(message) => log::warn!("社区签到失败（{stage}）：{message}"),
+    }
+    failure
+}
+
+fn record_failure(failure: &RecordFailure, text: ReplyText) -> Failure {
+    match failure {
+        RecordFailure::Timeout => Failure::Timeout,
+        RecordFailure::Authorization => Failure::Authorization(FailureDetail {
+            occurred_at: super::unix_seconds(),
+            ..FailureDetail::default()
+        }),
+        RecordFailure::Verification(code) => Failure::Verification(FailureDetail {
+            retcode: Some(*code),
+            occurred_at: super::unix_seconds(),
+            ..FailureDetail::default()
+        }),
+        RecordFailure::Rejected(code) => Failure::Other(format!(
+            "米游社拒绝签到请求（{}）",
+            FailureDetail {
+                retcode: Some(*code),
+                occurred_at: super::unix_seconds(),
+                ..FailureDetail::default()
+            }
+            .summary()
+        )),
+        RecordFailure::Network => Failure::Other("无法连接米游社".into()),
+        RecordFailure::Http(status) if super::is_timeout_status(*status) => Failure::Timeout,
+        RecordFailure::Http(status) => Failure::Other(format!("米游社请求失败（HTTP {status}）")),
+        RecordFailure::TooLarge => Failure::Other(text.too_large.into()),
+        RecordFailure::Format => Failure::Other(text.malformed.into()),
+        RecordFailure::Clock => Failure::Other("系统时间异常".into()),
+    }
+}
+
+#[derive(Debug, Default)]
 struct MissionState {
     signed: bool,
     claimed: bool,
 }
 
-fn mission_state(reply: &Value) -> Result<MissionState, Failure> {
-    let code = super::sign_in::reply_code(reply, REPLY_TEXT)?;
+fn mission_state(reply: &Value, secrets: &[&str]) -> Result<MissionState, Failure> {
+    let code = reply_code_with_secrets(reply, REPLY_TEXT, secrets)?;
     if code != 0 {
-        return Err(rejected(code));
+        return Err(rejected(reply, code, secrets));
     }
     let states = reply["data"]["states"]
         .as_array()
@@ -129,29 +187,30 @@ fn mission_state(reply: &Value) -> Result<MissionState, Failure> {
     Ok(MissionState { signed, claimed })
 }
 
-const STATE_HEADERS: &[(&str, &str)] = &[
-    ("origin", "https://webstatic.mihoyo.com"),
-    ("referer", "https://webstatic.mihoyo.com/"),
-];
-
 async fn fetch_mission_state(
+    client: &RecordClient,
     transport: &dyn Transport,
     web_cookie: &str,
+    device_id: &str,
+    secrets: &[&str],
 ) -> Result<MissionState, Failure> {
-    let url = format!("{HOST}/apihub/wapi/getUserMissionsState?point_sn=myb");
-    let reply = transport
-        .send(super::Request {
-            method: super::Method::Get,
-            url: &url,
-            headers: STATE_HEADERS,
-            body: None,
-            cookie: Some(web_cookie),
-            timeout: REQUEST_TIMEOUT,
-            limit: MAX_REPLY_BYTES,
-        })
+    let reply = client
+        .fetch_community(
+            transport,
+            CommunityRequest {
+                method: super::Method::Get,
+                path: STATE_PATH,
+                query: POINT_QUERY,
+                salt: BINDING_SALT,
+                body: None,
+                cookie: Some(web_cookie),
+                device_id,
+                app_json: false,
+            },
+        )
         .await
-        .map_err(|failure| super::sign_in::remote_failure(&failure, REPLY_TEXT))?;
-    mission_state(&reply)
+        .map_err(|failure| log_failure("查询任务状态", record_failure(&failure, REPLY_TEXT)))?;
+    mission_state(&reply, secrets).map_err(|failure| log_failure("解析任务状态", failure))
 }
 
 /// Reads the reward from the public task definition.
@@ -160,9 +219,9 @@ async fn fetch_mission_state(
 /// definition's `points` is only used after [`mission_state`] confirms
 /// `is_get_award=true`; a missing mission or `points` field stays unknown.
 fn mission_reward(reply: &Value) -> Result<Option<Reward>, Failure> {
-    let code = super::sign_in::reply_code(reply, REPLY_TEXT)?;
+    let code = reply_code_with_secrets(reply, REPLY_TEXT, &[])?;
     if code != 0 {
-        return Err(rejected(code));
+        return Err(rejected(reply, code, &[]));
     }
     let Some(mission) = reply["data"]["missions"].as_array().and_then(|missions| {
         missions.iter().find(|mission| {
@@ -178,18 +237,25 @@ fn mission_reward(reply: &Value) -> Result<Option<Reward>, Failure> {
     }))
 }
 
-async fn fetch_reward(transport: &dyn Transport) -> Option<Reward> {
-    let url = format!("{HOST}/apihub/wapi/getMissions?point_sn=myb");
-    let reply = transport
-        .send(super::Request {
-            method: super::Method::Get,
-            url: &url,
-            headers: &[],
-            body: None,
-            cookie: None,
-            timeout: REQUEST_TIMEOUT,
-            limit: MAX_REPLY_BYTES,
-        })
+async fn fetch_reward(
+    client: &RecordClient,
+    transport: &dyn Transport,
+    device_id: &str,
+) -> Option<Reward> {
+    let reply = client
+        .fetch_community(
+            transport,
+            CommunityRequest {
+                method: super::Method::Get,
+                path: REWARD_PATH,
+                query: POINT_QUERY,
+                salt: BINDING_SALT,
+                body: None,
+                cookie: None,
+                device_id,
+                app_json: false,
+            },
+        )
         .await
         .ok()?;
     mission_reward(&reply).ok().flatten()
@@ -197,6 +263,7 @@ async fn fetch_reward(transport: &dyn Transport) -> Option<Reward> {
 
 /// Checks and, when permitted, submits today's community sign-in.
 pub async fn sign_in(
+    client: &RecordClient,
     transport: &dyn Transport,
     request: SignInRequest,
 ) -> Result<SignInResult, Failure> {
@@ -207,21 +274,35 @@ pub async fn sign_in(
         auth_guard,
         ..
     } = request;
-    let state = fetch_mission_state(transport, &grant.web_cookie).await?;
+    let secrets = grant_secrets(&grant);
+    let state = fetch_mission_state(
+        client,
+        transport,
+        &grant.web_cookie,
+        &grant.device_id,
+        &secrets,
+    )
+    .await?;
     let (completion, claimed) = if state.signed {
         (Completion::AlreadySigned, state.claimed)
     } else if allow_submission {
-        let completion = submit(transport, day, &grant, &auth_guard).await?;
+        let completion = submit(client, transport, day, &grant, &auth_guard).await?;
         // The submit result confirms sign-in. The task state confirms award delivery.
-        let claimed = fetch_mission_state(transport, &grant.web_cookie)
-            .await
-            .is_ok_and(|state| state.claimed);
+        let claimed = fetch_mission_state(
+            client,
+            transport,
+            &grant.web_cookie,
+            &grant.device_id,
+            &secrets,
+        )
+        .await
+        .is_ok_and(|state| state.claimed);
         (completion, claimed)
     } else {
         return Err(Failure::Other("米游社尚未确认签到结果".into()));
     };
     let reward = if claimed {
-        fetch_reward(transport).await
+        fetch_reward(client, transport, &grant.device_id).await
     } else {
         None
     };
@@ -233,6 +314,7 @@ pub async fn sign_in(
 }
 
 async fn submit(
+    client: &RecordClient,
     transport: &dyn Transport,
     day: u64,
     grant: &CommunityGrant,
@@ -241,48 +323,44 @@ async fn submit(
     let cookie = grant
         .community_cookie
         .as_deref()
-        .ok_or(Failure::Authorization)?;
+        .ok_or_else(Failure::authorization)?;
     if !auth_guard
         .is_current_async()
         .await
         .map_err(Failure::Other)?
     {
-        return Err(Failure::Authorization);
+        return Err(Failure::authorization());
     }
     let timestamp = super::unix_seconds().ok_or_else(|| Failure::Other("系统时间异常".into()))?;
     if super::beijing_day(timestamp) != day {
         return Err(Failure::Other("签到日期已变更".into()));
     }
-    let ds = super::ds2(SIGN_IN_SALT, timestamp, SIGN_BODY, "")
-        .map_err(|failure| super::sign_in::remote_failure(&failure, REPLY_TEXT))?;
-    let url = format!("{HOST}/apihub/app/api/signIn");
-    let headers = [
-        ("content-type", "application/json; charset=UTF-8"),
-        ("referer", "https://app.mihoyo.com"),
-        ("user-agent", "okhttp/4.9.3"),
-        ("x-rpc-client_type", "2"),
-        ("x-rpc-app_version", "2.106.2"),
-        ("x-rpc-channel", "miyousheluodi"),
-        ("x-rpc-verify_key", APP_ID),
-        ("x-rpc-device_id", grant.device_id.as_str()),
-        ("DS", ds.as_str()),
-    ];
-    let reply = transport
-        .send(super::Request {
-            method: super::Method::Post,
-            url: &url,
-            headers: &headers,
-            body: Some(SIGN_BODY),
-            cookie: Some(cookie),
-            timeout: REQUEST_TIMEOUT,
-            limit: MAX_REPLY_BYTES,
-        })
+    let reply = client
+        .fetch_community(
+            transport,
+            CommunityRequest {
+                method: super::Method::Post,
+                path: SIGN_PATH,
+                query: "",
+                salt: SIGN_IN_SALT,
+                body: Some(SIGN_BODY),
+                cookie: Some(cookie),
+                device_id: &grant.device_id,
+                app_json: true,
+            },
+        )
         .await
-        .map_err(|failure| super::sign_in::remote_failure(&failure, REPLY_TEXT))?;
-    match super::sign_in::submission(&reply, None, REPLY_TEXT)? {
+        .map_err(|failure| log_failure("提交签到", record_failure(&failure, REPLY_TEXT)))?;
+    let secrets = grant_secrets(grant);
+    match submission_with_secrets(&reply, Some(ALREADY_SIGNED_CODE), REPLY_TEXT, &secrets)
+        .map_err(|failure| log_failure("解析签到结果", failure))?
+    {
         Submission::Signed => Ok(Completion::Signed),
         Submission::AlreadySigned => Ok(Completion::AlreadySigned),
-        Submission::Rejected(code) => Err(rejected(code)),
+        Submission::Rejected(code) => {
+            let failure = rejected(&reply, code, &secrets);
+            Err(log_failure("提交签到被拒绝", failure))
+        }
     }
 }
 
@@ -293,11 +371,22 @@ mod tests {
     use crate::miyoushe::test_transport::MemoryTransport;
     use serde_json::json;
 
+    const WEB_COOKIE: &str = "account_id=1; cookie_token=web-secret";
+    const COMMUNITY_COOKIE: &str = "stuid=1; stoken=community-secret";
+
+    fn fp_reply(device_fp: &str) -> Value {
+        json!({
+            "retcode": 0,
+            "message": "OK",
+            "data": {"code": 200, "device_fp": device_fp, "msg": "ok"}
+        })
+    }
+
     fn grant(day_cookie: Option<&str>) -> CommunityGrant {
         CommunityGrant {
-            web_cookie: "account_id=1; cookie_token=web".into(),
+            web_cookie: WEB_COOKIE.into(),
             community_cookie: day_cookie.map(str::to_owned),
-            device_id: "device-1".into(),
+            device_id: "device-shared".into(),
         }
     }
 
@@ -308,7 +397,7 @@ mod tests {
                 uid: "123456789".into(),
                 revision: "revision-1".into(),
             },
-            grant: grant(Some("stuid=1; stoken=community")),
+            grant: grant(Some(COMMUNITY_COOKIE)),
             day: super::super::beijing_day(super::super::unix_seconds().unwrap_or_default()),
             allow_submission,
             auth_guard: AuthGuard::new(move || Ok(current)),
@@ -326,7 +415,7 @@ mod tests {
     fn only_the_community_sign_in_mission_marks_the_day_complete() {
         let reading = json!({"mission_id": 59, "is_get_award": true, "happened_times": 3});
         assert!(matches!(
-            mission_state(&json!({"retcode":0,"data":{"states":[reading]}})),
+            mission_state(&json!({"retcode":0,"data":{"states":[reading]}}), &[]),
             Ok(MissionState {
                 signed: false,
                 claimed: false
@@ -334,7 +423,7 @@ mod tests {
         ));
         let sign_in = json!({"mission_key":"continuous_sign","happened_times":1});
         assert!(matches!(
-            mission_state(&json!({"retcode":0,"data":{"states":[sign_in]}})),
+            mission_state(&json!({"retcode":0,"data":{"states":[sign_in]}}), &[]),
             Ok(MissionState {
                 signed: true,
                 claimed: false
@@ -342,13 +431,13 @@ mod tests {
         ));
         let claimed = json!({"mission_id":58,"is_get_award":true,"happened_times":1});
         assert!(matches!(
-            mission_state(&json!({"retcode":0,"data":{"states":[claimed]}})),
+            mission_state(&json!({"retcode":0,"data":{"states":[claimed]}}), &[]),
             Ok(MissionState {
                 signed: true,
                 claimed: true
             })
         ));
-        assert!(mission_state(&json!({"retcode":0,"data":null})).is_err());
+        assert!(mission_state(&json!({"retcode":0,"data":null}), &[]).is_err());
     }
 
     #[test]
@@ -423,14 +512,49 @@ mod tests {
                 &super::super::Failure::Verification(1034),
                 REPLY_TEXT
             ),
-            Failure::Verification
+            Failure::Verification(FailureDetail {
+                retcode: Some(1034),
+                ..
+            })
         ));
         assert!(matches!(
             super::super::sign_in::remote_failure(
                 &super::super::Failure::Authorization,
                 REPLY_TEXT
             ),
-            Failure::Authorization
+            Failure::Authorization(FailureDetail { retcode: None, .. })
+        ));
+    }
+
+    #[test]
+    fn maps_record_client_failures_for_community_requests() {
+        assert_eq!(
+            record_failure(&RecordFailure::Timeout, REPLY_TEXT),
+            Failure::Timeout
+        );
+        assert_eq!(
+            record_failure(&RecordFailure::Http(504), REPLY_TEXT),
+            Failure::Timeout
+        );
+        assert_eq!(
+            record_failure(&RecordFailure::Http(500), REPLY_TEXT),
+            Failure::Other("米游社请求失败（HTTP 500）".into())
+        );
+        assert_eq!(
+            record_failure(&RecordFailure::Network, REPLY_TEXT),
+            Failure::Other("无法连接米游社".into())
+        );
+        assert_eq!(
+            record_failure(&RecordFailure::TooLarge, REPLY_TEXT),
+            Failure::Other("签到响应过大".into())
+        );
+        assert_eq!(
+            record_failure(&RecordFailure::Format, REPLY_TEXT),
+            Failure::Other("米游社签到响应格式异常".into())
+        );
+        assert!(matches!(
+            record_failure(&RecordFailure::Authorization, REPLY_TEXT),
+            Failure::Authorization(_)
         ));
     }
 
@@ -449,12 +573,38 @@ mod tests {
             Ok(Submission::AlreadySigned)
         ));
         assert!(matches!(
+            super::super::sign_in::submission(
+                &json!({"retcode":1008,"message":"打卡失败或重复打卡"}),
+                Some(1008),
+                REPLY_TEXT
+            ),
+            Ok(Submission::AlreadySigned)
+        ));
+        assert!(matches!(
+            super::super::sign_in::submission(
+                &json!({"retcode":-5003,"message":"今天已经签到过了"}),
+                Some(1008),
+                REPLY_TEXT
+            ),
+            Ok(Submission::AlreadySigned)
+        ));
+        assert!(matches!(
             super::super::sign_in::submission(&json!({"retcode":-100}), None, REPLY_TEXT),
-            Err(Failure::Authorization)
+            Err(Failure::Authorization(_))
+        ));
+        assert!(matches!(
+            super::super::sign_in::submission(&json!({"retcode":-464}), None, REPLY_TEXT),
+            Err(Failure::Authorization(FailureDetail {
+                retcode: Some(-464),
+                ..
+            }))
         ));
         assert!(matches!(
             super::super::sign_in::submission(&json!({"retcode":1034}), None, REPLY_TEXT),
-            Err(Failure::Verification)
+            Err(Failure::Verification(FailureDetail {
+                retcode: Some(1034),
+                ..
+            }))
         ));
         assert!(matches!(
             super::super::sign_in::submission(&json!({"retcode":-10001}), None, REPLY_TEXT),
@@ -462,9 +612,70 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn classifies_the_community_error_code_matrix() {
+        for (reply, expected_code) in [
+            (json!({"retcode": 5003, "message": "请完成验证码"}), 5003),
+            (json!({"retcode": 1034, "message": "需要验证码"}), 1034),
+            (
+                json!({"retcode": 10035, "message": "请完成安全验证"}),
+                10035,
+            ),
+            (json!({"retcode": 10041, "message": "账号存在风控"}), 10041),
+            (json!({"retcode": 0, "data": {"risk_code": 1034}}), 1034),
+            (
+                json!({"retcode": 0, "data": {"gt_result": {"captcha": "captcha"}}}),
+                1034,
+            ),
+            (json!({"retcode": -1, "message": "请完成验证后重试"}), -1),
+        ] {
+            let Some(failure) = mission_state(&reply, &[]).err() else {
+                panic!("expected verification failure for {reply}");
+            };
+            assert!(
+                matches!(
+                    failure,
+                    Failure::Verification(FailureDetail {
+                        retcode: Some(code),
+                        ..
+                    }) if code == expected_code
+                ),
+                "expected verification {expected_code} for {reply}: {failure:?}"
+            );
+        }
+        for code in [-100, 10001, -464] {
+            let Some(failure) =
+                mission_state(&json!({"retcode": code, "message": "请先登录"}), &[]).err()
+            else {
+                panic!("expected authorization failure for {code}");
+            };
+            assert!(
+                matches!(
+                    failure,
+                    Failure::Authorization(FailureDetail {
+                        retcode: Some(actual),
+                        ..
+                    }) if actual == code
+                ),
+                "expected authorization {code}: {failure:?}"
+            );
+        }
+        let Some(rejected) =
+            mission_state(&json!({"retcode": -1, "message": "活动未开始"}), &[]).err()
+        else {
+            panic!("expected rejection");
+        };
+        let Failure::Other(message) = rejected else {
+            panic!("expected rejection: {rejected:?}");
+        };
+        assert!(message.contains("服务代码 -1"), "{message}");
+        assert!(message.contains("活动未开始"), "{message}");
+    }
+
     #[tokio::test]
     async fn submits_official_community_sign_in_and_reads_the_confirmed_reward() {
         let transport = MemoryTransport::new(vec![
+            Ok(fp_reply("fpshared1234")),
             Ok(json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":0}]}})),
             Ok(json!({"retcode":0,"message":"OK"})),
             Ok(json!({"retcode":0,"data":{"states":[{"mission_id":58,"is_get_award":true}]}})),
@@ -472,7 +683,8 @@ mod tests {
                 json!({"retcode":0,"data":{"missions":[{"id":58,"mission_key":"continuous_sign","points":30}]}}),
             ),
         ]);
-        let result = sign_in(&transport, request(true, true)).await;
+        let client = RecordClient::new();
+        let result = sign_in(&client, &transport, request(true, true)).await;
 
         assert_eq!(
             result,
@@ -486,18 +698,53 @@ mod tests {
             })
         );
         let sent = transport.requests();
-        assert_eq!(sent.len(), 4);
-        assert_eq!(sent[1].method, Method::Post);
-        assert!(sent[1].url.ends_with("/apihub/app/api/signIn"));
-        assert_eq!(sent[1].body.as_deref(), Some(SIGN_BODY));
+        assert_eq!(sent.len(), 5);
+        assert!(sent[0].url.ends_with("/device-fp/api/getFp"));
+        assert_eq!(sent[2].method, Method::Post);
+        assert!(sent[2].url.ends_with("/apihub/app/api/signIn"));
+        assert_eq!(sent[2].body.as_deref(), Some(SIGN_BODY));
+    }
+
+    #[tokio::test]
+    async fn redacts_cookie_and_fingerprint_values_from_failure_details() {
+        let transport = MemoryTransport::new(vec![
+            Ok(fp_reply("fpshared1234")),
+            Ok(json!({
+                "retcode": 5003,
+                "message": "请求失败 cookie_token=web-secret device_fp=fpshared1234 device-shared",
+                "data": null
+            })),
+        ]);
+        let client = RecordClient::new();
+        let Err(failure) = sign_in(&client, &transport, request(true, true)).await else {
+            panic!("expected verification failure");
+        };
+        let Failure::Verification(detail) = failure else {
+            panic!("expected verification failure");
+        };
+        assert_eq!(detail.retcode, Some(5003));
+        let summary = detail.summary();
+        for secret in [
+            "web-secret",
+            "fpshared1234",
+            "device-shared",
+            "community-secret",
+        ] {
+            assert!(!summary.contains(secret), "leaked {secret}: {summary}");
+        }
+        assert!(summary.contains("服务代码 5003"), "{summary}");
     }
 
     #[tokio::test]
     async fn reports_an_already_signed_day_without_submitting() {
-        let transport = MemoryTransport::new(vec![Ok(
-            json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":1,"is_get_award":false}]}}),
-        )]);
-        let result = sign_in(&transport, request(true, true)).await;
+        let transport = MemoryTransport::new(vec![
+            Ok(fp_reply("fpshared1234")),
+            Ok(
+                json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":1,"is_get_award":false}]}}),
+            ),
+        ]);
+        let client = RecordClient::new();
+        let result = sign_in(&client, &transport, request(true, true)).await;
 
         assert_eq!(
             result,
@@ -507,39 +754,82 @@ mod tests {
                 reward: None,
             })
         );
-        assert_eq!(transport.requests().len(), 1);
+        assert_eq!(transport.requests().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn treats_duplicate_community_check_in_code_as_already_signed() {
+        let transport = MemoryTransport::new(vec![
+            Ok(fp_reply("fpshared1234")),
+            Ok(json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":0}]}})),
+            Ok(json!({"retcode":1008,"message":"打卡失败或重复打卡"})),
+            Ok(
+                json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":1,"is_get_award":false}]}}),
+            ),
+        ]);
+        let client = RecordClient::new();
+        let result = sign_in(&client, &transport, request(true, true)).await;
+
+        assert_eq!(
+            result,
+            Ok(SignInResult {
+                completion: Completion::AlreadySigned,
+                reward_claimed: false,
+                reward: None,
+            })
+        );
+        assert_eq!(transport.requests().len(), 4);
     }
 
     #[tokio::test]
     async fn stops_at_the_first_risk_control_marker() {
-        let transport =
-            MemoryTransport::new(vec![Ok(json!({"retcode":0,"data":{"risk_code":1034}}))]);
-        let result = sign_in(&transport, request(true, true)).await;
+        let transport = MemoryTransport::new(vec![
+            Ok(fp_reply("fpshared1234")),
+            Ok(json!({"retcode":0,"data":{"risk_code":1034}})),
+        ]);
+        let client = RecordClient::new();
+        let result = sign_in(&client, &transport, request(true, true)).await;
 
-        assert_eq!(result, Err(Failure::Verification));
-        assert_eq!(transport.requests().len(), 1);
+        assert!(matches!(
+            result,
+            Err(Failure::Verification(FailureDetail {
+                retcode: Some(1034),
+                ..
+            }))
+        ));
+        assert_eq!(transport.requests().len(), 2);
     }
 
     #[tokio::test]
     async fn falls_back_to_authorization_renewal_when_the_submission_is_rejected() {
         let transport = MemoryTransport::new(vec![
+            Ok(fp_reply("fpshared1234")),
             Ok(json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":0}]}})),
             Ok(json!({"retcode":-100,"message":"请先登录"})),
         ]);
-        let result = sign_in(&transport, request(true, true)).await;
+        let client = RecordClient::new();
+        let result = sign_in(&client, &transport, request(true, true)).await;
 
-        assert_eq!(result, Err(Failure::Authorization));
-        assert_eq!(transport.requests().len(), 2);
+        assert!(matches!(
+            result,
+            Err(Failure::Authorization(FailureDetail {
+                retcode: Some(-100),
+                ..
+            }))
+        ));
+        assert_eq!(transport.requests().len(), 3);
     }
 
     #[tokio::test]
     async fn refuses_to_submit_when_the_local_revision_is_stale() {
-        let transport = MemoryTransport::new(vec![Ok(
-            json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":0}]}}),
-        )]);
-        let result = sign_in(&transport, request(true, false)).await;
+        let transport = MemoryTransport::new(vec![
+            Ok(fp_reply("fpshared1234")),
+            Ok(json!({"retcode":0,"data":{"states":[{"mission_id":58,"happened_times":0}]}})),
+        ]);
+        let client = RecordClient::new();
+        let result = sign_in(&client, &transport, request(true, false)).await;
 
-        assert_eq!(result, Err(Failure::Authorization));
-        assert_eq!(transport.requests().len(), 1);
+        assert!(matches!(result, Err(Failure::Authorization(_))));
+        assert_eq!(transport.requests().len(), 2);
     }
 }

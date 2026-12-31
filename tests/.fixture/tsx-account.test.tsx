@@ -348,9 +348,14 @@ test(
     await app.press("模拟签到需要人工验证");
     await app.press("模拟签到跨日");
     await app.waitUntil(
-      () => app.texts().includes("社区签到：失败，请在米游社完成验证或签到后重试"),
+      () => app.texts().includes("社区签到：失败，请在米游社完成安全验证后重试"),
       { timeout: 8000 },
     );
+    expect(
+      app.shows(
+        "id:community-sign-in-today-failure-detail-row >> text:服务代码 5003 · 请完成安全验证 · 2026-12-31 15:56:28",
+      ),
+    ).toBe(true);
     expect(app.texts()).toContain("重试社区签到");
     await openCommunityCalendar(app);
     expect(app.shows("id:community-sign-in-day-1970-01-03 >> text:失败")).toBe(true);
@@ -365,9 +370,15 @@ test(
     await app.press("模拟签到授权失效");
     await app.press("模拟签到跨日");
     await app.waitUntil(
-      () => app.texts().includes("社区签到：失败，签到授权不可用"),
+      () =>
+        app.texts().includes("社区签到：失败，签到授权已失效，请重新扫码续期"),
       { timeout: 8000 },
     );
+    expect(
+      app.shows(
+        "id:community-sign-in-today-failure-detail-row >> text:服务代码 -100 · 请先登录 · 2026-12-31 15:56:28",
+      ),
+    ).toBe(true);
     expect(app.shows("id:account-renewal-banner")).toBe(true);
     expect(app.texts().filter((text) => text === "重新扫码续期").length).toBe(1);
     expect(app.shows("id:account-refresh-profile")).toBe(false);
