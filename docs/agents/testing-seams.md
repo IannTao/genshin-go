@@ -26,7 +26,7 @@
 3. 图标/缓存/模型/异步竞态 → fixture 级测试用可注入 adapter/loopback 服务；生产 `ImageCache` 预置走 `ImageCache` 内部 `fixture` API，禁止手写 `index.json`。
 4. 跨桥接/跨页面业务流程 → 意图级 `WorkbenchDriver`；优先 fixture host 或隔离数据目录，避免固定 `wait(ms)`，改用 `waitFor`/`waitUntil` 条件等待。
 5. 真实 Windows 窗口只保留少量关键烟测：高危弹窗键盘合同、窄窗布局不截断、主题/渲染交接；其余下沉 fixture/单测。
-6. 截图确定性：JS 端传固定 `clock: { time: CAPTURE_FIXED_TIME }`；native 侧只在 capture/test 路径注入 `GENSHIN_GO_FIXED_SIGN_IN_DAY`（生产不设则用真实北京日期），基线由脚本生成而非手改。
+6. 截图确定性：JS 端传固定 `clock: { time: CAPTURE_FIXED_TIME }`；native 侧只在 capture/test 路径注入 `GENSHIN_GO_FIXED_SIGN_IN_DAY`（固定北京日期）、`GENSHIN_GO_FIXED_CLOCK`（Unix 秒）与 `GENSHIN_GO_FIXED_UTC_OFFSET`（秒偏移），生产不设则用真实日期/系统时钟/本地时区；seeded `playtime` 与运行期采样共用同一固定时钟，基线由脚本生成而非手改。
 
 ## 防复发检查
 
@@ -34,6 +34,7 @@
 - 静态架构护栏：`scripts/check-architecture.ps1`（由 `check-static.ps1` 调用）的 C7 规则检查 `daily_note_fixture_images`/`bridge_observers`/`profile_fixture_seed` 的 cfg、生产代码不得出现 `crate::fixture::` 或夹具 Base64、默认/桌面 feature 不得启用 `fixture`、夹具 manifest 必须显式启用 `fixture`；失败信息指向 [ADR-0005](../adr/ADR-0005-production-test-isolation.md) 与本文件。
 - release 配置检查：默认特性 `cargo check --locked -p genshin-go-workbench --lib` / `cargo build --release` 不引用 `daily_note_fixture_images` 或 `fixture::`；`cargo tree -e features` 不启用 `fixture`。
 - 根 `App.test.tsx` 保持小体积冒烟入口；请求评审时检查改动是否把新用例堆回根文件或真实窗口文件。
+- 本地 `nsh` CLI 必须与 workspace `nsh-*` 依赖固定版本（`0.10.1`）一致；`check-static.ps1` 会拒绝其他版本（例如 PATH 中升级后的 `0.11.x`），请安装匹配 CLI 而非升级依赖版本。
 - 统一门禁阶段（`scripts/check-windows.ps1`）：
   1. **根 `*.test.tsx`**：逐个文件运行 `nsh test <file> -j 1`，每个文件独立 `GENSHIN_GO_DATA_DIR`；`-Filter` 同样遍历全部根 `*.test.tsx`（带 `--filter`），不再只跑 `App.test.tsx`。
   2. **隔离夹具 `nsh test`**：在 `tests/.fixture` 目录使用独立 `GENSHIN_GO_DATA_DIR`/`APPDATA` 运行。

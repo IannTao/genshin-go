@@ -26,7 +26,8 @@
    - 生产 interface 只接受合法的 URL/本地路径覆盖；禁止重新加入故障注入开关、进程级夹具步进状态或测试专用资源。
 4. **日期与时钟确定性只在测试/capture 路径注入**
    - native `sign_in_clock` 生产默认读取真实北京日期；仅 `scripts/capture-ui.ps1` 注入 `GENSHIN_GO_FIXED_SIGN_IN_DAY` 与 JS 固定时钟一致，用于黄金截图确定性。
-   - fixture host 的 `Environment::sign_in_clock` 继续由显式 `sign_in_day` signal 驱动，不依赖环境变量。
+   - `crates/workbench/src/capture_clock.rs` 读取同一 capture/test 路径的 `GENSHIN_GO_FIXED_CLOCK` / `GENSHIN_GO_FIXED_UTC_OFFSET`；seeded `seed_ui_fixture` 的 playtime/daily-note 时间戳、`playtime` 本地日界与 `NativeDesktopHost::playtime_sample` 共用该固定时钟，使「游戏管理」7 日游玩时长/会话明细在任意系统日期与时区下生成确定性截图；生产未设置环境变量时保持真实系统时钟与本地时区，且固定时钟下采样强制 `running=false` 避免依赖真实游戏进程。
+   - fixture host 的 `Environment::sign_in_clock` 与 `playtime_sample` 继续由显式 `sign_in_day`/`playtime_*` signal 驱动，不依赖环境变量。
 5. **测试分层与防复发**
    - 纯算法/模型下沉 Rust 单测；设计令牌与 Controller/Driver 契约下沉 fixture 级无窗口测试；端到端交互走意图级 `WorkbenchDriver`；真实 Windows 键盘/焦点烟测放在 `.windows/*.test.tsx`。
    - 生产隔离由 Rust 单测与 `tests/.fixture/lib.rs` 边界 guard 测试、以及 release 配置检查共同守护。

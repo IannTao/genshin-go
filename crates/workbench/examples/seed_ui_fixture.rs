@@ -119,10 +119,30 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-fn seed_daily_note_cache(db: &LocalDb) -> Result<(), String> {
-    let now = SystemTime::now()
+fn seed_now_seconds() -> Result<u64, String> {
+    let system_now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(1_760_000_000, |elapsed| elapsed.as_secs());
+        .map_err(|error| error.to_string())?
+        .as_secs();
+    Ok(genshin_go_workbench::capture_clock::resolve_unix_seconds(
+        system_now,
+        genshin_go_workbench::capture_clock::fixed_from_env(),
+    ))
+}
+
+fn seed_utc_offset() -> i32 {
+    let fixed = genshin_go_workbench::capture_clock::fixed_from_env();
+    let local_offset = if fixed.is_some() {
+        0
+    } else {
+        use chrono::Offset;
+        chrono::Local::now().offset().fix().local_minus_utc()
+    };
+    genshin_go_workbench::capture_clock::resolve_utc_offset(local_offset, fixed)
+}
+
+fn seed_daily_note_cache(db: &LocalDb) -> Result<(), String> {
+    let now = seed_now_seconds().unwrap_or(1_760_000_000);
     db.save_daily_note_cache(&DailyNoteSnapshot {
         uid: SEED_UID.to_owned(),
         current_resin: Some(18),
@@ -1366,10 +1386,7 @@ fn earlier_sample_inventory() -> Inventory {
 }
 
 fn seed_playtime(db: &LocalDb) -> Result<(), String> {
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
-        .as_secs();
+    let now_secs = seed_now_seconds()?;
     for offset_days in 0..5_u64 {
         let ended_at = now_secs.saturating_sub(offset_days * 86_400 + 3_600);
         let duration = 1_800 + offset_days * 900;
@@ -1379,10 +1396,7 @@ fn seed_playtime(db: &LocalDb) -> Result<(), String> {
     }
     // One cross-midnight session and one older-than-seven-days session exercise
     // the session filter chips and the lightweight cross-day badge.
-    let offset = {
-        use chrono::Offset;
-        i64::from(chrono::Local::now().offset().fix().local_minus_utc())
-    };
+    let offset = i64::from(seed_utc_offset());
     let today = (i64::try_from(now_secs).unwrap_or(i64::MAX) + offset).div_euclid(86_400);
     let local_midnight =
         u64::try_from(today.saturating_mul(86_400).saturating_sub(offset)).unwrap_or(0);

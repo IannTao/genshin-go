@@ -217,6 +217,23 @@ fn resolved_sign_in_day(now_seconds: Option<u64>, fixed_day: Option<u64>) -> Opt
     fixed_day.or_else(|| now_seconds.map(genshin_go_core::miyoushe::beijing_day))
 }
 
+/// Replaces a live playtime sample with a stopped session on the fixed capture
+/// clock so seeded screenshots never depend on the real calendar day or a
+/// running game process. Production passes `None` and keeps the live sample.
+fn resolve_playtime_sample(
+    sample: Result<crate::launcher::PlaytimeSample, String>,
+    fixed: Option<crate::capture_clock::FixedClock>,
+) -> Result<crate::launcher::PlaytimeSample, String> {
+    match fixed {
+        Some(clock) => Ok(crate::launcher::PlaytimeSample {
+            running: false,
+            wall_clock: clock.wall_clock(),
+            active: std::time::Duration::ZERO,
+        }),
+        None => sample,
+    }
+}
+
 fn fixed_sign_in_day_from_env() -> Option<u64> {
     std::env::var(FIXED_SIGN_IN_DAY_ENV)
         .ok()?
@@ -448,7 +465,10 @@ impl DesktopHost for NativeDesktopHost {
     fn playtime_sample(&self) -> Result<crate::launcher::PlaytimeSample, String> {
         #[cfg(target_os = "windows")]
         {
-            process::playtime_sample()
+            resolve_playtime_sample(
+                process::playtime_sample(),
+                crate::capture_clock::fixed_from_env(),
+            )
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -1181,6 +1201,33 @@ mod tests {
         fs::remove_file(game.join("YuanShen.exe"))?;
         assert!(desktop.validate(&game).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn capture_clock_overrides_playtime_sample_and_production_keeps_live_sample() {
+        let fixed = crate::capture_clock::parse_fixed_clock(Some("1798531380"), Some("28800"));
+        let live = crate::launcher::PlaytimeSample {
+            running: true,
+            wall_clock: std::time::UNIX_EPOCH + std::time::Duration::from_secs(42),
+            active: std::time::Duration::from_secs(120),
+        };
+        let captured = resolve_playtime_sample(Ok(live), fixed)
+            .unwrap_or_else(|error| panic!("fixed capture sample failed: {error}"));
+        assert!(!captured.running);
+        assert_eq!(
+            captured
+                .wall_clock
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|elapsed| elapsed.as_secs()),
+            Some(1_798_531_380)
+        );
+        assert_eq!(captured.active, std::time::Duration::ZERO);
+        assert_eq!(resolve_playtime_sample(Ok(live), None), Ok(live));
+        assert_eq!(
+            resolve_playtime_sample(Err("probe failed".into()), fixed),
+            Ok(captured)
+        );
     }
 
     #[test]

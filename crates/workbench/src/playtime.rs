@@ -327,8 +327,21 @@ fn local_day(seconds: u64, offset: i32) -> i64 {
 }
 
 fn current_offset() -> i32 {
-    use chrono::Offset;
-    chrono::Local::now().offset().fix().local_minus_utc()
+    let fixed = crate::capture_clock::fixed_from_env();
+    let local_offset = if fixed.is_some() {
+        0
+    } else {
+        use chrono::Offset;
+        chrono::Local::now().offset().fix().local_minus_utc()
+    };
+    crate::capture_clock::resolve_utc_offset(local_offset, fixed)
+}
+
+fn current_unix_seconds() -> u64 {
+    crate::capture_clock::resolve_unix_seconds(
+        unix_seconds(SystemTime::now()),
+        crate::capture_clock::fixed_from_env(),
+    )
 }
 
 fn unix_seconds(wall_clock: SystemTime) -> u64 {
@@ -442,7 +455,7 @@ impl Tracker {
             desktop,
             live: None,
             sessions: Vec::new(),
-            now: unix_seconds(SystemTime::now()),
+            now: current_unix_seconds(),
             offset: current_offset(),
             error: None,
         };
@@ -997,6 +1010,39 @@ mod tests {
         assert_eq!(summary.month, end - start);
         assert_eq!(summary.count, 1);
         assert_eq!(summary.days[0], 65 * 60);
+        Ok(())
+    }
+
+    #[test]
+    fn fixed_capture_clock_anchors_seven_day_window_and_session_labels() -> Result<(), String> {
+        let fixed = crate::capture_clock::parse_fixed_clock(Some("1798531380"), Some("28800"));
+        let offset = crate::capture_clock::resolve_utc_offset(0, fixed);
+        let now = crate::capture_clock::resolve_unix_seconds(0, fixed);
+        assert_eq!(offset, 8 * 3_600);
+        let started = local_timestamp(2026, 12, 29, 14, 33, offset)?;
+        let ended = local_timestamp(2026, 12, 29, 15, 3, offset)?;
+        let sessions = vec![PlaytimeRecord {
+            started_at: started,
+            ended_at: ended,
+            active_seconds: ended - started,
+        }];
+        let board = PlaytimeBoard {
+            summary: summarize(&sessions, None, now, offset),
+            sessions,
+            live: None,
+            now,
+            offset,
+            error: None,
+        };
+        let days = board.days();
+        assert_eq!(days[0].label(), "12-29（今天）");
+        assert_eq!(days[6].label(), "12-23");
+        let rows = board.sessions();
+        assert_eq!(rows[0].start_label(), "2026-12-29 14:33");
+        assert_eq!(rows[0].end_label(), "2026-12-29 15:03");
+        assert_eq!(board.today_label(), "30 分");
+        assert_eq!(board.week_label(), "30 分");
+        assert_eq!(board.month_label(), "30 分");
         Ok(())
     }
 }

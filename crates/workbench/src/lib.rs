@@ -24,6 +24,8 @@ mod bridge_observers;
     )
 )]
 mod capture;
+/// Capture/test-only fixed wall-clock override for deterministic seeded UI captures.
+pub mod capture_clock;
 pub mod community_sign_in;
 mod daily_note;
 /// Opaque PNG assets for the isolated daily-note and profile fixtures.

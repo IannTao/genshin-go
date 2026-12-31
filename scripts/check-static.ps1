@@ -967,7 +967,7 @@ try {
             $cliVer = $Matches[1]
             $depVer = @($nshVersions)[0]
             if ($cliVer -ne $depVer) {
-                $syncViolations.Add("nsh CLI 版本 ($cliVer) 与 Cargo.toml 中 nsh-* 依赖版本 ($depVer) 不一致")
+                $syncViolations.Add("nsh CLI 版本 ($cliVer) 与 Cargo.toml 中 nsh-* 依赖版本 ($depVer) 不一致；请安装与仓库固定的 nsh $depVer 匹配的 CLI，不要升级 nsh-* 依赖（见 README.md 与 docs/agents/testing-seams.md）")
             }
         }
     }

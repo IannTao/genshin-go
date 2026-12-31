@@ -737,6 +737,8 @@ $previousImageCacheOrigin = $env:GENSHIN_GO_IMAGE_CACHE_ORIGIN
 $previousCaptureFixture = $env:GENSHIN_GO_CAPTURE_FIXTURE
 $previousAppUpdateAutoCheck = $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK
 $previousFixedSignInDay = $env:GENSHIN_GO_FIXED_SIGN_IN_DAY
+$previousFixedClock = $env:GENSHIN_GO_FIXED_CLOCK
+$previousFixedUtcOffset = $env:GENSHIN_GO_FIXED_UTC_OFFSET
 
 $runId = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $tempTestName = "_capture_ui_$runId.test.tsx"
@@ -1456,6 +1458,11 @@ try {
     # Keep the native sign-in clock on the same Beijing date as the fixed JS
     # capture clock (2026-12-29 at UTC+8) without affecting production runs.
     $env:GENSHIN_GO_FIXED_SIGN_IN_DAY = '20816'
+    # Anchor seeded/runtime playtime and diagnostic timestamps to 2026-12-29
+    # 16:03:00 at UTC+8 so seeded date labels and session rows never roll with
+    # the host calendar day or timezone.
+    $env:GENSHIN_GO_FIXED_CLOCK = '1798531380'
+    $env:GENSHIN_GO_FIXED_UTC_OFFSET = '28800'
 
     if ($Seeded) {
         & cargo run --locked -p genshin-go-workbench --features fixture --example seed_ui_fixture -- $createdDirectory.FullName
@@ -1641,6 +1648,8 @@ try {
     $env:GENSHIN_GO_CAPTURE_FIXTURE = $previousCaptureFixture
     $env:GENSHIN_GO_APP_UPDATE_AUTO_CHECK = $previousAppUpdateAutoCheck
     $env:GENSHIN_GO_FIXED_SIGN_IN_DAY = $previousFixedSignInDay
+    $env:GENSHIN_GO_FIXED_CLOCK = $previousFixedClock
+    $env:GENSHIN_GO_FIXED_UTC_OFFSET = $previousFixedUtcOffset
     if ($null -ne $imageServer) {
         $imageServer.Dispose()
     }
