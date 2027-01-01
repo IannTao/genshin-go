@@ -14,9 +14,8 @@ function ShellGate(props: { ready: () => boolean }) {
 
 function RootApp() {
   const ready = signal(false);
-  // NSH 0.10.1 does not deliver this JS `<Window>`'s close press to the Rust
-  // `current_window().on_close_press`; ask the native bridge and perform the
-  // desktop action here instead.
+  // The JS `<Window>` asks the native bridge for the close action and performs
+  // it with desktop calls (introduced for NSH 0.10.1, kept through 0.12.0).
   const closeMainWindow = () => {
     const win = Window.get("main");
     if (!win) return;

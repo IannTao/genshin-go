@@ -926,9 +926,10 @@ impl crate::launcher::GameInstaller for NativeDesktopHost {
 
 fn pick_directory(title: &'static str) -> DirectoryChoice {
     Box::pin(async move {
-        nsh_core::element::pick_paths(nsh_core::file_dialog::OpenDialog::folders().title(title))
+        nsh_core::element::file_dialog()
+            .title(title)
+            .open_folder()
             .await
-            .map(|paths| paths.and_then(|paths| paths.into_iter().next()))
     })
 }
 

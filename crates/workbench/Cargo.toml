@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 artifact-engine = { path = "../artifact-engine" }
 genshin-go-core = { path = "../core" }
-nsh-core = { version = "=0.10.1", features = ["svg"] }
+nsh-core = { version = "=0.12.0", features = ["svg"] }
 auto-artifactarium = { path = "../../vendor/auto-artifactarium" }
 base64 = "0.23.1"
 log = "0.4"
@@ -58,7 +58,7 @@ windows = { version = "0.101.0", features = [
 ] }
 sha2 = "0.11.3"
 semver = "1"
-nsh-updater = "=0.10.1"
+nsh-updater = "=0.12.0"
 futures-util = "0.3"
 prost = "0.14"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }

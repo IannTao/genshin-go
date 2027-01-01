@@ -3,7 +3,7 @@ name: genshin-go-ui-rules
 description: >-
   Genshin-Go 全站 UI/UX 硬规则与权威顺序：owner 拍板记录（米色+琥珀金浅色、路线 B 原语升级、有图必显、
   七元素图标、HTML 预览稿 1920×1280 与公共底座）、DESIGN.md / tokens.ts / GLOSSARY.md 规范要点、
-  令牌同步三处核对、动效频率闸门与动效 skill 优先级、NSH 0.10.1 约束与收口检查清单。
+  令牌同步三处核对、动效频率闸门与动效 skill 优先级、NSH 0.12.0 约束与收口检查清单。
   用于任何页面设计、预览稿修改、实装实现检查、视觉验收或规则冲突裁决前加载。
 metadata:
   authority: DESIGN.md (repo root) + ui/design/tokens.ts + GLOSSARY.md + nsh-design-guides
@@ -25,7 +25,7 @@ metadata:
 3. **仓库 [nsh-design-guides](../nsh-design-guides/SKILL.md)**（Accessibility / Finishing / Design review checklist、motion-gate；上游 `references/design-guides.md` 与仓库冲突时以 `Genshin-Go Overrides` 与 DESIGN.md 为准）
 4. **本套 skills 的流程补充**（方法，不覆盖以上规范）
 
-**动效专项优先级**：DESIGN.md / tokens.ts → GLOSSARY + [motion-gate.md](../nsh-design-guides/references/motion-gate.md)（键盘与日均 100+ 次高频路径严守 `0ms`、常规 `< 300ms`、弹窗/抽屉/Toast `≤ 350ms`、禁 `ease-in`、禁 `scale(0)`、必须响应 `reduceMotion()`）→ NSH `0.10.1` 真实原生 API（禁止套用 Web DOM / CSS `@keyframes` / Framer Motion / GSAP 代码示例）→ 社区动能与手感 skill（`emil-design-eng`、`improve-animations`、`choreograph`、`gestures`、`make-interfaces-feel-better`、`better-motion`、`apple-design`；只吸收正向物理手感、触发源锚定、连续悬停零延迟、可打断性与 10% 慢放审计方法论；是否可用取决于运行环境，仅作方法论参考，不覆盖仓库规范）。仓库内动效结论与实现以 `DESIGN.md`、[motion-gate.md](../nsh-design-guides/references/motion-gate.md) 与 `ui/design/motion.ts` 为准。
+**动效专项优先级**：DESIGN.md / tokens.ts → GLOSSARY + [motion-gate.md](../nsh-design-guides/references/motion-gate.md)（键盘与日均 100+ 次高频路径严守 `0ms`、常规 `< 300ms`、弹窗/抽屉/Toast `≤ 350ms`、禁 `ease-in`、禁 `scale(0)`、必须响应 `reduceMotion()`）→ NSH `0.12.0` 真实原生 API（禁止套用 Web DOM / CSS `@keyframes` / Framer Motion / GSAP 代码示例）→ 社区动能与手感 skill（`emil-design-eng`、`improve-animations`、`choreograph`、`gestures`、`make-interfaces-feel-better`、`better-motion`、`apple-design`；只吸收正向物理手感、触发源锚定、连续悬停零延迟、可打断性与 10% 慢放审计方法论；是否可用取决于运行环境，仅作方法论参考，不覆盖仓库规范）。仓库内动效结论与实现以 `DESIGN.md`、[motion-gate.md](../nsh-design-guides/references/motion-gate.md) 与 `ui/design/motion.ts` 为准。
 
 ## owner 拍板记录（按日期）
 

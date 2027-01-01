@@ -29,8 +29,7 @@ use artifact_engine::{
     triage::{purpose_label, slot_label as engine_slot_label, stat_label as engine_stat_label},
 };
 use genshin_go_core::local_db::{GrantScope, LocalDb};
-use nsh_core::element::pick_save_path;
-use nsh_core::file_dialog::{FileFilter, SaveDialog};
+use nsh_core::file_dialog::FileFilter;
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -4126,13 +4125,12 @@ impl InventoryBridge {
             };
         }
         let suffix = format!("背包快照-{uid}.json");
-        let picked = pick_save_path(
-            SaveDialog::new()
-                .title("导出背包快照")
-                .file_name(suffix)
-                .filter(FileFilter::new("背包快照文件", ["json"])),
-        )
-        .await;
+        let picked = file_dialog()
+            .title("导出背包快照")
+            .file_name(suffix)
+            .filter(FileFilter::new("背包快照文件", ["json"]))
+            .save_file()
+            .await;
         let path = match picked {
             Ok(Some(path)) => path,
             Ok(None) => {

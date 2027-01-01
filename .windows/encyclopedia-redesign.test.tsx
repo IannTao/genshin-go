@@ -4,6 +4,7 @@
 // icon slots, Traveler element switch, source popover and safe reset modal.
 import { expect, open, test } from "nsh/test";
 import { DARK, LIGHT } from "../ui/design/tokens";
+import { hasSnappedBorderWidth } from "../tests/.fixture/ui-test-helpers";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -114,7 +115,7 @@ test("keeps encyclopedia wide master-detail, full-width expansion and illustrate
       (color) => color.toLowerCase() === resolvedColor(LIGHT.border),
     ),
   ).toBe(true);
-  expect(filterBarStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(hasSnappedBorderWidth(app, filterBarStyle)).toBe(true);
   expect(filterBarStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
   const filterLeft = required(app, "id:encyclopedia-filter-left");
   const filterRight = required(app, "id:encyclopedia-filter-right");

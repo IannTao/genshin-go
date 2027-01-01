@@ -106,6 +106,7 @@ export function TextInput(props: {
         accessibilityState={props.invalid ? { invalid: true } : undefined}
         placeholder={props.placeholder}
         value={props.value}
+        autoCorrect={false}
         onChange={props.onChange}
         style={{
           flex: 1,

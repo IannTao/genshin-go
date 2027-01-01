@@ -850,8 +850,16 @@ fn midway_swap_failure_restores_executable_and_bytecode() -> Result<(), Box<dyn 
         })
         .ok_or("未找到暂存目录")?;
     let staged_new = scratch.join("Genshin-Go");
-    fs::write(staged_new.join(".nsh-updater-old-conflict"), b"new blocker")?;
-    let blocker = app_root.join(".nsh-updater-old-conflict");
+    // NSH 0.12 renames every old entry aside before moving the new tree in, so
+    // a same-name directory is no longer a conflict. A pre-existing backup
+    // entry is skipped by that pass; giving the new tree an entry of the same
+    // name still makes moving the new tree in fail after the old entries were
+    // moved aside, which exercises the rollback path.
+    fs::write(
+        staged_new.join(".nsh-updater-old-1-conflict"),
+        b"new blocker",
+    )?;
+    let blocker = app_root.join(".nsh-updater-old-1-conflict");
     fs::create_dir(&blocker)?;
     fs::write(blocker.join("kept.txt"), b"old blocker")?;
 
@@ -887,6 +895,43 @@ fn midway_swap_failure_restores_executable_and_bytecode() -> Result<(), Box<dyn 
         "替换失败后暂存目录必须被清理：{}",
         scratch.display()
     );
+    Ok(())
+}
+
+#[test]
+fn swap_replaces_conflicting_entries_and_cleans_the_old_ones() -> Result<(), Box<dyn Error>> {
+    let root = sandbox("swap-conflict")?;
+    let app_root = app_tree(&root, "1.0.0")?;
+    let archive = root.join("updates/1.0.1.zip");
+    write_archive(&archive, "1.0.1")?;
+    let staged = resolved(&app_root).installation.stage(&archive)?;
+    let scratch = fs::read_dir(&root)?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(".nsh-updater-staged-"))
+        })
+        .ok_or("未找到暂存目录")?;
+    let staged_new = scratch.join("Genshin-Go");
+    fs::write(staged_new.join(".nsh-updater-old-conflict"), b"new file")?;
+    let conflict = app_root.join(".nsh-updater-old-conflict");
+    fs::create_dir(&conflict)?;
+    fs::write(conflict.join("kept.txt"), b"old dir")?;
+
+    staged.finish()?;
+
+    assert_eq!(
+        fs::read(app_root.join(".nsh-updater-old-conflict"))?,
+        b"new file",
+        "新条目应替换同名旧目录"
+    );
+    assert_eq!(
+        fs::read(app_root.join("Genshin-Go.exe"))?,
+        b"new executable"
+    );
+    assert_eq!(fs::read(app_root.join("nsh/bundle.nshc"))?, b"new bytecode");
+    assert!(!scratch.exists(), "替换成功后暂存目录应被清理");
     Ok(())
 }
 

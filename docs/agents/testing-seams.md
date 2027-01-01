@@ -34,7 +34,7 @@
 - 静态架构护栏：`scripts/check-architecture.ps1`（由 `check-static.ps1` 调用）的 C7 规则检查 `daily_note_fixture_images`/`bridge_observers`/`profile_fixture_seed` 的 cfg、生产代码不得出现 `crate::fixture::` 或夹具 Base64、默认/桌面 feature 不得启用 `fixture`、夹具 manifest 必须显式启用 `fixture`；失败信息指向 [ADR-0005](../adr/ADR-0005-production-test-isolation.md) 与本文件。
 - release 配置检查：默认特性 `cargo check --locked -p genshin-go-workbench --lib` / `cargo build --release` 不引用 `daily_note_fixture_images` 或 `fixture::`；`cargo tree -e features` 不启用 `fixture`。
 - 根 `App.test.tsx` 保持小体积冒烟入口；请求评审时检查改动是否把新用例堆回根文件或真实窗口文件。
-- 本地 `nsh` CLI 必须与 workspace `nsh-*` 依赖固定版本（`0.10.1`）一致；`check-static.ps1` 会拒绝其他版本（例如 PATH 中升级后的 `0.11.x`），请安装匹配 CLI 而非升级依赖版本。
+- 本地 `nsh` CLI 必须与 workspace `nsh-*` 依赖固定版本（`0.12.0`）一致；`check-static.ps1` 会拒绝其他版本（例如 PATH 中仍为旧版的 `0.11.x`），请安装匹配 CLI 而非升级依赖版本。
 - 统一门禁阶段（`scripts/check-windows.ps1`）：
   1. **根 `*.test.tsx`**：逐个文件运行 `nsh test <file> -j 1`，每个文件独立 `GENSHIN_GO_DATA_DIR`；`-Filter` 同样遍历全部根 `*.test.tsx`（带 `--filter`），不再只跑 `App.test.tsx`。
   2. **隔离夹具 `nsh test`**：在 `tests/.fixture` 目录使用独立 `GENSHIN_GO_DATA_DIR`/`APPDATA` 运行。

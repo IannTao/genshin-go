@@ -870,7 +870,7 @@ thread_local! {
 /// `"tray"`, or `"close"` for hosts that keep their own window lifecycle
 /// (headless test hosts and plain `cargo run`).
 ///
-/// NSH 0.10.1 gives Rust components inside a JS `<Window>` a `WindowRef` whose
+/// NSH 0.12.0 gives Rust components inside a JS `<Window>` a `WindowRef` whose
 /// `on_close_press` reads the hidden host's main-window close signal rather
 /// than the app window's, so the TSX `<Window onClosePress>` asks here and
 /// carries out the action with JS desktop calls instead.

@@ -14,8 +14,7 @@ use genshin_go_core::game_proxy::{
 };
 use genshin_go_core::local_db::LocalDb;
 use load_log::{PluginLoadEntry, PluginLoadLog, SkippedPluginDir};
-use nsh_core::element::pick_paths;
-use nsh_core::file_dialog::{FileFilter, OpenDialog};
+use nsh_core::file_dialog::FileFilter;
 use nsh_core::prelude::*;
 use source::PluginInstallSource;
 use state::PluginState;
@@ -625,18 +624,15 @@ impl PluginsSession {
         let notice = self.acquire_notice;
         let owner = self.owner;
         owner.run(move || {
-            let request = pick_paths(
-                OpenDialog::files()
-                    .title("选择插件 ZIP 压缩包")
-                    .filter(FileFilter::new("ZIP 压缩包", ["zip"])),
-            );
+            let request = file_dialog()
+                .title("选择插件 ZIP 压缩包")
+                .filter(FileFilter::new("ZIP 压缩包", ["zip"]))
+                .open_file();
             spawn(async move {
                 match request.await {
-                    Ok(Some(paths)) => {
-                        if let Some(path) = paths.into_iter().next() {
-                            field.set(path.to_string_lossy().into_owned());
-                            notice.set(None);
-                        }
+                    Ok(Some(path)) => {
+                        field.set(path.to_string_lossy().into_owned());
+                        notice.set(None);
                     }
                     Ok(None) => {}
                     Err(error) => {

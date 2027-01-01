@@ -4,6 +4,7 @@
 // progress/steps, cancel confirmation and notification-center receipts.
 import { expect, open, test } from "nsh/test";
 import { LIGHT } from "../../../ui/design/tokens";
+import { hasSnappedBorderWidth } from "../ui-test-helpers";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 type AccessibilityNode = NonNullable<ReturnType<TestApp["accessibility"]>>;
@@ -195,7 +196,7 @@ test("overview, symmetric maintenance cards, done badge style and notification r
   await app.waitFor("id:game-verify-badge >> text:已完成");
   const doneBadge = app.viewStyle("id:game-verify-badge");
   expect(doneBadge?.backgroundColor?.toLowerCase()).toBe(`${LIGHT.card}ff`);
-  expect(doneBadge?.borderWidths).toEqual([1, 1, 1, 1]);
+  expect(hasSnappedBorderWidth(app, doneBadge)).toBe(true);
   expect(doneBadge?.borderColors?.map((color) => color.toLowerCase())).toContain(
     `${LIGHT.border}ff`,
   );
@@ -215,6 +216,7 @@ test("focus task strip tracks determinate progress, step dots, cancel dialog and
   await app.press("开始校验");
   await app.waitFor("id:game-focus-task");
   await app.waitFor("id:game-verify-cancel");
+  await app.waitFor("id:game-focus-progress");
   expect(app.accessibility("id:game-focus-progress")?.role).toBe("progressbar");
   expect(requiredLayout(app, "id:game-focus-progress-track").height).toBe(8);
   expect(app.shows("id:game-focus-steps")).toBe(true);

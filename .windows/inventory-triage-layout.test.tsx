@@ -1,6 +1,7 @@
 // Wide-desktop layout contract for the inventory artifact triage and filter views.
 import { expect, open, test } from "nsh/test";
 import { LIGHT } from "../ui/design/tokens";
+import { hasSnappedBorderWidth } from "../tests/.fixture/ui-test-helpers";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -45,7 +46,7 @@ function expectToolbarCard(app: TestApp, selector: string) {
       (color) => color.toLowerCase() === `${LIGHT.border.toLowerCase()}ff`,
     ),
   ).toBe(true);
-  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(hasSnappedBorderWidth(app, style)).toBe(true);
   expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
 }
 
