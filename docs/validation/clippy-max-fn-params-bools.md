@@ -1,5 +1,7 @@
 # 根 `clippy.toml` `max-fn-params-bools` 评估（Issue #133）
 
+> **状态**：一次性评估报告（历史证据），Issue #350 自 `docs/agents/` 迁入 `docs/validation/`；仅作历史证据与追溯，不作为 agent 规则源；现行结论见 [CODING_STANDARDS.md](../../CODING_STANDARDS.md)。
+>
 > **评估日期**：2026-12-25  
 > **基线**：`origin/main` `16a45bf`（含 #273 与 #272）  
 > **工具链**：`rustc 1.100.1 (20ddd0171 2026-11-25)`、`clippy 0.1.100`  
