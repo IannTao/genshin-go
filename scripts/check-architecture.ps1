@@ -6,8 +6,11 @@
 .DESCRIPTION
     Deterministic static scans that turn the C1-C8 architecture review rules into
     zero-allowlist gates. Each violation names the owning architecture document
-    and the fix direction. Called from scripts/check-static.ps1 and therefore from
-    scripts/check-windows.ps1.
+    and the fix direction. Also validates that docs/architecture/README.md links
+    every required authority document via reachable relative links, keeps the
+    C1-C9 matrix and script fix pointers, and that AGENTS.md keeps minimal
+    navigation pointers within line/byte caps. Called from scripts/check-static.ps1
+    and therefore from scripts/check-windows.ps1.
 
     C1 icon pipeline       docs/architecture/icon-pipeline.md
     C2 reactive bridge     docs/architecture/reactive-bridge.md
@@ -149,6 +152,115 @@ function Add-NeedleViolations {
             }
         }
     }
+}
+
+function Get-MarkdownRelativeLinkTargets {
+    param([string]$Text)
+    $targets = [Collections.Generic.List[string]]::new()
+    if ([string]::IsNullOrEmpty($Text)) { return $targets }
+    $stripped = [regex]::Replace($Text, '(?ms)^```.*?^```', '')
+    $stripped = [regex]::Replace($stripped, '`[^`\r\n]*`', '')
+    foreach ($match in [regex]::Matches($stripped, '\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')) {
+        $rel = $match.Groups[1].Value.Trim()
+        if ([string]::IsNullOrWhiteSpace($rel)) { continue }
+        if ($rel -match '^(?:https?://|mailto:|conversation://|file://|#)') { continue }
+        $targets.Add($rel)
+    }
+    return $targets
+}
+
+function Get-ArchitectureIndexViolations {
+    param([string]$Root)
+    $violations = [Collections.Generic.List[string]]::new()
+    $indexRel = 'docs/architecture/README.md'
+    $indexPath = Join-Path $Root $indexRel
+    $indexText = Read-Utf8Text $indexPath
+    $requiredDocs = @(
+        'docs/architecture/icon-pipeline.md', 'docs/architecture/reactive-bridge.md',
+        'docs/architecture/profile-domain.md', 'docs/architecture/native-bridge-typing.md',
+        'docs/architecture/artifact-model.md', 'docs/architecture/miyoushe-record-client.md',
+        'docs/architecture/inventory-workspace.md', 'docs/architecture/seams.md',
+        'docs/adr/ADR-0005-production-test-isolation.md', 'docs/adr/0008-role-data-notifications.md',
+        'docs/agents/testing-seams.md', 'docs/agents/parallel-development-playbook.md',
+        'docs/agents/reviewer-checklist.md', 'docs/agents/worker-spec-template.md',
+        'docs/agents/seam-review-checklist.md')
+    foreach ($requiredDoc in $requiredDocs) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Root $requiredDoc) -PathType Leaf)) {
+            Add-Violation $violations '总览' $requiredDoc 0 '缺少架构/协作权威文档' '恢复该文档并保持 docs/architecture/README.md 的索引有效'
+        }
+    }
+    if ($null -eq $indexText) {
+        Add-Violation $violations '总览' $indexRel 0 '缺少架构总览与护栏索引' '创建 docs/architecture/README.md，保留触发词导航、C1-C9 索引与修复指引'
+        return $violations
+    }
+    $indexDir = Split-Path -Parent $indexPath
+    $resolvedLinks = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($rel in @(Get-MarkdownRelativeLinkTargets $indexText)) {
+        $resolved = [IO.Path]::GetFullPath((Join-Path $indexDir $rel))
+        $resolvedLinks.Add($resolved) | Out-Null
+        if (-not (Test-Path -LiteralPath $resolved)) {
+            Add-Violation $violations '总览' $indexRel 0 "索引链接不可达：$rel" '修复 docs/architecture/README.md 的相对链接使其指向存在的权威文档'
+        }
+    }
+    foreach ($requiredDoc in $requiredDocs) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Root $requiredDoc) -PathType Leaf)) { continue }
+        $resolvedRequired = [IO.Path]::GetFullPath((Join-Path $Root $requiredDoc))
+        if (-not $resolvedLinks.Contains($resolvedRequired)) {
+            Add-Violation $violations '总览' $indexRel 0 "索引缺少权威文档链接：$requiredDoc" '在 docs/architecture/README.md 的触发词导航或审阅指针中链接该文档'
+        }
+    }
+    for ($c = 1; $c -le 9; $c++) {
+        if ($indexText -notmatch "(?m)^\|\s*C$c\s*\|") {
+            Add-Violation $violations '总览' $indexRel 0 "索引缺少 C$c 收口行" '保持 docs/architecture/README.md 的 C1-C9 收口矩阵完整'
+        }
+    }
+    foreach ($needle in @('check-architecture.ps1', 'check-seams.ps1', 'check-dead-code.ps1', 'check-native-types.ps1')) {
+        if (-not $indexText.Contains($needle)) {
+            Add-Violation $violations '总览' $indexRel 0 "索引缺少脚本/修复指引指针：$needle" '在 docs/architecture/README.md 保留脚本报错与生成命令的修复指引'
+        }
+    }
+    return $violations
+}
+
+function Get-AgentGuideViolations {
+    param([string]$Root)
+    $violations = [Collections.Generic.List[string]]::new()
+    $agentsPath = Join-Path $Root 'AGENTS.md'
+    $agents = Read-Utf8Text $agentsPath
+    if ($null -eq $agents) {
+        Add-Violation $violations '总览' 'AGENTS.md' 0 '缺少仓库协作指引' '恢复 AGENTS.md 并指向 docs/architecture/README.md'
+    } else {
+        foreach ($keyword in @(
+                'docs/architecture/README.md', 'CODING_STANDARDS.md', 'DESIGN.md', 'GLOSSARY.md', 'docs/adr/',
+                'docs/dev-isolation.md', 'docs/agents/issue-tracker.md', 'docs/agents/testing-seams.md',
+                'docs/agents/reviewer-checklist.md', '.agents/skills/'
+            )) {
+            if (-not $agents.Contains($keyword)) {
+                Add-Violation $violations '总览' 'AGENTS.md' 0 "AGENTS.md 缺少关键指针：$keyword" '保持 AGENTS.md 稀疏并保留安全/操作/术语/导航/技能关键指针'
+            }
+        }
+        foreach ($rel in @(Get-MarkdownRelativeLinkTargets $agents)) {
+            $resolved = [IO.Path]::GetFullPath((Join-Path $Root $rel))
+            if (-not (Test-Path -LiteralPath $resolved)) {
+                Add-Violation $violations '总览' 'AGENTS.md' 0 "AGENTS.md 链接不可达：$rel" '修复 AGENTS.md 的相对链接或改为权威文档中的有效指针'
+            }
+        }
+        $lineCount = Get-LineCount $agents
+        if ($lineCount -gt 80) {
+            Add-Violation $violations '总览' 'AGENTS.md' $lineCount 'AGENTS.md 超过 80 行（应保持稀疏指针）' '将细节留在 docs/architecture 与 docs/agents，只保留关键指针'
+        }
+        $byteCount = [Text.Encoding]::UTF8.GetByteCount($agents)
+        if ($byteCount -gt 4096) {
+            Add-Violation $violations '总览' 'AGENTS.md' 0 "AGENTS.md 为 $byteCount 字节，超过 4096 字节上限" '保持根指引稀疏，把细节放到按需文档与技能'
+        }
+    }
+    $skillsReadme = Read-Utf8Text (Join-Path $Root '.agents/skills/README.md')
+    if ($null -eq $skillsReadme) {
+        Add-Violation $violations '总览' '.agents/skills/README.md' 0 '缺少项目技能索引' '恢复 .agents/skills/README.md 并补充 docs/architecture/README.md 指针'
+    } elseif (-not $skillsReadme.Contains('docs/architecture/README.md')) {
+        Add-Violation $violations '总览' '.agents/skills/README.md' 0 '技能索引缺少架构总览指针' '在 .agents/skills/README.md 链接 docs/architecture/README.md 与 reviewer-checklist.md'
+    }
+    return $violations
 }
 
 function Get-NativeContractValueViolations {
@@ -702,60 +814,13 @@ function Get-ArchitectureViolations([string]$root) {
     }
 
     # ------------------------------------------------------------------
-    # 架构总览 / AI agent 导航指针
+    # 架构总览 / AI agent 导航指针（链接可达 + 最小关键指针）
     # ------------------------------------------------------------------
-    $indexRel = 'docs/architecture/README.md'
-    $indexText = Read-Utf8Text (Join-Path $root $indexRel)
-    if ($null -eq $indexText) {
-        Add-Violation $violations '总览' $indexRel 0 '缺少架构总览与护栏索引' '创建 docs/architecture/README.md 汇总 C1-C9 文档、guard 清单与失败修复指引'
-    } else {
-        foreach ($needle in @(
-                'icon-pipeline.md', 'reactive-bridge.md', 'profile-domain.md', 'native-bridge-typing.md',
-                'artifact-model.md', 'miyoushe-record-client.md', 'inventory-workspace.md', 'seams.md',
-                'seam-review-checklist.md',
-                'ADR-0005-production-test-isolation.md', '0008-role-data-notifications.md',
-                'testing-seams.md', 'reviewer-checklist.md', 'check-native-types.ps1', 'check-seams.ps1'
-            )) {
-            if (-not $indexText.Contains($needle)) {
-                Add-Violation $violations '总览' $indexRel 0 "总览缺少指针：$needle" '在 docs/architecture/README.md 补齐 C1-C9 文档/ADR/生成命令/guard 索引'
-            }
-        }
+    foreach ($indexViolation in @(Get-ArchitectureIndexViolations -Root $root)) {
+        $violations.Add($indexViolation)
     }
-    foreach ($requiredDoc in @(
-            'docs/architecture/icon-pipeline.md', 'docs/architecture/reactive-bridge.md',
-            'docs/architecture/profile-domain.md', 'docs/architecture/native-bridge-typing.md',
-            'docs/architecture/artifact-model.md', 'docs/architecture/miyoushe-record-client.md',
-            'docs/architecture/inventory-workspace.md', 'docs/architecture/seams.md',
-            'docs/adr/ADR-0005-production-test-isolation.md', 'docs/adr/0008-role-data-notifications.md',
-            'docs/agents/testing-seams.md', 'docs/agents/parallel-development-playbook.md',
-            'docs/agents/reviewer-checklist.md', 'docs/agents/worker-spec-template.md',
-            'docs/agents/seam-review-checklist.md')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $root $requiredDoc) -PathType Leaf)) {
-            Add-Violation $violations '总览' $requiredDoc 0 '缺少架构/协作权威文档' '恢复该文档并保持 docs/architecture/README.md 的索引有效'
-        }
-    }
-    $agents = Read-Utf8Text (Join-Path $root 'AGENTS.md')
-    if ($null -eq $agents) {
-        Add-Violation $violations '总览' 'AGENTS.md' 0 '缺少仓库协作指引' '恢复 AGENTS.md 并指向 docs/architecture/README.md'
-    } else {
-        foreach ($keyword in @(
-                'docs/architecture/README.md', 'icon-pipeline', 'reactive-bridge', 'profile-domain',
-                'native-bridge-typing', 'artifact-model', 'miyoushe-record-client', 'testing-seams',
-                'seams.md', 'seam-review-checklist'
-            )) {
-            if (-not $agents.Contains($keyword)) {
-                Add-Violation $violations '总览' 'AGENTS.md' 0 "AGENTS.md 缺少架构关键词指针：$keyword" '保持 AGENTS.md 稀疏并用关键词指针指向 docs/architecture/README.md 与对应文档'
-            }
-        }
-        if ((Get-LineCount $agents) -gt 80) {
-            Add-Violation $violations '总览' 'AGENTS.md' (Get-LineCount $agents) 'AGENTS.md 超过 80 行（应保持稀疏指针）' '将细节留在 docs/architecture 与 docs/agents，只保留触发关键词与指针'
-        }
-    }
-    $skillsReadme = Read-Utf8Text (Join-Path $root '.agents/skills/README.md')
-    if ($null -eq $skillsReadme) {
-        Add-Violation $violations '总览' '.agents/skills/README.md' 0 '缺少项目技能索引' '恢复 .agents/skills/README.md 并补充 docs/architecture/README.md 指针'
-    } elseif (-not $skillsReadme.Contains('docs/architecture/README.md')) {
-        Add-Violation $violations '总览' '.agents/skills/README.md' 0 '技能索引缺少架构总览指针' '在 .agents/skills/README.md 链接 docs/architecture/README.md 与 reviewer-checklist.md'
+    foreach ($guideViolation in @(Get-AgentGuideViolations -Root $root)) {
+        $violations.Add($guideViolation)
     }
 
     return $violations
@@ -820,7 +885,96 @@ const OLD_UA: &str = "okhttp/4.9.3";
         if ((Get-ImplMethodCount "impl NativeProfile {`n    pub(crate) fn a() {}`n    pub fn b() {}`n}`n" 'impl NativeProfile {') -ne 2) {
             throw '架构护栏自测失败：impl 方法计数错误'
         }
-        Write-Host '架构护栏离线自测通过（C1-C8 规则与 helper 正反用例）'
+        $docRoot = Join-Path $temp 'doc-guide'
+        $requiredDocs = @(
+            'docs/architecture/icon-pipeline.md', 'docs/architecture/reactive-bridge.md',
+            'docs/architecture/profile-domain.md', 'docs/architecture/native-bridge-typing.md',
+            'docs/architecture/artifact-model.md', 'docs/architecture/miyoushe-record-client.md',
+            'docs/architecture/inventory-workspace.md', 'docs/architecture/seams.md',
+            'docs/adr/ADR-0005-production-test-isolation.md', 'docs/adr/0008-role-data-notifications.md',
+            'docs/agents/testing-seams.md', 'docs/agents/parallel-development-playbook.md',
+            'docs/agents/reviewer-checklist.md', 'docs/agents/worker-spec-template.md',
+            'docs/agents/seam-review-checklist.md')
+        foreach ($doc in $requiredDocs) {
+            $full = Join-Path $docRoot $doc
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $full) | Out-Null
+            Set-Content -LiteralPath $full -Encoding UTF8 -Value '# stub'
+        }
+        $indexDir = Join-Path $docRoot 'docs/architecture'
+        $indexLines = @('# 架构索引', '', '## 按触发关键词进入', '')
+        foreach ($doc in $requiredDocs) {
+            $rel = [IO.Path]::GetRelativePath($indexDir, (Join-Path $docRoot $doc)).Replace('\', '/')
+            $indexLines += "- [$doc]($rel)"
+        }
+        $indexLines += @('', '## C1–C9 收口矩阵', '')
+        for ($c = 1; $c -le 9; $c++) {
+            $indexLines += "| C$c | #$c | 主题 | 文档 | 护栏 |"
+        }
+        $indexLines += @('', '脚本：`check-architecture.ps1` `check-seams.ps1` `check-dead-code.ps1` `check-native-types.ps1`')
+        $indexPath = Join-Path $indexDir 'README.md'
+        Set-Content -LiteralPath $indexPath -Encoding UTF8 -Value ($indexLines -join "`n")
+        $agentsClean = @(
+            '# 协作指引',
+            'docs/architecture/README.md CODING_STANDARDS.md DESIGN.md GLOSSARY.md docs/adr/ docs/dev-isolation.md docs/agents/issue-tracker.md docs/agents/testing-seams.md docs/agents/reviewer-checklist.md .agents/skills/',
+            '[指南](docs/architecture/README.md)'
+        ) -join "`n"
+        Set-Content -LiteralPath (Join-Path $docRoot 'AGENTS.md') -Encoding UTF8 -Value $agentsClean
+        New-Item -ItemType Directory -Force -Path (Join-Path $docRoot '.agents/skills') | Out-Null
+        Set-Content -LiteralPath (Join-Path $docRoot '.agents/skills/README.md') -Encoding UTF8 -Value 'docs/architecture/README.md'
+        $docClean = @(Get-ArchitectureIndexViolations -Root $docRoot) + @(Get-AgentGuideViolations -Root $docRoot)
+        if ($docClean.Count -ne 0) {
+            throw "架构护栏自测失败：索引/AGENTS 合规样例被误报（$($docClean -join '; ')）"
+        }
+
+        $missingLinkIndex = @($indexLines | Where-Object { $_ -notmatch 'icon-pipeline\.md' }) -join "`n"
+        Set-Content -LiteralPath $indexPath -Encoding UTF8 -Value $missingLinkIndex
+        $missingLinkHits = @(Get-ArchitectureIndexViolations -Root $docRoot) -join "`n"
+        if (-not $missingLinkHits.Contains('索引缺少权威文档链接：docs/architecture/icon-pipeline.md')) {
+            throw '架构护栏自测失败：缺索引链接未命中'
+        }
+        Set-Content -LiteralPath $indexPath -Encoding UTF8 -Value (($indexLines -join "`n") + "`n[坏链](missing-doc.md)`n")
+        $brokenLinkHits = @(Get-ArchitectureIndexViolations -Root $docRoot) -join "`n"
+        if (-not $brokenLinkHits.Contains('索引链接不可达：missing-doc.md')) {
+            throw '架构护栏自测失败：索引断链未命中'
+        }
+        $missingC9Index = @($indexLines | Where-Object { $_ -notmatch '^\| C9 \|' }) -join "`n"
+        Set-Content -LiteralPath $indexPath -Encoding UTF8 -Value $missingC9Index
+        $missingC9Hits = @(Get-ArchitectureIndexViolations -Root $docRoot) -join "`n"
+        if (-not $missingC9Hits.Contains('索引缺少 C9 收口行')) {
+            throw '架构护栏自测失败：缺 C9 索引行未命中'
+        }
+        Set-Content -LiteralPath $indexPath -Encoding UTF8 -Value ($indexLines -join "`n")
+        $removedDoc = Join-Path $docRoot 'docs/architecture/seams.md'
+        Remove-Item -LiteralPath $removedDoc -Force
+        $missingDocHits = @(Get-ArchitectureIndexViolations -Root $docRoot) -join "`n"
+        if (-not $missingDocHits.Contains('缺少架构/协作权威文档')) {
+            throw '架构护栏自测失败：缺权威文档未命中'
+        }
+        Set-Content -LiteralPath $removedDoc -Encoding UTF8 -Value '# stub'
+
+        $agentsPath = Join-Path $docRoot 'AGENTS.md'
+        Set-Content -LiteralPath $agentsPath -Encoding UTF8 -Value ($agentsClean.Replace('GLOSSARY.md ', ''))
+        $missingKeywordHits = @(Get-AgentGuideViolations -Root $docRoot) -join "`n"
+        if (-not $missingKeywordHits.Contains('缺少关键指针：GLOSSARY.md')) {
+            throw '架构护栏自测失败：AGENTS 缺关键指针未命中'
+        }
+        Set-Content -LiteralPath $agentsPath -Encoding UTF8 -Value ($agentsClean + "`n[坏链](missing-agents-doc.md)")
+        $agentsBrokenHits = @(Get-AgentGuideViolations -Root $docRoot) -join "`n"
+        if (-not $agentsBrokenHits.Contains('AGENTS.md 链接不可达：missing-agents-doc.md')) {
+            throw '架构护栏自测失败：AGENTS 断链未命中'
+        }
+        Set-Content -LiteralPath $agentsPath -Encoding UTF8 -Value (("line`n" * 81) + $agentsClean)
+        $agentsLongHits = @(Get-AgentGuideViolations -Root $docRoot) -join "`n"
+        if (-not $agentsLongHits.Contains('超过 80 行')) {
+            throw '架构护栏自测失败：AGENTS 超行数未命中'
+        }
+        Set-Content -LiteralPath $agentsPath -Encoding UTF8 -Value ($agentsClean + "`n" + ('x' * 4200))
+        $agentsBytesHits = @(Get-AgentGuideViolations -Root $docRoot) -join "`n"
+        if (-not $agentsBytesHits.Contains('超过 4096 字节上限')) {
+            throw '架构护栏自测失败：AGENTS 超字节上限未命中'
+        }
+        Set-Content -LiteralPath $agentsPath -Encoding UTF8 -Value $agentsClean
+        Write-Host '架构护栏离线自测通过（C1-C8 规则、索引链接/最小指针与 helper 正反用例）'
         exit 0
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
@@ -833,6 +987,6 @@ if ([string]::IsNullOrWhiteSpace($Root)) {
 $violations = Get-ArchitectureViolations -Root $Root
 if ($violations.Count -gt 0) {
     $violations | ForEach-Object { Write-Host $_ }
-    throw "检测到 $($violations.Count) 处架构护栏违规（C1-C8）；先读 docs/architecture/README.md 与对应架构文档，按修复指引修改后重跑 ./scripts/check-static.ps1"
+    throw "检测到 $($violations.Count) 处架构护栏违规（C1-C8 与文档索引/AGENTS 指针）；先读 docs/architecture/README.md 与对应架构文档，按报错中的修复指引修改后重跑 ./scripts/check-static.ps1（规则可用 -SelfTest 离线验证）"
 }
 Write-Host '架构护栏检查通过（C1-C8：图标/响应式/Profile/强类型/死代码/圣遗物/隔离/米游社）'
