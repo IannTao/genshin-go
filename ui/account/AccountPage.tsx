@@ -1906,7 +1906,7 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
                 open={pendingClear() !== null}
                 title={`删除 UID ${pendingClear() ?? ""} 的历史记录？`}
                 description={`将清除 UID ${pendingClear() ?? ""} 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。`}
-                confirmLabel="删除历史记录"
+                confirmLabel="清除记录"
                 destructive
                 onCancel={() => pendingClear.set(null)}
                 onConfirm={() => {

@@ -61,7 +61,7 @@ impl Stage {
             },
             Self::Uid => StageMeta {
                 label: "UID 未验证",
-                guidance: "已捕获登录握手，正在校验本次游戏登录。",
+                guidance: "已捕获登录握手，正在校验本次登录。",
             },
             Self::Data => StageMeta {
                 label: "数据未齐",

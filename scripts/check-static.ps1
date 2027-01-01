@@ -25,7 +25,14 @@ $commentaryCopyRules = @(
     @{ Pattern = '仅显示前\s*\d+\s*行|仅保存\s*\d+\s*天'; Message = '禁止在界面暴露截断/保留策略等内部实现细节' }
 )
 $technicalCopyRules = @(
-    @{ Pattern = '\bGOOD\b|\bGUID\b|goodKey|内部\s*ID|SQLite|DPAPI|普通启动|补签|保底上限'; Message = '禁止向玩家暴露 GOOD/GUID/SQLite/DPAPI 等技术词或已废除词汇' }
+    @{ Pattern = '(?-i:\bGOOD\b|\bGUID\b)|(?i:goodKey|内部\s*ID|SQLite|DPAPI|普通启动|补签|保底上限)'; Message = '禁止向玩家暴露 GOOD/GUID/SQLite/DPAPI 等技术词或已废除词汇' },
+    @{ Pattern = '角色资料|游戏登录|删除历史记录'; Message = '禁止使用 GLOSSARY 排除词：请使用「已拥有角色」「米游社授权」「移除账号/清除记录」等规范术语' },
+    @{ Pattern = '原神福利签到|米游币签到|实时便笺|米游社便笺|原神实时便笺|后台定时签到|批量签到|开机自启签到'; Message = '禁止使用 GLOSSARY 排除词：请使用「社区签到」「游戏签到」「实时便签」「自动签到」等规范术语' },
+    @{ Pattern = '在线时长|角色游玩时长|游戏内活跃时间|游戏服务器成就修改'; Message = '禁止使用 GLOSSARY 排除词：请使用「游玩时间」「成就进度」等规范术语' },
+    @{ Pattern = '成就分类|成就组|总抽数|累计抽数'; Message = '禁止使用 GLOSSARY 排除词：请使用「成就合辑」「已垫」「当次水位」等规范术语' },
+    @{ Pattern = '物品编辑器|装备方案|配装模板|圣遗物方案|换装请求|物品\s*ID|装备槽'; Message = '禁止使用 GLOSSARY 排除词：请使用「背包仓库」「圣遗物预设」「预设穿戴」「预设绑定」等规范术语' },
+    @{ Pattern = '内置扫描器|进程内扫描|外部数据服务|OCR\s*映射|完整上游数据|完整上游仓库|在线数据接口|外部百科|只读背包'; Message = '禁止使用 GLOSSARY 排除词：请使用「内置抓包」「游戏数据表」「游戏资料库」「游戏资料包」等规范术语' },
+    @{ Pattern = '游戏本体修改|ApiServer|服务器代理|默认静默加载|Rust\s*工作台页面|嵌入式视图|QuickJS\s*临时页面|JS\s*后端|Rust\s*视图组件|测试后门|真实数据夹具'; Message = '禁止使用 GLOSSARY 排除词：请使用「游戏插件」「游戏内代理」「插件注入」「TSX 工作台」「原生桥接」「隔离夹具」等规范术语' }
 )
 
 function Get-CopyLintViolations([string]$line, [switch]$IncludeTechnicalTerms) {
@@ -182,6 +189,44 @@ if ($SelfTest) {
     if ($technicalHit.Count -eq 0 -or $technicalPass.Count -ne 0) {
         Write-Host '自测失败（技术词规则）：应命中 GOOD 并放行规范术语'
         $failed = $true
+    }
+    $glossaryAvoidCases = @(
+        @{ Line = '"角色资料页"'; Hit = $true; Name = '角色资料排除词' },
+        @{ Line = '"本次游戏登录"'; Hit = $true; Name = '游戏登录排除词' },
+        @{ Line = '"删除历史记录"'; Hit = $true; Name = '删除历史记录排除词' },
+        @{ Line = '"原神福利签到与米游币签到"'; Hit = $true; Name = '签到排除词' },
+        @{ Line = '"实时便笺与米游社便笺"'; Hit = $true; Name = '便笺排除词' },
+        @{ Line = '"后台定时签到/批量签到/开机自启签到"'; Hit = $true; Name = '自动签到排除词' },
+        @{ Line = '"在线时长、角色游玩时长与游戏内活跃时间"'; Hit = $true; Name = '游玩时间排除词' },
+        @{ Line = '"游戏服务器成就修改"'; Hit = $true; Name = '成就进度排除词' },
+        @{ Line = '"成就分类与成就组"'; Hit = $true; Name = '成就合辑排除词' },
+        @{ Line = '"总抽数与累计抽数"'; Hit = $true; Name = '祈愿排除词' },
+        @{ Line = '"物品编辑器与装备方案"'; Hit = $true; Name = '背包/预设排除词' },
+        @{ Line = '"默认配装模板与圣遗物方案"'; Hit = $true; Name = '预设配装排除词' },
+        @{ Line = '"物品 ID 与装备槽"'; Hit = $true; Name = '预设绑定排除词' },
+        @{ Line = '"内置扫描器与进程内扫描"'; Hit = $true; Name = '抓包排除词' },
+        @{ Line = '"外部数据服务、OCR 映射与完整上游数据"'; Hit = $true; Name = '游戏数据排除词' },
+        @{ Line = '"外部百科与只读背包"'; Hit = $true; Name = '资料库排除词' },
+        @{ Line = '"游戏本体修改、ApiServer、服务器代理与默认静默加载"'; Hit = $true; Name = '代理/插件排除词' },
+        @{ Line = '"Rust 工作台页面、嵌入式视图与 QuickJS 临时页面"'; Hit = $true; Name = 'TSX 工作台排除词' },
+        @{ Line = '"JS 后端与 Rust 视图组件"'; Hit = $true; Name = '原生桥接排除词' },
+        @{ Line = '"测试后门与真实数据夹具"'; Hit = $true; Name = '隔离夹具排除词' },
+        @{ Line = '"米哈游账号与游戏角色"'; Hit = $false; Name = '规范术语保留' },
+        @{ Line = '"UID 123456789"'; Hit = $false; Name = 'UID 规范术语保留' },
+        @{ Line = '"社区签到与游戏签到"'; Hit = $false; Name = '两个签到规范术语保留' },
+        @{ Line = '"当次水位"'; Hit = $false; Name = '当次水位规范术语保留' },
+        @{ Line = '"游戏内代理、游戏资料包与游戏数据表"'; Hit = $false; Name = '抓包/资料规范术语保留' },
+        @{ Line = '"同步祈愿记录并导入 UIGF"'; Hit = $false; Name = '同步/导入动作保留' },
+        @{ Line = '"扩展与引用"'; Hit = $false; Name = '通用词不误伤' },
+        @{ Line = '// 注释里的配装模板与角色资料不参与检查'; Hit = $false; Name = '注释行放行' }
+    )
+    foreach ($case in $glossaryAvoidCases) {
+        $hits = @(Get-CopyLintViolations $case.Line -IncludeTechnicalTerms)
+        $matched = $hits.Count -gt 0
+        if ($matched -ne $case.Hit) {
+            Write-Host "自测失败（$($case.Name)）：期望 $($case.Hit)，实际 $matched"
+            $failed = $true
+        }
     }
     $themeSelftestCases = @(
         @{
@@ -383,6 +428,18 @@ const chipStyle = { height: 28 };
     & (Join-Path $PSScriptRoot 'check-seams.ps1') -SelfTest
     if ($LASTEXITCODE -ne 0) {
         throw "Seam 边界守卫离线自测失败（退出码 $LASTEXITCODE）"
+    }
+    foreach ($guard in @(
+            'check-design-tokens.ps1',
+            'check-design-index.ps1',
+            'check-test-layout.ps1',
+            'check-rust-standards.ps1'
+        )) {
+        Write-Host "文档与代码同步守卫离线自测（$guard）"
+        & (Join-Path $PSScriptRoot $guard) -SelfTest
+        if ($LASTEXITCODE -ne 0) {
+            throw "文档与代码同步守卫离线自测失败：$guard（退出码 $LASTEXITCODE）"
+        }
     }
     exit 0
 }
@@ -629,6 +686,19 @@ try {
     } catch {
         throw "Seam 边界与删除测试检查失败：$($_.Exception.Message)`n修复：先读 docs/architecture/seams.md 与 docs/agents/seam-review-checklist.md；删除纯透传重导出文件、为单实现 dyn trait 补第二 adapter 或测试 fake、保持 read_preset 主键 SQL 与查询计划测试；脚本位于 scripts/check-seams.ps1（可用 -SelfTest 离线验证）。"
     }
+    Write-Host '文档与代码同步、测试布局与 Rust 约束检查'
+    foreach ($guard in @(
+            'check-design-tokens.ps1',
+            'check-design-index.ps1',
+            'check-test-layout.ps1',
+            'check-rust-standards.ps1'
+        )) {
+        try {
+            & (Join-Path $PSScriptRoot $guard)
+        } catch {
+            throw "$guard 检查失败：$($_.Exception.Message)`n修复：按脚本报错同步文档/代码或移动测试位置（脚本位于 scripts/$guard，可用 -SelfTest 离线验证）。"
+        }
+    }
 
     $pseudoIcons = '[▴▾▸▹►▲▼☑☐☒★☆✓✔✕✖●○□◆◇]'
 
@@ -830,17 +900,18 @@ try {
         $inTestModule = $false
         for ($idx = 0; $idx -lt $lines.Count; $idx++) {
             $trimmed = $lines[$idx].Trim()
-            if (-not $inTestModule -and $trimmed -eq '#[cfg(test)]') {
+            if (-not $inTestModule -and $trimmed -match '^#\[cfg\(.*\btest\b.*\)\]$') {
                 for ($look = $idx + 1; $look -lt $lines.Count; $look++) {
                     $next = $lines[$look].Trim()
-                    if ($next.Length -eq 0) { continue }
-                    if ($next -match '^mod tests?\b') { $inTestModule = $true }
+                    if ($next.Length -eq 0 -or $next.StartsWith('//')) { continue }
+                    if ($next.StartsWith('#[')) { continue }
+                    if ($next -match '^mod\s+[A-Za-z0-9_]*tests?\b') { $inTestModule = $true }
                     break
                 }
             }
             if ($inTestModule) { continue }
             if ($lines[$idx] -match '^\s*(log::|eprintln!)') { continue }
-            $hits = @(Get-CopyLintViolations $lines[$idx])
+            $hits = @(Get-CopyLintViolations $lines[$idx] -IncludeTechnicalTerms)
             foreach ($message in $hits) {
                 if ($message) { $copyViolations.Add("${file}:$($idx + 1): $message") }
             }
