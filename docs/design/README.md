@@ -57,4 +57,4 @@ Genshin-Go 各模块的 UI/UX 高保真交互预览稿归档索引。本目录�
 
 - [filter-toolbar-audit.md](./filter-toolbar-audit.md)：`#330` 筛选 / 工具栏迁移的阶段性审计矩阵与批次记录，**仅作阶段性证据与追踪依据，不作为 agent 默认规则源**；现行 UI 规范与门禁以 [DESIGN.md](../../DESIGN.md) 与 `scripts/check-static.ps1` 为准。
 
-> 规范与验收按 [DESIGN.md](../../DESIGN.md)「权威来源与冲突仲裁」执行；本目录仅作设计定稿与过程视觉参考存档。
+> 规范与验收按 [DESIGN.md](../../DESIGN.md)「权威来源与冲突仲裁」执行；本目录仅作设计定稿与过程视觉参考存档；索引与归档一致性由 `scripts/check-design-index.ps1` 零豁免校验。

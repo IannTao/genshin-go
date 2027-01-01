@@ -1072,7 +1072,7 @@ impl NativeAccount {
                 }
                 Err(error) => bridge
                     .spaces_message
-                    .set(Some(danger(format!("删除历史记录失败：{error}")))),
+                    .set(Some(danger(format!("清除记录失败：{error}")))),
             }
         })
     }

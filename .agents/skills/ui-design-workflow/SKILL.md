@@ -48,8 +48,7 @@ metadata:
 - **证据纪律**：只汇报实际打开看过的截图与实际跑过的命令；没看就写「未验证 / 未独立评审」；静态截图不能冒充交互、持久化或动效已通过。
 - **结论用语固定**：验收结论只有「**通过放行**」或「**阻塞缺陷清单（截图路径 + 偏差项）**」；可取舍与建议单列，不与阻断项混写。
 - **产物落点**：
-  - 定稿高保真稿 → 仓库 `docs/design/<name>.html`，索引 [docs/design/README.md](../../../docs/design/README.md)，历史版本 `docs/design/archive/`；
-  - 聊天内嵌单文件副本 → 在仓库根目录运行 `node docs/design/tools/bundle-inline.mjs <input> <output>`，输出到聊天 scratch 或新文件名，不覆盖定稿；
+  - 预览稿/定稿归档、公共底座、单文件打包与索引同步统一按 [references/html-preview.md](references/html-preview.md) 执行，索引见 [docs/design/README.md](../../../docs/design/README.md)；
   - 实装验收截图 → 仓库已忽略的临时目录 `.scratch/ui-verify/<issue>-<slug>/`（或仓库外临时目录），在回复里给完整路径。
 - **待 owner 拍板事项**：关键取舍（方向选择、是否接受某降级/取舍、跨规范冲突）用待拍板项（如 Orca 的 Needs you 项）交 owner 拍板；不要把待拍板事项静默当成定论。
 
@@ -111,7 +110,7 @@ metadata:
 
 - **先用文字收敛**：每个候选三四行写感觉、首屏、核心动作、骨架与取舍，附推荐及理由，再问用户选哪个；用户从文字能选定，就只做一个，不制作对比画面。
 - **用户要看实际画面时**：默认最多 3 个候选（数量服从用户），共用同一份真实示例数据（优先复用 `crates/workbench/examples/seed_ui_fixture.rs` 的隔离夹具）与同一批产品事实；任意两个候选在 `{首屏骨架/内容分组/主操作路径/密度}` 四项里至少两项不同，禁止只换配色/圆角/装饰凑数。
-- **载体**：按 [references/html-preview.md](references/html-preview.md) 基于仓库内 `docs/design/shared/` 公共底座制作 `1920×1280` 浅/深双主题高保真可交互 HTML 方向对比页（一份可切换 A/B/C 的对比页，或按确认方向做单方向高保真预览稿），用 `docs/design/tools/bundle-inline.mjs` 打包单文件供聊天内嵌审阅；定稿归档到 `docs/design/`（顶层定稿 + `archive/` 旧版 + `docs/design/README.md` 索引），历史定稿保留原字节不手改。过程稿与打包副本只放已忽略的 `.scratch/ui-review/<task>/` 或仓库外临时目录，不把过程文件带进正式提交。
+- **载体**：按 [references/html-preview.md](references/html-preview.md) 制作 `1920×1280` 浅/深双主题高保真可交互 HTML 方向对比/预览稿并打包审阅；归档、命名、索引与历史版本规则均以该参考为准，过程稿与打包副本只放已忽略的 `.scratch/ui-review/<task>/` 或仓库外临时目录。
 - **核对**：方向对比页与高保真预览稿固定 `1920×1280` 画布，浅/深双主题与「适配宽度 / 100% 原始像素」各看一遍，缩到约 `480px` 宽并排看，再遮住标题/说明盲看——若看不出方向差异或明暗块面分布雷同，回到骨架重做。选定后记录选择与理由作为后续评审基线，结束时清理临时文件。
 
 ### 1.5 owner 拍板、迭代与设计 worker
@@ -125,7 +124,7 @@ metadata:
 
 ## 阶段 2：高保真 HTML 预览稿
 
-按 [references/html-preview.md](references/html-preview.md) 执行，要点：先分档（新页面/大改版用 `docs/design/shared/` 公共底座；小微调局部补丁）；锁定真实 `1920×1280` 舞台、浅/深双主题、「适配宽度 / 100% 原始像素」切换；页面只引用公共底座（目标 `< 35 KB`）；用 `docs/design/tools/bundle-inline.mjs` 打包单文件并全部 PASS；审阅批注与轻调参操作、归档到 `docs/design/` 的命名/索引/历史版本规则均在该参考中。
+按 [references/html-preview.md](references/html-preview.md) 执行（分档、公共底座、画布/缩放/主题、打包校验、审阅批注与归档命名/索引规则均在该权威参考中，本 skill 不复制操作步骤）。
 
 ## 阶段 3：实现与真实截图审计
 

@@ -1413,7 +1413,7 @@ pub(crate) fn add_target(
     identity: &str,
 ) -> Result<Notice, String> {
     let Some(data) = data else {
-        return Err("游戏资料包暂不可用，无法读取默认配装模板".to_owned());
+        return Err("游戏资料包暂不可用，无法读取默认圣遗物预设".to_owned());
     };
     let Some(character) = roster::load(db, uid).ok().flatten().and_then(|roster| {
         roster
@@ -1433,9 +1433,9 @@ pub(crate) fn add_target(
         return Err("该角色已存在配装目标".to_owned());
     }
     let mut templates = default_targets_for(data.catalog(), &character_key, None)
-        .map_err(|error| format!("无法读取默认配装模板：{error}"))?;
+        .map_err(|error| format!("无法读取默认圣遗物预设：{error}"))?;
     let Some(mut target) = templates.first_mut().cloned() else {
-        return Err("无法读取默认配装模板".to_owned());
+        return Err("无法读取默认圣遗物预设".to_owned());
     };
     let mut candidate_id = target.target_id.clone();
     let existing_ids: std::collections::BTreeSet<&str> = existing
