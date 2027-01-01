@@ -295,7 +295,7 @@ function Get-UiAuthorityViolations {
         '.agents/skills/genshin-go-ui-rules/SKILL.md',
         '.agents/skills/nsh-design-guides/SKILL.md',
         '.agents/skills/nsh-design-guides/references/motion-gate.md',
-        '.agents/skills/nsh-design-guides/references/design-guides.md',
+        '.agents/skills/nsh-design-guides/references/checklists.md',
         'docs/design/README.md'
     )
     foreach ($doc in $requiredDocs) {
@@ -307,6 +307,15 @@ function Get-UiAuthorityViolations {
         $oldPath = ".agents/skills/$oldSkill/SKILL.md"
         if (Test-Path -LiteralPath (Join-Path $Root $oldPath) -PathType Leaf) {
             Add-Violation $violations 'UI 权威' $oldPath 0 "旧设计 skill 目录不应恢复：$oldSkill" '设计流程保持单一入口 ui-design-workflow，阶段细节放其 references/ 下'
+        }
+    }
+    foreach ($removedVendored in @(
+            '.agents/skills/rust-skills',
+            '.agents/skills/nsh/references',
+            '.agents/skills/nsh-design-guides/references/design-guides.md'
+        )) {
+        if (Test-Path -LiteralPath (Join-Path $Root $removedVendored)) {
+            Add-Violation $violations 'UI 权威' $removedVendored 0 "已按 #352 删除的上游 vendored 文本块不应恢复：$removedVendored" '上游通用文本已由 #352 盲测判定删除；保留项目覆盖、motion-gate、验收清单与 nsh MCP/在线指针，重新引入前重跑评估并更新 docs/validation/no-prose-352-vendored-skills.md'
         }
     }
 
@@ -1107,7 +1116,7 @@ const OLD_UA: &str = "okhttp/4.9.3";
             '.agents/skills/genshin-go-ui-rules/SKILL.md',
             '.agents/skills/nsh-design-guides/SKILL.md',
             '.agents/skills/nsh-design-guides/references/motion-gate.md',
-            '.agents/skills/nsh-design-guides/references/design-guides.md',
+            '.agents/skills/nsh-design-guides/references/checklists.md',
             'docs/design/README.md'
         )
         foreach ($doc in $uiRequired) {
@@ -1151,6 +1160,29 @@ const OLD_UA: &str = "okhttp/4.9.3";
             throw '架构护栏自测失败：旧设计 skill 目录未命中'
         }
         Remove-Item -LiteralPath $oldUiDir -Recurse -Force
+
+        foreach ($removedVendored in @(
+                @{ Rel = '.agents/skills/rust-skills/SKILL.md'; Cleanup = '.agents/skills/rust-skills' },
+                @{ Rel = '.agents/skills/nsh/references/rust.md'; Cleanup = '.agents/skills/nsh/references' },
+                @{ Rel = '.agents/skills/nsh-design-guides/references/design-guides.md'; Cleanup = '.agents/skills/nsh-design-guides/references/design-guides.md' }
+            )) {
+            $vendoredPath = Join-Path $uiRoot $removedVendored.Rel
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $vendoredPath) | Out-Null
+            Set-Content -LiteralPath $vendoredPath -Encoding UTF8 -Value '# vendored'
+            $vendoredHits = @(Get-UiAuthorityViolations -Root $uiRoot) -join "`n"
+            if (-not $vendoredHits.Contains('已按 #352 删除的上游 vendored 文本块不应恢复')) {
+                throw "架构护栏自测失败：已删除 vendored 文本块恢复未命中（$($removedVendored.Rel)）"
+            }
+            Remove-Item -LiteralPath (Join-Path $uiRoot $removedVendored.Cleanup) -Recurse -Force
+        }
+
+        $uiChecklistPath = Join-Path $uiRoot '.agents/skills/nsh-design-guides/references/checklists.md'
+        Remove-Item -LiteralPath $uiChecklistPath -Force
+        $uiChecklistHits = @(Get-UiAuthorityViolations -Root $uiRoot) -join "`n"
+        if (-not $uiChecklistHits.Contains('缺少必需的 UI 规范/流程/归档文档')) {
+            throw '架构护栏自测失败：缺验收 checklist 文档未命中'
+        }
+        Set-Content -LiteralPath $uiChecklistPath -Encoding UTF8 -Value '# stub'
 
         $uiMotionPath = Join-Path $uiRoot '.agents/skills/nsh-design-guides/references/motion-gate.md'
         Remove-Item -LiteralPath $uiMotionPath -Force

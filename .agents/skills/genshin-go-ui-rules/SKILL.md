@@ -19,7 +19,7 @@ metadata:
 
 - **权威顺序与冲突裁决**：只在 [DESIGN.md](../../../DESIGN.md)「权威来源与冲突仲裁」定义；本文件与任何 skill/README 只引用它。
 - **规范与令牌**：[DESIGN.md](../../../DESIGN.md)、[ui/design/tokens.ts](../../../ui/design/tokens.ts)、[ui/design/components.tsx](../../../ui/design/components.tsx)、[GLOSSARY.md](../../../GLOSSARY.md)。
-- **验收清单**：[nsh-design-guides](../nsh-design-guides/SKILL.md) 与上游 `references/design-guides.md` 的 Accessibility / Finishing / Design review checklist，以及 [motion-gate.md](../nsh-design-guides/references/motion-gate.md)。
+- **验收清单**：[nsh-design-guides](../nsh-design-guides/SKILL.md) 与 [checklists.md](../nsh-design-guides/references/checklists.md) 的 Accessibility / Finishing / Design review checklist，以及 [motion-gate.md](../nsh-design-guides/references/motion-gate.md)。
 - **设计流程单一入口**：[ui-design-workflow](../ui-design-workflow/SKILL.md)（预览稿/打包/归档见 [references/html-preview.md](../ui-design-workflow/references/html-preview.md)；定稿交接与实装截图验收见 [references/handoff-acceptance.md](../ui-design-workflow/references/handoff-acceptance.md)）。
 - **门禁与架构护栏**：命令与职责见 [AGENTS.md](../../../AGENTS.md)、[scripts/check-static.ps1](../../../scripts/check-static.ps1)（含 `-SelfTest`）与 [docs/architecture/README.md](../../../docs/architecture/README.md)；不在此复述门禁清单。
 

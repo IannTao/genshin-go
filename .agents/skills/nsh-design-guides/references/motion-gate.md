@@ -42,9 +42,9 @@ Has a concrete UX purpose (press feedback, origin continuity, state clarity, pre
 | **Occasional** | High-risk `confirm_dialog`, trigger-anchored `Popover`/menu, toast, user-initiated sidebar collapse (`LayoutAnimation`) | **150–250ms** (modal/drawer/toast cap **<= 350ms**, never > 400ms) |
 | **Rare / first-time** | Onboarding confirmation, milestone completion feedback | Restrained delight; stay under 350ms and honor `reduce_motion()` |
 
-### Arbitration with [design-guides.md](design-guides.md)
+### Arbitration with the upstream NSH design guide
 
-Where general NSH examples in [design-guides.md](design-guides.md) (such as 360–500ms reveals, 50ms-staggered list waves on entry, or animated sliding tabs) fall on a keyboard-driven, functional-data, or 100+/day desktop workbench path, **this Frequency Gate wins**. Writing `None — instant swap (high-frequency / keyboard path)` in the Motion Inventory is valid, expected, and preferred over unrequested motion.
+Where general NSH examples in the upstream NSH design guide (such as 360–500ms reveals, 50ms-staggered list waves on entry, or animated sliding tabs) fall on a keyboard-driven, functional-data, or 100+/day desktop workbench path, **this Frequency Gate wins**. Writing `None — instant swap (high-frequency / keyboard path)` in the Motion Inventory is valid, expected, and preferred over unrequested motion.
 
 ---
 

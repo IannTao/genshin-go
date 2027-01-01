@@ -10,3 +10,7 @@
 
 - [clippy-max-fn-params-bools.md](clippy-max-fn-params-bools.md)：原 `docs/agents/` 的一次性 Clippy 评估报告，结论已收敛到 `CODING_STANDARDS.md`。
 - [skill-fit-ohmyrust.md](skill-fit-ohmyrust.md)：原 `docs/agents/` 的外部 skill 适配评估报告，含 `skills-lock.json` 过期陈述勘误。
+
+## 评估记录（Issue #352）
+
+- [no-prose-352-vendored-skills.md](no-prose-352-vendored-skills.md)：三块上游 vendored skill 文本（`rust-skills`、`nsh/references`、`design-guides.md`）的预注册盲测消融、删减决定、偏差记录与验收 checklist 保留依据。
