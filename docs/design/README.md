@@ -16,7 +16,7 @@ Genshin-Go 各模块的 UI/UX 高保真交互预览稿归档索引。本目录�
 
 | 模块 | 预览稿 | 采用方案 | 关键定稿规则摘要 | 对应 Issue |
 |---|---|---|---|---|
-| 全站动效与手感 | [motion-feel-upgrade-v1.html](./motion-feel-upgrade-v1.html) | 统一动效方案 · 交互审计 | 按压微反馈、触发源锚定浮层与 Tooltip、可打断弹窗/抽屉、就地展开折叠、拖动排序临界阻尼弹簧归位、频率闸门 0ms 红线；`ui/design/motion.ts` 预设与 NSH 0.10.1 API 映射 | `#309` |
+| 全站动效与手感 | [motion-feel-upgrade-v1.html](./motion-feel-upgrade-v1.html) | 统一动效方案 · 交互审计 | 按压微反馈、触发源锚定浮层与 Tooltip、可打断弹窗/抽屉、就地展开折叠、拖动排序临界阻尼弹簧归位、频率闸门 0ms 红线；`ui/design/motion.ts` 预设与 NSH 0.12.0 API 映射 | `#309` |
 | 基础共享原语 | [primitives-shadcn-upgrade-v1.html](./primitives-shadcn-upgrade-v1.html) | 路线 B（ELY NSH Shadcn） | 步骤指示器、按钮族、开关与选择控件、状态徽标、输入框与下拉、进度条、对话框、浮层提示、页签折叠面板、表格指标格的统一原语对照 | `#299` / `#300` |
 | 首页 Home | [home-uiux-plan-c-v3.html](./home-uiux-plan-c-v3.html) | 方案 C · v3 | 通知中心、游玩时间、每日签到、当前数据空间、圣遗物预设与游戏内代理 | `#297` |
 | 首页实时便签 | [home-daily-note-v1.html](./home-daily-note-v1.html) | 方案 1 · v1 | 首页常驻实时便签与详情；**实时便签「砺行修远常驻绝不隐藏」** | `#310` |

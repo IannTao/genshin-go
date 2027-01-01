@@ -73,12 +73,12 @@ test("TSX account history deletion keeps the keyboard contract in a real Windows
   );
   await openHistoryDialog();
   expect(app.texts()).toContain("清除记录");
-  expect(app.texts()).toContain("删除 UID 1987654321 的历史记录？");
+  expect(app.texts()).toContain("清除 UID 1987654321 的本地记录？");
 
   await verifyDialogKeyboardContract(
     app,
     "id:profile-history-delete-dialog",
-    "删除 UID 1987654321 的历史记录？",
+    "清除 UID 1987654321 的本地记录？",
     () => {
       expect(app.shows("id:account-active-uid >> text:UID 1987654321")).toBe(true);
       expect(app.texts()).not.toContain("已清除 UID 1987654321 的本机历史记录");

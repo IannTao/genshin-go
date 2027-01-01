@@ -962,9 +962,9 @@ function UidSpaceRow(props: {
       />
       <Button
         testID={props.space.clearHistoryTestId}
-        label="清历史"
+        label="清除记录"
         variant="dangerQuiet"
-        accessibilityLabel={`清除 UID ${props.space.uid} 的历史记录`}
+        accessibilityLabel={`清除 UID ${props.space.uid} 的记录`}
         onPress={props.onClearHistory}
         style={{ paddingHorizontal: SPACE_2, paddingVertical: SPACE_1 }}
       />
@@ -1904,7 +1904,7 @@ export function AccountPage(props: { collapsed: boolean; onNavigate: (page: Page
                 cancelTestID="profile-history-delete-cancel"
                 confirmTestID="profile-history-delete-confirm"
                 open={pendingClear() !== null}
-                title={`删除 UID ${pendingClear() ?? ""} 的历史记录？`}
+                title={`清除 UID ${pendingClear() ?? ""} 的本地记录？`}
                 description={`将清除 UID ${pendingClear() ?? ""} 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。`}
                 confirmLabel="清除记录"
                 destructive

@@ -198,7 +198,7 @@ windowsTest("clears only the chosen UID history through the confirmation dialog 
   await openAccountSpaces(app);
   await app.press("id:account-clear-history-uid-123450581");
   await app.waitFor("id:profile-history-delete-dialog");
-  expect(app.texts()).toContain("删除 UID 123450581 的历史记录？");
+  expect(app.texts()).toContain("清除 UID 123450581 的本地记录？");
   expect(app.texts()).toContain(
     "将清除 UID 123450581 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
   );

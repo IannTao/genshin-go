@@ -1134,7 +1134,7 @@ test("confirms history deletion for the current UID and preserves spaces and aut
   await app.press("id:account-clear-history-uid-987654321");
   await app.waitFor("id:profile-history-delete-dialog");
   expect(app.texts()).toContain("清除记录");
-  expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
+  expect(app.texts()).toContain("清除 UID 987654321 的本地记录？");
   expect(app.texts()).toContain(
     "将清除 UID 987654321 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
   );
@@ -2055,7 +2055,7 @@ test("opens removal and history dialogs and keeps cancel safe", async () => {
   await openAccountSpaces(app);
   await app.press("id:account-clear-history-uid-987654321");
   await app.waitFor("id:profile-history-delete-dialog");
-  expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
+  expect(app.texts()).toContain("清除 UID 987654321 的本地记录？");
   expect(app.texts()).not.toContain("已清除 UID 987654321 的本机历史记录");
 
   await app.press("profile-history-delete-cancel");
@@ -2209,7 +2209,7 @@ test("keeps playtime after removing the account and deleting a UID's history", a
   await openAccountSpaces(app);
   await app.press("id:account-clear-history-uid-987654321");
   await app.waitFor("id:profile-history-delete-dialog");
-  expect(app.texts()).toContain("删除 UID 987654321 的历史记录？");
+  expect(app.texts()).toContain("清除 UID 987654321 的本地记录？");
   await app.press("profile-history-delete-cancel");
   await app.waitFor("id:profile-history-delete-dialog", { state: "gone" });
   expect(app.shows("id:profile-history-delete-dialog")).toBe(false);
