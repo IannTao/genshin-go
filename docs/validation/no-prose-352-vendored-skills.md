@@ -189,3 +189,10 @@
   }
   ```
   其余 prompt、条件快照、模型、超时与评分规则不变；修复后冒烟确认 `webfetch` 返回 `Blocked by configuration policy`。被丢弃 run 的实际打开/越界行为仍写入最终报告。
+
+### 偏离 2：隔离 `USERPROFILE/HOME` 导致 Rust/NSH 工具链不可见（2027-01-01 14:24 UTC 记录）
+
+- **事件**：偏离 1 修复后第一波 4 个 arm（`pebble-tide-913` U/A/3、`ember-otter-117` R/A/2、`cedar-heron-745` U/B/1、`birch-lark-375` R/C/3）在独立 profile 下运行时，发现 `rustup`/`cargo` 默认查找 `%USERPROFILE%\.rustup` 与 `%USERPROFILE%\.cargo`，而隔离 profile 改了 `USERPROFILE/HOME` 且未显式设置 `RUSTUP_HOME`/`CARGO_HOME`，导致 `cargo`/`nsh check` 报 `rustup could not choose a version of cargo to run`；个别候选因此尝试寻找工具链/安装或访问外部路径（如 cedar-heron 尝试 `rustup toolchain install`，ember-otter 手工指向真实 `.rustup`，pebble-tide-913 在 600s 超时前仍停在工具链排查，birch-lark-375 的 `cargo test` 同样因无默认 toolchain 失败）。这属于 harness 环境隔离配置缺陷，不是文档/技能条件差异，且已污染全部 4 个 run 的行为与耗时。
+- **处理**：4 个 run 整目录移至 `discarded/wave1-no-rust-env/` 保留证据，**全部不计入评分**；修复后按随机顺序原样重跑这 4 个单元，后续其余 14 个单元也使用修复后的 runner。此时没有保留下来的有效 arm。
+- **修复**：run 子进程保留隔离的 `USERPROFILE`/`HOME`/`TEMP`（用于阻止读到全局 `~/.agents/skills`、全局 opencode config 与历史会话），但显式设置 `RUSTUP_HOME=C:\Users\tyc\.rustup`、`CARGO_HOME=C:\Users\tyc\.cargo`、`RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc`，并把 `C:\Users\tyc\.cargo\bin` 与临时 `nsh 0.12.0` bin 置于 PATH 前；冒烟确认隔离 profile 下 `cargo 1.100.1`、`rustc 1.100.1`、`nsh 0.12.0` 可用。条件、prompt、模型、超时与评分规则不变。
+- **附带发现**：该波还暴露候选会尝试 `webfetch`/shell 网络下载、读取 `C:\Users\tyc` 下工具链缓存等行为；修复后仍会在审计中如实记录所有 shell 绝对路径/网络命令与越界标志。
