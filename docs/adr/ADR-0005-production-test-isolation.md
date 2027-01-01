@@ -1,7 +1,7 @@
 # ADR-0005: 生产测试隔离（Production/Test Isolation）
 
 - 状态：已接受，持续生效
-- 关联：#194、#343、[0005-local-db-and-adapter-seams.md](0005-local-db-and-adapter-seams.md)
+- 关联：#194、#343、[0016-local-db-and-adapter-seams.md](0016-local-db-and-adapter-seams.md)
 - 适用：`crates/core`、`crates/workbench`、`apps/desktop`、`tests/.fixture`、根 `*.test.tsx` 与 `*.windows/*.test.tsx`
 
 ## 背景

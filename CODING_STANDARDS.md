@@ -12,6 +12,8 @@
 
 ### 工程纪律
 
+以下 5 条吸收自 [ohmyrust 适配评估](docs/validation/skill-fit-ohmyrust.md)（历史评估报告，非规则源），属于 Clippy 无法替代的判断性约束。
+
 - **借用优先**：参数默认 `&str`/`&[T]`/`&T`，仅需持有时才收 `String`/`Vec<T>`/`T`；不必要 `clone()` 先视为接口设计问题。
 - **`async` 内不阻塞**：`async fn` 调用链禁用同步文件 I/O、`std::thread::sleep` 或阻塞等待；确需阻塞时下放同步层或 `spawn_blocking`。
 - **错误类型分层**：库/可复用模块用 `thiserror` 具体错误，应用入口与跨层编排用 `anyhow` + `context`，不混用两套模型。
@@ -25,4 +27,4 @@
 - **`SILENT_ERROR_DROP`**：`let _ =` 是 Drop 清理还是吞掉可失败路径？错误去哪了？
 - **`BLOCKING_IN_ASYNC_FILE`**：`async fn` 触达的 `std::fs`/阻塞等待是否改用异步 API 或 `spawn_blocking`？
 
-`clippy.toml` 不启用 `max-fn-params-bools = 0`（默认阈值 3）；多 bool 扩散先评估 `= 1`；不采纳 `allow-unwrap-in-tests`/`allow-expect-in-tests`。证据：[评估报告](docs/agents/clippy-max-fn-params-bools.md)。
+`clippy.toml` 不启用 `max-fn-params-bools = 0`（默认阈值 3）；多 bool 扩散先评估 `= 1`；不采纳 `allow-unwrap-in-tests`/`allow-expect-in-tests`。证据：[评估报告](docs/validation/clippy-max-fn-params-bools.md)（历史评估报告，非规则源）。
