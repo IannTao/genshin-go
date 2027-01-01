@@ -1524,6 +1524,9 @@ test("rediscovers a moved installation and restores launch after reopening", asy
   await app.press("启动游戏");
   expect(app.texts()).toContain("启动失败：目录已失效：不是国服官服游戏目录。请重新选择游戏目录。");
   expect(app.texts()).not.toContain("请求启动：D:/原神");
+  // NSH 0.12 rejects presses covered by another hit target; the launch toast
+  // stays across this simulated reopen, so dismiss it before page controls.
+  await dismissLaunchToast(app);
   await app.press("重新打开启动器");
   await app.press("游戏管理");
   expect(app.texts()).toContain("默认目录已失效：不是国服官服游戏目录。请重新选择游戏目录。");
