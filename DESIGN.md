@@ -1,14 +1,17 @@
 # Genshin-Go 桌面工作台 UI/UX 规范（DESIGN.md）
 
-本文件是 Genshin-Go 桌面工作台唯一权威的跨页 UI/UX 规范，直接对齐 TSX 设计系统 [ui/design/tokens.ts](ui/design/tokens.ts) 与静态门禁（[scripts/check-static.ps1](scripts/check-static.ps1)）。
+本文件是 Genshin-Go 桌面工作台跨页 UI/UX 规范，直接对齐 TSX 设计系统 [ui/design/tokens.ts](ui/design/tokens.ts) 与静态门禁（[scripts/check-static.ps1](scripts/check-static.ps1)）。
 
 ## 权威来源与冲突仲裁
 
-发生冲突时按以下优先级裁决：
+本仓库 UI/UX 权威顺序只在本节定义；其他文档、技能与脚本只引用本节，不另立顺序或“总入口”。发生冲突时按以下顺序自上而下裁决：
 
-1. **跨页设计令牌、页面结构、桌面排版网格与 UX 交互契约**：以本文档 `DESIGN.md` 与 TSX 设计系统 [ui/design/](ui/design/tokens.ts) 为准。
-2. **业务术语与玩家可见用语**：以 [GLOSSARY.md](GLOSSARY.md) 为准（严格使用规范名称，禁止其 `_Avoid_` 排除词）。
-3. **NSH 组件实现、动效频率闸门与完成验收清单**：唯一 UI 规范与验收清单技能 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md)（及其 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)）配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md) 执行，并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。设计方向探索、按需并排对比、真实截图视觉审计与只读评审交接按 [ui-design-workflow](.agents/skills/ui-design-workflow/SKILL.md) 执行；该 skill 不新增规范或数值，与之冲突时仍以本权威顺序与 `nsh-design-guides` 为准。
+1. **owner 最新拍板**：聊天/待拍板项（如 Orca Needs you）与 [genshin-go-ui-rules](.agents/skills/genshin-go-ui-rules/SKILL.md) 中带日期的 owner 拍板记录。
+2. **仓库规范与令牌**：本文档 `DESIGN.md`、[ui/design/tokens.ts](ui/design/tokens.ts)（含 [ui/design/components.tsx](ui/design/components.tsx) 原语契约）与 [GLOSSARY.md](GLOSSARY.md)。
+3. **UI 规范、动效闸门与验收清单**：[nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 与 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)（配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md)），并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。
+4. **设计流程**：单一设计流程入口 [ui-design-workflow](.agents/skills/ui-design-workflow/SKILL.md)，只定义方向探索、预览、交接与验收流程，不新增规范或数值。
+
+发现规范冲突或文档与代码不一致时，先按上述顺序执行并显式上报 owner 裁决，不擅自合并改写。
 
 ---
 
@@ -312,35 +315,34 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 
 ### 权威复用原语目录
 
-所有 10 个工作台页面共享同一 TSX 外壳与 `ui/design/components.tsx` 原语，禁止另起炉灶拼接顶栏/页头或重复造轮子：
+所有工作台页面共享同一 TSX 外壳与 `ui/design/components.tsx` 原语，禁止另起炉灶拼接顶栏/页头或重复造轮子。本表只保留语义角色、原语归属与选择边界；具体像素尺寸、token 名与几何/交互契约以 [ui/design/tokens.ts](ui/design/tokens.ts)、[ui/design/spacing.ts](ui/design/spacing.ts)、[ui/design/typography.ts](ui/design/typography.ts)、`ui/design/components/` 源码与对应 TSX/黄金测试为准，本节不再复制数值：
 
-| 语义角色 | 权威原语（`ui/design/components.tsx` 与 `ui/design/icons.ts`） | 使用约束 |
+| 语义角色 | 权威原语（`ui/design/components.tsx` 与 `ui/design/icons.ts`） | 选择边界与禁用规则 |
 |---|---|---|
-| 页面容器与页头 | `PageHeader` / `ToolbarCard` / `FilterBar` / `ToolbarGroup` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 统一 30px 页面标题 + 右侧操作行（`PageHeader`）、设计稿 `toolbar-card` 卡片筛选工具栏（`ToolbarCard` 内边距 `10px 14px`、`gap 10px`，或背包 `FilterBar` 内边距 `10px 12px`、`gap 8px`；统一 `CARD` 底 + `1px BORDER` + `6px` 圆角）、左右 `ToolbarGroup`（`space-between`，`align="end"` 用 `margin-left:auto` 贴右、窄屏整体换行）与锁定精细下划线指示条（无轨道框、`0ms` 即时切换）的 `PageTabs`；已删除零使用的历史 `PageToolbar`，页面只组合 `ToolbarCard` / `FilterBar` / `ToolbarGroup`；窄窗内容保留 4px 网格内边距 |
-| 主操作按钮 | `Button variant="primary"`（`ui/design/components.tsx`） | **同一视口/同一决策组最多 1 个**；使用 `primary` 变体自动匹配主色前景（禁止页面手写主色背景）；可带 `icon` 前置或 `trailingIcon` 后置图标（展开/折叠箭头） |
-| 次操作按钮 | `Button variant="secondary"`（柔填）/ `outline`（描边）/ `ghost` + `size="xs"` | 辅助动作、取消、切换与跳转直接使用；`secondary` 为 `SUBTLE_BADGE_BG` 柔填底 + `SUBTLE_CELL_BORDER` `1px` 结构边线，悬停过渡到 `SECONDARY_HOVER_BG` + `BORDER`（双主题常态底色与 `CARD` ≥ `1.20:1`），与 `outline`（`CARD` 原底 + `1px BORDER`）及 `ghost`（透明无边）三档明确区分；**筛选工具栏内的「重置/清空筛选」统一用 `Button variant="ghost" size="xs"`**（高 `28px`、左右内边距 `10px`、`12px`/`500` 文字，`BUTTON_XS_HEIGHT` / `BUTTON_XS_PADDING_X`）；设计稿 `.gg-btn.is-sm` 的常规紧凑动作映射 `Button size="sm"`（高 `28px`、左右内边距 `10px`、`13px`/`500` 文字，`BUTTON_SM_HEIGHT` / `BUTTON_SM_PADDING_X`），`xs` 保持工具栏 `28px`/`12px` 档不回归；带边界的同级动作优先 `outline`，图标按钮用 `IconButton` 并带 `label` + `tooltip`；`loading` 锁定测量宽度并提供 `busy` 语义 |
-| 危险确认按钮 | `ConfirmDialog destructive` / `Button variant="danger"` | 不可逆删除/移除确认的主危险操作（禁止页面手写危险底色） |
-| 纯图标与内联图标 | `IconButton` / `Icon` + `ICON_*`（`ui/design/icons.ts`） | 图标 `16/20/24px`；SVG 必须 `stroke-width="2"`，禁止 Unicode 伪图标 |
-| 高危确认弹窗 | `ConfirmDialog` | 默认焦点在取消、Tab 在取消/确认间循环、Enter/Esc 默认取消、关闭归还触发按钮焦点 |
-| 内容弹窗 | `ContentDialog` / `ModalDialog` | 焦点陷阱、Esc 安全关闭与可滚动内容；业务页不再手写重复弹窗骨架 |
-| 分段单选切换 | `SegmentedControl` / `SelectControl` / `TextInput` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 下拉菜单项为无框菜单行，仅用 `navActiveBg` / `navActiveInk` 与悬停底色区分选中，支持分组标题与右侧 `14px` 选中勾，展开时箭头 `180°` 旋转（守卫 `reduceMotion()`）；`dense` 变体统一为 `28px` 行内设置触发器（共享 subtle cell 表面），**筛选工具栏内选择器与搜索框统一 `size="sm"`**（高 `32px`、`12px` 文字，`TOOLBAR_CONTROL_HEIGHT` / `TOOLBAR_CONTROL_PADDING_X`），宽度消费 `TOOLBAR_VERSION_WIDTH`（版本 `128px`）、`TOOLBAR_SORT_WIDTH`（排序 `148px`）、`TOOLBAR_SEARCH_WIDTH`（搜索 `210px`）、`FILTER_BAR_SEARCH_WIDTH_220`（背包 `.filter-bar` 搜索 `220px`）等 token，窄窗允许收缩不溢出 |
-| 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` | 筛选芯片对齐设计 `.chip`：高 `28px`、左右内边距 `10px`、圆角 `6px`、`12px`/`500` 文字、`gap 5px`、`1px BORDER`，支持可选 `icon`（`14px`，与文字同色），未选中 `BODY_INK` + `CARD`，选中 `navActiveBg` + `navActiveInk`（悬停保持选中底），禁止页面再手写 chip 样式或 `.chip` 替代物；祈愿 W-06 `.gg-pill-btn` 透明 pill 复用 `FilterChip variant="pill"`（高 `28px`、左右内边距 `10px`、圆角 `6px`、`1px` 透明边、透明底、`13px`/`400` `MUTED_INK`、`gap 4px`；选中 `navActiveBg` + `navActiveInk` + `1px BORDER` + `500`；非选中悬停 `navHoverBg` + `INK`；支持 `disabled`；token `TOOLBAR_PILL_HEIGHT` / `TOOLBAR_PILL_PADDING_X` / `TOOLBAR_PILL_GAP`），禁止页面再手写 pill；候选项用 `SelectableButton`（36px、选中表面 + `selected` 状态）；内联低强调跳转用 `QuietLink`，顶部同级带边界操作优先使用 `Button variant="outline"`；步骤流程用 `StepIndicator`，复选用 `Checkbox` |
-| 表单行与字段标签 | `FormRow` / `InlineField` / `CompactField` + `LABEL_SPINE` | 表单/搜索/路径/数值字段必须有可见标签并使用统一 96px 标签列（窄窗可换行但不隐藏）；**筛选工具栏内使用 `InlineField`**（`12px`/`500` 可见标签与控件同一行、垂直居中、`gap 6px` = `INLINE_FIELD_GAP`）；`CompactField` 仅保留给非工具栏的高密度内联行（可见标签在输入上方）；禁止在 `ToolbarCard`/`FilterBar` 内使用堆叠 `CompactField`；禁止仅靠 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位 |
-| 常规/可点击卡片与空态 | `Card` / `SubtleCell` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认承载 `CARD` + `BORDER` 卡片表面与 `SPACE_4` 内边距，`nested` 承载无边框 `SUBTLE_CELL_BG` 卡内分组，`onPress` 复用共享可点击卡片的悬停/按压/焦点环；卡内无框平面分组与指标格统一用 `SubtleCell`（无边框、无投影、可选 `label`/`value` 指标对与平面点击态）；业务页不得自绘 `borderWidth + borderRadius + card` 卡片壳；`Card` 默认保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA |
-| 渐进披露区块 | `DisclosureSection` | 历史明细表、近 7 日/月历记录、空闲替代安装面板、大量校验问题清单默认折叠；标题条为 `CARD` 面 + 悬停描边提亮，左箭头 `90°` 旋转（守卫 `reduceMotion()`），内容经 `Collapsible(reveal, SPRING_DISCLOSURE)` 平滑推动下方内容，`summary` 以右对齐等宽计数徽标呈现 |
-| 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级反馈使用带语义图标的 `AlertBanner`，首行 `32px` 对齐并支持尾部紧凑操作钮（`actionLabel` / `onAction`），正向提示（`accent`）保持 `CARD` 中性底 + `1px BORDER` + 仅绿色图标；桥接 `{ tone, message }` 通知统一经 `NoticeBanner` 映射，业务页不再复制 tone 适配器；输入框经共享 `TextInput` 统一 1px 边框 + 2px `FOCUS_RING` + 1px 偏移，支持前置图标、清空按钮与 `invalid` 错误描边态，按字段语义限宽（搜索/UID/路径），避免铺满整行；空闲无事不渲染「暂无…」占位 |
-| 表格与数据列表 | `DataTable` | 统一 `6px` 圆角 `1px BORDER` 表框、`36px` `TABLE_HEADER` 可排序表头、`38px` 紧凑行、数值右对齐 `tabular-nums`；行选中仅用 `navActiveBg` / `navActiveInk` 表面（严禁前缘竖条）；排序由 `sort` / `onSortChange` 受控；超长虚拟长表保留现有 `List` 底层实现 |
-| 浮层、提示与轻提示栈 | `Popover` / `ToastStack` | `Popover` 基于 NSH `Overlay` 锚定，`scale(0.96) + opacity` 与触发源 `6px` 位移默认 `160ms` 进 / `120ms` 出（可按表面传 `enterMs`/`exitMs`，守卫 `reduceMotion()`），纯平 `1px BORDER` 零投影，`Esc` 与点击外部关闭并归还焦点；`ToastStack` 固定右下角非阻塞、最多 3 条、逐条可手动关闭，`180ms` 进 / `140ms` 非对称快退，支持尾部紧凑操作钮（如「展开查看」），`danger` 不自动消失 |
-| 悬浮提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过组件焦点管理；键盘默认取消与归还由 `ConfirmDialog` / `ModalDialog` 统一处理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 提示入口（如数据来源说明） |
-| 页内键值行 | `PropertyRow` | 展示当前 UID、来源、采集时间与数量；`PropertyRow` 统一 `regular`（13px 标签 + 14px 值）与 `compact`（12px 标签 + 13px 值）变体及 96px `LABEL_SPINE`（仅窄卡片网格可用 `layout="stacked"`），数值默认等宽对齐；**同一信息不在页面正文重复堆叠第二条状态行**；已删除零使用的 `StatusStrip` |
-| 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数计算、越界夹紧、筛选归零与页码按钮；翻页条统一置于列表底部（列表顶部最多保留只读计数/状态文本）；页码按钮用 `pageWindow` 显示首页、尾页与当前页邻页，`<=7` 页全列、长页以省略号折叠，当前页以 `navActiveBg` / `navActiveInk` 表面和 `aria-current="page"` 标识；760 窄窗自动换行且按钮不压缩，保持既有 `testId` 契约与新增 `{testID}-page-{n}` 页码 `testId` |
-| 轻量状态徽章与进度原语 | `PillBadge` / `StatusChip` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊圆角与线性/分段进度条统一封装于共享原语，业务页禁止自造胶囊形状；`PillBadge` / `StatusChip` 统一 `24px` 高与 `tabular-nums`，正向状态仅图标着绿、待核验为虚线边 + 虚环图标；`ProgressBar` 支持顶部标签与读数行、`thin` 4px、告警/危险态和 `segments` 分段；`RarityIcon` 以双主题 `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` 绘制 1–5 星扁平图标槽位（尺寸常量 `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`，占位与真实图片共用同底色，必带可访问标签），`ability` 模式改用高对比 `ABILITY_ICON_BG/BORDER/INK` 承载透明底白色线稿能力图标，角色/武器/圣遗物/物品图标统一复用 |
-| 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `Hairline` 提供 `1px BORDER` 水平/垂直发丝分隔线（更新设置与状态操作、列表行间等）；统一开关尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面 |
+| 页面容器与页头 | `PageHeader` / `ToolbarCard` / `FilterBar` / `ToolbarGroup` / `PageTabs` + `Scroll` + `launcher-page-shell` + `CONTENT_*_MAX_WIDTH` | 唯一页头 + 右侧操作行；筛选工具栏用 `ToolbarCard`（成就/已拥有角色）或紧凑 `FilterBar`（背包），左右 `ToolbarGroup` 窄屏整体换行；已删除 `PageToolbar`，页面不得自写工具栏组件；`PageTabs` 为即时下划线页签。 |
+| 主操作按钮 | `Button variant="primary"` | **同一视口/同一决策组最多 1 个**；变体自动匹配主色前景，禁止页面手写主色背景；可带前置/后置图标。 |
+| 次操作按钮 | `Button variant="secondary"` / `outline` / `ghost` + `size="xs"` / `sm` | 按语义直接组合三档变体；筛选工具栏「重置/清空筛选」统一 `ghost` + `xs`，设计稿紧凑动作映射 `sm`，既有 `xs` 档不回归；带边界同级动作优先 `outline`；`loading` 锁定测量宽度并提供 `busy` 语义。 |
+| 危险确认按钮 | `ConfirmDialog destructive` / `Button variant="danger"` | 不可逆删除/移除主危险操作；禁止页面手写危险底色。 |
+| 纯图标与内联图标 | `IconButton` / `Icon` + `ICON_*` | SVG 统一 `stroke-width="2"`；`IconButton` 必配 `label` + `tooltip`；禁止 Unicode/emoji 伪图标。 |
+| 高危/内容弹窗 | `ConfirmDialog` / `ContentDialog` / `ModalDialog` | 高危确认默认焦点在取消、Tab 循环、Enter/Esc 默认取消、关闭归还触发按钮焦点；内容弹窗复用焦点陷阱与安全关闭；业务页不得裸用 `AlertDialog`/`Dialog` 或手写弹窗骨架。 |
+| 分段单选与下拉 | `SegmentedControl` / `SelectControl` / `TextInput` | 自带选项组与 roving arrow 焦点，互斥选项禁止并排放两个主按钮；`SelectControl` 菜单项仅用 `navActiveBg` / `navActiveInk` + 悬停底色区分选中；筛选工具栏内选择器与搜索框统一 `size="sm"`，宽度消费 `ui/design/spacing.ts` 的 `TOOLBAR_*` / `FILTER_BAR_*` token，窄窗可收缩不溢出。 |
+| 筛选芯片与可选项 | `FilterChip` / `SelectableButton` / `QuietLink` / `StepIndicator` / `Checkbox` | 芯片、选项、跳转、步骤与勾选只组合共享原语；祈愿 W-06 透明 pill 用 `FilterChip variant="pill"`；禁止页面自写 chip/pill 样式。 |
+| 表单行与字段标签 | `FormRow` / `InlineField` / `CompactField` + `LABEL_SPINE` | 字段必须有可见标签；筛选工具栏内只用 `InlineField`（标签与控件同行），`CompactField` 仅限非工具栏高密度内联行（标签在上）；禁止只用 `placeholder` 或 `accessibilityLabel`；不新增说明性 hint 槽位。 |
+| 常规/可点击卡片与空态 | `Card` / `SubtleCell` / `EmptyState` / `CardHeading` | 禁止卡片套卡片；`Card` 默认与 `nested` 变体、`onPress` 共享悬停/按压/焦点环；卡内无框平面分组与指标格用 `SubtleCell`；业务页不得自绘卡片壳；`Card` 保持子按钮与分段控件固有宽度；独立按钮放 `ActionRow`；空态给出唯一主引导 CTA。 |
+| 渐进披露区块 | `DisclosureSection` | 历史明细、日历/大量校验与空闲替代安装面板默认折叠；标题条悬停提亮、箭头旋转与展开经 `Collapsible(reveal, SPRING_DISCLOSURE)` 平滑推动内容（守卫 `reduceMotion()`），计数以右对齐等宽徽标呈现。 |
+| 警示横幅与语义输入框 | `AlertBanner` / `NoticeBanner` / `TextInput` | 警示/降级用带语义图标的 `AlertBanner`（支持尾部紧凑操作钮），正向提示保持中性底 + 仅绿色图标；桥接 `{ tone, message }` 统一经 `NoticeBanner` 映射；输入框经 `TextInput` 统一焦点环/清空/错误态并按字段语义限宽；空闲无事不渲染「暂无…」占位。 |
+| 表格与数据列表 | `DataTable` | 统一表框/可排序表头/紧凑行，数值右对齐 `tabular-nums`；行选中仅 `navActiveBg` / `navActiveInk` 表面（严禁前缘竖条）；排序由 `sort` / `onSortChange` 受控；超长虚拟长表保留 `List` 底层实现。 |
+| 浮层与提示 | `Popover` / `ToastStack` | `Popover` 锚定触发源、纯平零投影、可打断、Esc/外部点击关闭并归还焦点（参数见 `ui/design/motion.ts`）；`ToastStack` 固定右下角非阻塞、最多 3 条、可手动关闭、`danger` 不自动消失。 |
+| 提示与焦点工具 | `Tooltip`、`ViewRef`、`controlRef` | 禁止手写悬浮样式或绕过焦点管理；非控件表面的信息 tooltip 必须配可键盘聚焦的 `IconButton` 入口。 |
+| 页内键值行 | `PropertyRow` | `regular` / `compact` / `stacked` 变体及统一标签列；同一信息不在页面正文重复堆叠第二条状态行；已删除 `StatusStrip`。 |
+| 分页与翻页条 | `Pagination` / `pageWindow` | 统一总页数、越界夹紧、筛选归零与页码窗口；翻页条统一置于列表底部；保持既有 `testId` 契约与 `{testID}-page-{n}`；窄窗换行且按钮不压缩。 |
+| 轻量状态徽章与进度原语 | `PillBadge` / `StatusChip` / `RarityBadge` / `RarityIcon` / `StatusDot` / `ProgressBar` | 胶囊与线性/分段进度条只由共享原语封装，业务页禁止自造胶囊；正向状态仅图标着绿、待核验为虚线边 + 虚环；`RarityIcon` 拥有 1–5 星扁平槽位与 `ability` 模式能力图标槽（必带可访问标签，双主题令牌见 `tokens.ts`）；角色/武器/圣遗物/物品图标统一复用。 |
+| 分隔线与开关选中态 | `Hairline` / `ToggleSwitch` / `SwitchRow` | `Hairline` 提供统一 `1px BORDER` 发丝分隔；开关沿用统一尺码与无障碍状态；选中态只用 `navActiveBg` / `navActiveInk` 表面。 |
 
 ### 筛选工具栏原语与迁移门禁（#330 Phase 1 + Phase 2 Batch 0）
 
-- **原语组合**：筛选工具栏统一写为 `ToolbarCard`（成就/已拥有角色）或 `FilterBar`（背包紧凑变体）→ 左 `ToolbarGroup`（状态分段、筛选芯片、内联字段）+ 右 `ToolbarGroup align="end"`（搜索、`Button variant="ghost" size="xs"` 重置、只读摘要/批量动作）。`ToolbarCard` 负责卡片底、`1px BORDER`、`6px` 圆角与内边距 `10px 14px`（`FilterBar` 为 `10px 12px`）；`ToolbarGroup` 内子项 `align-items:center`、`gap 8px`，右侧组以 `margin-left:auto` 贴右，整体窄屏换行但不产生孤立第二行芯片。
-- **文本与控件规格**：工具栏内标签使用 `InlineField` `12px`/`500`/`MUTED_INK`；选择器与输入框使用共享 `size="sm"`（`32px` 高 / `12px` 字）；芯片使用共享 `FilterChip`（可选 `icon`；祈愿 W-06 透明 pill 用 `variant="pill"`，对应 `.gg-pill-btn` `28px` 高 / `10px` 横内边距 / `13px`/`400` `MUTED_INK` / 选中 `navActiveBg` + `navActiveInk` + `1px BORDER` + `500` / 非选中悬停 `navHoverBg` + `INK`）；重置使用 `Button ghost xs`，设计 `.gg-btn.is-sm` 动作使用 `Button size="sm"`（`28px` 高 / `10px` 横内边距 / `13px`/`500` 字，既有 `md`/`xs` 不回归）。设计稿中的 `10/12/13/14/5/6px` 测量值集中在 [ui/design/spacing.ts](ui/design/spacing.ts) 的 `TOOLBAR_*`（含 `TOOLBAR_PILL_*`）/ `FILTER_BAR_*`（含 `FILTER_BAR_SEARCH_WIDTH_220`）/ `CHIP_*` / `BUTTON_XS_*` / `BUTTON_SM_*` / `INLINE_FIELD_GAP` token，业务页不得再写字面量。
+- **原语组合**：筛选工具栏统一写为 `ToolbarCard`（成就/已拥有角色）或 `FilterBar`（背包紧凑变体）→ 左 `ToolbarGroup`（状态分段、筛选芯片、内联字段）+ 右 `ToolbarGroup align="end"`（搜索、`Button variant="ghost" size="xs"` 重置、只读摘要/批量动作）。子项垂直居中、右侧组以 `margin-left:auto` 贴右，窄屏整体换行但不产生孤立第二行芯片；卡片底/边框/圆角/内边距/gap 与控件高度、宽度、字号全部集中在 [ui/design/spacing.ts](ui/design/spacing.ts) 的 `TOOLBAR_*` / `FILTER_BAR_*` / `CHIP_*` / `BUTTON_XS_*` / `BUTTON_SM_*` / `INLINE_FIELD_GAP` token，业务页不得写散落字面量。
+- **原语选择**：工具栏内标签用 `InlineField`；选择器与输入框用共享 `size="sm"`；筛选用 `FilterChip`（祈愿 W-06 透明 pill 用 `variant="pill"`）；重置用 `Button ghost xs`；设计稿紧凑动作映射 `Button size="sm"`，既有 `md`/`xs` 不回归。精确尺寸与选择边界以 `ui/design/spacing.ts`、组件源码与契约测试为准。
 - **静态门禁与 allowlist**：`scripts/check-static.ps1` 规则 8 禁止业务页裸用已删除的 `PageToolbar` 历史写法、工具栏块内堆叠 `CompactField`、以及页面自写 `*Toolbar*` / `*FilterBar*` / `*Chip*` 组件或 `chipStyle`/`toolbarStyle` 样式；未迁移页面按文件登记在脚本内的 Phase 1 allowlist，Phase 2 每完成一页即删除一条，最终清空。现有逐页审计、共享原语缺口与 Phase 2 批次见 [docs/design/filter-toolbar-audit.md](docs/design/filter-toolbar-audit.md)。
 - **契约与黄金截图**：共享原语契约在 `tests/.fixture/tsx-toolbar-primitives.test.tsx`（覆盖 `.chip`、`.gg-pill-btn` pill、`Button sm/xs`、`FILTER_BAR_SEARCH_WIDTH_220`），成就页 1920×1280 几何与文案契约在 `.windows/achievements-redesign.test.tsx`；成就页 1920×1280 浅/深黄金基线位于 `tests/screenshots/golden/achievements/`，用 `./scripts/check-ui-golden.ps1`（自动枚举 `tests/screenshots/golden/<page>/<page>-{light,dark}.png` 并调用 `capture-ui.ps1 -Seeded` 对比，支持 `-Page <page[,page]>` / `-UpdateBaseline` / `-MaskRegion x,y,w,h`）重复执行像素/区域 diff；后续批次只需提交新的 `<page>/` 基线目录即可接入。
 
@@ -462,51 +464,24 @@ Genshin-Go 作为高密度桌面工具（`Operate` 模式），动效的唯一�
 
 ### 3. 工作台基线 Motion Inventory
 
-新增或改版包含动效/浮层的页面前，须先在本表（或对应 Spec）登记条目并通过频率闸门；完成时在真实窗口与 `reduce_motion()` 下逐行核验：
+新增或改版包含动效/浮层的页面前，须先在本表（或对应 Spec）登记条目并通过频率闸门；完成时在真实窗口与 `reduce_motion()` 下逐行核验。最后一列只保留实现/验证指针，当前实现参数以 `ui/design/motion.ts` 与源码为准，验收清单见 `motion-gate.md`：
 
-| 交互 / 状态变化 | 频率 | 闸门判定 | NSH 实现与参数（含退场） | `reduce_motion()` | 现状 |
+| 交互 / 状态变化 | 频率 | 闸门判定 | NSH 实现与参数（含退场） | `reduce_motion()` | 实现 / 验证指针 |
 |---|---|---|---|---|---|
-| 左侧主导航、一级下划线页签、筛选芯片与数据表切换 | 100+/天 | `0ms`（高频即时） | 无动效，直接切换 `NAV_ACTIVE_BG` / 选中表面；`PageTabs` 仅悬停浅底 `120ms` 且守卫 `reduceMotion()`；`FilterChip` / `DataTable` 选中与排序即时 | 即时切换 | 已满足（`0ms`） |
-| 键盘焦点移动、`Esc`/`Enter` 触发 | 键盘路径 | `0ms`（严禁动效） | 无动效，`FOCUS_RING` 即时绘制或关闭；键盘触发的 `ToggleSwitch` 与卡池 `←/→` 排序 `0ms` | 即时切换 | 已满足（`0ms`） |
-| 数据表格、祈愿与成就统计刷新 | 功能数据 | `0ms` | 无波浪重播或闪烁入场，数值变更直出 | 即时切换 | 已满足（`0ms`） |
-| 按钮 / 导航项 / 列表行悬停 | 数十次/天 | `<= 120ms` 微反馈 | 背景过渡到 `*_HOVER_BG`（`MOTION_HOVER_MS = 120ms`），不放大卡片；侧栏导航保持 `0ms` | 即时切换 | 已实现（`button_surface` / `card_button` / `selectable_button` / `icon_button` 已接 `MOTION_HOVER_MS` 并守卫 `reduceMotion()`） |
-| 主/次/危险/图标按钮按压反馈 | 数十次/天 | `120–160ms` | 整按钮 `scale(0.97)`（图标按钮 `0.95`），`MOTION_PRESS_MS = 120ms`，`transitionProperty` 含 `transform`（`Button` / `AlertBanner` 已补） | `scale(1.0)` 即时响应 | 已实现（全部守卫 `reduceMotion()`） |
-| 侧栏展开 ↔ 仅图标收起（`212 ↔ 72px`） | 偶发 | 仅用户手动触发时过渡 | `AppShell.toggleSidebar()` 单次 `LayoutAnimation.configureNext`（`MOTION_LAYOUT_MS = 200ms` `easeInEaseOut`）；无视口自动折起 | `0ms` 即时跳变 | 已实现（`ui/shell/AppShell.tsx` 守卫 `reduceMotion()`） |
-| 高危确认弹窗（`ConfirmDialog`） | 偶发 | `200ms` 进 / `150ms` 出 | `Dialog animation="none"` + `createMotion` 居中 `scale(0.96) -> 1.0` + `opacity`（`MOTION_DIALOG_ENTER_MS/EXIT_MS`），中途可打断反向；`ContentDialog` / `ModalDialog` 同源 | `0ms` 即时显隐 | 已实现（`MotionDialog` 守卫 `reduceMotion()`） |
-| Tooltip / Popover / 菜单浮层 | 偶发 | `160ms` 进 / `120ms` 出 | Tooltip 首次延迟 `150ms`、原生 `300ms` 同组宽限（`startingStyle`/`endingStyle` 4px + `scale(0.96)`）；共享 `Popover` 基于 `Overlay` 从触发源锚点 `6px + scale(0.96)` + `opacity` 进出（`MOTION_POPOVER_ENTER_MS = 160ms` / `EXIT_MS = 120ms`）；`SelectControl` / `DisclosureSection` 箭头 `150ms` 旋转 | `0ms` 显隐 | 已实现（`Popover`、`SelectControl`、`Tooltip` 可打断反向并守卫 `reduceMotion()`） |
-| `SelectControl` 下拉菜单 | 偶发 | `160ms` 进 / `120ms` 出 | `Overlay` + `createMotion`：锚定触发源 `6px` 位移 + `scale(0.96) -> 1` + `opacity`，选择/`Esc` 后快速退场，连续开关从当前值打断反向 | `0ms` 即时显隐 | 已实现（`ui/design/components/SelectControl.tsx` 守卫 `reduceMotion()`） |
-| 成就详情 `368px` 抽屉 | 偶发 | `220ms` 进 / `150ms` 出 | `createMotion`：`translateX(28px -> 0)` + `opacity`（`MOTION_DRAWER_ENTER_MS/EXIT_MS`），连点/`Esc` 从当前值打断反向；遮罩 `opacity` 同步 | `0ms` 即时显隐 | 已实现（`AchievementDrawer` 守卫 `reduceMotion()`） |
-| `DisclosureSection` / 就地展开（更换目录、多阶段成就） | 偶发 | 临界阻尼弹簧 | `Collapsible(reveal, revealSpring = SPRING_DISCLOSURE {420, 41, 1})` 高度弹开并推动下方内容，零回弹；多阶段成就与游戏目录更换共用 | `0ms` 即时跳变 | 已实现（`DisclosureSection` / `GamePage` / `AchievementsPage` 守卫 `reduceMotion()`） |
-| 祈愿 4 卡池拖拽排序 | 偶发 | 跟手 1:1 / 临界阻尼让位 | `pan={{ x, y }}` + `PanResponder` 抓哪跟哪不跳中心；跨中线兄弟卡 `SPRING_DISCLOSURE` 让位；松手 `SPRING_DRAG_SETTLE {360, 35, 1}` 携带初速 `velocity` 顺滑收敛；键盘 `← / →` 保持 `0ms` | `0ms` 直接落位 | 已实现（`WishesPage` 守卫 `reduceMotion()`） |
-| `Toast` 非对称退场 | 偶发 | `180ms` 进 / `140ms` 出 | `createMotion`：`opacity` + `translateY(8px -> 0)` + `scale(0.97 -> 1)` 入场，`MOTION_TOAST_EXIT_MS = 140ms` 快速退场，可中断反向 | `0ms` 即时显隐 | 已实现（`ToastStack` 守卫 `reduceMotion()`） |
-| 长任务 / 抓取 / 下载进度反馈 | 持续状态 | 明确进度语义 | `progress_bar` 宽度按真实进度更新（`linear`）或简洁状态文案内联更新，不使用全屏闪烁动效 | 静态文本与确定条直显 | 静态宽度直显，无过渡动画 |
-
----
-
-## 08 AI 编写、评审核验分工与验证闭环（Rules for Agents）
-
-| 规则 | 要求（✓ DO / × DON'T） | 把关层级 |
-|---|---|---|
-| 颜色单源 | 只使用 [ui/design/tokens.ts](ui/design/tokens.ts) 的 `p()` 语义令牌；禁止在业务 TSX 硬编码十六进制/`rgb()`/`hsl()` 颜色（`ui/design/tokens.ts` 的调色板定义除外） | `scripts/check-static.ps1` 自动门禁 |
-| 间距与圆角 | 间距/内边距严格走 `4px` 网格（`0/1/2` 仅边线/微调）；容器圆角 ≤ `6px`（仅 `2/4/6` 常量与 `2/6` 字面量）；胶囊 `999` 仅限 `ui/design/components/` 共享原语 | `scripts/check-static.ps1` 自动门禁（拦截非 4px 间距、超 6px 圆角与共享原语外胶囊）+ 截图审校 |
-| 选中态 | 选中只用 `navActiveBg` / `navActiveInk` 表面表达；禁止前缘竖条/单侧边框；声明 `selected` 无障碍状态 | 代码评审 + 截图审校 |
-| 字号与排版原语 | 只使用 `30 / 20 / 16 / 14 / 13 / 12 / 11px` 7 档字号常量；数字与统计列使用 `fontVariant: ["tabular-nums"]`，中文不用负字距 | `scripts/check-static.ps1` 自动门禁（TSX 字号白名单与伪图标）+ 代码评审（等宽数字与字距） |
-| 键盘与模态安全 | 所有按钮复用 `Button` / `IconButton` 等共享原语；高危弹窗复用 `ConfirmDialog`，内容弹窗复用 `ContentDialog` / `ModalDialog`；`Enter`/`Esc` 默认取消并归还焦点 | `scripts/check-static.ps1` 自动门禁（禁业务 TSX 直接 `AlertDialog` / `Dialog`）+ [.windows/*.test.tsx](.windows) Windows 键盘合同测试 |
-| 对比度与非文本可见性 | 双主题文本/徽标 WCAG AA ≥ `4.5:1`，焦点环/开关/进度/状态点 WCAG 1.4.11 ≥ `3.0:1` | `ui/design/tokens.ts` 调色板审校 + 双主题真实截图 |
-| 视口、防拉伸与限宽 | 弹性节点加 `flex: 1, minWidth: 0` / `flexWrap: "wrap"`；一级内容走 3 档居中 `CONTENT_*_MAX_WIDTH`（`1120/1440/1600`），覆盖 `760×600` 最小窗口、`1040×720` 中间测试视口与 `1920×1280` 默认宽屏；按钮不横向撑满行，输入框按语义限宽；玩家文案无内部技术词 | `App.test.tsx` 多宽窄/双主题断言 + `.windows/*.test.tsx`（含宽屏限宽契约）+ 真实截图 |
-| 防错原语与渐进披露 | 主/危险按钮使用 `Button variant` / `ConfirmDialog destructive`；明细/日历/历史列表默认折叠（`DisclosureSection`）；空闲态不渲染占位横幅；列表条目遵守 3 级字号层级 | `scripts/check-static.ps1` 自动门禁 + 代码评审 + 截图审校 |
-| 零注释性文案 | 禁止复述型副标题、控件说明书、实现细节泄露与说教型空态；空态只保留简洁原因 + 唯一主 CTA；`ConfirmDialog.description` 仅限高危后果/数据保留说明；`crates/workbench` 桥接用户文案同步遵守 | `scripts/check-static.ps1` 零豁免文案门禁（含 `-SelfTest` 正反用例）+ `App.test.tsx` 技术词检查 + Design Review 必检项 |
-| 动效与频率闸门 | 编码前更新 Motion Inventory 并过频率闸门；禁键盘/高频动画、禁 `ease-in`、禁 `scale(0)`、常规 `< 300ms`、尊重 `reduceMotion()` | [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 评审与清单检查 + 真实截图/交互验证 |
-| UX 五态与视觉审校 | 单屏主按钮 ≤ 1；五态完整无假零值/无重复状态行；运行 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 导出真实渲染图并逐张审校 | 人工 / 评审检查 + `./scripts/capture-ui.ps1 -Seeded`（注入隔离夹具数据后按 `1920×1280` 输出浅/深双主题两视图截图） |
-
-### 四步组件与页面核验闭环
-
-每次涉及 `ui/` 或 `ui/design/` 联动 `crates/workbench/src/` 原生桥接的界面改动，均须走完以下核验闭环（仅跑无头单测不能证明视觉排版正确；完整快检与合并前全量验收命令见 [AGENTS.md](AGENTS.md)）：
-
-1. **静态门禁**：`./scripts/check-static.ps1`（零豁免拦截 TSX 颜色/字号/间距/圆角/伪图标逃逸、业务 TSX 直接 `AlertDialog`/`Dialog`、注释性/实现泄露玩家文案、架构分层与文档断链；离线自测 `./scripts/check-static.ps1 -SelfTest` 覆盖正反用例）。
-2. **类型与桥接单测**：`nsh check` 与 `cargo test --locked --workspace --lib`（Rust/TSX 类型检查、`genshin-go/native` 桥接投影、核心领域与夹具契约）。
-3. **TSX 交互契约**：`nsh test` 与 `.windows/*.test.tsx`（覆盖 `760×600` 最小窗口、`1040×720` 中间测试视口、`1920×1280` 默认宽屏、双主题、键盘默认取消/焦点归还、玩家文案与 `testId` 稳定性；所有测试使用隔离 `GENSHIN_GO_DATA_DIR` / `APPDATA`）。
-4. **真机宽屏双主题有数据截图与清单收口**：`./scripts/capture-ui.ps1 -Seeded -Page <page>` 输出 `<page>-light.png`、`<page>-dark.png` 两张 `1920×1280` 截图（双主题；脚本校验截图比例、纯黑帧、页面限宽/居中与浅/深主题亮度关系；涉及侧栏收起、错误/降级或交互后状态时另行截图核验），对照本文档逐组执行 [nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 的 `Accessibility checklist`、`Finishing checklist`、`Design review checklist` 与 `motion-gate` 检查。
+| 左侧主导航、一级下划线页签、筛选芯片与数据表切换 | 100+/天 | `0ms`（高频即时） | 无动效，直接切换 `NAV_ACTIVE_BG` / 选中表面；`PageTabs` 仅悬停浅底 `120ms` 且守卫 `reduceMotion()`；`FilterChip` / `DataTable` 选中与排序即时 | 即时切换 | `ui/design/components/{PageTabs,FilterChip,DataTable}.tsx` |
+| 键盘焦点移动、`Esc`/`Enter` 触发 | 键盘路径 | `0ms`（严禁动效） | 无动效，`FOCUS_RING` 即时绘制或关闭；键盘触发的 `ToggleSwitch` 与卡池 `←/→` 排序 `0ms` | 即时切换 | `ui/design/components/ToggleSwitch.tsx`、`ui/design/components/internal.ts`、`ui/wishes/WishesPage.tsx` |
+| 数据表格、祈愿与成就统计刷新 | 功能数据 | `0ms` | 无波浪重播或闪烁入场，数值变更直出 | 即时切换 | `ui/design/components/DataTable.tsx` 与各统计页 |
+| 按钮 / 导航项 / 列表行悬停 | 数十次/天 | `<= 120ms` 微反馈 | 背景过渡到 `*_HOVER_BG`（`MOTION_HOVER_MS = 120ms`），不放大卡片；侧栏导航保持 `0ms` | 即时切换 | `ui/design/components/{Button,Card,SelectableButton,IconButton}.tsx`、`ui/design/motion.ts` |
+| 主/次/危险/图标按钮按压反馈 | 数十次/天 | `120–160ms` | 整按钮 `scale(0.97)`（图标按钮 `0.95`），`MOTION_PRESS_MS = 120ms`，`transitionProperty` 含 `transform` | `scale(1.0)` 即时响应 | `ui/design/components/{Button,IconButton,AlertBanner}.tsx`、`ui/design/motion.ts` |
+| 侧栏展开 ↔ 仅图标收起（`212 ↔ 72px`） | 偶发 | 仅用户手动触发时过渡 | `AppShell.toggleSidebar()` 单次 `LayoutAnimation.configureNext`（`MOTION_LAYOUT_MS = 200ms` `easeInEaseOut`）；无视口自动折起 | `0ms` 即时跳变 | `ui/shell/AppShell.tsx`、`ui/design/motion.ts` |
+| 高危确认弹窗（`ConfirmDialog`） | 偶发 | `200ms` 进 / `150ms` 出 | `Dialog animation="none"` + `createMotion` 居中 `scale(0.96) -> 1.0` + `opacity`（`MOTION_DIALOG_ENTER_MS/EXIT_MS`），中途可打断反向；`ContentDialog` / `ModalDialog` 同源 | `0ms` 即时显隐 | `ui/design/components/{MotionDialog,ConfirmDialog,ContentDialog,ModalDialog}.tsx`、`ui/design/motion.ts` |
+| Tooltip / Popover / 菜单浮层 | 偶发 | `160ms` 进 / `120ms` 出 | Tooltip 首次延迟 `150ms`、原生 `300ms` 同组宽限；共享 `Popover` 基于 `Overlay` 从触发源锚点 `6px + scale(0.96)` + `opacity` 进出；`SelectControl` / `DisclosureSection` 箭头旋转 | `0ms` 显隐 | `ui/design/components/{Popover,Tooltip,SelectControl,DisclosureSection}.tsx`、`ui/design/motion.ts` |
+| `SelectControl` 下拉菜单 | 偶发 | `160ms` 进 / `120ms` 出 | `Overlay` + `createMotion`：锚定触发源 `6px` 位移 + `scale(0.96) -> 1` + `opacity`，选择/`Esc` 后快速退场，连续开关从当前值打断反向 | `0ms` 即时显隐 | `ui/design/components/SelectControl.tsx`、`ui/design/motion.ts` |
+| 成就详情 `368px` 抽屉 | 偶发 | `220ms` 进 / `150ms` 出 | `createMotion`：`translateX(28px -> 0)` + `opacity`（`MOTION_DRAWER_ENTER_MS/EXIT_MS`），连点/`Esc` 从当前值打断反向；遮罩 `opacity` 同步 | `0ms` 即时显隐 | `ui/achievements/parts.tsx`（`AchievementDrawer`）、`ui/design/motion.ts` |
+| `DisclosureSection` / 就地展开（更换目录、多阶段成就） | 偶发 | 临界阻尼弹簧 | `Collapsible(reveal, revealSpring = SPRING_DISCLOSURE)` 高度弹开并推动下方内容，零回弹；多阶段成就与游戏目录更换共用 | `0ms` 即时跳变 | `ui/design/components/DisclosureSection.tsx`、`ui/game/GamePage.tsx`、`ui/achievements/` |
+| 祈愿 4 卡池拖拽排序 | 偶发 | 跟手 1:1 / 临界阻尼让位 | `pan={{ x, y }}` + `PanResponder` 抓哪跟哪不跳中心；跨中线兄弟卡 `SPRING_DISCLOSURE` 让位；松手 `SPRING_DRAG_SETTLE` 携带初速 `velocity` 顺滑收敛；键盘 `← / →` 保持 `0ms` | `0ms` 直接落位 | `ui/wishes/WishesPage.tsx`、`ui/design/motion.ts` |
+| `Toast` 非对称退场 | 偶发 | `180ms` 进 / `140ms` 出 | `createMotion`：`opacity` + `translateY(8px -> 0)` + `scale(0.97 -> 1)` 入场，`MOTION_TOAST_EXIT_MS = 140ms` 快速退场，可中断反向 | `0ms` 即时显隐 | `ui/design/components/Toast.tsx`、`ui/design/motion.ts` |
+| 长任务 / 抓取 / 下载进度反馈 | 持续状态 | 明确进度语义 | `progress_bar` 宽度按真实进度更新（`linear`）或简洁状态文案内联更新，不使用全屏闪烁动效 | 静态文本与确定条直显 | `ui/design/components/{ProgressBar,LoadingNote}.tsx` |
 
 ---
 
