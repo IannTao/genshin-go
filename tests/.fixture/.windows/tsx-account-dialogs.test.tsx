@@ -72,6 +72,7 @@ test("TSX account history deletion keeps the keyboard contract in a real Windows
     app.shows("id:account-active-uid >> text:UID 1987654321"),
   );
   await openHistoryDialog();
+  expect(app.texts()).toContain("清除记录");
   expect(app.texts()).toContain("删除 UID 1987654321 的历史记录？");
 
   await verifyDialogKeyboardContract(

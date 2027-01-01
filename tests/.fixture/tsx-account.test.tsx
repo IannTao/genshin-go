@@ -454,6 +454,7 @@ test(
 
     await app.press("id:account-clear-history-uid-123456789");
     expect(app.shows("id:profile-history-delete-dialog")).toBe(true);
+    expect(app.texts()).toContain("清除记录");
     expect(app.texts()).toContain("删除 UID 123456789 的历史记录？");
     expect(app.texts()).toContain(
       "将清除 UID 123456789 在本机保存的祈愿、成就、已拥有角色、背包快照、养成计划与圣遗物预设。该 UID 的数据空间、其他 UID 的记录和米游社授权会保留。",
