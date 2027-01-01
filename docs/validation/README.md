@@ -1,0 +1,12 @@
+# 历史验证与评估记录（仅作历史证据）
+
+本目录保存一次性评估报告、实测数据与各 Issue 的实机验证记录，**仅作历史证据与追溯依据，不作为 agent 规则源**，也不属于默认规则阅读路径。
+
+- 现行协作与工程规则：[AGENTS.md](../../AGENTS.md)、[CODING_STANDARDS.md](../../CODING_STANDARDS.md)、[DESIGN.md](../../DESIGN.md)、[GLOSSARY.md](../../GLOSSARY.md)
+- 架构与护栏权威文档：[docs/architecture/README.md](../architecture/README.md)、[docs/adr/](../adr/)
+- 本目录历史文档的结论与路径可能已过期，发现冲突时以现行权威文档与仓库门禁为准。
+
+## 迁入记录（Issue #350）
+
+- [clippy-max-fn-params-bools.md](clippy-max-fn-params-bools.md)：原 `docs/agents/` 的一次性 Clippy 评估报告，结论已收敛到 `CODING_STANDARDS.md`。
+- [skill-fit-ohmyrust.md](skill-fit-ohmyrust.md)：原 `docs/agents/` 的外部 skill 适配评估报告，含 `skills-lock.json` 过期陈述勘误。

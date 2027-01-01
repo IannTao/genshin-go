@@ -1,5 +1,8 @@
 # Rust 工程类 Skill 适配评估报告：ohmyrust（Genshin-Go）
 
+> **状态**：一次性评估报告（历史证据），Issue #350 自 `docs/agents/` 迁入 `docs/validation/`；仅作历史证据与追溯，不作为 agent 规则源；现行结论见 [CODING_STANDARDS.md](../../CODING_STANDARDS.md)。
+> **过期事实勘误（2027-01-01）**：当前仓库未跟踪 `skills-lock.json`；下文关于该锁文件锁定 `nsh` / `nsh-design-guides` 的陈述为评估当时情况，已过期。项目内 skill 以 `.agents/skills/` 为准。
+>
 > **评估范围**：GitHub 仓库 `agnogad/ohmyrust`（HEAD `cef2cfad`，2026-12-06；`package.json` v0.1.0；MIT）。它只提供 **1 个 skill**（`skills/ohmyrust/`），外加 7 篇 `references/`、6 个零依赖 Node 脚本、5 份 `assets/` 模板与 1 个跨 agent 安装器。
 > **评估基线**：Genshin-Go Windows 桌面工作台（Rust workspace + NSH），`AGENTS.md`、`CODING_STANDARDS.md`、`scripts/check-windows.ps1`、`scripts/check-static.ps1`、根 `Cargo.toml` 的 `[workspace.lints]`，以及 `.agents/skills/` 现有五个 skill。
 > **核查方式**：已完整拉取仓库并逐字通读 `README.md`、`SKILL.md`、全部 7 篇 reference、全部 6 个脚本与 5 份 assets；并在本机对本仓库真实执行了一次只读的 `audit`（未安装、未写入、未改动任何文件），以实测数据核对规则命中质量。
@@ -57,7 +60,7 @@
 | 11 | `references/crate-stack.md` | **不适合** | `anomalyco/rune` 是 NSH 的替代方案；`axum` / `thiserror 2` 与仓库现状（`reqwest 0.13`、`thiserror 1.0.36`、无 `axum`）不一致，只制造换栈冲动 | 不引入 |
 | 12 | `references/porting-to-rust.md`（`fast-anything` / `rust-anything`） | **不适合** | 本项目已是 Rust，没有待迁移的非 Rust 主体；两个工具都要全局 npm/cargo 安装 | 不引入 |
 | 13 | `references/project-templates.md` | **不适合** | 全新项目 blueprint（CLI / lib / Axum service / workspace / rune GUI），与现存 workspace 无关 | 不引入 |
-| 14 | `bin/install.js` | **不适合** | 默认写全局 `~/.config/opencode/skills/ohmyrust`，绕过本仓库 `.agents/skills/` + `skills-lock.json` 的版本锁定；`--project` 则新增第六个 skill 目录 | 不使用 |
+| 14 | `bin/install.js` | **不适合** | 默认写全局 `~/.config/opencode/skills/ohmyrust`，绕过本仓库 `.agents/skills/` + `skills-lock.json` 的版本锁定（`skills-lock.json` 当前未跟踪，见文首勘误）；`--project` 则新增第六个 skill 目录 | 不使用 |
 
 **统计**：14 个能力块中，不适合 8 项、部分适合 4 项（`doctor`、`audit`、`build-and-cache`、`idiomatic-and-lints`）、适合 2 项（`clean` 的做法、`agent-pitfalls` 的纪律，且都只在改写后可用）；**可直接放进 `.agents/skills/` 的整包 skill 为 0 个**。
 
@@ -73,7 +76,7 @@
   2. 无条件写 `deny.toml`、`justfile`（若不存在），并 `.ohmyrust/project.json`。其中 `justfile` 的 `test` recipe 用了 POSIX `if [ -f src/lib.rs ] || grep -qE ...`，**在 Windows 上 `just test` 直接失败**（本仓库脚本约定是 PowerShell 7.2）。
   3. `--ci github` 写的是 `runs-on: ubuntu-latest` 的通用 CI；本仓库是 `windows-latest` + 安装 NSH 的专用工作流，多一个 Ubuntu job 只会在 `windows-sys` / `pktmon` / `nsh` 上红。
   4. `--linker mold|lld` 写 `.cargo/config.toml` 的 `linker = "clang"` + `-fuse-ld=...`，目标三元组默认取宿主，Windows MSVC 工具链下无效且可能直接断构建。
-- **installer** 的默认目标是**全局目录**。本仓库的约定是「项目内 `.agents/skills/` 为唯一来源，上游同步的 skill 用 `skills-lock.json` 锁定 `source` / `commit` / `computedHash`」（目前只锁了 `nsh` 与 `nsh-design-guides`，`ui-review` 这类手写 skill 不入锁）。全局安装会让 worker 在本仓库里读到一份不受 `git` 管理、不受评审的规则副本。
+- **installer** 的默认目标是**全局目录**。本仓库的约定是「项目内 `.agents/skills/` 为唯一来源，上游同步的 skill 用 `skills-lock.json` 锁定 `source` / `commit` / `computedHash`」（目前只锁了 `nsh` 与 `nsh-design-guides`，`ui-review` 这类手写 skill 不入锁）。**2027-01-01 勘误：当前仓库未跟踪 `skills-lock.json`，上述锁文件陈述为评估当时情况，已过期。** 全局安装会让 worker 在本仓库里读到一份不受 `git` 管理、不受评审的规则副本。
 
 ### 4.2 体检与门禁：`doctor`、`audit`、`gate`、`clean`
 
@@ -153,7 +156,7 @@
 | `scripts/check-windows.ps1` + `check-static.ps1` | `gate.mjs` + `audit.mjs` | **子集**：gate 是验收脚本的弱化版；audit 是唯一补充，但误报率 100% |
 | `AGENTS.md`「验证」章节 | `SKILL.md` 的 gate / doctor | **权威冲突**：`AGENTS.md` 已指定 `check-windows.ps1` 为唯一全量入口，不得出现第二个「门禁通过」定义 |
 | `.github/workflows/windows.yml` | `references/build-and-cache.md` 的 CI 段 | **正互补（唯一）**：现无缓存步骤 |
-| `skills-lock.json`（v2：`source`/`commit`/`computedHash`） | `bin/install.js` 的全局安装 | **冲突**：全局拷贝不受锁文件约束 |
+| `skills-lock.json`（v2：`source`/`commit`/`computedHash`；当前仓库未跟踪，见文首勘误） | `bin/install.js` 的全局安装 | **冲突**：全局拷贝不受项目内 `.agents/skills/` 约束 |
 
 ---
 
@@ -200,7 +203,7 @@
 | `gate.mjs` | 跳过 `nsh check` / `nsh test` / 夹具测试 / 零宽与链接检查，却仍报 `pass` |
 | `clean.mjs` 作为 skill 能力 | 做法保留（优先 1），脚本不装；`target` 统计用 PowerShell 一行即可 |
 | `doctor.mjs` | 20 个可选工具探测在本机几乎全缺，长期 `degraded` 噪音 |
-| `bin/install.js` | 全局安装绕过 `skills-lock.json` 与仓库评审 |
+| `bin/install.js` | 全局安装绕过仓库 `.agents/skills/` 与评审（原文所述 `skills-lock.json` 当前未跟踪） |
 | `references/crate-stack.md` | `anomalyco/rune` 与 NSH 冲突；`thiserror 2` / `axum` 与仓库现状不一致 |
 | `references/fast-iteration.md` | `blaze` 不支持 Windows，`relax` 仅 Linux/macOS，`cranelift` 需 nightly |
 | `references/porting-to-rust.md`（`fast-anything` / `rust-anything`） | 已是 Rust 项目；且需全局 npm 安装 |

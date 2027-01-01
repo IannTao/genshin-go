@@ -198,6 +198,23 @@ function Get-NativeContractValueViolations {
     return $found
 }
 
+function Get-DuplicateAdrNumbers([string[]]$FileNames) {
+    $groups = @{}
+    foreach ($name in $FileNames) {
+        if ($name -notmatch '^(?:ADR-)?(\d{4})-[^.]+\.md$') { continue }
+        $number = [int]$Matches[1]
+        if (-not $groups.ContainsKey($number)) { $groups[$number] = [Collections.Generic.List[string]]::new() }
+        $groups[$number].Add($name)
+    }
+    $duplicates = [Collections.Generic.List[string]]::new()
+    foreach ($number in ($groups.Keys | Sort-Object)) {
+        if ($groups[$number].Count -gt 1) {
+            $duplicates.Add(('{0:D4}: {1}' -f $number, (($groups[$number] | Sort-Object) -join ', ')))
+        }
+    }
+    return $duplicates
+}
+
 function Get-ArchitectureViolations([string]$root) {
     $violations = [Collections.Generic.List[string]]::new()
     $fileMap = Get-RepoFileMap $root
@@ -734,6 +751,13 @@ function Get-ArchitectureViolations([string]$root) {
             Add-Violation $violations '总览' $requiredDoc 0 '缺少架构/协作权威文档' '恢复该文档并保持 docs/architecture/README.md 的索引有效'
         }
     }
+    $adrDir = Join-Path $root 'docs/adr'
+    if (Test-Path -LiteralPath $adrDir -PathType Container) {
+        $adrNames = @(Get-ChildItem -LiteralPath $adrDir -File -Filter '*.md' | ForEach-Object { $_.Name })
+        foreach ($duplicate in @(Get-DuplicateAdrNumbers -FileNames $adrNames)) {
+            Add-Violation $violations '总览' 'docs/adr' 0 "ADR 编号重复（$duplicate）" '保持每个 ADR 编号全局唯一；新 ADR 取下一个未占用四位数并沿用 0016-... 或 ADR-XXXX-... 命名'
+        }
+    }
     $agents = Read-Utf8Text (Join-Path $root 'AGENTS.md')
     if ($null -eq $agents) {
         Add-Violation $violations '总览' 'AGENTS.md' 0 '缺少仓库协作指引' '恢复 AGENTS.md 并指向 docs/architecture/README.md'
@@ -819,6 +843,14 @@ const OLD_UA: &str = "okhttp/4.9.3";
         if ($nativeClean.Count -ne 0) { throw '架构护栏自测失败：干净契约方法被误报' }
         if ((Get-ImplMethodCount "impl NativeProfile {`n    pub(crate) fn a() {}`n    pub fn b() {}`n}`n" 'impl NativeProfile {') -ne 2) {
             throw '架构护栏自测失败：impl 方法计数错误'
+        }
+        $adrDuplicate = @(Get-DuplicateAdrNumbers -FileNames @('0005-a.md', 'ADR-0005-b.md', '0016-c.md'))
+        if ($adrDuplicate.Count -ne 1 -or -not $adrDuplicate[0].StartsWith('0005:')) {
+            throw "架构护栏自测失败：重复 ADR 编号未命中（实际 $($adrDuplicate -join '; ')）"
+        }
+        $adrUnique = @(Get-DuplicateAdrNumbers -FileNames @('0001-a.md', 'ADR-0005-b.md', '0016-c.md'))
+        if ($adrUnique.Count -ne 0) {
+            throw '架构护栏自测失败：唯一 ADR 编号被误报'
         }
         Write-Host '架构护栏离线自测通过（C1-C8 规则与 helper 正反用例）'
         exit 0

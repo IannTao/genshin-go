@@ -94,4 +94,8 @@ node docs/design/tools/bundle-inline.mjs docs/design/sample-home.html <output.ht
 | [plugins-uiux-review-v1.html](./archive/plugins-uiux-review-v1.html) | 插件管理诊断与对比 v1 |
 | [plugins-uiux-review-v2.html](./archive/plugins-uiux-review-v2.html) | 插件管理对比预览 v2 |
 
+## 阶段性审计证据
+
+- [filter-toolbar-audit.md](./filter-toolbar-audit.md)：`#330` 筛选 / 工具栏迁移的阶段性审计矩阵与批次记录，**仅作阶段性证据与追踪依据，不作为 agent 默认规则源**；现行 UI 规范与门禁以 [DESIGN.md](../../DESIGN.md) 与 `scripts/check-static.ps1` 为准。
+
 > 规范与验收标准仍以仓库根目录 [DESIGN.md](../../DESIGN.md) 为唯一权威；本目录仅作设计过程与视觉参考存档。
