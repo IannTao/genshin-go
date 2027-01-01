@@ -8,9 +8,10 @@
     zero-allowlist gates. Each violation names the owning architecture document
     and the fix direction. Also validates that docs/architecture/README.md links
     every required authority document via reachable relative links, keeps the
-    C1-C9 matrix and script fix pointers, and that AGENTS.md keeps minimal
-    navigation pointers within line/byte caps. Called from scripts/check-static.ps1
-    and therefore from scripts/check-windows.ps1.
+    C1-C9 matrix and script fix pointers, that AGENTS.md keeps minimal
+    navigation pointers within line/byte caps, and that DESIGN.md is the single
+    UI/UX authority-order definition with one design-flow entry skill. Called from
+    scripts/check-static.ps1 and therefore from scripts/check-windows.ps1.
 
     C1 icon pipeline       docs/architecture/icon-pipeline.md
     C2 reactive bridge     docs/architecture/reactive-bridge.md
@@ -259,6 +260,101 @@ function Get-AgentGuideViolations {
         Add-Violation $violations '总览' '.agents/skills/README.md' 0 '缺少项目技能索引' '恢复 .agents/skills/README.md 并补充 docs/architecture/README.md 指针'
     } elseif (-not $skillsReadme.Contains('docs/architecture/README.md')) {
         Add-Violation $violations '总览' '.agents/skills/README.md' 0 '技能索引缺少架构总览指针' '在 .agents/skills/README.md 链接 docs/architecture/README.md 与 reviewer-checklist.md'
+    }
+    return $violations
+}
+
+function Get-LineNumberAt([string]$Text, [int]$Index) {
+    if ($Index -le 0) { return 1 }
+    return (($Text.Substring(0, $Index) -split "`n").Count)
+}
+
+function Get-UiAuthorityViolations {
+    param([string]$Root)
+    $violations = [Collections.Generic.List[string]]::new()
+    $canonicalRel = 'DESIGN.md'
+    $canonical = Read-Utf8Text (Join-Path $Root $canonicalRel)
+    if ($null -eq $canonical) {
+        Add-Violation $violations 'UI 权威' $canonicalRel 0 '缺少单一 UI/UX 权威顺序定义所在文档' '保持 DESIGN.md「权威来源与冲突仲裁」为全仓唯一权威顺序定义，其他文档/技能只引用该节'
+    } else {
+        foreach ($needle in @(
+                '本仓库 UI/UX 权威顺序只在本节定义', 'owner 最新拍板', 'ui/design/tokens.ts', 'GLOSSARY.md',
+                'nsh-design-guides', 'references/motion-gate.md', 'ui-design-workflow'
+            )) {
+            if (-not $canonical.Contains($needle)) {
+                Add-Violation $violations 'UI 权威' $canonicalRel 0 "DESIGN.md 缺少单一权威顺序要素：$needle" '在 DESIGN.md「权威来源与冲突仲裁」保留 owner 决策 → DESIGN.md/tokens.ts/GLOSSARY.md → nsh-design-guides（含 motion-gate）→ ui-design-workflow 的唯一顺序定义'
+            }
+        }
+    }
+
+    $requiredDocs = @(
+        '.agents/skills/README.md',
+        '.agents/skills/ui-design-workflow/SKILL.md',
+        '.agents/skills/ui-design-workflow/references/html-preview.md',
+        '.agents/skills/ui-design-workflow/references/handoff-acceptance.md',
+        '.agents/skills/genshin-go-ui-rules/SKILL.md',
+        '.agents/skills/nsh-design-guides/SKILL.md',
+        '.agents/skills/nsh-design-guides/references/motion-gate.md',
+        '.agents/skills/nsh-design-guides/references/design-guides.md',
+        'docs/design/README.md'
+    )
+    foreach ($doc in $requiredDocs) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Root $doc) -PathType Leaf)) {
+            Add-Violation $violations 'UI 权威' $doc 0 '缺少必需的 UI 规范/流程/归档文档' '恢复该文档并保持 .agents/skills/README.md 与 docs/design/README.md 的索引有效'
+        }
+    }
+    foreach ($oldSkill in @('uiux-design-method', 'uiux-page-audit', 'uiux-html-preview', 'uiux-handoff-acceptance')) {
+        $oldPath = ".agents/skills/$oldSkill/SKILL.md"
+        if (Test-Path -LiteralPath (Join-Path $Root $oldPath) -PathType Leaf) {
+            Add-Violation $violations 'UI 权威' $oldPath 0 "旧设计 skill 目录不应恢复：$oldSkill" '设计流程保持单一入口 ui-design-workflow，阶段细节放其 references/ 下'
+        }
+    }
+
+    $scoped = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($single in @('AGENTS.md', 'README.md', '.agents/skills/README.md', 'docs/architecture/README.md', 'docs/design/README.md')) {
+        $full = Join-Path $Root $single
+        if (Test-Path -LiteralPath $full -PathType Leaf) { $scoped.Add($full) | Out-Null }
+    }
+    $agentsSkills = Join-Path $Root '.agents/skills'
+    if (Test-Path -LiteralPath $agentsSkills -PathType Container) {
+        foreach ($skillDir in @(Get-ChildItem -LiteralPath $agentsSkills -Directory)) {
+            $skillMd = Join-Path $skillDir.FullName 'SKILL.md'
+            if (Test-Path -LiteralPath $skillMd -PathType Leaf) { $scoped.Add($skillMd) | Out-Null }
+        }
+        $workflowRefs = Join-Path $agentsSkills 'ui-design-workflow/references'
+        if (Test-Path -LiteralPath $workflowRefs -PathType Container) {
+            foreach ($file in @(Get-ChildItem -LiteralPath $workflowRefs -File -Filter '*.md')) { $scoped.Add($file.FullName) | Out-Null }
+        }
+    }
+    $agentsDocs = Join-Path $Root 'docs/agents'
+    if (Test-Path -LiteralPath $agentsDocs -PathType Container) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $agentsDocs -Recurse -File -Filter '*.md')) { $scoped.Add($file.FullName) | Out-Null }
+    }
+
+    $forbiddenLiterals = @(
+        'uiux-design-method', 'uiux-page-audit', 'uiux-html-preview', 'uiux-handoff-acceptance',
+        'sole UI/UX', 'Sole UI', 'sole normative UI',
+        '唯一 UI 规范', '唯一权威', '唯一权威仍是', '唯一权威的跨页',
+        '设计方法总入口', 'UI/UX 设计方法总入口', '**总入口**',
+        'owner 最新拍板', '## 轻量公共底座与页内审阅工具'
+    )
+    $canonicalFull = [IO.Path]::GetFullPath((Join-Path $Root $canonicalRel))
+    foreach ($file in $scoped) {
+        $full = [IO.Path]::GetFullPath($file)
+        if ($full.Equals($canonicalFull, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
+        $text = Read-Utf8Text $full
+        if ($null -eq $text) { continue }
+        $rel = [IO.Path]::GetRelativePath($Root, $full).Replace('\', '/')
+        foreach ($needle in $forbiddenLiterals) {
+            $index = $text.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase)
+            if ($index -ge 0) {
+                Add-Violation $violations 'UI 权威' $rel (Get-LineNumberAt $text $index) "出现与单一权威/单一流程入口冲突的声明或旧入口：$needle" '删除第二套权威顺序/总入口/旧 skill 引用，改为指向 DESIGN.md「权威来源与冲突仲裁」与 ui-design-workflow'
+            }
+        }
+        foreach ($match in [regex]::Matches($text, '(?im)^#{1,4}\s*(?:权威与优先级|权威与分工|权威顺序|Authority\s*&\s*Precedence)\s*$')) {
+            Add-Violation $violations 'UI 权威' $rel (Get-LineNumberAt $text $match.Index) "出现第二处权威顺序/分工定义标题：$($match.Value.Trim())" '删除该节，改为引用 DESIGN.md「权威来源与冲突仲裁」'
+        }
     }
     return $violations
 }
@@ -839,6 +935,9 @@ function Get-ArchitectureViolations([string]$root) {
     foreach ($guideViolation in @(Get-AgentGuideViolations -Root $root)) {
         $violations.Add($guideViolation)
     }
+    foreach ($authorityViolation in @(Get-UiAuthorityViolations -Root $root)) {
+        $violations.Add($authorityViolation)
+    }
     $adrDir = Join-Path $root 'docs/adr'
     if (Test-Path -LiteralPath $adrDir -PathType Container) {
         $adrNames = @(Get-ChildItem -LiteralPath $adrDir -File -Filter '*.md' | ForEach-Object { $_.Name })
@@ -999,6 +1098,74 @@ const OLD_UA: &str = "okhttp/4.9.3";
         }
         Set-Content -LiteralPath $agentsPath -Encoding UTF8 -Value $agentsClean
 
+        $uiRoot = Join-Path $temp 'ui-authority'
+        $uiRequired = @(
+            '.agents/skills/README.md',
+            '.agents/skills/ui-design-workflow/SKILL.md',
+            '.agents/skills/ui-design-workflow/references/html-preview.md',
+            '.agents/skills/ui-design-workflow/references/handoff-acceptance.md',
+            '.agents/skills/genshin-go-ui-rules/SKILL.md',
+            '.agents/skills/nsh-design-guides/SKILL.md',
+            '.agents/skills/nsh-design-guides/references/motion-gate.md',
+            '.agents/skills/nsh-design-guides/references/design-guides.md',
+            'docs/design/README.md'
+        )
+        foreach ($doc in $uiRequired) {
+            $full = Join-Path $uiRoot $doc
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $full) | Out-Null
+            Set-Content -LiteralPath $full -Encoding UTF8 -Value '# stub'
+        }
+        Set-Content -LiteralPath (Join-Path $uiRoot 'AGENTS.md') -Encoding UTF8 -Value '# agents'
+        Set-Content -LiteralPath (Join-Path $uiRoot 'README.md') -Encoding UTF8 -Value '# readme'
+        $archDir = Join-Path $uiRoot 'docs/architecture'
+        New-Item -ItemType Directory -Force -Path $archDir | Out-Null
+        Set-Content -LiteralPath (Join-Path $archDir 'README.md') -Encoding UTF8 -Value '# arch'
+        $designClean = @(
+            '# DESIGN',
+            '## 权威来源与冲突仲裁',
+            '本仓库 UI/UX 权威顺序只在本节定义。',
+            '1. owner 最新拍板',
+            '2. DESIGN.md ui/design/tokens.ts GLOSSARY.md',
+            '3. nsh-design-guides references/motion-gate.md',
+            '4. ui-design-workflow'
+        ) -join "`n"
+        Set-Content -LiteralPath (Join-Path $uiRoot 'DESIGN.md') -Encoding UTF8 -Value $designClean
+        $uiClean = @(Get-UiAuthorityViolations -Root $uiRoot)
+        if ($uiClean.Count -ne 0) {
+            throw "架构护栏自测失败：UI 权威单一来源合规样例被误报（$($uiClean -join '; ')）"
+        }
+
+        $uiFlowPath = Join-Path $uiRoot '.agents/skills/ui-design-workflow/SKILL.md'
+        Set-Content -LiteralPath $uiFlowPath -Encoding UTF8 -Value "# stub`n## 权威顺序`nowner 最新拍板 -> DESIGN.md"
+        $uiSecondHits = @(Get-UiAuthorityViolations -Root $uiRoot) -join "`n"
+        if (-not $uiSecondHits.Contains('出现第二处权威顺序/分工定义标题') -or -not $uiSecondHits.Contains('出现与单一权威/单一流程入口冲突的声明或旧入口：owner 最新拍板')) {
+            throw '架构护栏自测失败：第二套权威声明未命中'
+        }
+        Set-Content -LiteralPath $uiFlowPath -Encoding UTF8 -Value '# stub'
+
+        $oldUiDir = Join-Path $uiRoot '.agents/skills/uiux-html-preview'
+        New-Item -ItemType Directory -Force -Path $oldUiDir | Out-Null
+        Set-Content -LiteralPath (Join-Path $oldUiDir 'SKILL.md') -Encoding UTF8 -Value '# old'
+        $uiOldHits = @(Get-UiAuthorityViolations -Root $uiRoot) -join "`n"
+        if (-not $uiOldHits.Contains('旧设计 skill 目录不应恢复：uiux-html-preview')) {
+            throw '架构护栏自测失败：旧设计 skill 目录未命中'
+        }
+        Remove-Item -LiteralPath $oldUiDir -Recurse -Force
+
+        $uiMotionPath = Join-Path $uiRoot '.agents/skills/nsh-design-guides/references/motion-gate.md'
+        Remove-Item -LiteralPath $uiMotionPath -Force
+        $uiMissingDocHits = @(Get-UiAuthorityViolations -Root $uiRoot) -join "`n"
+        if (-not $uiMissingDocHits.Contains('缺少必需的 UI 规范/流程/归档文档')) {
+            throw '架构护栏自测失败：缺 UI 规范/流程文档未命中'
+        }
+        Set-Content -LiteralPath $uiMotionPath -Encoding UTF8 -Value '# stub'
+
+        Set-Content -LiteralPath (Join-Path $uiRoot 'DESIGN.md') -Encoding UTF8 -Value '# DESIGN only'
+        $uiMissingCanonicalHits = @(Get-UiAuthorityViolations -Root $uiRoot) -join "`n"
+        if (-not $uiMissingCanonicalHits.Contains('缺少单一权威顺序要素')) {
+            throw '架构护栏自测失败：DESIGN 缺失单一权威顺序定义未命中'
+        }
+
         $adrDuplicate = @(Get-DuplicateAdrNumbers -FileNames @('0005-a.md', 'ADR-0005-b.md', '0016-c.md'))
         if ($adrDuplicate.Count -ne 1 -or -not $adrDuplicate[0].StartsWith('0005:')) {
             throw "架构护栏自测失败：重复 ADR 编号未命中（实际 $($adrDuplicate -join '; ')）"
@@ -1007,7 +1174,7 @@ const OLD_UA: &str = "okhttp/4.9.3";
         if ($adrUnique.Count -ne 0) {
             throw '架构护栏自测失败：唯一 ADR 编号被误报'
         }
-        Write-Host '架构护栏离线自测通过（C1-C8 规则、索引链接/最小指针、ADR 编号唯一性与 helper 正反用例）'
+        Write-Host '架构护栏离线自测通过（C1-C8 规则、索引链接/最小指针、UI 单一权威与流程入口、ADR 编号唯一性与 helper 正反用例）'
         exit 0
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }

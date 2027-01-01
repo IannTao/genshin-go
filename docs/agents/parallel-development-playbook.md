@@ -40,7 +40,7 @@
 ## 4. UI/UX 评审流水线
 
 - **分支完成即送审**：worker 完成实现、自检与真实截图后立刻向 UI/UX 负责人发送评审请求，不必等合并进 `main`；评审可与集成窗口并行。审阅 agent 按 [reviewer-checklist.md](reviewer-checklist.md) 与 [seam-review-checklist.md](seam-review-checklist.md) 先跑机械检查（`check-static` 含 `check-seams`/`check-dead-code` 与两者 `-SelfTest`），再审查判断性标准（第二份真相源、只测 helper、假 seam、缓存键遗漏 revision、bool 数据版本、删除测试与新 seam、单实现 dyn trait/纯透传重导出/全 UID 核心查询），发现新反模式先补规则再修票。
-- **设计稿与截图证据**：设计稿已纳入 `docs/design/` 作为唯一权威（规范与验收仍以 `DESIGN.md` 为准），UI 票必须读取对应 HTML 对照；关键状态截图矩阵见 `docs/design/screenshots/README.md`。评审请求固定包含 Issue 编号/链接、commit SHA、截图目录（`./scripts/capture-ui.ps1 -Seeded` 的默认浅/深主题 `1920×1280` 截图，以及关键状态 `active` / `empty` / `degraded` / `narrow` 的证据）、门禁摘要（`check-static`、受影响 `-Fast`/`.windows`/夹具测试、脚本自测的实际结果）。
+- **设计稿与截图证据**：设计稿已纳入 `docs/design/` 作为设计对照真源（规范与验收按 [DESIGN.md](../../DESIGN.md)「权威来源与冲突仲裁」执行），UI 票必须读取对应 HTML 对照；关键状态截图矩阵见 `docs/design/screenshots/README.md`。评审请求固定包含 Issue 编号/链接、commit SHA、截图目录（`./scripts/capture-ui.ps1 -Seeded` 的默认浅/深主题 `1920×1280` 截图，以及关键状态 `active` / `empty` / `degraded` / `narrow` 的证据）、门禁摘要（`check-static`、受影响 `-Fast`/`.windows`/夹具测试、脚本自测的实际结果）。
 - **硬阻断（必须修后才能合入）**：违反全站硬规则（`DESIGN.md`/共享原语/颜色单源/字号/间距/圆角/伪图标/文案红线）、对比度不达标、有图必显未满足、内容遮挡/截断、数据契约或交互语义错误。发现问题直接回退给该票 worker 修复。双主题对比断言可复用 `tests/.fixture/tsx-primitives-wave1.test.tsx` 的 `channelLuminance`/`contrastRatio`/`resolvedColor` 辅助与 `tests/.fixture/.windows/tsx-encyclopedia-redesign.test.tsx` 的深浅主题切换断言模式，不引入新依赖。
 - **非阻塞建议进统一 polish 池**：不影响硬规则与数据契约的视觉润色建议统一记录到 polish 池，由后续批量票集中处理，避免阻塞当前 Wave。
 - **评审额度不可用时**：协调者先完成自动化门禁与截图抽检，并在队列/交接记录中明确标注「待补审」及已抽检范围；额度恢复后优先补审，不要把补审拖到队列末段或直接跳过。

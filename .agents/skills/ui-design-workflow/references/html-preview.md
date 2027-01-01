@@ -1,22 +1,8 @@
----
-name: uiux-html-preview
-description: >-
-  Genshin-Go 高保真可交互 HTML 预览稿规范：基于 docs/design/shared/ 轻量公共底座（内置默认收起的
-  「审阅批注 & 轻调参」工具条），锁定内部 1920×1280 画布、浅/深双主题、适配宽度/100% 原始像素切换，
-  用 bundle-inline.mjs 打包单文件供聊天内嵌；区分大改版与小微调两档协作，定稿归档到 docs/design/。
-  用于编写或修改任何 UI/UX 预览稿、打包内嵌、按批注做局部补丁时加载。
-metadata:
-  workdir: .
-  shared_base: docs/design/shared/
-  bundler: docs/design/tools/bundle-inline.mjs
-  live_sample: docs/design/sample-home.html
-  companions: genshin-go-ui-rules
-  position: 设计阶段预览稿工作流补充；规范与验收标准唯一权威仍是 DESIGN.md、ui/design/tokens.ts、GLOSSARY.md 与 nsh-design-guides
----
+# 高保真可交互 HTML 预览稿参考
 
-# 高保真可交互 HTML 预览稿
+> 本文件是 [ui-design-workflow](../SKILL.md) 的按需子阶段参考，承接 `docs/design/` 公共底座、页内审阅工具、单文件打包与归档操作细节；规范与验收标准按 [DESIGN.md](../../../../DESIGN.md)「权威来源与冲突仲裁」执行，本文件不另立色板或数值。
 
-前置：加载 [genshin-go-ui-rules](../genshin-go-ui-rules/SKILL.md)。本 skill 规定「怎么把预览稿做对」，唯一真源是仓库里的 `docs/design/shared/` 与 `docs/design/sample-home.html`；先读 `sample-home.html`（约 16 KB）与 `docs/design/README.md` 再动手，不要另起一套 CSS/JS 壳。规范与验收标准的唯一权威仍是仓库根目录 [DESIGN.md](../../../DESIGN.md)、[ui/design/tokens.ts](../../../ui/design/tokens.ts)、[GLOSSARY.md](../../../GLOSSARY.md) 与 [nsh-design-guides](../nsh-design-guides/SKILL.md)（含 [motion-gate.md](../nsh-design-guides/references/motion-gate.md)）；本 skill 不另立色板或数值。公共底座、样板、索引与打包器均在仓库 `docs/design/` 内，直接按仓库相对路径使用与引用。
+先读仓库内 [docs/design/sample-home.html](../../../../docs/design/sample-home.html)（约 16 KB）与 [docs/design/README.md](../../../../docs/design/README.md) 索引再动手，不要另起一套 CSS/JS 壳。唯一真源是仓库里的 `docs/design/shared/` 与 `sample-home.html`。
 
 ## 两档协作方式（先分档）
 
@@ -72,17 +58,11 @@ metadata:
 - 顶栏 48px、侧栏 212px/收起 72px（由公共底座提供）；页面内不要重画窗口外壳、顶栏或侧栏。
 - 默认主题 `light`、默认缩放 `fit`。
 
-## 视觉与内容硬规则（对照仓库 DESIGN.md / GLOSSARY.md / nsh-design-guides）
+## 视觉与内容硬规则（按仓库规范执行，本参考只补预览稿特有约束）
 
-- **路线 B 纯平**：1px 发丝边、圆角只用 2/4/6（胶囊 999 仅在现成语义类里）、**零投影**（禁 `box-shadow`/`drop-shadow`）；三层容器语义 `PAPER → Card → SURFACE/CONTROL/SUBTLE_CELL_BG` + Hairline，禁卡套卡；选中只用 `navActiveBg + navActiveInk` 表面（`.gg-selectable`/`.gg-tab` 等），禁前缘竖条/单侧边框。
-- **字号与排版**：7 档字号 `30/20/16/14/13/12/11px`（`.gg-fs-*`），字重 600/500/400，4px 网格，正文 13/14px，无负字距，数字/时间/UID/统计加 `font-variant-numeric: tabular-nums`。
-- **主次操作**：同一视口/同一决策组最多 **1 个实心主按钮**；展开内联编辑卡/空态主 CTA/结果卡时，顶栏主按钮必须降级（如 `secondary` / 普通 `.gg-btn`）；独立动作放行内，不许按钮/输入框铺满整行（搜索下拉结果用 `grid` auto-fill 或限宽，不 `flex:1` 拉成整行）。
-- **Copy gate（零解释性废话）**：不复读标题的副标题；不教操作（「点击后可…」「开启后将…」删）；不泄露内部技术词（缓存/懒加载/UID 隔离/折叠默认值/开发主机等）；空态 = 简明原因 + 唯一主 CTA；不放口号/教程段；文案用 `GLOSSARY.md` 规范中文玩家用语。
-- **有图必显（owner 2026-12-26 全站规则）**：凡展示角色、圣遗物、武器、天赋、命座、养成材料、经验书、摩拉等游戏物品，**必须同步展示对应物品图位**（角色立绘/头像、圣遗物 5 部位、武器图、天赋/命座图标、材料图标等）；数据卡、推荐表、对比行、图标格均适用。元素筛选统一用**七元素图标**替代纯文字名称；背包/武器稿规则：武器/圣遗物无元素筛选。
-  - 预览稿限制见下方打包校验：用随文档内联 SVG / CSS 图位刻画物品图（与官方图位同尺寸、同圆角槽位），并在交付说明标注实装由 `ProfileIcon`/`ImageCache` 加载真实官方图；实装验收必须看到真实官方图。
-- **图标与装饰**：只用 `GGDesign.icons` 或同风格 Lucide `stroke-width=2` 线性 SVG；禁 emoji、字符伪图标、彩色装饰图标壳、生图插画、横幅大图（首页已去横幅）。禁用「≥3 块各自加框/灰底填充白卡」「重复状态胶囊」「正文广泛 600+ 粗体」「≥3 个装饰性彩底图标圆壳」等模板感套路，确属业务必需须在交付说明写理由。
-- **五态与状态**：设计稿至少覆盖正常态 + 关键状态（空态/编辑态/展开态/弹层/错误/只读等）；每屏可三秒说清主角、当前状态、唯一主动作。
-- **动效**：仅按 Motion Inventory 频率闸门加戏（键盘、100+/天、功能数据路径 0ms；常规 <300ms；浮层 150–250ms 且退场更快；`ease-out`，禁 `ease-in`、`scale(0)`；按压 `scale(0.97)` / 图标 `0.95` 100–160ms；尊重 `reduce_motion()`）。预览稿以静态高保真为主，必要交互用轻量脚本演示可打断/就地展开，不引入外链动画库。
+- 双主题令牌、路线 B 纯平与零投影、三层容器与禁卡套卡、选中态表面、7 档字号/4px 网格/圆角、主次操作与唯一主按钮、Copy gate 零注释性文案、五态与桌面专项态、动效频率闸门：全部按 [DESIGN.md](../../../../DESIGN.md) §02–§07、[GLOSSARY.md](../../../../GLOSSARY.md)、[nsh-design-guides](../../nsh-design-guides/SKILL.md) 与 [genshin-go-ui-rules](../../genshin-go-ui-rules/SKILL.md) 执行，本文件不复述数值。
+- **有图必显（owner 2026-12-26 全站规则）**：凡展示角色、圣遗物、武器、天赋、命座、养成材料、经验书、摩拉等游戏物品，必须同步展示对应物品图位；元素筛选统一用七元素图标替代纯文字名称。预览稿受打包校验限制，用随文档内联 SVG / CSS 图位刻画物品图（与官方图位同尺寸、同圆角槽位），并在交付说明标注实装由 `ProfileIcon`/`ImageCache` 加载真实官方图；实装验收必须看到真实官方图。
+- **预览稿特有约束**：因打包器禁 `<img>` 与外链，物品图/角色图一律用内联 SVG 或 CSS 图位；不要引入外链动画库、生图或在线字体。
 
 ## 页内审阅工具条（默认收起，零干扰）
 
@@ -99,21 +79,14 @@ node docs/design/tools/bundle-inline.mjs docs/design/<page>.html <output.html>
 ```
 
 - 输出路径用聊天 scratch 目录或新文件名，不覆盖定稿；先打包再检查体积与控制台输出。
-- 打包器逐项校验，**全部 PASS 才写出**：
-  - 单文件 `< 512 KB`
-  - 零 `100vh`
-  - 零 `http://` / `https://`（离线单文件）
-  - 零 `<img`
-  - 零 `box-shadow` / `drop-shadow`
-  - 零 `:root` 覆盖宿主命名变量（`--background/--foreground/--card/--border/--accent/--primary/--muted`）
-  - 内联脚本通过 `vm.Script` 语法检查
-- 因此物品图/角色图在预览稿中一律用内联 SVG 或 CSS 图位（禁 `<img>`、禁 data URL 外链）；任何 `FAIL` 都必须改源文件后重打包，不得绕过校验。
+- 打包器逐项校验，**全部 PASS 才写出**：单文件 `< 512 KB`；零 `100vh`；零 `http://` / `https://`（离线单文件）；零 `<img`；零 `box-shadow` / `drop-shadow`；零 `:root` 覆盖宿主命名变量（`--background/--foreground/--card/--border/--accent/--primary/--muted`）；内联脚本通过 `vm.Script` 语法检查。
+- 任何 `FAIL` 都必须改源文件后重打包，不得绕过校验。
 
 ## 归档到 `docs/design/`
 
 - 仅收录定稿与历史版本；新定稿命名沿用现有约定（如 `<page>-uiux-review-v3.html`、`<page>-uiux-plan-b-v5.html`、`home-daily-note-v1.html`）。
 - 新版本进顶层；被替代的旧版本移入 `docs/design/archive/`，保留原字节不手改历史稿。
-- 同步更新 `docs/design/README.md`：最新定稿表加一行（模块 / 预览稿相对链接 / 采用方案 / 关键定稿规则摘要 / 对应 Issue）并在「历史归档」表登记旧版。
+- 同步更新 [docs/design/README.md](../../../../docs/design/README.md)：最新定稿表加一行（模块 / 预览稿相对链接 / 采用方案 / 关键定稿规则摘要 / 对应 Issue）并在「历史归档」表登记旧版。
 - 同步检查相对链接无断链；归档改动通常由 opencode 开发 worker 提交，确认 `git diff --stat` 只含预期文件；顶层定稿、`archive/` 与 `README.md` 均在仓库 `docs/design/` 内同仓维护。
 
 ## 交付前自检清单

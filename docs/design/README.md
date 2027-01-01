@@ -1,6 +1,6 @@
 # 高保真 HTML 设计稿
 
-Genshin-Go 各模块的 UI/UX 高保真交互预览稿。本目录只收录定稿与历史预览文件（均已随仓库纳入版本库跟踪；除 `inventory-uiux-review-v3.html` 武器类型筛选补齐「双手剑」笔误外，与原始文件字节一致），不替代规范文档；具体规范与验收标准以仓库根目录 [DESIGN.md](../../DESIGN.md) 为唯一权威。
+Genshin-Go 各模块的 UI/UX 高保真交互预览稿归档索引。本目录只收录定稿与历史预览文件（均已随仓库纳入版本库跟踪；除 `inventory-uiux-review-v3.html` 武器类型筛选补齐「双手剑」笔误外，与原始文件字节一致），不替代规范文档；规范与验收按 [DESIGN.md](../../DESIGN.md)「权威来源与冲突仲裁」执行。
 
 ## 打开方式
 
@@ -8,48 +8,7 @@ Genshin-Go 各模块的 UI/UX 高保真交互预览稿。本目录只收录定�
 - 画布为真实 `1920×1280` 宽屏尺寸，支持**浅色 / 深色双主题**切换与**「适配宽度 / 100% 原始像素」**视图切换。
 - 稿内各对比方案、状态与交互演示可在页面顶部控制条直接切换。
 
-## 轻量公共底座与页内审阅工具
-
-`docs/design/shared/` 收纳跨页面复用的零构建公共底座，`sample-home.html` 以相对路径引用它，页面自身只保留轻量结构与业务数据：
-
-```
-docs/design/
-├─ shared/
-│  ├─ gg-tokens.css     # 浅/深双主题令牌（严格作用域到 .gg-host/.gg-window）与纯平原语
-│  ├─ gg-shell.js       # window.GGDesign：控制条、1920×1280 等比缩放舞台、顶栏通知中心、可折叠侧栏、SVG 图标表
-│  ├─ gg-review.css     # 页内审阅浮层、编号角标、侧置面板与复制回退弹框
-│  └─ gg-review.js      # 点选批注、临时改文案、布局轻调参、Markdown 清单与 localStorage 草稿
-├─ tools/
-│  └─ bundle-inline.mjs # 零依赖单文件打包与合规校验
-└─ sample-home.html     # 轻量首页样板（约 16 KB，引用 ./shared/*）
-```
-
-### 打开 `sample-home.html` 并审阅
-
-1. 双击 `sample-home.html`（`file://` 离线直开），顶部控制条可切换**浅色 / 深色**、**适配宽度 / 100% 原始像素**，顶栏铃铛展开 `384px` 通知中心。
-2. 点击控制条右侧**「审阅批注」**开启审阅模式（默认收起、零干扰）。鼠标悬停画布元素显示发丝高亮框与中文位置标签，点击即选中并在右侧展开侧置面板。
-3. 在侧置面板中可：
-   - **编号批注**：填写修改意见并保存，画面固定显示纯平编号角标；列表支持定位、编辑、删除。
-   - **文案编辑**：选中含直接文本节点的元素后实时替换画面文字，自动记录 `原文 → 新文案` 差异。
-   - **轻调参**：实时调整内边距、间距、字号（11–30px）、圆角（0–6px）、网格列数（保持默认 / 1–4 列）与临时显隐；每项改动记录 `原值 → 新值` 并支持单条还原（隐藏元素可在修改记录里一键恢复显示）。
-   - **一键复制修改清单**：生成包含页面名、主题、编号批注、文案修改与布局参数调整的 Markdown；优先写入剪贴板，受限时弹出可全选文本框供 `Ctrl+C`。
-   - **清空全部**：需二次确认，恢复全部临时文案、样式与显隐并清除角标与本地草稿。
-4. 草稿按页面名自动存入 `localStorage`（受隐私模式等限制时静默降级），刷新后自动恢复。
-
-### 打包为单文件演示副本
-
-在仓库根目录执行（输出路径请使用聊天 scratch 目录或新的文件名，避免覆盖既有稿件）：
-
-```powershell
-node docs/design/tools/bundle-inline.mjs docs/design/sample-home.html <output.html>
-```
-
-打包器将 `./shared/` 的样式与脚本内联为单文件，并逐项校验：体积小于 512 KB、无整屏高度单位、无外链 URL、无图片标签、无根选择器覆盖宿主变量、无投影类声明、内联脚本通过 `vm.Script` 语法检查；全部 PASS 才会写出输出。
-
-### 两档协作方式
-
-- **新页面 / 大改版**：引用 `shared/gg-tokens.css`、`shared/gg-review.css`、`shared/gg-shell.js`、`shared/gg-review.js`，页面只保留结构模板与业务数据（目标 `< 35 KB`）；用页内审阅工具收集批注与轻调参，再导出 Markdown 修改清单交付；需要单文件分发时用 `bundle-inline.mjs` 生成副本并保留校验 PASS。
-- **小微调局部补丁**：不重构公共底座、不复制 150 KB 单文件外壳，直接在目标页面最小范围内修改对应结构/文案/样式，或把审阅面板导出的 Markdown 清单作为局部补丁依据；若调整涉及公共令牌或壳层行为，才修改 `shared/` 并回归 `sample-home.html`。顶层 13 份已定稿单文件、`sample-home.html` 样板、`shared/`、`tools/` 与 `archive/` 历史稿均已纳入 git 跟踪（除上述 `inventory-uiux-review-v3.html` 笔误修正外保持原字节不变）。
+公共底座（`docs/design/shared/`）、页内审阅工具条、单文件打包（`docs/design/tools/bundle-inline.mjs`）与按批注局部补丁等操作说明统一维护在 [ui-design-workflow 高保真预览参考](../../.agents/skills/ui-design-workflow/references/html-preview.md)；活跃样板为 [sample-home.html](./sample-home.html)。
 
 ## 最新定稿一览
 
@@ -98,4 +57,4 @@ node docs/design/tools/bundle-inline.mjs docs/design/sample-home.html <output.ht
 
 - [filter-toolbar-audit.md](./filter-toolbar-audit.md)：`#330` 筛选 / 工具栏迁移的阶段性审计矩阵与批次记录，**仅作阶段性证据与追踪依据，不作为 agent 默认规则源**；现行 UI 规范与门禁以 [DESIGN.md](../../DESIGN.md) 与 `scripts/check-static.ps1` 为准。
 
-> 规范与验收标准仍以仓库根目录 [DESIGN.md](../../DESIGN.md) 为唯一权威；本目录仅作设计过程与视觉参考存档。
+> 规范与验收按 [DESIGN.md](../../DESIGN.md)「权威来源与冲突仲裁」执行；本目录仅作设计定稿与过程视觉参考存档。

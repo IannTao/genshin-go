@@ -1,19 +1,8 @@
----
-name: uiux-handoff-acceptance
-description: >-
-  Genshin-Go 定稿交接与实装截图验收：把定稿高保真预览稿与视觉验收清单交接给「Genshin-Go开发负责人」派开发落地；
-  对分支阶段 / 实装后的 1920×1280 浅/深双主题真实截图逐张核验，输出「通过放行」或「阻塞缺陷清单（截图路径+偏差项）」
-  并复核修复。用于定稿交付、分支验收、截图复核与最终放行判断。
-metadata:
-  counterpart: Genshin-Go开发负责人
-  evidence: .scratch/ui-verify/<issue>-<slug>
-  companions: genshin-go-ui-rules, uiux-html-preview
-  position: 设计交接与实装验收细则补充；规范与验收标准唯一权威仍是 DESIGN.md、ui/design/tokens.ts、GLOSSARY.md 与 nsh-design-guides
----
+# 定稿交接与实装截图验收参考
 
-# 定稿交接与实装截图验收
+> 本文件是 [ui-design-workflow](../SKILL.md) 的按需子阶段参考，承接定稿交接清单/模板与实装 1920×1280 浅/深截图验收细则；规范与验收标准按 [DESIGN.md](../../../../DESIGN.md)「权威来源与冲突仲裁」执行。实现由「Genshin-Go开发负责人」协调开发 worker 完成（团队约定：开发实现交 opencode，设计阶段 worker 用 agy-helium），设计侧负责交接物料与验收放行。
 
-前置：加载 [genshin-go-ui-rules](../genshin-go-ui-rules/SKILL.md)。规范与验收标准的唯一权威仍是仓库根目录 [DESIGN.md](../../../DESIGN.md)、[ui/design/tokens.ts](../../../ui/design/tokens.ts)、[GLOSSARY.md](../../../GLOSSARY.md) 与 [nsh-design-guides](../nsh-design-guides/SKILL.md)。身份边界：我不直接改业务代码；实现由「Genshin-Go开发负责人」协调开发 worker 完成（团队约定：开发实现交 opencode，设计阶段 worker 用 agy-helium），我负责交接物料与验收放行。
+前置：按 [genshin-go-ui-rules](../../genshin-go-ui-rules/SKILL.md) 与 [nsh-design-guides](../../nsh-design-guides/SKILL.md) 执行；预览稿与归档见 [html-preview.md](html-preview.md)。
 
 ## A. 定稿交接给开发负责人
 
@@ -31,7 +20,7 @@ metadata:
    - 文案 Copy gate、双主题对比度、纯平零投影/≤6px 圆角/7 档字号/4px 网格、动效频率闸门。
    - 截图保留目录（仓库已忽略的 `.scratch/ui-verify/<issue>-<slug>/`，或仓库外临时目录，在回复里给完整路径），实现后发回路径请我复核。
 7. **门禁要求**：实现方至少跑 `check-static.ps1`、`check-windows.ps1 -Fast`、相关 `tsx-profile*` 与 `.windows/tsx-profile-*`；完整全量留到 Wave 集成窗口（说明未跑项）。
-8. **文档同步**：定稿稿/索引更新由开发或我按需归档到 `docs/design/`（见 `uiux-html-preview`）。
+8. **文档同步**：定稿稿/索引更新由开发或我按需归档到 `docs/design/`（见 [html-preview.md](html-preview.md)）。
 
 ### 交接消息模板
 
@@ -50,7 +39,7 @@ metadata:
 
 ### 验收步骤
 
-1. **先读规则**：[genshin-go-ui-rules](../genshin-go-ui-rules/SKILL.md)；必要时读对应 `docs/design/README.md` 条目与预览稿。
+1. **先读规则**：[DESIGN.md](../../../../DESIGN.md) 权威顺序指向的规范、[genshin-go-ui-rules](../../genshin-go-ui-rules/SKILL.md) 与 [nsh-design-guides](../../nsh-design-guides/SKILL.md)；必要时读对应 `docs/design/README.md` 条目与预览稿。
 2. **逐张打开看**：验收目录里 light/dark 各主题、主视图与重点状态的截图**全部打开看**；不看图不下结论、不写「通过」。可同时查 `git show --stat <commit>` 确认改动范围与修复点（如 `setKey` 投影是否真的补在 Rust/TSX 两侧）。
 3. **对照**：预览稿/设计稿逐项对照 + DESIGN.md / nsh-design-guides 收口检查清单 + 全站硬规则。
 4. **缺陷分级**：

@@ -1053,7 +1053,7 @@ try {
 
     Write-Host '协作与技能文档链接检查'
     $docCandidates = [Collections.Generic.List[string]]::new()
-    foreach ($single in @('AGENTS.md', 'CODING_STANDARDS.md', 'DESIGN.md', 'GLOSSARY.md', 'README.md')) {
+    foreach ($single in @('AGENTS.md', 'CODING_STANDARDS.md', 'DESIGN.md', 'GLOSSARY.md', 'README.md', 'docs/design/README.md')) {
         if (Test-Path -LiteralPath $single -PathType Leaf) { $docCandidates.Add((Resolve-Path -LiteralPath $single).Path) }
     }
     foreach ($dir in @('docs/agents', 'docs/adr', 'docs/architecture')) {
@@ -1063,6 +1063,9 @@ try {
     }
     if (Test-Path -LiteralPath '.agents/skills' -PathType Container) {
         Get-ChildItem -LiteralPath '.agents/skills' -Recurse -File -Filter 'SKILL.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
+    }
+    if (Test-Path -LiteralPath '.agents/skills/ui-design-workflow/references' -PathType Container) {
+        Get-ChildItem -LiteralPath '.agents/skills/ui-design-workflow/references' -File -Filter '*.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
     }
     if (Test-Path -LiteralPath 'crates' -PathType Container) {
         Get-ChildItem -LiteralPath 'crates' -Recurse -File -Filter 'README.md' | ForEach-Object { $docCandidates.Add($_.FullName) }

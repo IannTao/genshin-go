@@ -56,7 +56,7 @@ nsh check
 - 审阅清单：[docs/agents/reviewer-checklist.md](../agents/reviewer-checklist.md)（机械检查 + 判断性标准）与 [docs/agents/seam-review-checklist.md](../agents/seam-review-checklist.md)。
 - 并行开发与 worker spec 模板：[docs/agents/parallel-development-playbook.md](../agents/parallel-development-playbook.md) 与 [docs/agents/worker-spec-template.md](../agents/worker-spec-template.md)。
 - 测试分层与门禁阶段：[docs/agents/testing-seams.md](../agents/testing-seams.md) 与 [seams.md](seams.md)。
-- 技能索引：[.agents/skills/README.md](../../.agents/skills/README.md)、[nsh](../../.agents/skills/nsh/SKILL.md)、[rust-skills](../../.agents/skills/rust-skills/SKILL.md)、[genshin-go-ui-rules](../../.agents/skills/genshin-go-ui-rules/SKILL.md)。
+- 技能索引：[.agents/skills/README.md](../../.agents/skills/README.md)、[ui-design-workflow](../../.agents/skills/ui-design-workflow/SKILL.md)（单一设计流程入口）、[nsh-design-guides](../../.agents/skills/nsh-design-guides/SKILL.md)、[nsh](../../.agents/skills/nsh/SKILL.md)、[rust-skills](../../.agents/skills/rust-skills/SKILL.md)、[genshin-go-ui-rules](../../.agents/skills/genshin-go-ui-rules/SKILL.md)。
 
 ## 维护规则
 

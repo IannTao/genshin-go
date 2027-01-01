@@ -1,68 +1,64 @@
 ---
 name: nsh-design-guides
 description: >-
-  Sole UI/UX specification, Motion Inventory (with frequency gate), and acceptance checklist
-  skill for Genshin-Go NSH desktop screens. Use when designing, implementing, refining, or
-  reviewing ui/ TSX screens or crates/workbench/src native bridges, choosing components, typography, spacing,
-  interaction states, overlays, motion, accessibility, or running Finishing and Design Review
-  checklists.
+  Genshin-Go NSH 0.12.0 UI/UX specification skill: applies the DESIGN.md authority order,
+  records differences from the upstream NSH guide, and provides the Motion Frequency Gate
+  plus Accessibility, Finishing and Design review acceptance checklists for ui/ TSX
+  screens and crates/workbench native bridges.
 metadata:
   source: longbridge/nsh
   commit: b799cb02bf7b01ffec81b2d2df6b42fee56f9b74
+  nsh_version: "0.12.0"
   motion_gate_source: "emilkowalski/skills@8191efe18fc813cc77854c0b7dc10960d18130fa (MIT)"
+  authority_order: DESIGN.md「权威来源与冲突仲裁」
 ---
 
-# NSH Design Guides (Genshin-Go Sole UI Authority)
+# NSH Design Guides (Genshin-Go UI Specification & Acceptance)
 
-This skill is the **sole UI/UX guidance and acceptance checklist skill** for Genshin-Go. It pairs the normative NSH design reference ([references/design-guides.md](references/design-guides.md)) with our motion restraint gate ([references/motion-gate.md](references/motion-gate.md)) and locks both behind repository standards.
+本 skill 遵循 [DESIGN.md](../../../DESIGN.md)「权威来源与冲突仲裁」定义的权威顺序（本文件不另立顺序），配套上游规范参考 [references/design-guides.md](references/design-guides.md) 与动效闸门 [references/motion-gate.md](references/motion-gate.md)，负责记录对上游的仓库差异并承载动效频率闸门与验收清单。与 `DESIGN.md`、[ui/design/tokens.ts](../../../ui/design/tokens.ts)、[GLOSSARY.md](../../../GLOSSARY.md) 或 [scripts/check-static.ps1](../../../scripts/check-static.ps1) 冲突时按该权威顺序执行并显式上报 owner。
 
-## Authority & Precedence
+## Authority & Scope
 
-When rules appear to conflict, resolve in strict order from top to bottom:
+权威顺序、令牌/文案归属与冲突裁决只在 [DESIGN.md](../../../DESIGN.md)「权威来源与冲突仲裁」定义。本 skill 只负责：
 
-1. **[DESIGN.md](../../../DESIGN.md) & [ui/design/tokens.ts](../../../ui/design/tokens.ts)** — Authoritative screen structure, paper-terminal dual themes (`p()` semantic palette), 7 desktop font tiers (`11/12/13/14/16/20/30px`), `4px` spacing grid, `<= 6px` container radii, 5-state UX matrix, safe modal defaults (`ConfirmDialog` / `ContentDialog`), keyboard focus restoration, and workbench Motion Inventory. Static zero-allowlist gates forbid hardcoded colors, off-scale font sizes, non-grid spacing, oversized radii, Unicode pseudo-icons, and bare `AlertDialog`/`Dialog` in business TSX.
-2. **[GLOSSARY.md](../../../GLOSSARY.md)** — Canonical Chinese player copy and zero leaked internal terms (for example `GOOD` is banned; say 「背包快照文件」). Typography rules such as no negative letter-spacing and `fontVariant: ["tabular-nums"]` live in DESIGN.md §03.
-3. **[references/motion-gate.md](references/motion-gate.md)** — Motion frequency gate (`0ms` for keyboard & 100+/day surfaces), `< 300ms` UI ceiling, `ease-out` priority (`ease-in` banned), and `scale(0.95)` physicality.
-4. **[references/design-guides.md](references/design-guides.md)** — Normative NSH patterns, component composition, accessibility rules, Accessibility checklist, Finishing checklist, and Design review checklist.
+- 把上游 [references/design-guides.md](references/design-guides.md) 的通用 NSH 建议映射为对仓库的差异与指针（见下表），不复制 DESIGN/tokens 的数值与规则表；
+- [references/motion-gate.md](references/motion-gate.md) 的动效频率闸门与审查标准；
+- 上游指南自带的 Accessibility / Finishing / Design review 验收清单与收口要求。
 
-For Rust NSH APIs, reactive lifetimes, and crate setup, use [nsh](../nsh/SKILL.md) (or check `nsh` MCP `docs` / `https://nsh.dev/llms.txt`). Target platform here is **Windows Desktop** (`Operate` workbench mode); preserve surrounding screens on narrow changes.
+For Rust NSH APIs, reactive lifetimes, and crate setup, use [nsh](../nsh/SKILL.md) (or check `nsh` MCP `docs` / `https://nsh.dev/llms.txt`). Target platform is **Windows Desktop** (`Operate` workbench mode), NSH `0.12.0`; preserve surrounding screens on narrow changes.
 
-For design-direction exploration, optional side-by-side direction comparison, real-screenshot visual audit, and read-only review handoff, use the companion process skill [ui-design-workflow](../ui-design-workflow/SKILL.md). It defines no tokens, values, or acceptance rules and never overrides this skill or [DESIGN.md](../../../DESIGN.md); this skill remains the sole normative UI specification and acceptance checklist authority.
+For design-direction exploration, optional side-by-side direction comparison, high-fidelity HTML preview, handoff, real-screenshot visual audit and read-only review handoff, use the single flow entry [ui-design-workflow](../ui-design-workflow/SKILL.md); it adds no normative rules or values.
 
 ## Genshin-Go Overrides of the Upstream Guide
 
-[references/design-guides.md](references/design-guides.md) is copied from upstream NSH and targets every platform. Its examples are illustrations, never copy-paste templates. Where it conflicts with this repository, the rule below wins (the source of truth is [DESIGN.md](../../../DESIGN.md)):
+[references/design-guides.md](references/design-guides.md) is copied from upstream NSH and targets every platform; its examples are illustrations, never copy-paste templates. Where it conflicts with this repository, the repository rule wins. The table records only differences and pointers to [DESIGN.md](../../../DESIGN.md), [ui/design/](../../../ui/design/) and [scripts/check-static.ps1](../../../scripts/check-static.ps1):
 
-| Upstream guide says / shows | Genshin-Go rule |
+| Upstream guide area | Genshin-Go difference / pointer |
 | --- | --- |
-| Read colors with `theme()`; examples use `theme()`, `black()`, palette roles (`muted`, `primary`, `popover`) | `theme()` and `black()` are banned in TSX. Use `p()` from `ui/design/tokens.ts` (`paper`, `card`, `ink`, `navActiveBg`, ...) and `colorScheme()` |
-| Examples call `.on_press(...)` on raw Rust `button()` / `tab()` | Compose TSX controls from `ui/design/components.tsx` (`Button`, `IconButton`, `ToggleSwitch`, `SegmentedControl`, dialogs) or `nsh/base` semantic controls |
-| Selection via the item's own surface; no leading-edge bar | **Same, and binding here**: no leading-edge vertical bar or one-sided border to mark selection. Use `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` and expose `selected` |
-| Popups and floating surfaces may use progressively stronger shadows | Flat: no `drop-shadow`. Separate layers with `CARD` / `SURFACE` / `PAPER` contrast, a `1px BORDER`, and `DIALOG_BACKDROP` for modals |
-| Two radius tokens: `radius` 6pt for controls, `radius-lg` 8pt for containers | One cap: every container and control is `<= 6px`; `2px` for slim indicators; capsule `999` only inside `ui/design/components/` (barrel: `ui/design/components.tsx`) |
-| Motion tokens `instant 120 / fast 180 / base 240 / slow 360 / slower 500`; `ease-in` when leaving; staggered list waves; sliding tab selection | [motion-gate.md](references/motion-gate.md) wins: `0ms` for keyboard, 100+/day, and functional-data paths; regular UI `< 300ms`; overlays exit faster than they enter; `ease-in` is banned; no list waves or sliding selections |
-| "A screen whose every change is an instant swap is unfinished" | Instant swaps are valid and preferred on gated paths. Record `None — instant swap` in the Motion Inventory |
-| Nothing below 12pt for reading | `11px` (`eyebrow`) only for non-reading badges and corner labels; reading text is `>= 12px` |
-| Spacing and type scales follow Tailwind steps (`text-sm`, `p-4`, 16pt base body) | DESIGN.md §03/§04: the 7-tier font whitelist (`30/20/16/14/13/12/11px`), font-weight hierarchy `600 / 500 / 400` only (no `700`), the `4px` grid and `LABEL_SPINE = 96px` label column; body text is `13px`/`14px` |
-| Draw your own title bar; full macOS application menu; touch targets 44pt; TUI; Liquid Glass; host-app theming | Not applicable to this Windows-only desktop workbench unless DESIGN.md adopts it |
-| Text characters such as `✓ ▾ ⋯` appear in examples | Never use text characters or emoji as icons; use SVG constants from `ui/design/icons.ts` |
-| Examples add helper copy under controls or intro paragraphs to explain the screen | **No commentary UI copy (hard rule)**: never add menu-echoing subtitles, obvious-control instructions (`点击后可…`, `开启后将…`, `保存后立即生效`), implementation leaks (UID isolation/cache/lazy-load/offline placeholder/collapsed-by-default/dev-host details), or tutorial empty-state paragraphs. Empty states = concise reason + one primary CTA; keep only high-risk `ConfirmDialog.description`, short actionable error/disabled/read-only reasons, and real metadata (timestamps, versions, counts, pity, progress, minimal input placeholders such as `9–10 位数字 UID`). `ContentDialog`/`SwitchRow` have no `description` slot, `FormRow` only `error`, `EmptyState.message` is optional and one sentence max, and `ConfirmDialog.description` is reserved for irreversible consequences/data guarantees. See [DESIGN.md](../../../DESIGN.md) §06.4 for positive/negative examples; `scripts/check-static.ps1` and `-SelfTest` enforce it with zero allowlist. |
-| Cards may nest or stack elevations | **Three-level container semantics (no card-in-card)**: `PAPER` canvas → `Card` (`CARD` + `1px BORDER` + `<= 6px` radius) → in-card sub-groups on `SURFACE`/`CONTROL`/`SUBTLE_CELL_BG` separated by the shared `Hairline` primitive; never place a `Card` or another bordered card inside a `Card`. |
-| Build one-off dropdowns, toolbars and tab strips per screen | Reuse the shared primitives from `ui/design/components.tsx`: `PageHeader` / `ToolbarCard` / `PageTabs` for page chrome; `FilterChip` (28px toggle chip) / `SelectableButton` (36px selected-surface option) / `QuietLink` (inline borderless jump) for low-noise selection and navigation; `SelectControl` for dropdowns (borderless menu rows with `navActiveBg`/`navActiveInk` selection + hover fill, no per-item 1px borders); `FormRow` with visible labels on `LABEL_SPINE` (never placeholder-only fields); `Hairline` for 1px dividers. Top-level peer actions with borders use `Button variant="secondary"` rather than floating text. |
-| Badges and icon slots may mix raw colors | `RarityIcon` (`ui/design/components/RarityIcon.tsx`) owns the flat 1–5 star icon slot: `RARITY_ICON_ONE..FIVE_BG/BORDER/INK` in both themes, sizes `RARITY_ICON_SMALL/MEDIUM/LARGE/HERO`, placeholder tinted with the same slot tokens, `accessibilityLabel` always present. `PillBadge` / `RarityBadge` / `StatusDot` own all capsule and dot shapes; business TSX must not invent raw-colored capsules or icon tiles. All theme colors must be read reactively via `p()` inside style closures so light/dark switches repaint. |
+| Colors, `theme()` / `black()`, palette roles | Use only `p()` semantic tokens from [ui/design/tokens.ts](../../../ui/design/tokens.ts) and `colorScheme()`; palette/themes live in [DESIGN.md](../../../DESIGN.md) §02 and are gated by `scripts/check-static.ps1`. |
+| Raw Rust `button()` / `tab()` vs shared primitives | Compose from [ui/design/components.tsx](../../../ui/design/components.tsx) or `nsh/base` semantic controls; primitive ownership and choice boundaries are in [DESIGN.md](../../../DESIGN.md) §05. |
+| Selection surface, popups/shadows, radius | Selection only `NAV_ACTIVE_BG` + `NAV_ACTIVE_INK` + `selected` (no leading bar); flat zero-shadow layering; repository radius scale; see [DESIGN.md](../../../DESIGN.md) §04 and `scripts/check-static.ps1`. |
+| Typography, spacing and type scales | Repository 7-tier desktop typography, 4px grid/`LABEL_SPINE`, font-weight tiers and body sizes; exact values/pointers in [DESIGN.md](../../../DESIGN.md) §03/§04 and `scripts/check-static.ps1`. |
+| Motion tokens, easing, staggered list waves, sliding tabs, "instant swap is unfinished" | [references/motion-gate.md](references/motion-gate.md) wins: apply the frequency gate; instant swaps are valid/preferred on gated paths and recorded as `None — instant swap`; parameters live in [ui/design/motion.ts](../../../ui/design/motion.ts) and [DESIGN.md](../../../DESIGN.md) §07. |
+| Reading text minimums | Follow the repository typography tiers; smallest tier is limited to non-reading eyebrow/badge/corner labels per [DESIGN.md](../../../DESIGN.md) §03. |
+| Draw-your-own title bar, macOS menu, touch targets, TUI, Liquid Glass, host-app theming | Not applicable to this Windows-only NSH desktop workbench unless DESIGN.md adopts it. |
+| Unicode characters or emoji as icons | Use SVG constants from [ui/design/icons.ts](../../../ui/design/icons.ts); no Unicode/emoji pseudo-icons. |
+| Helper copy / intro paragraphs / tutorial empty states | **Zero commentary UI copy (hard rule)** per [DESIGN.md](../../../DESIGN.md) §06.4 and [GLOSSARY.md](../../../GLOSSARY.md); `scripts/check-static.ps1` (and `-SelfTest` positive/negative fixtures) blocks regressions with zero allowlist. |
+| Card nesting/elevation, badges and icon slots | Three-level container semantics and shared primitives (`RarityIcon`, `PillBadge`, `RarityBadge`, `StatusDot`, etc.) per [DESIGN.md](../../../DESIGN.md) §04/§05; business TSX must not invent raw-colored capsules or icon tiles. |
+| One-off dropdowns, toolbars and tab strips | Reuse the shared primitives from [ui/design/components.tsx](../../../ui/design/components.tsx) (`PageHeader`, `ToolbarCard`, `PageTabs`, `FilterChip`, `SelectableButton`, `QuietLink`, `SelectControl`, `FormRow`, `Hairline`, `Button`, ...) per [DESIGN.md](../../../DESIGN.md) §05. |
 
 ## Workflow for UI Changes
 
-Follow this closed loop for every screen or shared primitive change:
+Follow this closed loop for every screen or shared primitive change; normative values and boundaries come from the pointers above, not from this list:
 
-1. **Read authoritative references before editing**: Consult [DESIGN.md](../../../DESIGN.md), [GLOSSARY.md](../../../GLOSSARY.md), the relevant sections of [references/design-guides.md](references/design-guides.md), and [references/motion-gate.md](references/motion-gate.md).
+1. **Read authoritative references before editing**: [DESIGN.md](../../../DESIGN.md), [GLOSSARY.md](../../../GLOSSARY.md), the relevant sections of [references/design-guides.md](references/design-guides.md), and [references/motion-gate.md](references/motion-gate.md).
 2. **Design & Motion Inventory first**: Define or extend missing tokens/primitives in `ui/design/` and pure Rust bridge projections in `crates/workbench` before composing pages in `ui/`. Draft or update the screen's Motion Inventory entries through the frequency gate before coding transitions.
-3. **Implement with shared primitives & safe defaults**: Compose from `ui/design/{tokens.ts, spacing.ts, typography.ts, components.tsx, icons.ts}`; keep first-level pages inside their `CONTENT_*_MAX_WIDTH` container, place standalone actions in `ActionRow` (never let buttons or inputs stretch across a maximized row), use bounded inputs, use `Button variant="primary"` / `ConfirmDialog destructive` instead of ad-hoc colors, collapse secondary tables/calendars/histories behind `DisclosureSection`, omit idle placeholder banners and menu-echoing subtitles, enforce zero commentary UI copy (delete titles-restating subtitles, obvious-control instructions, implementation leaks, and tutorial paragraphs; use concise reason + one primary CTA for empty states while preserving high-risk confirmation consequences, actionable error/disabled reasons, and real metadata), enforce 3-tier list-row hierarchy, bind `flex: 1, minWidth: 0` / `flexWrap: "wrap"` on flex items, and enforce keyboard navigation, roles, `label` + `tooltip` on icon buttons, and `reduceMotion()`.
+3. **Implement with shared primitives & safe defaults**: Follow [DESIGN.md](../../../DESIGN.md) §03–§06 and §05 primitive boundaries / zero-allowlist gates; compose from `ui/design/{tokens.ts, spacing.ts, typography.ts, components.tsx, icons.ts}` and [genshin-go-ui-rules](../genshin-go-ui-rules/SKILL.md) owner decisions.
 4. **Static, contract & visual verification**:
    - Run `./scripts/check-static.ps1` (zero-allowlist UI, anti-regression & link checks).
    - Run `nsh check` and `cargo test --locked --workspace --lib` (Rust + TSX typed bridge contract, domain unit tests, and fixture coverage).
    - Run `./scripts/capture-ui.ps1 -Seeded -Page <page>` to capture seeded screenshots at the default `1920×1280` wide viewport in both themes (`<page>-light.png` and `<page>-dark.png`) and inspect them against `DESIGN.md` and adjacent workbench screens. Behavior tests alone never prove visual alignment or contrast.
-5. **Run & report closing checklists**: Check every group in [references/design-guides.md](references/design-guides.md) (`Accessibility checklist`, `Finishing checklist`, `Design review checklist`) plus [references/motion-gate.md](references/motion-gate.md) review criteria, and report pass/fix findings per group. **Design Review copy gate (mandatory)**: for every visible string and every bridge-projected user string, answer four questions — (1) Does it restate a page/card title or list controls? delete; (2) Does it explain an obvious control (`点击后可…`, `开启后将…`, `保存后立即生效`, `保存位置由你选择`, `留空表示不限制`)? delete; (3) Does it leak implementation (UID isolation/data-space storage, cache/lazy-load/offline placeholder, collapsed-by-default, save interval/truncation, dev host/isolated data dir/env vars)? delete; (4) Is it a tutorial/lecture in an empty state? reduce to concise reason + one primary CTA. Keep only high-risk `ConfirmDialog.description` consequences/full UID/data retention, one-sentence actionable error/disabled/read-only reasons, and real metadata (timestamps, versions, counts, pity/watermark, progress, format placeholders). Record this check in the review findings; `scripts/check-static.ps1` (and its `-SelfTest` positive/negative fixtures) blocks regressions with no allowlist.
+5. **Run & report closing checklists**: Check every group in [references/design-guides.md](references/design-guides.md) (`Accessibility checklist`, `Finishing checklist`, `Design review checklist`) plus [references/motion-gate.md](references/motion-gate.md) review criteria, and report pass/fix findings per group. **Copy gate (mandatory)**: apply [DESIGN.md](../../../DESIGN.md) §06.4 and the `scripts/check-static.ps1` zero-allowlist copy rules to every visible string and every bridge-projected user string, and record the result in the review findings; block on any regression.
 
 ## Reference Section Map
 
@@ -79,7 +75,7 @@ Resolve paths relative to this skill directory (`.agents/skills/nsh-design-guide
 | `references/design-guides.md` → Components and composition | Choosing controls, composing parts, variants, sizing |
 | `references/design-guides.md` → Interaction states | Hover, focus, pressed, selected, disabled, loading, validation, danger |
 | `references/design-guides.md` → Feedback and overlays | Dialog, sheet, popover, menu, notification, tooltip, dismissal, focus return |
-| [references/motion-gate.md](references/motion-gate.md) + `design-guides.md` → Motion | Always for state transitions/overlays; apply Frequency Gate (`0ms` on keyboard & 100+/day paths), `< 300ms` duration cap, `ease-out`, `scale(0.95)`, `reduce_motion()` |
+| [references/motion-gate.md](references/motion-gate.md) + `design-guides.md` → Motion | Always for state transitions/overlays; apply Frequency Gate, duration cap, `ease-out`, `scale(0.95)`, `reduce_motion()` |
 | `references/design-guides.md` → Sound | Default silent desktop tool unless explicitly requested |
 | `references/design-guides.md` → Designing data-heavy interfaces | Tables, lists, wish/achievement/artifact grids, dense detail views |
 | `references/design-guides.md` → Interface language | Player-facing labels, titles, empty states, actionable error messages |
