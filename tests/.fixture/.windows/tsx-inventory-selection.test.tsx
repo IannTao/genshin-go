@@ -11,6 +11,7 @@ function resolvedColor(hex: string): string {
 }
 
 const CARD_BG = resolvedColor(LIGHT.card);
+const CARD_HOVER_BG = resolvedColor(LIGHT.cardHoverBg);
 const SELECTED_BG = resolvedColor(LIGHT.navActiveBg);
 
 function visibleCards(app: TestApp, limit: number): string[] {
@@ -41,7 +42,11 @@ async function expectUnselectedPage(app: TestApp, limit: number) {
   expect(cards.length).toBeGreaterThan(0);
   for (const selector of cards) {
     expect(app.accessibility(selector)?.selected ?? false).toBe(false);
-    expect(app.viewStyle(selector)?.backgroundColor?.toLowerCase()).toBe(CARD_BG);
+    // NSH 0.12 re-evaluates hover under the stationary pointer after paging or
+    // closing the history menu, so an unselected card may show its hover fill.
+    expect([CARD_BG, CARD_HOVER_BG]).toContain(
+      app.viewStyle(selector)?.backgroundColor?.toLowerCase(),
+    );
   }
 }
 
