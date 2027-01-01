@@ -1,6 +1,6 @@
 // Shared condition-driven waits for the isolated TSX/TSX fixture tests.
 // Every helper waits for an observable state instead of sleeping a fixed time.
-import { open, type App, type OpenOptions } from "nsh/test";
+import { expect, open, type App, type OpenOptions } from "nsh/test";
 
 export const DEFAULT_WAIT_TIMEOUT = 8000;
 
@@ -22,6 +22,54 @@ export function hasSnappedBorderWidth(
 ): boolean {
   const expected = snappedBorderWidth(app, width);
   return style?.borderWidths?.every((actual) => Math.abs(actual - expected) < 1e-4) ?? false;
+}
+
+/**
+ * Shared wide-desktop PageHeader geometry for pages with a multi-button action
+ * area: the actions stay on one title row even when their computed width lands
+ * exactly on the container edge (the NSH 0.12 wrap bug), the row height stays
+ * single-line, and the controls sit left-to-right without overlapping.
+ */
+export function expectPageHeaderActionRow(
+  app: App,
+  actionTestIDs: readonly string[],
+): void {
+  if (actionTestIDs.length === 0) {
+    throw new Error("expectPageHeaderActionRow needs at least one action");
+  }
+  const header = app.layout("id:launcher-page-title");
+  const actions = app.layout("id:launcher-page-actions");
+  if (!header || !actions) {
+    throw new Error("missing PageHeader title or action row layout");
+  }
+  const controls = actionTestIDs.map((id) => {
+    const box = app.layout(`id:${id}`);
+    if (!box) {
+      throw new Error(`missing PageHeader action layout: id:${id}`);
+    }
+    return box;
+  });
+  // The 0.12 title line is ~38.4pt; a wrapped 36px button row doubles to ~84pt.
+  expect(header.height).toBeLessThanOrEqual(44);
+  expect(actions.height).toBeLessThanOrEqual(44);
+  expect(actions.x).toBeGreaterThanOrEqual(header.x - 0.5);
+  expect(actions.y).toBeGreaterThanOrEqual(header.y - 0.5);
+  expect(actions.x + actions.width).toBeLessThanOrEqual(header.x + header.width + 0.5);
+  expect(actions.y + actions.height).toBeLessThanOrEqual(header.y + header.height + 0.5);
+  const centerY = (box: { y: number; height: number }) => box.y + box.height / 2;
+  const first = controls[0];
+  for (const box of controls) {
+    expect(Math.abs(centerY(box) - centerY(first))).toBeLessThanOrEqual(1);
+    expect(box.x).toBeGreaterThanOrEqual(actions.x - 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(actions.x + actions.width + 0.5);
+    expect(box.y).toBeGreaterThanOrEqual(actions.y - 0.5);
+    expect(box.y + box.height).toBeLessThanOrEqual(actions.y + actions.height + 0.5);
+  }
+  for (let index = 1; index < controls.length; index += 1) {
+    const previous = controls[index - 1];
+    const current = controls[index];
+    expect(current.x).toBeGreaterThanOrEqual(previous.x + previous.width - 0.5);
+  }
 }
 
 export async function openProfileApp(options?: OpenOptions | null): Promise<App> {

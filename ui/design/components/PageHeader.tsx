@@ -56,14 +56,21 @@ export function PageHeader(props: {
         ) : null}
         {props.metaControl ?? null}
       </View>
+      {/*
+        NSH 0.12 wraps a wrapping action container when its max-content width
+        lands exactly on the measured edge. Keep desktop actions on one line;
+        the header root still wraps the whole action group below the title at
+        narrow widths because the action row no longer shrinks.
+      */}
       {props.actions ? (
         <View
+          testID="launcher-page-actions"
           style={{
             flexDirection: "row",
-            flexWrap: "wrap",
+            flexWrap: "nowrap",
+            flexShrink: 0,
             alignItems: "center",
             gap: SPACE_3,
-            minWidth: 0,
           }}
         >
           {props.actions}

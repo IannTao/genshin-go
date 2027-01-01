@@ -3,6 +3,7 @@
 // boxes, status filters with reset empty state, adaptive three-column parameter
 // grid with six control kinds, six-state proxy panel and load log tab.
 import { expect, open, test } from "nsh/test";
+import { expectPageHeaderActionRow } from "../tests/.fixture/ui-test-helpers";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 type AccessibilityNode = NonNullable<ReturnType<TestApp["accessibility"]>>;
@@ -28,6 +29,11 @@ test("keeps the plugins split console redesign contracts in a real Windows windo
   });
   await app.press("id:nav-plugins");
   await app.waitFor("id:plugin-row-GenshinGoAgent");
+  expectPageHeaderActionRow(app, [
+    "plugins-rescan",
+    "plugins-open-folder",
+    "plugins-get",
+  ]);
 
   // 1600px wide console with left grouped list and right three-tab inspector.
   const shell = required(app, "id:launcher-page-shell");
