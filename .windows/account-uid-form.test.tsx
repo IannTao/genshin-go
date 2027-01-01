@@ -4,6 +4,7 @@
 // CompactField, while keeping validation copy, test IDs and creation behavior.
 import { expect, open, test } from "nsh/test";
 import { DARK, LIGHT } from "../ui/design/tokens";
+import { hasSnappedBorderWidth } from "../tests/.fixture/ui-test-helpers";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -61,7 +62,7 @@ test("account local UID form stays inline and bounded in light and dark themes",
       (color) => color.toLowerCase() === resolvedColor(LIGHT.border),
     ),
   ).toBe(true);
-  expect(shellStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(hasSnappedBorderWidth(app, shellStyle)).toBe(true);
   expect(shellStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
   expect(button.height).toBe(36);
   expect(app.shows("id:account-create-uid >> text:新建")).toBe(true);

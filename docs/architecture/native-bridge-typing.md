@@ -13,7 +13,7 @@
 
 ### 生成与校验命令
 
-NSH 0.10.1 没有单独的 `nsh types` 子命令；**任何 `nsh` 命令都会把 `.nsh/types` 刷新到当前 `nsh` 版本**，生成入口是：
+NSH 0.12.0 没有单独的 `nsh types` 子命令；**任何 `nsh` 命令都会把 `.nsh/types` 刷新到当前 `nsh` 版本**，生成入口是：
 
 ```powershell
 # 1) 刷新 Rust describe + .nsh/types/genshin-go/native.d.ts，并执行 cargo check + tsc

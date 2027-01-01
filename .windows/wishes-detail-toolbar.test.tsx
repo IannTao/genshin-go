@@ -4,6 +4,7 @@
 // stacking/clear behavior and light/dark theme tokens.
 import { expect, open, test } from "nsh/test";
 import { DARK, LIGHT } from "../ui/design/tokens";
+import { hasSnappedBorderWidth } from "../tests/.fixture/ui-test-helpers";
 import {
   WISHES_SEARCH_WIDTH,
   WISHES_TOOLBAR_GAP,
@@ -180,7 +181,7 @@ test(
         (color) => color.toLowerCase() === resolvedColor(LIGHT.border),
       ),
     ).toBe(true);
-    expect(selectedPillStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+    expect(hasSnappedBorderWidth(app, selectedPillStyle)).toBe(true);
     const selectedPoolLabel = app.spanStyle(
       "id:wish-filter-pool-all >> text:全部 (2)",
     );
@@ -194,7 +195,7 @@ test(
     const unselectedPillStyle = app.viewStyle("id:wish-filter-pool-weapon");
     expect(isTransparentColor(unselectedPillStyle?.backgroundColor)).toBe(true);
     expect(isTransparentColor(unselectedPillStyle?.borderColors?.[0])).toBe(true);
-    expect(unselectedPillStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+    expect(hasSnappedBorderWidth(app, unselectedPillStyle)).toBe(true);
     expect(unselectedPillStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
     const unselectedPoolLabel = app.spanStyle(
       "id:wish-filter-pool-weapon >> text:武器池 (1)",

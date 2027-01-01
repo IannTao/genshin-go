@@ -23,8 +23,8 @@ use crate::reactive_bridge::{self, ReactiveChannel};
 use crate::settings::Settings;
 use chrono::{Duration, Utc};
 use genshin_go_core::local_db::{ArchiveBucket, LocalDb};
-use nsh_core::element::{open_url, pick_paths};
-use nsh_core::file_dialog::{FileFilter, OpenDialog};
+use nsh_core::element::open_url;
+use nsh_core::file_dialog::FileFilter;
 use nsh_core::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -1939,18 +1939,14 @@ impl NativeWishes {
 
     /// Opens the native UIGF file picker and returns the chosen path or error.
     pub(crate) async fn pick_import_file() -> PickFileResponse {
-        let request = pick_paths(
-            OpenDialog::files()
-                .title("选择 UIGF JSON 文件")
-                .filter(FileFilter::new("UIGF JSON", ["json"])),
-        );
+        let request = file_dialog()
+            .title("选择 UIGF JSON 文件")
+            .filter(FileFilter::new("UIGF JSON", ["json"]))
+            .open_file();
         match request.await {
-            Ok(Some(paths)) => match paths.into_iter().next() {
-                Some(path) => PickFileResponse {
-                    path: Some(path.to_string_lossy().into_owned()),
-                    error: None,
-                },
-                None => PickFileResponse::default(),
+            Ok(Some(path)) => PickFileResponse {
+                path: Some(path.to_string_lossy().into_owned()),
+                error: None,
             },
             Ok(None) => PickFileResponse::default(),
             Err(error) => {
@@ -2056,17 +2052,11 @@ impl NativeWishes {
                 };
             }
         };
-        let request = pick_paths(OpenDialog::folders().title("选择 UIGF 导出目录"));
+        let request = file_dialog().title("选择 UIGF 导出目录").open_folder();
         match request.await {
-            Ok(Some(paths)) => match paths.first() {
-                Some(folder) => ExportOutcome {
-                    cancelled: Some(false),
-                    notice: Some(export_notice(&db, &uid, folder)),
-                },
-                None => ExportOutcome {
-                    cancelled: Some(true),
-                    notice: None,
-                },
+            Ok(Some(folder)) => ExportOutcome {
+                cancelled: Some(false),
+                notice: Some(export_notice(&db, &uid, &folder)),
             },
             Ok(None) => ExportOutcome {
                 cancelled: Some(true),

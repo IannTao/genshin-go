@@ -1624,7 +1624,13 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
     let preload_expired = environment.preload_expired;
     let preload_complete = environment.preload_complete.clone();
     let slow_tasks = environment.slow_tasks;
+    // NSH 0.12 headless text is taller; wrap the fixture controls so the panel
+    // stays compact and leaves the AppShell under test a usable height even at
+    // narrow viewports.
     view()
+        .w_full()
+        .flex_row()
+        .flex_wrap()
         .flex_shrink(0.0)
         .child(capture_controls)
         .child(
@@ -1966,10 +1972,12 @@ pub fn FixtureHost(cx: Scope<FixtureHostEvent>) -> impl IntoElement {
                 .on_press(move || generation.update(|g| *g += 1))
                 .child(text("重新打开启动器")),
         )
-        .child(view().flex_row().flex_wrap().gap_2()
+        .child(view().w_full().flex_row().flex_wrap().gap_2()
         .child(
             view()
+                .w_full()
                 .flex_row()
+                .flex_wrap()
                 .gap_2()
                 .child(
                     view()

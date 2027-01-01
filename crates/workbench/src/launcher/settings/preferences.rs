@@ -6,8 +6,7 @@ use super::SettingsStore;
 use crate::diagnostics::{self, DiagnosticsRequest, ResetOutcome};
 use crate::error_text::{Notice, danger};
 use genshin_go_core::settings::{LogLevel, OnCloseBehavior, ThemePreference, WindowSettings};
-use nsh_core::element::pick_save_path;
-use nsh_core::file_dialog::{FileFilter, SaveDialog};
+use nsh_core::file_dialog::FileFilter;
 use nsh_core::prelude::*;
 use std::{
     fs,
@@ -528,13 +527,12 @@ impl PreferencesController {
         };
         let controller = self;
         spawn(async move {
-            let picked = pick_save_path(
-                SaveDialog::new()
-                    .title("保存诊断包")
-                    .file_name(diagnostics::suggested_archive_name())
-                    .filter(FileFilter::new("ZIP 压缩包", ["zip"])),
-            )
-            .await;
+            let picked = file_dialog()
+                .title("保存诊断包")
+                .file_name(diagnostics::suggested_archive_name())
+                .filter(FileFilter::new("ZIP 压缩包", ["zip"]))
+                .save_file()
+                .await;
             let outcome = match picked {
                 Ok(Some(path)) => match diagnostics::export_async(request, path).await {
                     Ok(saved) => ExportOutcome::Saved(saved),

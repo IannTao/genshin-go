@@ -4,6 +4,26 @@ import { open, type App, type OpenOptions } from "nsh/test";
 
 export const DEFAULT_WAIT_TIMEOUT = 8000;
 
+/**
+ * A border's width in app points after NSH snaps it to whole device pixels.
+ * At 125% Windows scaling a 1px border is 0.8 points, at 100% it is 1 point.
+ */
+export function snappedBorderWidth(app: App, width = 1): number {
+  const scale = app.window("main").state()?.scaleFactor ?? 1;
+  if (width <= 0) return width;
+  return Math.max(1, Math.floor(width * scale + 1e-3)) / scale;
+}
+
+/** Whether every side of `style` is `width` points snapped to device pixels. */
+export function hasSnappedBorderWidth(
+  app: App,
+  style: { borderWidths?: readonly number[] | null } | null | undefined,
+  width = 1,
+): boolean {
+  const expected = snappedBorderWidth(app, width);
+  return style?.borderWidths?.every((actual) => Math.abs(actual - expected) < 1e-4) ?? false;
+}
+
 export async function openProfileApp(options?: OpenOptions | null): Promise<App> {
   for (let attempt = 0; ; attempt += 1) {
     try {

@@ -429,7 +429,7 @@ are detected and shown but never required; `-UseSccache` opts into an installed
 `sccache` explicitly (absent tools make that flag fail with installation guidance),
 while CI and machines without them run the unchanged default toolchain. The `nsh`
 CLI on `PATH` must match the pinned workspace `nsh-*` dependency version
-(`nsh 0.10.1`); `check-static.ps1` rejects a mismatched CLI such as `0.11.x`, so
+(`nsh 0.12.0`); `check-static.ps1` rejects a mismatched CLI such as `0.11.x`, so
 install the pinned CLI instead of upgrading dependencies. Measurements
 and rationale are in [docs/performance/check-windows.md](docs/performance/check-windows.md).
 Windows CI runs the same script. The root tests use a fresh `GENSHIN_GO_DATA_DIR`

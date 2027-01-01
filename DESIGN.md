@@ -261,7 +261,7 @@
 
 ---
 
-## 05 页面骨架、`ui/design/` 组件边界与 NSH 0.10.1 适配
+## 05 页面骨架、`ui/design/` 组件边界与 NSH 0.12.0 适配
 
 ### 分层契约（TSX 表现层与纯 Rust 原生服务分离）
 
@@ -299,7 +299,7 @@ apps/desktop (NSH 原生模块注册与窗口启动选项；不承载界面视�
 - **扩展而非页内重塑**：遇到新变体或新徽章/进度/弹窗样式时，先在 `ui/design/` 增加语义令牌与原语并补相应 TSX 测试与截图证据，再供 `ui/` 页面调用，禁止在业务页临时拼装样式覆盖。
 - **常量单源**：字号只从 [ui/design/typography.ts](ui/design/typography.ts) 导入 `PAGE_TITLE`（30）、`DETAIL_TITLE`（20）、`CARD_HEADING`（16）、`CONTROL`（14）、`BODY`（13）、`META`（12）、`EYEBROW`（11）；间距/圆角/断点只从 [ui/design/spacing.ts](ui/design/spacing.ts) 导入；颜色只从 [ui/design/tokens.ts](ui/design/tokens.ts) 的 `p()` 读取。
 
-### NSH 0.10.1 已知框架边界与适配规则
+### NSH 0.12.0 已知框架边界与适配规则
 
 | 框架行为 | 本仓强制适配规则 |
 |---|---|

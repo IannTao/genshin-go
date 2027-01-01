@@ -3,6 +3,7 @@
 // export confirm dialog and the snapshot compare tab.
 import { expect, open, test } from "nsh/test";
 import { LIGHT } from "../ui/design/tokens";
+import { hasSnappedBorderWidth } from "../tests/.fixture/ui-test-helpers";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -78,7 +79,7 @@ test("keeps the inventory redesign contracts in a real Windows window", async ()
       (color) => color.toLowerCase() === `${LIGHT.border.toLowerCase()}ff`,
     ),
   ).toBe(true);
-  expect(weaponToolbarStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(hasSnappedBorderWidth(app, weaponToolbarStyle)).toBe(true);
   expect(weaponToolbarStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
   const weaponToolbarLeft = requireLayout(app, "id:inventory-toolbar-left");
   const weaponToolbarRight = requireLayout(app, "id:inventory-toolbar-right");
@@ -307,7 +308,7 @@ test("keeps the inventory redesign contracts in a real Windows window", async ()
     `${LIGHT.card.toLowerCase()}ff`,
   );
   expect(compareToolbarStyle?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
-  expect(compareToolbarStyle?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(hasSnappedBorderWidth(app, compareToolbarStyle)).toBe(true);
   const compareBase = requireLayout(app, "id:inventory-compare-base");
   const compareTarget = requireLayout(app, "id:inventory-compare-target");
   const compareBaseLabel = requireLayout(app, "id:inventory-compare-base-label");

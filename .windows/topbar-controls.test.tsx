@@ -2,7 +2,7 @@
 // right-hand theme button (and every other topbar control) must stay clear
 // of the platform-drawn minimize / maximize / close caption buttons.
 //
-// NSH 0.10.1 draws three 46pt caption buttons at the window's right edge on
+// NSH 0.12.0 draws three 46pt caption buttons at the window's right edge on
 // Windows (`nsh-platform-windows` `BUTTON_WIDTH = 46`, 3 * 46 = 138pt),
 // reports that area through `titleBar().right`, and `nsh/base`'s `TitleBar`
 // pads its content by it. The app adds its own 12pt edge spacing inside that

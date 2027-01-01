@@ -2,6 +2,7 @@
 // layout, offline save confirmation keyboard defaults and focus restoration.
 import { expect, open, test } from "nsh/test";
 import { LIGHT } from "../../../ui/design/tokens";
+import { hasSnappedBorderWidth } from "../ui-test-helpers";
 import {
   BUTTON_SM_HEIGHT,
   PROFILE_PLANNER_ALLOCATION_WIDTH,
@@ -36,7 +37,7 @@ function expectToolbarCard(app: TestApp, testID: string) {
   expect(
     style?.borderColors?.every((color) => color.toLowerCase() === resolvedColor(LIGHT.border)),
   ).toBe(true);
-  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(hasSnappedBorderWidth(app, style)).toBe(true);
   expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
 }
 

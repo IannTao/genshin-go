@@ -1374,7 +1374,7 @@ test("capture ui wide dual-theme screenshots", async () => {
       await app.waitFor("id:plugins-delete-dialog", { state: "gone" });
     }
   }
-}, 300000);
+}, 600000);
 "@
 
 $rootStates = @($selectedNewStates | Where-Object { $_.driver -eq 'root' })

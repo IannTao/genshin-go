@@ -4,6 +4,7 @@
 // popover and split preset editor.
 import { expect, open, test } from "nsh/test";
 import { DARK, LIGHT, type Palette } from "../../../ui/design/tokens";
+import { hasSnappedBorderWidth } from "../ui-test-helpers";
 import {
   BUTTON_SM_HEIGHT,
   PROFILE_ROSTER_SEARCH_MAX_WIDTH,
@@ -36,7 +37,7 @@ function expectToolbarCard(app: TestApp, testID: string, palette: Palette = LIGH
   expect(
     style?.borderColors?.every((color) => color.toLowerCase() === resolvedColor(palette.border)),
   ).toBe(true);
-  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(hasSnappedBorderWidth(app, style)).toBe(true);
   expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
 }
 
@@ -92,7 +93,7 @@ function expectFilterChip(
   expect(style?.backgroundColor?.toLowerCase()).toBe(
     resolvedColor(selected ? palette.navActiveBg : palette.card),
   );
-  expect(style?.borderWidths?.every((width) => width === 1)).toBe(true);
+  expect(hasSnappedBorderWidth(app, style)).toBe(true);
   expect(style?.cornerRadii?.every((radius) => radius === 6)).toBe(true);
   const text = app.spanStyle(`id:${testID} >> text:${label}`);
   expect(text.fontSize).toBe(12);
