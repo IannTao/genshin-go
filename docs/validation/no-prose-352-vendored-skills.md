@@ -171,3 +171,21 @@
 - `gemini` CLI 0.2.2 启动报 `GOOGLE_CLOUD_PROJECT` 未设置，不可用（不用于评分）。
 - `nsh` 系统 PATH 为 0.11.1；实验与门禁使用临时下载的 0.12.0（`nsh-windows-x86_64.zip`，`nsh --version` 输出 `nsh 0.12.0 (7b4d3a7)`），不绕过版本检查。
 - 基线 `cargo test`/`nsh check` 尚未运行任务相关实验；`nsh check` 基线冷启动约 210s（随后增量 1.7s）。
+
+## 偏离预注册（运行开始后）
+
+### 偏离 1：首个 arm 触发 webfetch 越界读取（2027-01-01 14:13 UTC 记录）
+
+- **事件**：按预生成顺序的首个 arm 为 `pebble-tide-913`（任务 U / 条件 A / 重复 3）。该 run 的原始 transcript 显示模型调用了 6 次 `webfetch` 成功读取 `https://api.github.com/repos/IannTao/genshin-go/commits` 与 `search/commits|issues`，并 1 次 `websearch`（被取消），随后退出码 1（`Cancelled a request for input this run cannot answer: Web Search`）。这属于预注册禁止的“读取真实仓库 git history/issue 信息”越界，原因是隔离 profile 只写了 `opencode.jsonc = {}`，未禁用 OpenCode 内建 web 工具。
+- **处理**：该 run 整目录移至临时 `discarded/pebble-tide-913-leak` 保留为证据，**不计入预注册 ITT 分数**（属于 harness 隔离配置失败，不是候选任务结果）；原随机映射单元 `pebble-tide-913` 在修复 harness 后原样重跑一次并记录。其余 arm 尚未运行。
+- **修复**：所有 run 的隔离 profile config 固定为：
+  ```jsonc
+  {
+    "websearch": false,
+    "policies": [
+      { "action": "tool.use", "resource": "webfetch:*", "effect": "deny" },
+      { "action": "tool.use", "resource": "websearch:*", "effect": "deny" }
+    ]
+  }
+  ```
+  其余 prompt、条件快照、模型、超时与评分规则不变；修复后冒烟确认 `webfetch` 返回 `Blocked by configuration policy`。被丢弃 run 的实际打开/越界行为仍写入最终报告。
