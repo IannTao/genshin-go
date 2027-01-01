@@ -116,6 +116,7 @@ Headless behavior tests prove logic, not visual layout: always verify UI changes
 - **Device-pixel borders (0.11+)**: layout snaps positive border widths to whole device pixels (`floor(width * scale).max(1) / scale`). A 1pt border reports `0.8` in `viewStyle().borderWidths` at 125% Windows scaling and `1` at 100%; real-window tests use `hasSnappedBorderWidth(app, style)` from `tests/.fixture/ui-test-helpers.ts` instead of asserting `=== 1`.
 - **Headless fixture panel (0.12)**: taller headless text makes the Rust `FixtureHost` control panel grow and squeeze the AppShell at narrow windows; its root wraps controls (`flex_row().flex_wrap().w_full()`) and its large install group wraps too. Keep it compact when editing fixture controls.
 - **Seeded capture timeout (0.12)**: the full `-Seeded -Page all` matrix takes about 5m30s for the default/legacy screenshots plus the root and fixture state runs; `scripts/capture-ui.ps1` raises the capture test timeout from 300000 to 600000 ms so the last settings/plugins screenshots are not cut off.
+- **PageHeader action row (0.12)**: Taffy can wrap a wrapping action container when its max-content width lands exactly on the measured edge (inventory's three header buttons wrapped even at 1920×1280). The shared `PageHeader` action wrapper is `flexWrap: "nowrap"` + `flexShrink: 0`; the header root still wraps the whole group below the title when narrow. Real-window tests use `expectPageHeaderActionRow` from `tests/.fixture/ui-test-helpers.ts` on multi-button headers.
 
 ## Upstream Pointers & NSH Defects
 

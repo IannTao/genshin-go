@@ -4,6 +4,7 @@
 import { expect, open, test } from "nsh/test";
 import { LIGHT } from "../ui/design/tokens";
 import { shouldResolveAchievementIcon } from "../ui/achievements/iconPolicy";
+import { expectPageHeaderActionRow } from "../tests/.fixture/ui-test-helpers";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -122,6 +123,11 @@ test("keeps the achievements Plan A v2 redesign contracts in a real Windows wind
   expect(app.shows("id:achievement-uiaf-import")).toBe(true);
   expect(app.shows("id:achievement-uiaf-export")).toBe(true);
   expect(app.shows("id:achievement-uiaf-spec")).toBe(true);
+  expectPageHeaderActionRow(app, [
+    "achievement-uiaf-import",
+    "achievement-uiaf-export",
+    "achievement-uiaf-spec",
+  ]);
   expect(app.shows("id:uiaf-file")).toBe(false);
   expect(
     app.viewStyle("id:achievement-uiaf-import")?.backgroundColor?.toLowerCase(),

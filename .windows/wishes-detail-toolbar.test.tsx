@@ -4,7 +4,10 @@
 // stacking/clear behavior and light/dark theme tokens.
 import { expect, open, test } from "nsh/test";
 import { DARK, LIGHT } from "../ui/design/tokens";
-import { hasSnappedBorderWidth } from "../tests/.fixture/ui-test-helpers";
+import {
+  expectPageHeaderActionRow,
+  hasSnappedBorderWidth,
+} from "../tests/.fixture/ui-test-helpers";
 import {
   WISHES_SEARCH_WIDTH,
   WISHES_TOOLBAR_GAP,
@@ -95,6 +98,12 @@ test(
     });
     await ensureUidSpace(app, UID);
     await importWishes(app);
+    expectPageHeaderActionRow(app, [
+      "wish-sync",
+      "wish-import-open",
+      "wish-export-open",
+      "wish-more-open",
+    ]);
 
     // W-06 tokens stay pinned to the design measurements.
     expect(WISHES_TOOLBAR_GAP).toBe(10);

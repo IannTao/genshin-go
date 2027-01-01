@@ -3,7 +3,10 @@
 // export confirm dialog and the snapshot compare tab.
 import { expect, open, test } from "nsh/test";
 import { LIGHT } from "../ui/design/tokens";
-import { hasSnappedBorderWidth } from "../tests/.fixture/ui-test-helpers";
+import {
+  expectPageHeaderActionRow,
+  hasSnappedBorderWidth,
+} from "../tests/.fixture/ui-test-helpers";
 
 type TestApp = Awaited<ReturnType<typeof open>>;
 
@@ -64,6 +67,21 @@ test("keeps the inventory redesign contracts in a real Windows window", async ()
   await app.waitUntil(() =>
     app.shows("id:inventory-status-strip >> text:导入的背包快照文件"),
   );
+
+  // NSH 0.12 PageHeader contract: the three header actions stay on one row and
+  // the category tabs start directly below the single-line title row (no +48px
+  // wrap shift that pushes the tabs, filter bar, status strip and list down).
+  await app.waitFor("id:inventory-category-tabs");
+  expectPageHeaderActionRow(app, [
+    "inventory-export-snapshot",
+    "inventory-import-toggle",
+    "inventory-sync-toggle",
+  ]);
+  const inventoryHeader = requireLayout(app, "id:launcher-page-title");
+  const inventoryTabs = requireLayout(app, "id:inventory-category-tabs");
+  const firstContentGap = inventoryTabs.y - (inventoryHeader.y + inventoryHeader.height);
+  expect(firstContentGap).toBeGreaterThanOrEqual(0);
+  expect(firstContentGap).toBeLessThanOrEqual(16);
 
   // B-05 main filter bar: compact 10px 12px ToolbarCard surface, 220px sm
   // search, inline FilterChip groups, sort select and icon view switcher on a
