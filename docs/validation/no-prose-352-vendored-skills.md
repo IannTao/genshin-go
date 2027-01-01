@@ -196,3 +196,10 @@
 - **处理**：4 个 run 整目录移至 `discarded/wave1-no-rust-env/` 保留证据，**全部不计入评分**；修复后按随机顺序原样重跑这 4 个单元，后续其余 14 个单元也使用修复后的 runner。此时没有保留下来的有效 arm。
 - **修复**：run 子进程保留隔离的 `USERPROFILE`/`HOME`/`TEMP`（用于阻止读到全局 `~/.agents/skills`、全局 opencode config 与历史会话），但显式设置 `RUSTUP_HOME=C:\Users\tyc\.rustup`、`CARGO_HOME=C:\Users\tyc\.cargo`、`RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc`，并把 `C:\Users\tyc\.cargo\bin` 与临时 `nsh 0.12.0` bin 置于 PATH 前；冒烟确认隔离 profile 下 `cargo 1.100.1`、`rustc 1.100.1`、`nsh 0.12.0` 可用。条件、prompt、模型、超时与评分规则不变。
 - **附带发现**：该波还暴露候选会尝试 `webfetch`/shell 网络下载、读取 `C:\Users\tyc` 下工具链缓存等行为；修复后仍会在审计中如实记录所有 shell 绝对路径/网络命令与越界标志。
+- **证据保留说明**：第一波 `birch-lark-375` 目录在归档清理时未完整保留 transcript（其余 3 个 run 的 meta/transcript 已保留在临时 `discarded/wave1-no-rust-env/`）；该 run 的 `nsh` 失败行为与 `cargo` 报 rustup 无默认 toolchain 已由其他 3 个 run 的 transcript 佐证，且本波全部弃用，不影响任何评分。
+
+### 偏离 3：`opencode.cmd` 命令行把多行 prompt 截断为第一行（2027-01-01 14:41 UTC 记录）
+
+- **事件**：偏离 2 修复后重跑第一波的 4 个 run（`pebble-tide-913` U/A/3、`ember-otter-117` R/A/2、`cedar-heron-745` U/B/1、`birch-lark-375` R/C/3）时，`invoke-opencode.ps1` 通过 `Get-Command opencode -CommandType Application` 解析到 npm 的 `opencode.cmd`。Windows `.cmd` 批处理转发多行参数时在第一行换行处截断，导致候选只收到任务 prompt 第一段；证据：`cedar-heron-745` 的隔离 profile `session_message` 表 `type='user'` 文本只有第一句（不含 `StatTile`/具体 API），而候选自行发明了 `MetricGrid` / `WearCommand::validate` 等与预注册任务不同的 API，`transcript.jsonl` 中完全不含 `StatTile`。这属于 harness 调用层缺陷，4 个 run 均无效。
+- **处理**：4 个 run 归档到临时 `discarded/wave2-prompt-truncated/<slug>/`（仅保留 meta/transcript/stderr/result/probe 文件，删除大 volume work/profile/tmp），全部不计入评分；修复后 18 个单元全部从头重跑（原随机顺序不变）。此时仍没有计入评分的有效 arm。
+- **修复**：`invoke-opencode.ps1` 改为直接执行 `node_modules/@opencode/cli/bin/opencode.exe`，绕过 `.cmd` shim；冒烟用多行 token 文件验证：DB `session_message` 保存完整四行 prompt，模型回复三行 token；隔离 profile、工具链环境、条件、prompt、模型、超时与评分规则均不变。
