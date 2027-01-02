@@ -53,12 +53,11 @@ nsh check
 
 ## 审阅、模板与技能指针
 
-- 审阅清单：[docs/agents/reviewer-checklist.md](../agents/reviewer-checklist.md)（机械检查 + 判断性标准）与 [docs/agents/seam-review-checklist.md](../agents/seam-review-checklist.md)。
-- 并行开发与 worker spec 模板：[docs/agents/parallel-development-playbook.md](../agents/parallel-development-playbook.md) 与 [docs/agents/worker-spec-template.md](../agents/worker-spec-template.md)。
+- 审阅清单：[docs/agents/seam-review-checklist.md](../agents/seam-review-checklist.md)。
 - 测试分层与门禁阶段：[docs/agents/testing-seams.md](../agents/testing-seams.md) 与 [seams.md](seams.md)。
-- 技能索引：[.agents/skills/README.md](../../.agents/skills/README.md)、[ui-design-workflow](../../.agents/skills/ui-design-workflow/SKILL.md)（单一设计流程入口）、[nsh-design-guides](../../.agents/skills/nsh-design-guides/SKILL.md)、[nsh](../../.agents/skills/nsh/SKILL.md)、[genshin-go-ui-rules](../../.agents/skills/genshin-go-ui-rules/SKILL.md)。
+- 技能索引：[.agents/skills/README.md](../../.agents/skills/README.md)、[nsh-design-guides](../../.agents/skills/nsh-design-guides/SKILL.md)、[nsh](../../.agents/skills/nsh/SKILL.md)、[genshin-go-ui-rules](../../.agents/skills/genshin-go-ui-rules/SKILL.md)。
 
 ## 维护规则
 
-1. **发现新反模式先补规则再修票**：能机械判定的写入 `scripts/check-architecture.ps1` / `scripts/check-seams.ps1` / `scripts/check-dead-code.ps1`（同步 `-SelfTest` 与权威文档/本索引）；不能机械判定的写入 [reviewer-checklist.md](../agents/reviewer-checklist.md) 或 [seam-review-checklist.md](../agents/seam-review-checklist.md)。
+1. **发现新反模式先补规则再修票**：能机械判定的写入 `scripts/check-architecture.ps1` / `scripts/check-seams.ps1` / `scripts/check-dead-code.ps1`（同步 `-SelfTest` 与权威文档/本索引）；不能机械判定的写入 [seam-review-checklist.md](../agents/seam-review-checklist.md)。
 2. **导航而非堆砌**：`AGENTS.md` 保持稀疏指针；细节只留在权威架构文档、ADR 与技能里，避免过期复制。

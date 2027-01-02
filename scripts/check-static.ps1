@@ -1,4 +1,4 @@
-﻿#requires -Version 7.2
+#requires -Version 7.2
 param(
     [switch]$SelfTest
 )
@@ -1141,9 +1141,6 @@ try {
     }
     if (Test-Path -LiteralPath '.agents/skills' -PathType Container) {
         Get-ChildItem -LiteralPath '.agents/skills' -Recurse -File -Filter 'SKILL.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
-    }
-    if (Test-Path -LiteralPath '.agents/skills/ui-design-workflow/references' -PathType Container) {
-        Get-ChildItem -LiteralPath '.agents/skills/ui-design-workflow/references' -File -Filter '*.md' | ForEach-Object { $docCandidates.Add($_.FullName) }
     }
     if (Test-Path -LiteralPath 'crates' -PathType Container) {
         Get-ChildItem -LiteralPath 'crates' -Recurse -File -Filter 'README.md' | ForEach-Object { $docCandidates.Add($_.FullName) }

@@ -7,7 +7,7 @@
 - **只读**：只允许 `OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION)` 与 `ReadProcessMemory`。禁止 `WriteProcessMemory`、远程线程、DLL 注入、调试附加、修改游戏文件或账号状态。
 - **不联网**：不抓包、不请求服务器、不上传快照；参考数据只读本机已有导出。
 - **失败关闭**：偏移没验证通过时保持代理只读，绝不以旧偏移强读或伪造数据。
-- **只改偏移与允许列表**：读取语义、协议编解码、UI 行为不在本手册范围；产品行为变更走 [new-feature.md](new-feature.md)。
+- **只改偏移与允许列表**：读取语义、协议编解码、UI 行为不在本手册范围；产品行为变更按根仓库流程处理。
 - **产物位置**：探针脚本与 profile 在 `scripts/`，验证记录在 `docs/validation/issue-<编号>.md`，Rust 偏移在 [crates/agent/src/live/schema.rs](../../../crates/agent/src/live/schema.rs)。
 
 ## 触发条件

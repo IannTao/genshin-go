@@ -9,7 +9,6 @@
 1. **owner 最新拍板**：聊天/待拍板项（如 Orca Needs you）与 [genshin-go-ui-rules](.agents/skills/genshin-go-ui-rules/SKILL.md) 中带日期的 owner 拍板记录。
 2. **仓库规范与令牌**：本文档 `DESIGN.md`、[ui/design/tokens.ts](ui/design/tokens.ts)（含 [ui/design/components.tsx](ui/design/components.tsx) 原语契约）与 [GLOSSARY.md](GLOSSARY.md)。
 3. **UI 规范、动效闸门与验收清单**：[nsh-design-guides](.agents/skills/nsh-design-guides/SKILL.md) 与 [motion-gate.md](.agents/skills/nsh-design-guides/references/motion-gate.md)（配合纯 Rust 框架技能 [nsh](.agents/skills/nsh/SKILL.md)），并与 [scripts/check-static.ps1](scripts/check-static.ps1) 零豁免门禁保持一致。
-4. **设计流程**：单一设计流程入口 [ui-design-workflow](.agents/skills/ui-design-workflow/SKILL.md)，只定义方向探索、预览、交接与验收流程，不新增规范或数值。
 
 发现规范冲突或文档与代码不一致时，先按上述顺序执行并显式上报 owner 裁决，不擅自合并改写。
 

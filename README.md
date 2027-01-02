@@ -568,4 +568,4 @@ Cargo keeps its normal `target/` directory and respects your existing `CARGO_TAR
 
 ## UI/UX 规范与视觉评审
 
-桌面工作台的跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 `ui/design/`（[tokens.ts](ui/design/tokens.ts)、[components.tsx](ui/design/components.tsx)），可通过 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 一键导出 `1920×1280` 宽屏双主题截图对照。新页面/改版的设计方向探索、高保真预览、按需并排对比与真实截图视觉审计按单一流程入口 [.agents/skills/ui-design-workflow/SKILL.md](.agents/skills/ui-design-workflow/SKILL.md) 执行（规范与验收按 [DESIGN.md](DESIGN.md)「权威来源与冲突仲裁」执行）。
+桌面工作台的跨页视觉令牌与 UX 交互契约见 [DESIGN.md](DESIGN.md) 与 `ui/design/`（[tokens.ts](ui/design/tokens.ts)、[components.tsx](ui/design/components.tsx)），可通过 `./scripts/capture-ui.ps1 -Seeded -Page <page>` 一键导出 `1920×1280` 宽屏双主题截图对照。规范与验收按 [DESIGN.md](DESIGN.md)「权威来源与冲突仲裁」执行。

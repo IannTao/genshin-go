@@ -14,3 +14,7 @@
 ## 评估记录（Issue #352）
 
 - [no-prose-352-vendored-skills.md](no-prose-352-vendored-skills.md)：三块上游 vendored skill 文本（`rust-skills`、`nsh/references`、`design-guides.md`）的预注册盲测消融、删减决定、偏差记录与验收 checklist 保留依据。
+
+## 评估记录（Issue #354）
+
+- [no-prose-354-surviving-prose.md](no-prose-354-surviving-prose.md)：存活判断/操作/安全 prose 的预注册盲测消融、过程 prose 删减决定（删除 P-R 4 文档与 P-U 4 文件）、偏差与审计证据。

@@ -27,8 +27,6 @@ metadata:
 
 For Rust NSH APIs, reactive lifetimes, and crate setup, use [nsh](../nsh/SKILL.md) (or check `nsh` MCP `docs` / `https://nsh.dev/llms.txt`). Target platform is **Windows Desktop** (`Operate` workbench mode), NSH `0.12.0`; preserve surrounding screens on narrow changes.
 
-For design-direction exploration, optional side-by-side direction comparison, high-fidelity HTML preview, handoff, real-screenshot visual audit and read-only review handoff, use the single flow entry [ui-design-workflow](../ui-design-workflow/SKILL.md); it adds no normative rules or values.
-
 ## Genshin-Go Overrides of the Upstream Guide
 
 上游 NSH 通用指南不再随仓库 vendored；需要通用示例时通过 `nsh` MCP `docs` 或 `https://nsh.dev` 查阅，示例仅作说明，不可直接复制。与仓库冲突时以仓库规则为准。下表只记录差异与 [DESIGN.md](../../../DESIGN.md)、[ui/design/](../../../ui/design/) 和 [scripts/check-static.ps1](../../../scripts/check-static.ps1) 指针：

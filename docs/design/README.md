@@ -8,7 +8,7 @@ Genshin-Go 各模块的 UI/UX 高保真交互预览稿归档索引。本目录�
 - 画布为真实 `1920×1280` 宽屏尺寸，支持**浅色 / 深色双主题**切换与**「适配宽度 / 100% 原始像素」**视图切换。
 - 稿内各对比方案、状态与交互演示可在页面顶部控制条直接切换。
 
-公共底座（`docs/design/shared/`）、页内审阅工具条、单文件打包（`docs/design/tools/bundle-inline.mjs`）与按批注局部补丁等操作说明统一维护在 [ui-design-workflow 高保真预览参考](../../.agents/skills/ui-design-workflow/references/html-preview.md)；活跃样板为 [sample-home.html](./sample-home.html)。
+公共底座位于 `docs/design/shared/`，单文件打包脚本位于 `docs/design/tools/bundle-inline.mjs`；活跃样板为 [sample-home.html](./sample-home.html)。
 
 ## 最新定稿一览
 

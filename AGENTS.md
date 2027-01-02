@@ -16,8 +16,8 @@
 - **术语与决策**：探索业务代码或写玩家文案前读 [GLOSSARY.md](GLOSSARY.md) 与 [docs/adr/](docs/adr/)；用规范名称并避开排除词，ADR 冲突显式上报。
 - **判断性代码标准**：[CODING_STANDARDS.md](CODING_STANDARDS.md)。
 - **历史证据**：[docs/validation/](docs/validation/README.md)、[docs/specs/](docs/specs/README.md)、[docs/performance/](docs/performance/README.md) 仅作历史证据/基准（非规则源），冲突时以现行规范与门禁为准。
-- **UI/UX**：修改或评审 `ui/` 或 `crates/workbench/src/` 前读 [DESIGN.md](DESIGN.md) 与 `nsh-design-guides`；真实截图核验 `./scripts/capture-ui.ps1 -Seeded`（`1920×1280` 双主题），流程见单一入口 `ui-design-workflow`。
+- **UI/UX**：修改或评审 `ui/` 或 `crates/workbench/src/` 前读 [DESIGN.md](DESIGN.md) 与 `nsh-design-guides`；真实截图核验 `./scripts/capture-ui.ps1 -Seeded`（`1920×1280` 双主题）。
 - **架构与护栏**：按触发词查 [docs/architecture/README.md](docs/architecture/README.md)（权威文档/唯一 seam/C1–C9）；Seam/删除测试见 [seams.md](docs/architecture/seams.md) 与 [seam-review-checklist.md](docs/agents/seam-review-checklist.md)；测试隔离见 [testing-seams.md](docs/agents/testing-seams.md) 与 [ADR-0005](docs/adr/ADR-0005-production-test-isolation.md)。规则由 `scripts/check-*.ps1` 与架构单测执行，报错即修复指引；新反模式先补规则再修票，禁止 allowlist、删规则或跳过门禁。
 - **Issue 跟踪**：仓库 `IannTao/genshin-go`，流程/标签见 [issue-tracker.md](docs/agents/issue-tracker.md) 与 [triage-labels.md](docs/agents/triage-labels.md)；开票默认只登记/拆分，不自动实现。
-- **低频手册**：新需求 [new-feature.md](docs/agents/workflows/new-feature.md)；并行/评审 [parallel-development-playbook.md](docs/agents/parallel-development-playbook.md)、[reviewer-checklist.md](docs/agents/reviewer-checklist.md)；代理偏移 [game-offset-refresh.md](docs/agents/workflows/game-offset-refresh.md)。
+- **低频手册**：代理偏移 [game-offset-refresh.md](docs/agents/workflows/game-offset-refresh.md)。
 - **技能与权威顺序**：索引 [.agents/skills/README.md](.agents/skills/README.md)；UI/UX 权威顺序只在 [DESIGN.md](DESIGN.md)「权威来源与冲突仲裁」定义，冲突按其上报 owner；代码/门禁冲突以 `Cargo.toml`、`scripts/check-static.ps1`、`CODING_STANDARDS.md` 为准。

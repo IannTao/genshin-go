@@ -182,9 +182,7 @@ function Get-ArchitectureIndexViolations {
         'docs/architecture/artifact-model.md', 'docs/architecture/miyoushe-record-client.md',
         'docs/architecture/inventory-workspace.md', 'docs/architecture/seams.md',
         'docs/adr/ADR-0005-production-test-isolation.md', 'docs/adr/0008-role-data-notifications.md',
-        'docs/agents/testing-seams.md', 'docs/agents/parallel-development-playbook.md',
-        'docs/agents/reviewer-checklist.md', 'docs/agents/worker-spec-template.md',
-        'docs/agents/seam-review-checklist.md')
+        'docs/agents/testing-seams.md', 'docs/agents/seam-review-checklist.md')
     foreach ($requiredDoc in $requiredDocs) {
         if (-not (Test-Path -LiteralPath (Join-Path $Root $requiredDoc) -PathType Leaf)) {
             Add-Violation $violations '总览' $requiredDoc 0 '缺少架构/协作权威文档' '恢复该文档并保持 docs/architecture/README.md 的索引有效'
@@ -234,7 +232,7 @@ function Get-AgentGuideViolations {
         foreach ($keyword in @(
                 'docs/architecture/README.md', 'CODING_STANDARDS.md', 'DESIGN.md', 'GLOSSARY.md', 'docs/adr/',
                 'docs/dev-isolation.md', 'docs/agents/issue-tracker.md', 'docs/agents/testing-seams.md',
-                'docs/agents/reviewer-checklist.md', '.agents/skills/'
+                '.agents/skills/'
             )) {
             if (-not $agents.Contains($keyword)) {
                 Add-Violation $violations '总览' 'AGENTS.md' 0 "AGENTS.md 缺少关键指针：$keyword" '保持 AGENTS.md 稀疏并保留安全/操作/术语/导航/技能关键指针'
@@ -259,7 +257,17 @@ function Get-AgentGuideViolations {
     if ($null -eq $skillsReadme) {
         Add-Violation $violations '总览' '.agents/skills/README.md' 0 '缺少项目技能索引' '恢复 .agents/skills/README.md 并补充 docs/architecture/README.md 指针'
     } elseif (-not $skillsReadme.Contains('docs/architecture/README.md')) {
-        Add-Violation $violations '总览' '.agents/skills/README.md' 0 '技能索引缺少架构总览指针' '在 .agents/skills/README.md 链接 docs/architecture/README.md 与 reviewer-checklist.md'
+        Add-Violation $violations '总览' '.agents/skills/README.md' 0 '技能索引缺少架构总览指针' '在 .agents/skills/README.md 链接 docs/architecture/README.md 与 seam-review-checklist.md'
+    }
+    foreach ($removedProcess in @(
+            'docs/agents/parallel-development-playbook.md',
+            'docs/agents/worker-spec-template.md',
+            'docs/agents/reviewer-checklist.md',
+            'docs/agents/workflows/new-feature.md'
+        )) {
+        if (Test-Path -LiteralPath (Join-Path $Root $removedProcess)) {
+            Add-Violation $violations '总览' $removedProcess 0 "已按 #354 盲测删除的过程 prose 不应恢复：$removedProcess" '过程 prose 未通过 #354 盲测门槛；如确需恢复先重跑评估并更新 docs/validation/no-prose-354-surviving-prose.md'
+        }
     }
     return $violations
 }
@@ -279,19 +287,16 @@ function Get-UiAuthorityViolations {
     } else {
         foreach ($needle in @(
                 '本仓库 UI/UX 权威顺序只在本节定义', 'owner 最新拍板', 'ui/design/tokens.ts', 'GLOSSARY.md',
-                'nsh-design-guides', 'references/motion-gate.md', 'ui-design-workflow'
+                'nsh-design-guides', 'references/motion-gate.md'
             )) {
             if (-not $canonical.Contains($needle)) {
-                Add-Violation $violations 'UI 权威' $canonicalRel 0 "DESIGN.md 缺少单一权威顺序要素：$needle" '在 DESIGN.md「权威来源与冲突仲裁」保留 owner 决策 → DESIGN.md/tokens.ts/GLOSSARY.md → nsh-design-guides（含 motion-gate）→ ui-design-workflow 的唯一顺序定义'
+                Add-Violation $violations 'UI 权威' $canonicalRel 0 "DESIGN.md 缺少单一权威顺序要素：$needle" '在 DESIGN.md「权威来源与冲突仲裁」保留 owner 决策 → DESIGN.md/tokens.ts/GLOSSARY.md → nsh-design-guides（含 motion-gate）的唯一顺序定义'
             }
         }
     }
 
     $requiredDocs = @(
         '.agents/skills/README.md',
-        '.agents/skills/ui-design-workflow/SKILL.md',
-        '.agents/skills/ui-design-workflow/references/html-preview.md',
-        '.agents/skills/ui-design-workflow/references/handoff-acceptance.md',
         '.agents/skills/genshin-go-ui-rules/SKILL.md',
         '.agents/skills/nsh-design-guides/SKILL.md',
         '.agents/skills/nsh-design-guides/references/motion-gate.md',
@@ -306,7 +311,7 @@ function Get-UiAuthorityViolations {
     foreach ($oldSkill in @('uiux-design-method', 'uiux-page-audit', 'uiux-html-preview', 'uiux-handoff-acceptance')) {
         $oldPath = ".agents/skills/$oldSkill/SKILL.md"
         if (Test-Path -LiteralPath (Join-Path $Root $oldPath) -PathType Leaf) {
-            Add-Violation $violations 'UI 权威' $oldPath 0 "旧设计 skill 目录不应恢复：$oldSkill" '设计流程保持单一入口 ui-design-workflow，阶段细节放其 references/ 下'
+            Add-Violation $violations 'UI 权威' $oldPath 0 "旧设计 skill 目录不应恢复：$oldSkill" '不恢复旧设计 skill 目录；规范与清单以 DESIGN.md 与 nsh-design-guides 的现有引用为准'
         }
     }
     foreach ($removedVendored in @(
@@ -317,6 +322,9 @@ function Get-UiAuthorityViolations {
         if (Test-Path -LiteralPath (Join-Path $Root $removedVendored)) {
             Add-Violation $violations 'UI 权威' $removedVendored 0 "已按 #352 删除的上游 vendored 文本块不应恢复：$removedVendored" '上游通用文本已由 #352 盲测判定删除；保留项目覆盖、motion-gate、验收清单与 nsh MCP/在线指针，重新引入前重跑评估并更新 docs/validation/no-prose-352-vendored-skills.md'
         }
+    }
+    if (Test-Path -LiteralPath (Join-Path $Root '.agents/skills/ui-design-workflow')) {
+        Add-Violation $violations 'UI 权威' '.agents/skills/ui-design-workflow' 0 '已按 #354 盲测删除的 UI 流程 skill 不应恢复：.agents/skills/ui-design-workflow' 'UI 流程 skill 未通过 #354 盲测门槛；如确需恢复先重跑评估并更新 docs/validation/no-prose-354-surviving-prose.md'
     }
 
     $scoped = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -358,7 +366,7 @@ function Get-UiAuthorityViolations {
         foreach ($needle in $forbiddenLiterals) {
             $index = $text.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase)
             if ($index -ge 0) {
-                Add-Violation $violations 'UI 权威' $rel (Get-LineNumberAt $text $index) "出现与单一权威/单一流程入口冲突的声明或旧入口：$needle" '删除第二套权威顺序/总入口/旧 skill 引用，改为指向 DESIGN.md「权威来源与冲突仲裁」与 ui-design-workflow'
+                Add-Violation $violations 'UI 权威' $rel (Get-LineNumberAt $text $index) "出现与单一权威/单一流程入口冲突的声明或旧入口：$needle" '删除第二套权威顺序/总入口/旧 skill 引用，改为指向 DESIGN.md「权威来源与冲突仲裁」'
             }
         }
         foreach ($match in [regex]::Matches($text, '(?im)^#{1,4}\s*(?:权威与优先级|权威与分工|权威顺序|Authority\s*&\s*Precedence)\s*$')) {
@@ -1024,9 +1032,7 @@ const OLD_UA: &str = "okhttp/4.9.3";
             'docs/architecture/artifact-model.md', 'docs/architecture/miyoushe-record-client.md',
             'docs/architecture/inventory-workspace.md', 'docs/architecture/seams.md',
             'docs/adr/ADR-0005-production-test-isolation.md', 'docs/adr/0008-role-data-notifications.md',
-            'docs/agents/testing-seams.md', 'docs/agents/parallel-development-playbook.md',
-            'docs/agents/reviewer-checklist.md', 'docs/agents/worker-spec-template.md',
-            'docs/agents/seam-review-checklist.md')
+            'docs/agents/testing-seams.md', 'docs/agents/seam-review-checklist.md')
         foreach ($doc in $requiredDocs) {
             $full = Join-Path $docRoot $doc
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $full) | Out-Null
@@ -1047,7 +1053,7 @@ const OLD_UA: &str = "okhttp/4.9.3";
         Set-Content -LiteralPath $indexPath -Encoding UTF8 -Value ($indexLines -join "`n")
         $agentsClean = @(
             '# 协作指引',
-            'docs/architecture/README.md CODING_STANDARDS.md DESIGN.md GLOSSARY.md docs/adr/ docs/dev-isolation.md docs/agents/issue-tracker.md docs/agents/testing-seams.md docs/agents/reviewer-checklist.md .agents/skills/',
+            'docs/architecture/README.md CODING_STANDARDS.md DESIGN.md GLOSSARY.md docs/adr/ docs/dev-isolation.md docs/agents/issue-tracker.md docs/agents/testing-seams.md .agents/skills/',
             '[指南](docs/architecture/README.md)'
         ) -join "`n"
         Set-Content -LiteralPath (Join-Path $docRoot 'AGENTS.md') -Encoding UTF8 -Value $agentsClean
@@ -1107,12 +1113,18 @@ const OLD_UA: &str = "okhttp/4.9.3";
         }
         Set-Content -LiteralPath $agentsPath -Encoding UTF8 -Value $agentsClean
 
+        $removedProcessPath = Join-Path $docRoot 'docs/agents/parallel-development-playbook.md'
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $removedProcessPath) | Out-Null
+        Set-Content -LiteralPath $removedProcessPath -Encoding UTF8 -Value '# restored'
+        $removedProcessHits = @(Get-AgentGuideViolations -Root $docRoot) -join "`n"
+        if (-not $removedProcessHits.Contains('已按 #354 盲测删除的过程 prose 不应恢复')) {
+            throw '架构护栏自测失败：#354 已删除过程 prose 恢复未命中'
+        }
+        Remove-Item -LiteralPath $removedProcessPath -Force
+
         $uiRoot = Join-Path $temp 'ui-authority'
         $uiRequired = @(
             '.agents/skills/README.md',
-            '.agents/skills/ui-design-workflow/SKILL.md',
-            '.agents/skills/ui-design-workflow/references/html-preview.md',
-            '.agents/skills/ui-design-workflow/references/handoff-acceptance.md',
             '.agents/skills/genshin-go-ui-rules/SKILL.md',
             '.agents/skills/nsh-design-guides/SKILL.md',
             '.agents/skills/nsh-design-guides/references/motion-gate.md',
@@ -1135,8 +1147,7 @@ const OLD_UA: &str = "okhttp/4.9.3";
             '本仓库 UI/UX 权威顺序只在本节定义。',
             '1. owner 最新拍板',
             '2. DESIGN.md ui/design/tokens.ts GLOSSARY.md',
-            '3. nsh-design-guides references/motion-gate.md',
-            '4. ui-design-workflow'
+            '3. nsh-design-guides references/motion-gate.md'
         ) -join "`n"
         Set-Content -LiteralPath (Join-Path $uiRoot 'DESIGN.md') -Encoding UTF8 -Value $designClean
         $uiClean = @(Get-UiAuthorityViolations -Root $uiRoot)
@@ -1144,7 +1155,7 @@ const OLD_UA: &str = "okhttp/4.9.3";
             throw "架构护栏自测失败：UI 权威单一来源合规样例被误报（$($uiClean -join '; ')）"
         }
 
-        $uiFlowPath = Join-Path $uiRoot '.agents/skills/ui-design-workflow/SKILL.md'
+        $uiFlowPath = Join-Path $uiRoot 'docs/design/README.md'
         Set-Content -LiteralPath $uiFlowPath -Encoding UTF8 -Value "# stub`n## 权威顺序`nowner 最新拍板 -> DESIGN.md"
         $uiSecondHits = @(Get-UiAuthorityViolations -Root $uiRoot) -join "`n"
         if (-not $uiSecondHits.Contains('出现第二处权威顺序/分工定义标题') -or -not $uiSecondHits.Contains('出现与单一权威/单一流程入口冲突的声明或旧入口：owner 最新拍板')) {
@@ -1160,6 +1171,15 @@ const OLD_UA: &str = "okhttp/4.9.3";
             throw '架构护栏自测失败：旧设计 skill 目录未命中'
         }
         Remove-Item -LiteralPath $oldUiDir -Recurse -Force
+
+        $uiRemovedFlow = Join-Path $uiRoot '.agents/skills/ui-design-workflow/SKILL.md'
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $uiRemovedFlow) | Out-Null
+        Set-Content -LiteralPath $uiRemovedFlow -Encoding UTF8 -Value '# restored'
+        $uiRemovedFlowHits = @(Get-UiAuthorityViolations -Root $uiRoot) -join "`n"
+        if (-not $uiRemovedFlowHits.Contains('已按 #354 盲测删除的 UI 流程 skill 不应恢复')) {
+            throw '架构护栏自测失败：#354 已删除 UI 流程 skill 恢复未命中'
+        }
+        Remove-Item -LiteralPath (Join-Path $uiRoot '.agents/skills/ui-design-workflow') -Recurse -Force
 
         foreach ($removedVendored in @(
                 @{ Rel = '.agents/skills/rust-skills/SKILL.md'; Cleanup = '.agents/skills/rust-skills' },

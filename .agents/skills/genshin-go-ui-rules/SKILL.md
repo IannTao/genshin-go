@@ -20,7 +20,6 @@ metadata:
 - **权威顺序与冲突裁决**：只在 [DESIGN.md](../../../DESIGN.md)「权威来源与冲突仲裁」定义；本文件与任何 skill/README 只引用它。
 - **规范与令牌**：[DESIGN.md](../../../DESIGN.md)、[ui/design/tokens.ts](../../../ui/design/tokens.ts)、[ui/design/components.tsx](../../../ui/design/components.tsx)、[GLOSSARY.md](../../../GLOSSARY.md)。
 - **验收清单**：[nsh-design-guides](../nsh-design-guides/SKILL.md) 与 [checklists.md](../nsh-design-guides/references/checklists.md) 的 Accessibility / Finishing / Design review checklist，以及 [motion-gate.md](../nsh-design-guides/references/motion-gate.md)。
-- **设计流程单一入口**：[ui-design-workflow](../ui-design-workflow/SKILL.md)（预览稿/打包/归档见 [references/html-preview.md](../ui-design-workflow/references/html-preview.md)；定稿交接与实装截图验收见 [references/handoff-acceptance.md](../ui-design-workflow/references/handoff-acceptance.md)）。
 - **门禁与架构护栏**：命令与职责见 [AGENTS.md](../../../AGENTS.md)、[scripts/check-static.ps1](../../../scripts/check-static.ps1)（含 `-SelfTest`）与 [docs/architecture/README.md](../../../docs/architecture/README.md)；不在此复述门禁清单。
 
 ### 动效专项优先级
@@ -46,4 +45,4 @@ metadata:
 
 - 发现设计文档互相打架或文档与代码不一致：按 [DESIGN.md](../../../DESIGN.md)「权威来源与冲突仲裁」先落地，同时列出冲突与证据交 owner 裁决；不擅自合并改写。
 - 新增语义令牌/共享原语：先在 `ui/design/` 补齐并加 TSX 测试或视觉证据，同步 `DESIGN.md`，再回页面使用。
-- owner 新拍板/新全站规则：先在本文件带日期记录；规范变化同步 `DESIGN.md`（及 tokens 等真源），流程变化同步 [ui-design-workflow](../ui-design-workflow/SKILL.md)，归档索引变化同步 [docs/design/README.md](../../../docs/design/README.md)。
+- owner 新拍板/新全站规则：先在本文件带日期记录；规范变化同步 `DESIGN.md`（及 tokens 等真源），归档索引变化同步 [docs/design/README.md](../../../docs/design/README.md)。
